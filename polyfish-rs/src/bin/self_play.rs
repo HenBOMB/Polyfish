@@ -1334,6 +1334,12 @@ fn main() -> anyhow::Result<()> {
         #[arg(long, default_value_t = u32::MAX)]
         decay_last_iter: u32,
 
+        /// EXP_ELO_004: weight of the TD(lambda) delta vs the final-outcome
+        /// tail in the value target (only applies with --reward-shaping; see
+        /// the TD_W const rationale). Default preserves production behavior.
+        #[arg(long, default_value_t = TD_W)]
+        td_w: f32,
+
         /// EXP_ELO_002: iteration where the anchor-frac decay clock starts —
         /// the anchor's effective decay iteration is `iteration - this`
         /// (clamped at 0). The loop passes the current iteration to HOLD
@@ -2334,13 +2340,9 @@ fn main() -> anyhow::Result<()> {
             };
 
             let value = if args.reward_shaping {
-                // TD delta carries dense per-action credit; the final-outcome
-                // tail now carries the WIN/LOSS signal; the SPT potential delta
-                // adds dense economy credit (see SPT_SHAPE_W). Lower TD_W (env)
-                // to let the win/loss tail dominate the dense score shaping.
-                (td_w * td_deltas[step_idx]
-                    + (1.0 - td_w) * final_outcome
-                    + SPT_SHAPE_W * spt_shaping[step_idx])
+                // TD delta carries per-action credit; the final-outcome tail
+                // carries the long-horizon signal.
+                (args.td_w * td_deltas[step_idx] + (1.0 - args.td_w) * final_outcome)
                     .clamp(-1.0, 1.0)
             } else {
                 final_outcome.clamp(-1.0, 1.0)

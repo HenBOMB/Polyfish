@@ -187,55 +187,16 @@ def _anchor_by_name(data, name):
     raise SystemExit(f"unknown anchor: {name}")
 
 
-def _budget_key(reading):
-    """What a reading was taken at. Ladder Elo is a function of (weights x sims
-    x turn cap); chaining readings across budgets attributes a search or
-    curriculum change to the weights (audit M5). EXP_ELO_002 had to
-    hand-quarantine a 16-sim stint for exactly this, and the loop varies
-    `max_turns` with the curriculum, so a 10-turn and a 45-turn reading are not
-    the same instrument either."""
-    b = reading.get("budget")
-    if not b:
-        return None
-    return (b.get("mcts"), b.get("gumbel_k"), b.get("max_turns"))
-
-
-def _gauge_series(data):
-    """Gauge readings vs the active anchor, restricted to the run and the search
-    budget the most recent one used. A previous campaign's readings are a
-    different model's, so pooling them into this run's window judged a trend
-    that never happened. Readings from before `run_id`/`budget` were recorded
-    carry no key, so those ladders keep the old pool-everything behaviour rather
-    than silently emptying the window."""
+def _gauge_series(data, run_id):
+    """Gauge readings vs the active anchor from THIS run only. Scoping to the
+    run keeps the plateau window from mixing budgets/configs across experiment
+    arms (a cross-run window false-stopped a run at its iteration 5, Jul 12)."""
     active = data["anchors"][-1]["name"]
-    series = [r for r in data["readings"] if r["kind"] == "gauge" and r["opponent"] == active]
-    if not series:
-        return series
-    latest_run = series[-1].get("run_id")
-    if latest_run:
-        series = [r for r in series if r.get("run_id") == latest_run]
-    latest = _budget_key(series[-1])
-    if latest is None:
-        return series
-    return [r for r in series if _budget_key(r) == latest]
-
-
-def _slope(readings):
-    """Least-squares slope of win rate over reading index, in win-rate units per
-    reading. The trend half of the EXP 11 plateau rule."""
-    n = len(readings)
-    if n < 2:
-        return 0.0
-    ys = []
-    for r in readings:
-        score, games = _counts(r)
-        ys.append(score / games if games else 0.0)
-    x_mean = (n - 1) / 2.0
-    y_mean = sum(ys) / n
-    denom = sum((i - x_mean) ** 2 for i in range(n))
-    if denom == 0:
-        return 0.0
-    return sum((i - x_mean) * (y - y_mean) for i, y in enumerate(ys)) / denom
+    return [
+        r
+        for r in data["readings"]
+        if r["kind"] == "gauge" and r["opponent"] == active and r["run_id"] == run_id
+    ]
 
 
 def _plateau(series):
@@ -427,7 +388,7 @@ def cmd_record(args):
         if reading["win_rate_ci"][0] >= FREEZE_WR:
             action = "freeze"
             data["plateau_strikes"] = 0
-        elif _plateau(_gauge_series(data)):
+        elif _plateau(_gauge_series(data, args.run_id)):
             data["plateau_strikes"] += 1
             if data["plateau_strikes"] >= PLATEAU_STRIKES:
                 action = "stop"
