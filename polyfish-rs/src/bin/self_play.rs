@@ -1335,7 +1335,7 @@ fn main() -> anyhow::Result<()> {
         decay_last_iter: u32,
 
         /// EXP_ELO_004: weight of the TD(lambda) delta vs the final-outcome
-        /// tail in the value target (only applies with --reward-shaping; see
+        /// tail in the value target (no-op if --no-reward-shaping is set; see
         /// the TD_W const rationale). Default preserves production behavior.
         #[arg(long, default_value_t = TD_W)]
         td_w: f32,
@@ -1372,10 +1372,14 @@ fn main() -> anyhow::Result<()> {
         #[arg(long)]
         tribe2: Option<String>,
 
-        /// Enable reward shaping (blended per-step score progress + final outcome)
-        /// Without this flag, all actions get the same flat final-outcome value.
+        /// Opt out of reward shaping (the blended per-step TD(lambda) +
+        /// final-outcome value target). On by default — EXP_ELO_004 (Jul 13)
+        /// found the flat final-outcome-only fallback trains markedly
+        /// slower/weaker at matched budget. Pass this to fall back to a flat
+        /// final-outcome value for every action (e.g. to reproduce pre-Jul-13
+        /// runs or isolate a regression).
         #[arg(long, default_value_t = false)]
-        reward_shaping: bool,
+        no_reward_shaping: bool,
 
         /// Mirror-relative value labels: games 2k/2k+1 replay the same seed
         /// with seats swapped; each game's outcome tail is blended toward the
@@ -2319,27 +2323,27 @@ fn main() -> anyhow::Result<()> {
             // decisive game, score differential on a timeout (outcome_for).
             let own_outcome = if p_id == 1 { z_p1 } else { z_p2 };
 
-            // Mirror-relative adjustment: the partner game replays the same
-            // map with seats swapped, so the pair mean of this controller's
-            // outcomes estimates map/spawn/seat luck-free skill. Early states
-            // (where the pair hasn't diverged) take the pair mean; late states
-            // keep the true own outcome. Spawn-luck wins thus stop training
-            // the early game as if they were earned.
-            let final_outcome = match partner_outcomes {
-                Some((pz1, pz2)) => {
-                    let z_counterpart = if p_id == 1 { pz2 } else { pz1 };
-                    let pair_mean = 0.5 * (own_outcome + z_counterpart);
-                    let u = if hist_len > 1 {
-                        step_idx as f32 / (hist_len - 1) as f32
-                    } else {
-                        1.0
-                    };
-                    (1.0 - u) * pair_mean + u * own_outcome
+            // Asymmetric Reward Shaping to fix P1 advantage
+            let (mut my_adjusted, mut opp_adjusted) = (my_final, opp_final);
+            if !args.no_reward_shaping {
+                let penalty = 0.05; // 5% adjustment
+                if p_id == 1 {
+                    my_adjusted = my_final * (1.0 - penalty);
+                    opp_adjusted = opp_final * (1.0 + penalty);
+                } else if p_id == 2 {
+                    my_adjusted = my_final * (1.0 + penalty);
+                    opp_adjusted = opp_final * (1.0 - penalty);
                 }
                 None => own_outcome,
             };
 
-            let value = if args.reward_shaping {
+            // Absolute value: final score vs fixed yardstick, not current scoreboard.    
+            let abs_outcome = (my_final / GOOD_BOT_FINAL_SCORE).clamp(0.0, 1.0) * 2.0 - 1.0;
+            let final_outcome = (FINAL_OUTCOME_REL_W * relative_outcome
+                + (1.0 - FINAL_OUTCOME_REL_W) * abs_outcome)
+                .clamp(-1.0, 1.0);
+
+            let value = if !args.no_reward_shaping {
                 // TD delta carries per-action credit; the final-outcome tail
                 // carries the long-horizon signal.
                 (args.td_w * td_deltas[step_idx] + (1.0 - args.td_w) * final_outcome)
