@@ -12,18 +12,14 @@ use crate::states::GameState;
 /// label it replaces. See notes.md, decision-trace section.
 pub const GAMMA_TURN: f32 = 0.9;
 
-/// Weight of the relative (vs opponent) component in every reward and value
-/// label — the single zero-sum convention for both the TD body here and the
-/// final-outcome tail in self_play. 1.0 = pure relative. The backup negates
-/// across every player-turn boundary (mcts_common.rs), which is only valid
-/// when v(mine) = -v(theirs); absolute own-progress is NOT antisymmetric (the
-/// opponent's progress isn't my loss), so any abs share is corrupted through
-/// EndTurn-crossing lines, worse as search deepens. The measured mirror-play
-/// failure that once motivated an abs share (decision traces, Jul 7-8 2026:
-/// relative swings net to ~0 in mirror play, so the label was empty) is
-/// attacked in the DATA instead — greedy-anchor games (--anchor-frac) make
-/// passivity actually lose. See notes.md, "Phase-1 training-signal fixes".
-pub const REL_W: f32 = 1.0;
+/// Weight of the relative (vs opponent) component within a reward. Abs-
+/// dominant: in mirror self-play both copies gain roughly in lockstep, so a
+/// capture's relative swing nets to ~0 and teaches nothing; an absolute
+/// anchor on my own score progress rewards it regardless of the opponent.
+/// EXP_ELO_005: raising this to 0.7 broke SEARCH before it could test the
+/// label hypothesis (instant hoarding/passivity in self-play) — a label-only
+/// rel weight must be threaded separately, not changed here.
+pub const REL_W: f32 = 0.4;
 
 /// Reward normalization scales with the game's economy: a saturating swing
 /// is ~15% of combined score, floored for the small opening turns.
@@ -41,10 +37,22 @@ pub fn score_norm(my: i32, opp: i32) -> f32 {
 /// vs the opponent's) progress. Not clamped — callers accumulate/discount
 /// multiple rewards before clamping the final label.
 pub fn normalized_reward(my_pre: i32, opp_pre: i32, my_post: i32, opp_post: i32) -> f32 {
+    normalized_reward_w(my_pre, opp_pre, my_post, opp_post, REL_W)
+}
+
+/// `normalized_reward` with an explicit relative weight — lets TD labels
+/// price windows independently of the in-tree backup (EXP_ELO_006).
+pub fn normalized_reward_w(
+    my_pre: i32,
+    opp_pre: i32,
+    my_post: i32,
+    opp_post: i32,
+    rel_w: f32,
+) -> f32 {
     let norm = score_norm(my_pre, opp_pre);
     let delta_abs = (my_post - my_pre) as f32 / norm;
     let delta_rel = ((my_post - opp_post) - (my_pre - opp_pre)) as f32 / norm;
-    REL_W * delta_rel + (1.0 - REL_W) * delta_abs
+    rel_w * delta_rel + (1.0 - rel_w) * delta_abs
 }
 
 /// `(my_score, best_opponent_score)` for `player` in `state`. Shared snapshot
