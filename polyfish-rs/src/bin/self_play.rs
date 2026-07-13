@@ -46,25 +46,11 @@ const TD_W: f32 = 0.7;
 // toward the high-variance near-pure-MC regime the TD project escaped.
 const LAMBDA_RETURN: f32 = 0.8;
 
-// Forward credit window for the near-term value component, in game turns.
-const NEAR_DELTA_TURNS: i32 = 4;
-// The near-term norm scales with the game's economy: a saturating swing is
-// ~15% of combined score over 4 turns, floored for the small opening turns.
-// Percentages transfer across map sizes and skill brackets; point totals don't.
-const NEAR_DELTA_NORM_FRAC: f32 = 0.15;
-const NEAR_DELTA_NORM_FLOOR: f32 = 600.0;
-// Weight of the near-term delta vs the final-outcome tail.
-const NEAR_DELTA_W: f32 = 0.7;
-
-// Potential-based SPT shaping (economy credit). Φ = (my_spt - opp_spt) /
-// default_max_spt, clamped ±1; each step's label gets SPT_SHAPE_W *
-// (Φ at next own decision - Φ now). Within a turn the opponent's SPT is
-// frozen, so a level-up harvest is credited the instant SPT rises instead
-// of waiting for the score tail — dense credit the mirror-play relative
-// score label nets to ~0. Antisymmetric (zero-sum backup stays valid) and
-// potential-based (Ng et al. 1999), so it telescopes out of full returns
-// and cannot change the optimal policy, only the credit assignment.
-const SPT_SHAPE_W: f32 = 0.24;
+// Ramp (in iterations) for β on σ(Q) in the exported policy targets:
+// β = min(1, iteration/20). Early on the value head's Q ordering is noise
+// that min-max rescaling amplifies to full strength, so π' corrodes the
+// prior; let search re-ranking into the targets only as the head matures.
+const POLICY_TARGET_Q_RAMP_ITERS: f32 = 20.0;
 
 /// Console verbosity for long self-play runs.
 #[derive(Clone, Copy, PartialEq, Eq)]
