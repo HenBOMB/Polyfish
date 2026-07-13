@@ -476,7 +476,7 @@ fn load_networks(
             candle_nn::VarBuilder::from_mmaped_safetensors(
                 &[opp_path],
                 candle_core::DType::F32,
-                device,
+                &device2,
             )?
         };
         Arc::new(PolyZeroNet::new(vs2)?)
@@ -639,12 +639,6 @@ fn play_single_game(
     game.state = polyfish::mapgen::generate(gen_settings);
     game.state.settings.mode = polyfish::types::ModeType::from_repr(gamemode)
         .unwrap_or(polyfish::types::ModeType::Perfection);
-    if let Some((preset, seat)) = preset_opponent {
-        polyfish::research::use_might_rules(
-            &mut game,
-            polyfish::research::MatchConfig::new(preset.into(), seat),
-        );
-    }
     game.state.settings.max_turns = max_turns;
     game.post_load();
 
@@ -675,7 +669,8 @@ fn play_single_game(
     // One trust scalar drives β on σ(Q) in both the exported targets and the
     // search tree itself. --value-trust overrides the iteration ramp, which
     // saturates immediately on ITER_OFFSET-shifted runs.
-    let q_target_w = value_trust.unwrap_or_else(|| policy_target_q_weight(iteration));
+    let q_target_w =
+        value_trust.unwrap_or_else(|| (iteration as f32 / POLICY_TARGET_Q_RAMP_ITERS).min(1.0));
 
     // Create two agents (they might share the same network, or be different)
     let mut agent1 = Brain::with_backend(eval1, mcts_iters, backend1)
@@ -766,8 +761,16 @@ fn play_single_game(
             let state_t = state_to_tensor(&before.state, pov, &device)
                 .expect("BUG: Failed to create state tensor - game state is invalid");
 
-            // MCTS Search - use the correct agent
-            let current_agent = if pov == 1 { &mut agent1 } else { &mut agent2 };
+        let (best_move, move_visits) = current_agent.think_decomposed(&mut game, move_count);
+        // The search that just ran was for the CURRENT (pre-move) state, so
+        // this is that state's own root value — the TD bootstrap target for
+        // whichever earlier step's label lands here as its "next decision".
+        let root_value = current_agent.last_root_value();
+        let step_trace = if trace_all {
+            current_agent.take_trace()
+        } else {
+            None
+        };
 
             let trigger_info = if trace_villages
                 && !traced_in_this_game
@@ -903,13 +906,13 @@ fn play_single_game(
                 if let Ok(src) = m.source_idx() {
                     let idx = src as i32;
 
-                    let struct_opt = before.state.structures.get(&idx).and_then(|s| s.as_ref());
+                    let struct_opt = game.state.structures.get(&idx).and_then(|s| s.as_ref());
                     let is_ruin = struct_opt.map(|s| s.structure_type)
                         == Some(polyfish::types::StructureType::Ruin);
                     let is_village = struct_opt.map(|s| s.structure_type)
                         == Some(polyfish::types::StructureType::Village);
-                    let owner = before.state.tiles.get(&idx).map(|t| t.owner).unwrap_or(0);
-                    let is_capital = before
+                    let owner = game.state.tiles.get(&idx).map(|t| t.owner).unwrap_or(0);
+                    let is_capital = game
                         .state
                         .tiles
                         .get(&idx)
@@ -1698,31 +1701,22 @@ fn main() -> anyhow::Result<()> {
 
     // Spawn the shards. Each EvalServer owns its inference thread + device
     // context; the handles are collected into a ShardedEvalHandle that
-    // routes leaves by hash so each shard owns its own LRU cache.
-    let mut p1_servers: Vec<EvalServer> = Vec::with_capacity(eval_servers);
-    let mut p1_handles: Vec<EvalHandle> = Vec::with_capacity(eval_servers);
-    for spec in p1_specs {
-        let (srv, h) = EvalServer::start(spec, eval_config);
-        p1_servers.push(srv);
-        p1_handles.push(h);
-    }
-    let (p2_servers, p2_handles) = if has_opponent {
-        // Opponent mode: independent shard set for player 2.
-        let mut s = Vec::with_capacity(eval_servers);
-        let mut h = Vec::with_capacity(eval_servers);
-        for spec in p2_specs {
-            let (srv, hh) = EvalServer::start(spec, eval_config);
-            s.push(srv);
-            h.push(hh);
-        }
-        (Some(s), h)
-    } else {
-        // Self-play against the same weights: both players share one shard
-        // set so we don't run 2× inference threads for the same network.
-        (None, p1_handles.clone())
-    };
-    let eval1 = Evaluator::Sharded(ShardedEvalHandle::new(p1_handles));
-    let eval2 = Evaluator::Sharded(ShardedEvalHandle::new(p2_handles));
+    // routes leaves by hash so each shard owns its own LRU cache. No
+    // opponent => player 2 shares player 1's shard set (one set of
+    // inference threads for the same weights).
+    let (p1_servers, p2_servers, eval1, eval2) = eval_backend::build_two_player_evaluators(
+        eval_backend_kind,
+        eval_servers,
+        eval_config,
+        PlayerBackend {
+            model_path: p1_path,
+            candle_net: &network1,
+        },
+        has_opponent.then(|| PlayerBackend {
+            model_path: p2_path,
+            candle_net: &network2,
+        }),
+    );
 
     let num_actors = if args.actors > 0 {
         args.actors
@@ -1812,13 +1806,10 @@ fn main() -> anyhow::Result<()> {
 
     let match_label = match &args.opponent {
         Some(opp) => format!("league vs {opp}"),
-        None if args.opponent_preset.is_some() => {
-            format!("learner vs {:?} preset", args.opponent_preset.unwrap())
-        }
-        None if anchor_frac > 0.0 => {
+        None if args.anchor_frac > 0.0 => {
             format!(
-                "self-play + {:.0}% greedy-anchor games",
-                anchor_frac * 100.0
+                "self-play + up to {:.0}% heuristic-anchor games (decaying)",
+                args.anchor_frac * 100.0
             )
         }
         None => "self-play".to_string(),
@@ -1989,7 +1980,7 @@ fn main() -> anyhow::Result<()> {
 
     let games_duration = games_start.elapsed();
     println!(
-        "🚀 Game generation completed in: {:.2}s ({} games)",
+        "Game generation completed in: {:.2}s ({} games)",
         games_duration.as_secs_f32(),
         results.len()
     );
@@ -2320,10 +2311,20 @@ fn main() -> anyhow::Result<()> {
                     my_adjusted = my_final * (1.0 + penalty);
                     opp_adjusted = opp_final * (1.0 - penalty);
                 }
-                None => own_outcome,
+            }
+
+            // Normalize by combined economic activity with scaling multiplier
+            let combined_score = my_adjusted + opp_adjusted;
+            // to spread distribution into useful training range
+            let scaling_factor = 3.0;
+            let relative_outcome = if combined_score > 0.0 {
+                let ratio = (my_adjusted - opp_adjusted) / combined_score;
+                (ratio * scaling_factor).clamp(-1.0, 1.0)
+            } else {
+                0.0 // Both players scored 0 - treat as draw
             };
 
-            // Absolute value: final score vs fixed yardstick, not current scoreboard.    
+            // Absolute value: final score vs fixed yardstick, not current scoreboard.
             let abs_outcome = (my_final / GOOD_BOT_FINAL_SCORE).clamp(0.0, 1.0) * 2.0 - 1.0;
             let final_outcome = (FINAL_OUTCOME_REL_W * relative_outcome
                 + (1.0 - FINAL_OUTCOME_REL_W) * abs_outcome)
@@ -2831,20 +2832,25 @@ mod td_lambda_tests {
 mod spt_shaping_tests {
     use super::*;
 
-    fn step_spt(player_id: PlayerId, turn: i32, my_spt: i32, opp_spt: i32) -> LabelStep {
-        LabelStep {
-            player_id,
-            turn,
-            my_score: 0,
-            opp_score: 0,
-            my_spt,
-            opp_spt,
-            root_value: None,
-        }
-    }
+    #[test]
+    fn decays_toward_floor_before_taper() {
+        let w0 = decay_crutch(HEURISTIC_PRIOR_W0, HEURISTIC_PRIOR_DECAY, 0, 150, false);
+        assert!(
+            (w0 - HEURISTIC_PRIOR_W0).abs() < 1e-6,
+            "iteration 0 should equal w0, got {w0}"
+        );
 
-    fn norm() -> f32 {
-        polyfish::states::default_max_spt() as f32
+        let mid = decay_crutch(HEURISTIC_PRIOR_W0, HEURISTIC_PRIOR_DECAY, 23, 150, false);
+        assert!(
+            (mid - 0.25).abs() < 0.01,
+            "iteration 23 should be ~0.25, got {mid}"
+        );
+
+        let floored = decay_crutch(HEURISTIC_PRIOR_W0, HEURISTIC_PRIOR_DECAY, 100, 150, false);
+        assert!(
+            (floored - CRUTCH_FLOOR).abs() < 1e-6,
+            "past-decay iteration should sit at the floor, got {floored}"
+        );
     }
 
     #[test]
@@ -2859,39 +2865,15 @@ mod spt_shaping_tests {
     }
 
     #[test]
-    fn opponent_gain_is_charged_at_the_boundary_and_antisymmetric() {
-        // P1 ends turn 3 at parity; P2 levels up on their turn; P1's next
-        // decision sees the deficit. The drop lands on P1's boundary step,
-        // and P2's harvesting step carries the mirror-image positive credit.
-        let history = vec![
-            step_spt(1, 3, 2, 2), // P1's last move of turn 3
-            step_spt(2, 3, 2, 2), // P2's harvest decision (their POV)
-            step_spt(2, 3, 3, 2), // P2's next decision: their SPT is up
-            step_spt(1, 4, 2, 3), // P1's next turn: opponent SPT up
-        ];
-        let out = spt_shaping_deltas(&history);
-        assert!((out[0] + 1.0 / norm()).abs() < 1e-6, "got {}", out[0]);
-        assert!((out[1] - 1.0 / norm()).abs() < 1e-6, "got {}", out[1]);
-    }
-
-    #[test]
-    fn deltas_telescope_to_last_minus_first_potential_per_player() {
-        // Potential-based invariant: a player's summed deltas equal
-        // Φ(their last step) - Φ(their first step), so the shaping adds no
-        // net free reward over a game — it only relocates credit.
-        let history = vec![
-            step_spt(1, 0, 0, 0),
-            step_spt(2, 0, 0, 0),
-            step_spt(1, 1, 2, 1),
-            step_spt(2, 1, 1, 2),
-            step_spt(1, 2, 5, 3),
-            step_spt(2, 2, 3, 5),
-        ];
-        let out = spt_shaping_deltas(&history);
-        let p1_sum: f32 = out[0] + out[2] + out[4];
-        let p2_sum: f32 = out[1] + out[3] + out[5];
-        assert!((p1_sum - 2.0 / norm()).abs() < 1e-6, "got {p1_sum}");
-        assert!((p2_sum + 2.0 / norm()).abs() < 1e-6, "got {p2_sum}");
+    fn force_zero_overrides_regardless_of_iteration() {
+        let forced = decay_crutch(
+            HEURISTIC_PRIOR_W0,
+            HEURISTIC_PRIOR_DECAY,
+            0,
+            usize::MAX,
+            true,
+        );
+        assert_eq!(forced, 0.0);
     }
 }
 
