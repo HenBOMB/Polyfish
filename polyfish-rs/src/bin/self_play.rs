@@ -375,13 +375,9 @@ struct GameResult {
     /// `None` when no decision ran a real search.
     policy_kl: Option<f32>,
     winner_score: i32,
-    /// Winning player id (sole survivor, else score adjudication at the cap).
+    /// Adjudicated winner: sole survivor, else higher final score at timeout.
     winner_id: i32,
-    /// Ended by elimination rather than score adjudication.
-    decisive: bool,
-    /// Seat (player id) the greedy anchor occupied; None for non-anchor games.
-    anchor_seat: Option<i32>,
-    recap: Replay,
+    recap: ModReplay,
     cap_ruins: usize,
     cap_villages: usize,
     cap_cities: usize,
@@ -1166,16 +1162,6 @@ fn play_single_game(
         spt_at_turn,
         winner_score,
         winner_id,
-        decisive: is_decisive,
-        policy_kl: (kl_n > 0).then(|| kl_sum / kl_n as f32),
-        anchor_seat: match (
-            preset_opponent.is_none() && backend1 == SearchBackend::Greedy,
-            preset_opponent.is_none() && backend2 == SearchBackend::Greedy,
-        ) {
-            (true, false) => Some(1),
-            (false, true) => Some(2),
-            _ => None,
-        },
         recap,
         cap_ruins,
         cap_villages,
@@ -1389,26 +1375,11 @@ fn main() -> anyhow::Result<()> {
         #[arg(long, default_value_t = false)]
         no_reward_shaping: bool,
 
-        /// Mirror-relative value labels: games 2k/2k+1 replay the same seed
-        /// with seats swapped; each game's outcome tail is blended toward the
-        /// pair mean (fully at game start, not at all by game end), canceling
-        /// map/spawn/seat luck from the label. Disable: --mirror-labels=false.
-        #[arg(long, default_value_t = true, action = clap::ArgAction::Set)]
-        mirror_labels: bool,
-
-        /// Point-symmetric (180deg-rotated) 1v1 maps, so both seats start
-        /// from an identical position. Asymmetric Drylands maroons seat 2 on
-        /// an island in ~1/3 of Tiny games, which puts a seat term in every
-        /// value label. Disable: --symmetric=false.
-        #[arg(long, default_value_t = true, action = clap::ArgAction::Set)]
-        symmetric: bool,
-
-        /// Plies at the start of each game played by SAMPLING the search's
-        /// improved policy pi' instead of taking its argmax, for opening
-        /// diversity within an iteration. Counted in plies, not game turns
-        /// (~8 plies make one Polytopia turn). 0 disables sampling.
-        #[arg(long, default_value_t = 8)]
-        opening_temp_moves: usize,
+        /// EXP_ELO_011: ±1 win/loss value labels from the adjudicated winner,
+        /// replacing the score-ratio final outcome — a close loss reads -1,
+        /// not ~-0.14. Composes with --td-w blending unless shaping is off.
+        #[arg(long, default_value_t = false)]
+        wl_labels: bool,
 
         /// Current training iteration (for curriculum learning)
         #[arg(long, default_value_t = 1)]
@@ -2275,21 +2246,19 @@ fn main() -> anyhow::Result<()> {
         let td_deltas =
             td_lambda_labels(&label_steps, final_scores, LAMBDA_RETURN, args.label_rel_w);
 
-        // EXP_ARCH_001: reward WINNING, not score-hoarding. Winner = sole
-        // survivor (elimination) or, on timeout, the score leader — already
-        // adjudicated at game end. `decisive` marks a real elimination; on a
-        // timeout we fall back to the score tail below.
-        let game_decisive = result.decisive;
-        let z_p1 = outcome_for(&result, 1, args.reward_shaping);
-        let z_p2 = outcome_for(&result, 2, args.reward_shaping);
-        let partner_outcomes = pair_outcomes.get(&(result.game_idx ^ 1)).copied();
-        let hist_len = result.history.len();
-        // Env-tunable so the win/loss tail vs dense score-shaping mix can be
-        // swept without a recompile (default = const TD_W).
-        let td_w: f32 = std::env::var("TD_W")
-            .ok()
-            .and_then(|s| s.parse().ok())
-            .unwrap_or(TD_W);
+        let spt_steps: Vec<SptStep> = result
+            .history
+            .iter()
+            .map(|s| SptStep {
+                player_id: s.player_id,
+                turn: s.turn,
+                my_spt: s.my_spt,
+                opp_spt: s.opp_spt,
+            })
+            .collect();
+        let spt_cp = spt_checkpoints_by_player(&spt_steps);
+
+        let game_winner_id = result.winner_id;
 
         for (step_idx, step) in result.history.into_iter().enumerate() {
             let HistoryStep {
@@ -2345,9 +2314,19 @@ fn main() -> anyhow::Result<()> {
 
             // Absolute value: final score vs fixed yardstick, not current scoreboard.
             let abs_outcome = (my_final / GOOD_BOT_FINAL_SCORE).clamp(0.0, 1.0) * 2.0 - 1.0;
-            let final_outcome = (FINAL_OUTCOME_REL_W * relative_outcome
-                + (1.0 - FINAL_OUTCOME_REL_W) * abs_outcome)
-                .clamp(-1.0, 1.0);
+            let final_outcome = if args.wl_labels {
+                // EXP_ELO_011: the score ratio under-punishes close losses
+                // (4257 vs 4676 reads -0.14); win/loss makes them -1.
+                if p_id == game_winner_id {
+                    1.0
+                } else {
+                    -1.0
+                }
+            } else {
+                (FINAL_OUTCOME_REL_W * relative_outcome
+                    + (1.0 - FINAL_OUTCOME_REL_W) * abs_outcome)
+                    .clamp(-1.0, 1.0)
+            };
 
             let value = if !args.no_reward_shaping {
                 // TD delta carries per-action credit; the final-outcome tail
@@ -2704,6 +2683,16 @@ fn main() -> anyhow::Result<()> {
         "  - Sim EndTurn edges: {} total ({:.2} per move decision)",
         sim_end_turns,
         sim_end_turns as f64 / (total_moves as f64).max(1.0)
+    );
+    // How often a simulated move failed to execute against the replayed state
+    // (tree-reuse staleness in Gumbel MCTS — see SIM_MOVE_FAILURES doc comment
+    // in game.rs). Nonzero means illegal_moves/*.json has diagnostic dumps.
+    let sim_move_failures =
+        polyfish::game::SIM_MOVE_FAILURES.load(std::sync::atomic::Ordering::Relaxed);
+    println!(
+        "  - Sim move failures: {} total ({:.2} per move decision)",
+        sim_move_failures,
+        sim_move_failures as f64 / (total_moves as f64).max(1.0)
     );
 
     // Deterministic teardown. Drop the evaluator handles first — these hold the
