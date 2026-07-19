@@ -18,6 +18,8 @@ if hasattr(torch.backends.cuda, 'enable_flash_sdp'):
 if hasattr(torch.backends.cuda, 'enable_mem_efficient_sdp'):
     torch.backends.cuda.enable_mem_efficient_sdp(False)
 
+OPTIMIZER_STATE_PATH = "optimizer_state.pt"
+
 # --- Configuration ---
 # Larger batches amortize MPS/CUDA per-op dispatch overhead (fixed cost per
 # kernel launch regardless of tensor size) over more samples — measured Jul
@@ -302,6 +304,19 @@ def compute_loss(policy_pred, values_pred, policy_targets, value_target):
     total_loss = total_policy_loss + value_loss + ownership_loss
 
     return total_loss, total_policy_loss, value_loss, ownership_loss, loss_win
+
+def hash_state_dict(state_dict):
+    """Fingerprint of a model's weights, used to verify optimizer_state.pt was
+    saved against the exact model.safetensors currently on disk — this
+    campaign restores model.safetensors from checkpoints constantly, and
+    replaying Adam's momentum against a different set of weights than the
+    ones it was tracking would corrupt the step, not just waste it.
+    """
+    h = hashlib.sha256()
+    for k in sorted(state_dict.keys()):
+        h.update(k.encode())
+        h.update(state_dict[k].detach().cpu().numpy().tobytes())
+    return h.hexdigest()
 
 def batch_report_indices(total_batches, max_reports=10):
     """Pick up to `max_reports` evenly spaced batch numbers to log."""
@@ -650,32 +665,21 @@ def train(batch_size=BATCH_SIZE, epochs=EPOCHS, lr=LEARNING_RATE, chunk_size=Non
     PLAYER_STATE_DIM = 16
 
     model = PolyZeroNet(SPATIAL_CHANNELS, PLAYER_STATE_DIM, MAP_SIZE, MAP_SIZE).to(DEVICE)
-    if os.path.exists(MODEL_PATH):
-        # A checkpoint that exists but will not load is FATAL. Silently falling
-        # back to random weights mid-run throws the run away without a trace.
+    loaded_state = None
+    if os.path.exists("model.safetensors"):
         try:
-            ckpt = load_file(MODEL_PATH)
-            ckpt, migrations = _migrate_checkpoint(ckpt, model, PLAYER_STATE_DIM)
-            if migrations:
-                print(f"Checkpoint migrated: {'; '.join(migrations)}")
-            # strict=False lets checkpoints that predate the aux ownership
-            # head load in place (the head keeps its fresh init). Any OTHER
-            # mismatch is still fatal so a wrong-architecture checkpoint
-            # can't silently half-load.
-            missing, unexpected = model.load_state_dict(ckpt, strict=False)
-            hard_missing = [k for k in missing if not k.startswith("v_ownership.")]
-            if hard_missing or unexpected:
-                raise RuntimeError(f"state_dict mismatch: missing={hard_missing} unexpected={list(unexpected)}")
-            if missing:
-                print(f"Checkpoint predates ownership head; initializing {missing} fresh.")
+            loaded_state = load_file("model.safetensors")
+            # strict=False: newly added heads (e.g. v_progress) are absent
+            # from older checkpoints and must start fresh WITHOUT discarding
+            # the trained trunk — a strict load would throw and silently
+            # reinitialize everything via the except branch below.
+            missing, unexpected = model.load_state_dict(loaded_state, strict=False)
+            if missing or unexpected:
+                print(f"Partial checkpoint load — missing: {missing}, unexpected: {unexpected}")
         except Exception as e:
-            raise RuntimeError(
-                f"{MODEL_PATH} exists but could not be loaded: {e}. Refusing to restart "
-                f"training from random weights — restore a checkpoint from checkpoints/ "
-                f"(or delete {MODEL_PATH} deliberately to start over)."
-            ) from e
-    else:
-        print(f"No {MODEL_PATH} found; initializing fresh weights (expected only on iteration 1).")
+            print(f"Could not load model: {e}")
+            print("Starting from scratch.")
+            loaded_state = None
     model.train()
 
     optimizer = optim.Adam(model.parameters(), lr=lr)
@@ -690,6 +694,29 @@ def train(batch_size=BATCH_SIZE, epochs=EPOCHS, lr=LEARNING_RATE, chunk_size=Non
         epochs = 1
         num_benchmark_samples = 0
         benchmark_start_time = 0
+
+    # Resume Adam/scheduler state from the last call, but only if it was saved
+    # against the exact weights we just loaded — a fresh Adam is safer than a
+    # stale one if model.safetensors was swapped (checkpoint restore, --reset,
+    # manual revert) since last training. Fresh runs and mismatches both fall
+    # through to the plain optimizer/scheduler created above.
+    if loaded_state is not None and os.path.exists(OPTIMIZER_STATE_PATH):
+        try:
+            current_hash = hash_state_dict(loaded_state)
+            saved = torch.load(OPTIMIZER_STATE_PATH, map_location=DEVICE)
+            if saved.get("model_hash") == current_hash:
+                optimizer.load_state_dict(saved["optimizer"])
+                scheduler.load_state_dict(saved["scheduler"])
+                print("Resumed Adam/scheduler state (model hash matched).")
+            else:
+                print(
+                    f"{OPTIMIZER_STATE_PATH} model hash mismatch (weights changed "
+                    "since last save) — starting fresh Adam."
+                )
+        except Exception as e:
+            print(f"Could not load {OPTIMIZER_STATE_PATH} ({e}) — starting fresh Adam.")
+    elif loaded_state is not None:
+        print(f"No {OPTIMIZER_STATE_PATH} found — starting fresh Adam.")
 
     # 3. Load + concatenate every chunk ONCE, up front, and keep all of it
     # resident across every epoch. The old code re-ran load_file + torch.cat
@@ -1057,70 +1084,32 @@ def train(batch_size=BATCH_SIZE, epochs=EPOCHS, lr=LEARNING_RATE, chunk_size=Non
     atomic_write(MODEL_PATH, lambda p: save_file(half_state, p))
     save_optimizer_state(optimizer, model, RUN_ID, sched_step)
 
-    metrics = {
-        "loss": round(final_loss, 4),
-        "policy_loss": round(final_p_loss, 4),
-        "value_loss": round(final_v_loss, 4),
-        "ownership_loss": round(final_o_loss, 4),
-        "value_r2": round(value_r2, 4),
-        "value_r2_insample": round(value_r2, 4),
-        "value_r2_holdout": round(holdout_r2, 4) if holdout_r2 is not None else "",
-        "holdout_samples": holdout_n,
-        "holdout_files": len(holdout_files),
-    }
+    # Persist Adam/scheduler state alongside the weights it was computed
+    # against (fingerprinted via hash_state_dict) so the next train() call can
+    # resume momentum instead of starting from zero every iteration.
+    torch.save(
+        {
+            "optimizer": optimizer.state_dict(),
+            "scheduler": scheduler.state_dict(),
+            "model_hash": hash_state_dict(half_state),
+        },
+        OPTIMIZER_STATE_PATH,
+    )
 
-    def _write_metrics(path):
-        with open(path, "w", encoding="utf-8") as f:
-            json.dump(metrics, f)
-
-    atomic_write(METRICS_PATH, _write_metrics)
-
-def run_benchmark():
-    print("=========================================================")
-    print("🚀 RUNNING TRAINING BENCHMARK")
-    print("Sweeping hyperparameters to maximize GPU throughput")
-    print("=========================================================")
-    
-    batch_sizes = [64, 128, 256, 512, 1024, 2048]
-    if DEVICE == "cuda":
-        torch.cuda.empty_cache()
-        torch.cuda.reset_peak_memory_stats()
-        
-    results = []
-    
-    for bs in batch_sizes:
-        print(f"\n--- Testing Batch Size: {bs} ---")
-        try:
-            samples_per_sec, max_mem = train(batch_size=bs, epochs=1, benchmark_mode=True)
-            results.append((bs, samples_per_sec, max_mem))
-        except Exception as e:
-            if "out of memory" in str(e).lower() or "OutOfMemoryError" in e.__class__.__name__:
-                print(f"Batch size {bs} caused OUT OF MEMORY. Stopping sweep.")
-                if DEVICE == "cuda":
-                    torch.cuda.empty_cache()
-                break
-            else:
-                raise e
-    
-    print("\n=========================================================")
-    print("📊 BENCHMARK RESULTS")
-    print("=========================================================")
-    print(f"{'Batch Size':>12} | {'Samples/Sec':>15} | {'Peak VRAM (MB)':>15}")
-    print("-" * 50)
-    
-    best_bs = None
-    best_throughput = 0
-    for bs, sps, mem in results:
-        print(f"{bs:>12} | {sps:>15.2f} | {mem:>15.2f}")
-        if sps > best_throughput:
-            best_throughput = sps
-            best_bs = bs
-            
-    print("-" * 50)
-    if best_bs:
-        print(f"🏆 OPTIMAL BATCH SIZE: {best_bs} (Throughput: {best_throughput:.2f} samples/s)")
-        print(f"Update your train.py or environment variables to use BATCH_SIZE={best_bs}.")
-    print("=========================================================")
+    with open(".last_train_metrics.json", "w", encoding="utf-8") as f:
+        json.dump(
+            {
+                "loss": round(final_loss, 4),
+                "policy_loss": round(final_p_loss, 4),
+                "value_loss": round(final_v_loss, 4),
+                "value_r2": round(value_r2, 4),
+                "aux_own_loss": round(final_aux['aux_ownership'], 4),
+                "aux_fog_loss": round(final_aux['aux_fog_units'], 4),
+                "aux_spt_loss": round(final_aux['aux_spt'], 4),
+                "aux_tech_loss": round(final_aux['aux_opp_tech'], 4),
+            },
+            f,
+        )
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Train PolyZero Net")

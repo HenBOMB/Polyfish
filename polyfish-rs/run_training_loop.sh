@@ -254,6 +254,7 @@ fi
 if [ "$RESET" = true ]; then
     echo "🗑️  Reset flag detected! Deleting model.safetensors and self-play game data to seed a fresh model..."
     rm -f model.safetensors
+    rm -f optimizer_state.pt
     rm -f games_*.safetensors
     rm -f archive/games_*.safetensors
     # Adam moments + cosine position belong to the model they were fit on (#30);
