@@ -86,50 +86,14 @@ struct Args {
 
     /// Ledger player name for configuration 2.
     #[arg(long)]
-    name2: Option<String>,
+    dump_stats_dir: Option<String>,
 
-    /// Point-symmetric (180deg-rotated) 1v1 maps. Defaults to on to match
-    /// `self_play --symmetric`: the gauge must read the same map family
-    /// training generates, or seat bias re-enters every reading.
-    #[arg(long, default_value_t = true, action = clap::ArgAction::Set)]
-    symmetric: bool,
-
-    /// In-tree EndTurn hands control to the opponent instead of skipping its
-    /// turn. Process-wide: both configurations search adversarially.
-    #[arg(long, default_value_t = false)]
-    adversarial: bool,
-
-    /// Base map seed; seed N is played by both seats (paired). Omit to seed
-    /// from the wall clock, which re-rolls the map set every run.
+    /// Write one start-of-turn ground-truth snapshot per turn (both players'
+    /// cities/units + the model player's FOW-visible neutral villages) as one
+    /// JSONL file per game into this directory — the vs-Greedy 3rd-city
+    /// pursuit instrument (config1 = the model/gumbel seat).
     #[arg(long)]
-    seed: Option<u64>,
-
-    /// Write one JSON file per game (outcome + per-turn behaviour samples)
-    /// into this directory. Consumed by ladder.py's reading summary.
-    #[arg(long)]
-    dump_stats_dir: Option<PathBuf>,
-
-    /// Heuristic/network prior blend, gumbel backends only.
-    #[arg(long)]
-    prior_heuristic_weight: Option<f32>,
-
-    /// Weight of sigma(Q) in the root policy target, gumbel backends only.
-    #[arg(long)]
-    policy_target_q_weight: Option<f32>,
-
-    /// Weight of sigma(Q) inside the search tree, gumbel backends only.
-    #[arg(long)]
-    tree_q_weight: Option<f32>,
-
-    /// Tribe in the P1 seat. Unknown names are rejected, not defaulted: a
-    /// silently substituted tribe is how the reading and its record diverge.
-    #[arg(long, default_value = "Imperius")]
-    tribe1: String,
-
-    /// Tribe in the P2 seat. With a pair the side swap pairs the tribe as well
-    /// as the seat, so each configuration plays each tribe once per seed.
-    #[arg(long, default_value = "Imperius")]
-    tribe2: String,
+    dump_turn_states: Option<String>,
 }
 
 /// Tribe by name, case-insensitively. Errors rather than falling back: arena is
@@ -216,12 +180,116 @@ fn load_model(path: &str, device: &Device) -> anyhow::Result<PolyZeroNet> {
     Ok(PolyZeroNet::new(vs)?)
 }
 
-/// Extract a printable message from a caught panic payload.
-fn panic_msg(e: &(dyn std::any::Any + Send)) -> &str {
-    e.downcast_ref::<&str>()
+/// Append one start-of-turn ground-truth snapshot to <dir>/game<idx>.jsonl for
+/// the vs-Greedy 3rd-city pursuit analysis. Both players' cities/units come
+/// from ground truth every turn; villages are ground-truth neutral villages
+/// (`neutral_villages`) plus the model player's FOW view
+/// (`model_visible_villages`). Row-major 11x11 tile indices. One file per game,
+/// so concurrent match workers never share a handle.
+fn dump_turn_state(
+    file: &mut std::fs::File,
+    game_idx: usize,
+    state: &polyfish::states::GameState,
+    model_player: polyfish::states::PlayerId,
+    greedy_player: polyfish::states::PlayerId,
+) {
+    use std::io::Write;
+    // Currently-uncaptured (neutral) villages: owner only ever transitions
+    // 0 -> nonzero via capture, so `owner == 0` is exactly self_play's
+    // incremental open_villages set without intercepting the move loop.
+    let neutral_villages: Vec<i32> = state
+        .structures
+        .iter()
+        .filter_map(|(&idx, s)| {
+            let s = s.as_ref()?;
+            let neutral = s.structure_type == polyfish::types::StructureType::Village
+                && state.tiles.get(&idx).map_or(false, |t| t.owner == 0);
+            neutral.then_some(idx)
+        })
+        .collect();
+    let model_visible_villages: Vec<i32> = neutral_villages
+        .iter()
         .copied()
-        .or_else(|| e.downcast_ref::<String>().map(|s| s.as_str()))
-        .unwrap_or("unknown panic")
+        .filter(|idx| {
+            state
+                .tiles
+                .get(idx)
+                .map_or(false, |t| t.explorers.contains(&model_player))
+        })
+        .collect();
+    let cities_of = |pid: polyfish::states::PlayerId| -> Vec<i32> {
+        state
+            .tribes
+            .get(&pid)
+            .map(|t| t.cities.iter().map(|c| c.idx).collect())
+            .unwrap_or_default()
+    };
+    let units_of = |pid: polyfish::states::PlayerId| -> Vec<i32> {
+        state
+            .tribes
+            .get(&pid)
+            .map(|t| t.units.iter().map(|u| u.coords.idx).collect())
+            .unwrap_or_default()
+    };
+    let rec = serde_json::json!({
+        "game": game_idx,
+        "turn": state.settings.turn,
+        "acting_player": state.settings.current_player_turn_id,
+        "model_player": model_player,
+        "model_cities": cities_of(model_player),
+        "model_units": units_of(model_player),
+        "model_visible_villages": model_visible_villages,
+        "greedy_cities": cities_of(greedy_player),
+        "greedy_units": units_of(greedy_player),
+        "neutral_villages": neutral_villages,
+    });
+    if let Ok(s) = serde_json::to_string(&rec) {
+        let _ = writeln!(file, "{s}");
+    }
+}
+
+/// One per-turn sample for --dump-stats-dir; arrays index [config1, config2].
+#[derive(serde::Serialize)]
+struct TurnSample {
+    turn: i32,
+    score: [i32; 2],
+    spt: [i32; 2],
+    stars: [i32; 2],
+    cities: [usize; 2],
+    units: [usize; 2],
+    unit_cost: [i32; 2],
+    techs: [usize; 2],
+}
+
+fn sample_turn(state: &polyfish::states::GameState, swap: bool) -> TurnSample {
+    let mut s = TurnSample {
+        turn: state.settings.turn,
+        score: [0; 2],
+        spt: [0; 2],
+        stars: [0; 2],
+        cities: [0; 2],
+        units: [0; 2],
+        unit_cost: [0; 2],
+        techs: [0; 2],
+    };
+    for c in 0..2 {
+        // Config 1 sits in the P1 seat unless swapped.
+        let pid: polyfish::states::PlayerId = if (c == 0) != swap { 1 } else { 2 };
+        if let Some(t) = state.tribes.get(&pid) {
+            s.score[c] = t.score;
+            s.spt[c] = polyfish::functions::get_tribe_spt(state, t);
+            s.stars[c] = t.stars;
+            s.cities[c] = t.cities.len();
+            s.units[c] = t.units.len();
+            s.unit_cost[c] = t
+                .units
+                .iter()
+                .map(|u| polyfish::settings::units::get_unit_setting(u.unit_type).cost)
+                .sum();
+            s.techs[c] = t.tech_vanilla.len();
+        }
+    }
+    s
 }
 
 /// Per-match result, attributed to configurations (1 or 2), not seats.
@@ -256,14 +324,10 @@ fn play_match(
     swap: bool,
     max_turns: i32,
     gamemode: u8,
-    symmetric: bool,
-    tribes: [TribeType; 2],
-    tuning: SearchTuning,
-    mut samples: Option<&mut Vec<TurnSample>>,
-) -> anyhow::Result<MatchResult> {
-    // Tribes are a property of the seat, not the configuration: seed N always
-    // generates the same map, and the side swap therefore gives each config one
-    // game as each tribe. `MatchResult::tribes` re-attributes them to configs.
+    dump_stats_dir: Option<&str>,
+    game_idx: usize,
+    dump_turn_states: Option<&str>,
+) -> MatchResult {
     let gen_settings = MapGenSettings {
         size: MapSize::Tiny,
         map_type: MapType::Drylands,
@@ -294,19 +358,34 @@ fn play_match(
     // scores attribute to the right config when sides are swapped.
     let (mut agent_p1, p1_config, mut agent_p2, p2_config) = if swap {
         (
-            agent(backend2, eval2, mcts2),
+            make_search_agent(backend2, eval2, mcts2, leaf_batch, None, None, None, None),
             2u8,
-            agent(backend1, eval1, mcts1),
+            make_search_agent(backend1, eval1, mcts1, leaf_batch, None, None, None, None),
             1u8,
         )
     } else {
         (
-            agent(backend1, eval1, mcts1),
+            make_search_agent(backend1, eval1, mcts1, leaf_batch, None, None, None, None),
             1u8,
-            agent(backend2, eval2, mcts2),
+            make_search_agent(backend2, eval2, mcts2, leaf_batch, None, None, None, None),
             2u8,
         )
     };
+
+    // Config1 (gumbel/model) sits in the P1 seat unless swapped; the model_*
+    // dump fields always describe this player, greedy_* the other, regardless
+    // of who is acting.
+    let model_player: polyfish::states::PlayerId = if swap { 2 } else { 1 };
+    let greedy_player: polyfish::states::PlayerId = if swap { 1 } else { 2 };
+    let mut turn_dump_file: Option<std::fs::File> = None;
+    if let Some(dir) = dump_turn_states {
+        match std::fs::File::create(std::path::Path::new(dir).join(format!("game{game_idx}.jsonl")))
+        {
+            Ok(f) => turn_dump_file = Some(f),
+            Err(e) => eprintln!("[dump-turn-states] failed to open game{game_idx} file: {e}"),
+        }
+    }
+    let mut last_dump_key: Option<(i32, polyfish::states::PlayerId)> = None;
 
     let mut moves = 0;
     let mut ns_config1: u64 = 0;
@@ -318,19 +397,16 @@ fn play_match(
     while !polyfish::functions::is_game_over(&game.state) && moves < 500 {
         let current_pid = game.state.settings.current_player_turn_id;
 
-        if current_pid == 1 && game.state.settings.turn != last_sampled_turn {
-            last_sampled_turn = game.state.settings.turn;
-            if let Some(s) = samples.as_mut() {
-                s.push(sample_turn(&game.state, swap));
+        // Dump the start-of-turn ground-truth snapshot once per (turn, acting
+        // player), before any move that turn mutates the state.
+        if let Some(f) = turn_dump_file.as_mut() {
+            let key = (game.state.settings.turn, current_pid);
+            if last_dump_key != Some(key) {
+                dump_turn_state(f, game_idx, &game.state, model_player, greedy_player);
+                last_dump_key = Some(key);
             }
         }
 
-        // Search an obscured clone, exactly as self_play does — searching the
-        // real game would let the graded agent see through fog that the
-        // trained agent never gets.
-        let decision = game.decision();
-        let game = decision.game();
-        let mut search_view = game.clone_for_mcts(current_pid);
         let t0 = Instant::now();
         let best_move = if current_pid == 1 {
             agent_p1.select_move(&mut search_view)
@@ -590,6 +666,11 @@ fn main() -> anyhow::Result<()> {
         args.games, total_games
     );
 
+    if let Some(dir) = &args.dump_turn_states {
+        std::fs::create_dir_all(dir)?;
+    }
+    let dump_turn_states = args.dump_turn_states.as_deref();
+
     let arena_start = Instant::now();
     let completed = AtomicU32::new(0);
     let progress_step = ((total_games / 10) as u32).max(1);
@@ -638,17 +719,22 @@ fn main() -> anyhow::Result<()> {
         device
     );
 
-    let (server1, handle1) = if use_eval_server {
-        let config = polyfish::ai::eval_server::EvalServerConfig {
-            max_batch: 256,
-            ..Default::default()
-        };
-        let spec = polyfish::ai::eval_server::BackendSpec::Candle(net1.clone());
-        let (s, h) = polyfish::ai::eval_server::EvalServer::start(spec, config);
-        (Some(s), Some(h))
-    } else {
-        (None, None)
-    };
+                    // Catches ordinary game-logic panics on this thread. A
+                    // GPU-driver fault now happens inside the dedicated
+                    // EvalServer thread (evaluation no longer runs on this
+                    // worker), outside this catch_unwind — see the
+                    // eval_server.rs panic-propagation note this mirrors in
+                    // self_play. If the eval-server thread itself dies, every
+                    // subsequent submit() on it panics (caught here as a
+                    // skip), which can cascade into most/all remaining jobs
+                    // rather than just the one seed that hit the fault.
+                    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                        play_match(
+                            eval1, eval2, mcts1, mcts2, backend1, backend2, args.leaf_batch,
+                            seed, swap, args.max_turns, args.gamemode, dump_stats_dir,
+                            idx, dump_turn_states,
+                        )
+                    }));
 
     let (server2, handle2) = if use_eval_server && !same_model {
         let config = polyfish::ai::eval_server::EvalServerConfig {
