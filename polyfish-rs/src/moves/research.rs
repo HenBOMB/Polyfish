@@ -82,7 +82,7 @@ pub fn generate_research_moves(state: &GameState, moves: &mut Vec<Box<dyn Move>>
         for tech_state in &tribe.tech_vanilla {
             // Get settings for this tech
             let settings =
-                crate::settings::technology::technology_setting(tech_state.tech_type);
+                crate::settings::technology::get_technology_setting(tech_state.tech_type);
             for &next_tech in &settings.next {
                 let resolved = crate::settings::technology::resolve_tech_for_tribe(
                     next_tech,

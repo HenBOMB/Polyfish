@@ -26,22 +26,19 @@ pub struct TechnologySetting {
     pub unlocks_terrain: Option<TerrainType>,
 }
 
-/// Get technology settings by type
-pub fn get_technology_setting(tech_type: TechnologyType) -> TechnologySetting {
-    technology_setting(tech_type).clone()
-}
-
-/// Borrow the immutable rule data used by move generation and application.
-#[inline]
-pub(crate) fn technology_setting(tech_type: TechnologyType) -> &'static TechnologySetting {
-    static SETTINGS: std::sync::LazyLock<[Option<TechnologySetting>; 256]> =
+/// Get technology settings by type — cached, returns a shared `'static`
+/// reference built once per tech type (no per-call struct/Vec allocation).
+pub fn get_technology_setting(tech_type: TechnologyType) -> &'static TechnologySetting {
+    static TABLE: std::sync::LazyLock<rustc_hash::FxHashMap<TechnologyType, TechnologySetting>> =
         std::sync::LazyLock::new(|| {
-            std::array::from_fn(|id| TechnologyType::from_repr(id as i8).map(make_technology_setting))
+            use strum::IntoEnumIterator;
+            TechnologyType::iter().map(|t| (t, build_technology_setting(t))).collect()
         });
-    SETTINGS[tech_type as u8 as usize].as_ref().expect("known technology type")
+    &TABLE[&tech_type]
 }
 
-fn make_technology_setting(tech_type: TechnologyType) -> TechnologySetting {
+/// Build the settings for one tech type (called once per type at table init).
+fn build_technology_setting(tech_type: TechnologyType) -> TechnologySetting {
     use TechnologyType::*;
 
     match tech_type {
