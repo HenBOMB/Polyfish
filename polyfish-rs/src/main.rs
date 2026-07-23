@@ -204,9 +204,10 @@ async fn main() {
         .with_state(shared_state);
 
     // Run our app
-    let address = std::env::var("POLYFISH_LISTEN").unwrap_or_else(|_| "0.0.0.0:3000".into());
-    let listener = tokio::net::TcpListener::bind(&address).await.unwrap();
-    println!("Listening on http://{}", listener.local_addr().unwrap());
+    let port = std::env::var("PORT").unwrap_or_else(|_| "3000".to_string());
+    let addr = format!("0.0.0.0:{}", port);
+    let listener = tokio::net::TcpListener::bind(&addr).await.unwrap();
+    println!("Listening on http://localhost:{}", port);
     axum::serve(listener, app).await.unwrap();
 }
 
@@ -1407,6 +1408,49 @@ async fn save_replay_local_endpoint(
     }
 }
 
+/// Flatten a `{turns: [{turn, players:[{playerId, commands:[...]}]}]}` recording
+/// into a single play-ordered move list (turn order, then playerId order) —
+/// mirrors flattenTurns() in the frontend and the historical play order.
+fn flatten_turns(turns: &serde_json::Value) -> Vec<serde_json::Value> {
+    let mut moves = Vec::new();
+    if let Some(arr) = turns.as_array() {
+        for turn in arr {
+            let mut players: Vec<&serde_json::Value> = turn
+                .get("players")
+                .and_then(|p| p.as_array())
+                .map(|a| a.iter().collect())
+                .unwrap_or_default();
+            players.sort_by_key(|p| p.get("playerId").and_then(|v| v.as_i64()).unwrap_or(0));
+            for pl in players {
+                if let Some(cmds) = pl.get("commands").and_then(|c| c.as_array()) {
+                    moves.extend(cmds.iter().cloned());
+                }
+            }
+        }
+    }
+    moves
+}
+
+/// Parse a replay file into (state, play-ordered move history). Accepts
+/// `{gameState, turns}` self-play/mod recordings (gameState = the exact initial
+/// map, moves live in `turns`) and bare GameState saves (moves in `history`).
+fn parse_replay_playback(
+    json: &str,
+) -> Result<(polyfish::states::GameState, Vec<serde_json::Value>), String> {
+    let val: serde_json::Value = serde_json::from_str(json).map_err(|e| e.to_string())?;
+    if val.get("gameState").map(|g| g.is_object()).unwrap_or(false) {
+        let state: polyfish::states::GameState =
+            serde_json::from_value(val["gameState"].clone()).map_err(|e| e.to_string())?;
+        let history = flatten_turns(&val["turns"]);
+        Ok((state, history))
+    } else {
+        let state: polyfish::states::GameState =
+            serde_json::from_value(val).map_err(|e| e.to_string())?;
+        let history = state._history.clone();
+        Ok((state, history))
+    }
+}
+
 #[derive(serde::Deserialize)]
 struct LoadReplayParams {
     filename: String,
@@ -1437,12 +1481,12 @@ async fn load_replay_endpoint(
     install_replay(&state, replay, path.display().to_string())
 }
 
-async fn open_replay_endpoint(
-    State(state): State<Arc<AppState>>,
-    Json(replay): Json<Replay>,
-) -> Json<Value> {
-    install_replay(&state, replay, "browser upload".to_string())
-}
+    match std::fs::read_to_string(&path) {
+        Ok(json) => match parse_replay_playback(&json) {
+            Ok((mut loaded_state, history)) => {
+                loaded_state._history = history;
+                game.state = loaded_state;
+                game.post_load();
 
 #[derive(serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -1679,6 +1723,172 @@ async fn load_initial_endpoint(
     }
 }
 
+#[derive(serde::Deserialize)]
+struct AnalyzeReplayParams {
+    filename: String,
+    step_index: usize,
+    iterations: usize,
+}
+
+async fn analyze_replay_step(
+    State(state): State<Arc<AppState>>,
+    Json(params): Json<AnalyzeReplayParams>,
+) -> Json<Value> {
+    if !state.network.is_some() {
+        return Json(serde_json::json!({
+            "status": "error",
+            "message": "No trained network available"
+        }));
+    }
+
+    // 1. Load the replay file to get initial seed and history
+    let path = if params.filename.starts_with("replays/") {
+        params.filename.clone()
+    } else {
+        format!("replays/{}", params.filename)
+    };
+
+    let (replay_state, history): (polyfish::states::GameState, Vec<serde_json::Value>) =
+        match std::fs::read_to_string(&path) {
+            Ok(json) => match parse_replay_playback(&json) {
+                Ok(x) => x,
+                Err(e) => {
+                    return Json(
+                        serde_json::json!({ "error": format!("Failed to parse replay: {}", e) }),
+                    );
+                }
+            },
+            Err(e) => {
+                return Json(serde_json::json!({ "error": format!("Failed to load replay: {}", e) }));
+            }
+        };
+
+    if history.len() <= params.step_index {
+        return Json(serde_json::json!({ "error": "Step index out of bounds" }));
+    }
+
+    // 2. Start from the recording's OWN initial map when it carries one (turn 0):
+    //    self-play/mod recordings store the exact starting board, so replaying the
+    //    moves onto it is byte-exact — no seed-regeneration resource mismatch. Only
+    //    fall back to regenerating from the seed for legacy mid-game saves (turn > 0).
+    let mut game = Game::new();
+    if replay_state.settings.turn == 0 {
+        game.state = replay_state.clone();
+        game.post_load();
+    } else {
+        let mut map_settings = MapGenSettings::default();
+        map_settings.size = match replay_state.settings.size {
+            11 => polyfish::types::MapSize::Tiny,
+            13 => polyfish::types::MapSize::Small,
+            16 => polyfish::types::MapSize::Normal,
+            24 => polyfish::types::MapSize::Large,
+            32 => polyfish::types::MapSize::Huge,
+            90 => polyfish::types::MapSize::Massive,
+            _ => polyfish::types::MapSize::Normal,
+        };
+        map_settings.seed = replay_state.initial_seed;
+        map_settings.map_type = replay_state.settings.map_type;
+        let mut sorted_tribes: Vec<_> = replay_state.tribes.values().collect();
+        sorted_tribes.sort_by_key(|t| t.id);
+        map_settings.tribes = sorted_tribes.iter().map(|t| t.tribe_type).collect();
+        let initial_state = generate(map_settings);
+        game.state = initial_state;
+        game.state.initial_seed = replay_state.initial_seed;
+        game.post_load();
+    }
+
+    // 3. Replay moves up to step_index (exclusive? or inclusive? let's say we want to analyze the state BEFORE turn step_index is played)
+    // Wait, if we want to compare "User Move vs AI Move", we need the state *before* the user made the move at step_index.
+    // So we replay moves 0 to step_index - 1.
+
+    for i in 0..params.step_index {
+        if i >= history.len() {
+            break;
+        }
+
+        let move_json = &history[i];
+
+        // We need to parse this JSON back into a Box<dyn Move>
+        // Use a matching logic similar to manual_step... logic duplication is confusing.
+        // Better way: Implement Game::deserialize_move?
+        // For now, let's copy the deserialization logic or create a helper.
+        // Actually, since we only need to play it, we can identify it from legal moves if it matches?
+        // But some moves (like Build) have parameters that legal_moves might not fully capture if they are identical?
+        // Actually, `legal_moves` generates all distinct moves. We can find the one that matches the JSON.
+
+        // Find matching move in legal moves
+        let legal = game.legal_moves();
+        let mut found = false;
+
+        // serialized form comparison
+        for m in legal {
+            if m.serialize() == *move_json {
+                game.play_move(m.as_ref());
+                found = true;
+                break;
+            }
+        }
+
+        if !found {
+            return Json(serde_json::json!({
+                "error": format!("Failed to replay move at step {}: Move desync or invalid. JSON: {:?}", i, move_json)
+            }));
+        }
+    }
+
+    // 4. Now game is at the state just before the user played history[step_index]
+    // Run MCTS analysis
+    use polyfish::ai::eval_server::{Evaluator, InlineEvalHandle};
+    use polyfish::ai::mcts_zero::ZeroMctsAgent;
+    let evaluator = Evaluator::Inline(InlineEvalHandle::new(state.network.as_ref().unwrap().clone()));
+    let agent = ZeroMctsAgent::new(&evaluator, params.iterations);
+    let (best_move, mcts_analysis) = agent.select_move_with_stats(&mut game);
+
+    let ai_move_json = best_move.as_ref().map(|m: &Box<dyn polyfish::moves::Move>| m.serialize());
+    let ai_move_desc = best_move
+        .as_ref()
+        .map(|m: &Box<dyn polyfish::moves::Move>| m.describe(&game.state))
+        .unwrap_or("None".to_string());
+
+    // User's actual move
+    let user_move_json = &history[params.step_index];
+    // Find desc for user move
+    let legal = game.legal_moves();
+    let mut user_move_desc = "Unknown Move".to_string();
+    for m in legal {
+        if m.serialize() == *user_move_json {
+            user_move_desc = m.describe(&game.state);
+            break;
+        }
+    }
+
+    // Build state for frontend
+    let mut tiles: Vec<_> = game.state.tiles.values().collect();
+    tiles.sort_by_key(|t| t.coords.idx);
+
+    Json(serde_json::json!({
+        "stepIndex": params.step_index,
+        "state": {
+            "settings": game.state.settings,
+            "tiles": tiles,
+            "structures": game.state.structures,
+            "resources": game.state.resources,
+            "tribes": tribes_json_with_max_health(&game.state),
+            "_prediction": game.state._prediction,
+            "_messages": game.state._messages,
+        },
+        "userMove": {
+            "json": user_move_json,
+            "description": user_move_desc
+        },
+        "aiMove": {
+            "json": ai_move_json,
+            "description": ai_move_desc
+        },
+        "mctsAnalysis": mcts_analysis,
+        "evaluation": build_evaluation_json(&game.state)
+    }))
+}
 
 async fn list_initial_endpoint() -> Json<Value> {
     let path = "../src/scraper/data/training-data/";

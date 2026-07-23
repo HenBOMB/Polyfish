@@ -83,7 +83,11 @@ async function jumpToStep(index) {
         const response = await fetch('/replay/state', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ commandIndex: target }),
+            body: JSON.stringify({
+                filename: REPLAY_DATA.filename || extractFilename(), // We need to ensure we have the filename
+                step_index: index,
+                iterations: 8 // Light MCTS overlay so stepping stays responsive (100 = ~6s/step on candle-CPU)
+            })
         });
         const data = await response.json();
         if (requestSeq !== REPLAY_REQUEST_SEQ) return;
