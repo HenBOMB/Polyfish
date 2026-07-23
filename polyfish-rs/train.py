@@ -75,12 +75,13 @@ AUGMENT_D4 = os.environ.get("AUGMENT_D4", "0") == "1"
 # opponent tech). Rust inference loads model.safetensors by name and never
 # reads these. Targets ship in games files from Jul 2026; files without them
 # (old archives, teachers) are masked out per sample, never zero-filled.
-AUX_DIMS = {'aux_ownership': 121, 'aux_fog_units': 121, 'aux_spt': 2, 'aux_opp_tech': 42}
+AUX_DIMS = {'aux_ownership': 121, 'aux_fog_units': 121, 'aux_spt': 2, 'aux_opp_tech': 42, 'aux_pursuit': 1}
 AUX_WEIGHTS = {
     'aux_ownership': float(os.environ.get("AUX_OWN_W", "0.3")),
     'aux_fog_units': float(os.environ.get("AUX_FOG_W", "0.2")),
     'aux_spt': float(os.environ.get("AUX_SPT_W", "0.1")),
     'aux_opp_tech': float(os.environ.get("AUX_TECH_W", "0.1")),
+    'aux_pursuit': float(os.environ.get("AUX_PURSUIT_W", "0.1")),
 }
 # EXP_ELO_013: persistent KL-anchor to a frozen reference policy (AlphaStar-
 # style — pulls the live policy toward a known-good checkpoint throughout RL,
@@ -200,18 +201,22 @@ class PolyZeroNet(nn.Module):
         self.pi_target = nn.Conv2d(self.filters, 1, 1)
         
         # --- Value Heads ---
-        # Heavy value head (EXP_ARCH_001): global mean+max pool over the FULL
-        # 64-channel trunk -> 2-layer MLP. The old head collapsed the trunk to
-        # ONE channel and ran a single linear layer — a near-linear probe that
-        # cannot represent "am I winning" for a strategic game. This can.
-        self.v_fc1 = nn.Linear(2 * self.filters, self.filters)
-        self.v_fc2 = nn.Linear(self.filters, self.filters)
+        # v_pool_conv widened 1->8 channels (Jul 2026): removes the 1-channel
+        # value bottleneck. v_fc_shared in_features track it (8 * H * W).
+        self.v_pool_conv = nn.Conv2d(self.filters, 8, 1)
+        self.v_fc_shared = nn.Linear(8 * map_height * map_width, self.filters)
         self.v_win = nn.Linear(self.filters, 1)
         self.v_progress = nn.Linear(self.filters, 1)
-        # Aux spatial head: predicted end-of-game per-tile ownership
-        # (+1 mine / -1 enemy / 0 neutral), trained with a small-weight MSE
-        # purely to densify trunk gradient. Never used by search.
-        self.v_ownership = nn.Conv2d(self.filters, 1, 1)
+
+        # --- Aux Heads (training-only; Rust inference ignores these keys) ---
+        # Spatial pair reads the trunk directly; scalar pair reads a global
+        # average pool — deliberately not v_latent, whose 1-channel pool is a
+        # known bottleneck.
+        self.aux_own = nn.Conv2d(self.filters, 1, 1)
+        self.aux_fog = nn.Conv2d(self.filters, 1, 1)
+        self.aux_spt = nn.Linear(self.filters, 2)
+        self.aux_opp_tech = nn.Linear(self.filters, 42)
+        self.aux_pursuit = nn.Linear(self.filters, 1)
 
     def forward(self, spatial_map, player_state):
         batch_size = spatial_map.size(0)
@@ -242,6 +247,15 @@ class PolyZeroNet(nn.Module):
         policy['source_spatial'] = self.pi_source(x).flatten(1)
         policy['target_spatial'] = self.pi_target(x).flatten(1)
         
+        # --- Aux Heads (off x, before any value-trunk detach) ---
+        aux = {}
+        aux['aux_ownership'] = torch.tanh(self.aux_own(x)).flatten(1)
+        aux['aux_fog_units'] = self.aux_fog(x).flatten(1)  # logits
+        gap = x.mean(dim=[2, 3])
+        aux['aux_spt'] = self.aux_spt(gap)
+        aux['aux_opp_tech'] = self.aux_opp_tech(gap)
+        aux['aux_pursuit'] = self.aux_pursuit(gap)
+
         # --- Value Heads ---
         v_input = x.detach() if DETACH_VALUE_TRUNK else x
         v_mean = v_input.mean(dim=(2, 3))          # [B, filters]
@@ -346,6 +360,7 @@ def compute_loss(policy_pred, values_pred, policy_targets, value_target,
             'aux_fog_units': lambda p, t: bce(p, t, reduction='none').mean(dim=1),
             'aux_spt': lambda p, t: ((p - t) ** 2).mean(dim=1),
             'aux_opp_tech': lambda p, t: bce(p, t, reduction='none').mean(dim=1),
+            'aux_pursuit': lambda p, t: ((p - t) ** 2).mean(dim=1),
         }
         denom = aux_mask.sum().clamp(min=1.0)
         for k, fn in per_sample.items():
@@ -715,8 +730,8 @@ def train(batch_size=BATCH_SIZE, epochs=EPOCHS, lr=LEARNING_RATE, chunk_size=Non
 
     # 2. Init Model
     MAP_SIZE = 11
-    SPATIAL_CHANNELS = 142  # 136 + 6 fog-memory channels (see notes-memory.md)
-    PLAYER_STATE_DIM = 16
+    SPATIAL_CHANNELS = 162  # mirror of features.rs NUM_CHANNELS (incl. observation memory + pursuit)
+    PLAYER_STATE_DIM = 10
 
     model = PolyZeroNet(SPATIAL_CHANNELS, PLAYER_STATE_DIM, MAP_SIZE, MAP_SIZE).to(DEVICE)
     loaded_state = None
@@ -804,7 +819,6 @@ def train(batch_size=BATCH_SIZE, epochs=EPOCHS, lr=LEARNING_RATE, chunk_size=Non
     CHUNK_SIZE = int(os.environ.get("TRAIN_CHUNK_FILES", "10"))
     num_chunks = (len(game_files) + CHUNK_SIZE - 1) // CHUNK_SIZE
     expected_flat = SPATIAL_CHANNELS * MAP_SIZE * MAP_SIZE
-    legacy_flat = 154 * MAP_SIZE * MAP_SIZE  # pre-observation-memory layout
 
     cached_chunks = []
 
@@ -830,14 +844,16 @@ def train(batch_size=BATCH_SIZE, epochs=EPOCHS, lr=LEARNING_RATE, chunk_size=Non
                 data = load_file(f)
                 sp = data["spatial_maps"]
                 if sp.shape[1] != expected_flat:
-                    # Channels were appended at the end of the layout, so old
-                    # files are index-stable: zero-pad the missing planes.
-                    if sp.shape[1] == legacy_flat:
-                        sp = torch.nn.functional.pad(sp, (0, expected_flat - legacy_flat))
+                    # Channels are only ever appended at the end of the layout,
+                    # so any narrower file is index-stable: zero-pad the missing
+                    # trailing planes (covers 154 pre-obs-memory, 161 pre-pursuit,
+                    # and any future append). Wider-than-expected is a real bug.
+                    if sp.shape[1] < expected_flat and sp.shape[1] % (MAP_SIZE * MAP_SIZE) == 0:
+                        sp = torch.nn.functional.pad(sp, (0, expected_flat - sp.shape[1]))
                     else:
                         raise ValueError(
-                            f"{f}: spatial width {sp.shape[1]} matches neither "
-                            f"current ({expected_flat}) nor legacy ({legacy_flat}) layout"
+                            f"{f}: spatial width {sp.shape[1]} is not a zero-pad of "
+                            f"the current layout ({expected_flat}) — channels only append"
                         )
                 # Halved to fp16 in RAM — this is the dominant tensor (e.g.
                 # ~29GB at fp32 for a 13-file/380K-sample buffer) and now
@@ -1192,6 +1208,7 @@ def train(batch_size=BATCH_SIZE, epochs=EPOCHS, lr=LEARNING_RATE, chunk_size=Non
                 "aux_fog_loss": round(final_aux['aux_fog_units'], 4),
                 "aux_spt_loss": round(final_aux['aux_spt'], 4),
                 "aux_tech_loss": round(final_aux['aux_opp_tech'], 4),
+                "aux_pursuit_loss": round(final_aux['aux_pursuit'], 4),
                 "kl_ref_loss": round(final_kl, 4),
             },
             f,

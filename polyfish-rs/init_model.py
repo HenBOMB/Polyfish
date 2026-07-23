@@ -20,8 +20,8 @@ from train import PolyZeroNet
 
 def init_model():
     MAP_SIZE = 11
-    SPATIAL_CHANNELS = 142  # 136 + 6 fog-memory channels (see notes-memory.md)
-    PLAYER_STATE_DIM = 16
+    SPATIAL_CHANNELS = 162  # Mirror of features.rs NUM_CHANNELS
+    PLAYER_STATE_DIM = 10
     
     # Check if model already exists to avoid overwriting trained weights!
     if os.path.exists("model.safetensors"):
