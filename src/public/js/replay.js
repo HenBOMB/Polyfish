@@ -10,27 +10,19 @@ function openReplayMenu() {
     document.getElementById('replay-file-input').click();
 }
 
-async function openReplayFile(input) {
-    const file = input.files && input.files[0];
-    if (!file) return;
-    showToast(`Loading ${file.name}...`);
-    try {
-        const response = await fetch('/replay/open', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: await file.text(),
-        });
-        const data = await response.json();
-        if (!response.ok || data.status === 'error') {
-            throw new Error(data.message || `HTTP ${response.status}`);
-        }
-        enterReplayMode(data, file.name);
-    } catch (error) {
-        const message = error instanceof Error ? error.message : String(error);
-        showToast(`Replay error: ${message}`);
-        window.alert(`Could not load replay:\n\n${message}`);
-    } finally {
-        input.value = '';
+// Autoplay: a self-pacing loop that advances one step, waits, repeats. Manual
+// navigation pauses it. REPLAY_PLAY_TOKEN invalidates an in-flight loop so a
+// pause/seek can't be overtaken by a stale iteration still awaiting its fetch.
+let REPLAY_PLAYING = false;
+let REPLAY_PLAY_TOKEN = 0;
+let REPLAY_INTERVAL_MS = 1500;
+
+async function openReplayMenu() {
+    // For now, just prompt for a filename or list them
+    // Ideally we'd have a modal. Let's use a simple prompt for MVP.
+    const filename = prompt("Enter replay filename (e.g. 'game_123.json'):");
+    if (filename) {
+        await loadReplay(filename);
     }
 }
 
@@ -57,30 +49,80 @@ function enterReplayMode(data, filename) {
     REPLAY_TOTAL_COMMANDS = data.totalCommands || 0;
     document.getElementById('app-container').classList.add('replay-mode');
     document.getElementById('replay-controls').classList.remove('hidden');
-    document.getElementById('replay-title').textContent =
-        data.metadata?.gameId || filename || 'Replay';
-    currentLegalMoves = [];
-    renderer.clear();
-    aiTurnIndicator.textContent = 'Replay';
-    aiTurnIndicator.classList.remove('your-turn');
-    applyReplayState(data);
-    fitGraphicalBoard();
+    updatePlayButton();
+
+    // Show the starting board IMMEDIATELY from the /replay/load payload (which
+    // already carries the full initial state) instead of blocking on the step-0
+    // /replay/analyze round-trip. That analyze call runs the network for the AI
+    // overlay, and the first eval after startup can be slow (Metal kernel
+    // warmup); decoupling the board render makes load feel instant.
+    if (data.state) {
+        REPLAY_STEP_INDEX = 0;
+        updateReplayControls();
+        try {
+            applyReplayState(data.state, null);
+        } catch (e) {
+            reportReplayError('initial-render', e.message || String(e), e);
+        }
+    }
+
+    // Then fetch step 0 to populate the AI-suggestion overlay.
+    jumpToStep(0);
 }
 
 function exitReplayMode() {
-    stopReplay();
+    stopReplayPlayback();
     REPLAY_MODE = false;
     document.getElementById('app-container').classList.remove('replay-mode');
     document.getElementById('replay-controls').classList.add('hidden');
     location.reload();
 }
 
+// Surface replay failures durably: browser console (with a [replay] prefix so
+// they are greppable) AND a persistent panel in the replay controls, so a
+// failed step is diagnosable without leaving the step counter silently
+// climbing over a frozen map.
+function reportReplayError(context, message, extra) {
+    const filename = (REPLAY_DATA && REPLAY_DATA.filename) || extractFilename() || '?';
+    console.error(`[replay] step ${REPLAY_STEP_INDEX} (${filename}) — ${context}: ${message}`, extra || '');
+    const el = document.getElementById('replay-error');
+    if (el) {
+        el.textContent = `⚠️ Step ${REPLAY_STEP_INDEX} ${context}:\n${message}`;
+        el.classList.remove('hidden');
+    }
+    showToast(`Replay ${context} error (see panel/console)`);
+}
+
+function clearReplayError() {
+    const el = document.getElementById('replay-error');
+    if (el) {
+        el.textContent = '';
+        el.classList.add('hidden');
+    }
+}
+
+// Returns true if the step rendered, false on any error (so autoplay can pause
+// on failure) or if the request was superseded by a newer one.
 async function jumpToStep(index) {
-    if (!REPLAY_MODE) return;
-    const target = Math.max(0, Math.min(Number(index), REPLAY_TOTAL_COMMANDS));
+    if (index < 0) index = 0;
+    // The analyze endpoint replays moves 0..index and reports the state BEFORE
+    // history[index], so the last reachable step is length-1 (index == length
+    // is rejected as out-of-bounds server-side).
+    const maxIndex = Math.max(0, REPLAY_HISTORY.length - 1);
+    if (index > maxIndex) index = maxIndex;
+
+    REPLAY_STEP_INDEX = index;
+    updateReplayControls();
+
+    // Rapid next/prev clicks can fire overlapping requests that resolve out
+    // of order; a stale response landing last would freeze the Turn/stat
+    // display on an old step even though REPLAY_STEP_INDEX has moved on. Only
+    // apply the response if this is still the most recent request in flight.
     const requestSeq = ++REPLAY_REQUEST_SEQ;
+
+    let res, data;
     try {
-        const response = await fetch('/replay/state', {
+        res = await fetch('/replay/analyze', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
@@ -89,95 +131,204 @@ async function jumpToStep(index) {
                 iterations: 8 // Light MCTS overlay so stepping stays responsive (100 = ~6s/step on candle-CPU)
             })
         });
-        const data = await response.json();
-        if (requestSeq !== REPLAY_REQUEST_SEQ) return;
-        if (!response.ok || data.status === 'error') throw new Error(data.message);
-        applyReplayState(data);
-    } catch (error) {
-        stopReplay();
-        const message = error instanceof Error ? error.message : String(error);
-        showToast(`Replay step failed: ${message}`);
+    } catch (e) {
+        if (requestSeq !== REPLAY_REQUEST_SEQ) return false;
+        reportReplayError('network', e.message || String(e), e);
+        return false;
     }
+
+    // A non-2xx (e.g. a server panic → 500) would otherwise make res.json()
+    // throw with no clue why; capture the raw body so the reason is visible.
+    if (!res.ok) {
+        if (requestSeq !== REPLAY_REQUEST_SEQ) return false;
+        const body = await res.text().catch(() => '(unreadable body)');
+        reportReplayError('server', `HTTP ${res.status} ${res.statusText}\n${body.slice(0, 800)}`);
+        return false;
+    }
+
+    try {
+        data = await res.json();
+    } catch (e) {
+        if (requestSeq !== REPLAY_REQUEST_SEQ) return false;
+        reportReplayError('bad-response', 'Response was not valid JSON: ' + (e.message || e), e);
+        return false;
+    }
+
+    if (requestSeq !== REPLAY_REQUEST_SEQ) return false; // superseded by a newer step
+
+    // Backend logical errors (move desync, out-of-bounds, parse failure) come
+    // back as {error} / {status:'error'}. This is the primary diagnostic — the
+    // message names the exact step and move that failed to replay.
+    if (data.error || data.status === 'error') {
+        reportReplayError('replay', data.error || data.message || 'Unknown backend error', data);
+        return false;
+    }
+
+    if (!data.state) {
+        reportReplayError('missing-state', 'Backend returned no game state for this step', data);
+        return false;
+    }
+
+    clearReplayError();
+
+    // Render Analysis
+    renderReplayAnalysis(data);
+
+    // Render throws must not masquerade as fetch failures: give them their own
+    // guard so the panel/console says "render" and names the step, instead of
+    // the counter climbing over a frozen map with nothing logged.
+    try {
+        applyReplayState(data.state, data.mctsAnalysis);
+    } catch (e) {
+        reportReplayError('render', e.message || String(e), e);
+        return false;
+    }
+    return true;
 }
 
-function applyReplayState(data) {
-    REPLAY_STEP_INDEX = data.cursor;
-    REPLAY_TOTAL_COMMANDS = data.totalCommands;
-    updateReplayControls(data);
+// Apply a replay game state to the board + stat bar. Shared by step-through
+// (jumpToStep) and the instant initial render in enterReplayMode.
+function applyReplayState(state, mctsAnalysis) {
+    // Replays can use a different map size than the live game; purge stale
+    // tiles so they don't render outside the replay's square.
+    const prevSettings = GAME_STATE.settings || null;
+    const newSize = state.settings ? state.settings.size : null;
+    const newTileCount = state.settings ? state.settings.tile_count : null;
+    if (prevSettings && (newSize !== prevSettings.size || newTileCount !== prevSettings.tile_count)) {
+        renderer.clear();
+    }
+    GAME_STATE = state;
 
-    const previousSize = GAME_STATE.settings?.size;
-    const nextSize = data.state.settings?.size;
-    if (previousSize && nextSize !== previousSize) renderer.clear();
-    GAME_STATE = data.state;
-    matchMapType.hidden = !data.mapLabel;
-    matchMapType.textContent = data.mapLabel || '';
-
-    const playerId = GAME_STATE.settings.currentPlayerTurnId;
-    const tribe = GAME_STATE.tribes[String(playerId)] || GAME_STATE.tribes[playerId];
+    // The stat bar (Turn/Score/Stars/Income) is otherwise only kept in sync by
+    // updateUI(), which the replay step path bypasses — update it here too so it
+    // reflects this step instead of staying frozen at its pre-replay value.
+    const stepTribeId = GAME_STATE.settings.currentPlayerTurnId;
+    const stepTribe = GAME_STATE.tribes[stepTribeId.toString()] || GAME_STATE.tribes[stepTribeId];
     turnVal.textContent = GAME_STATE.settings.turn;
     turnTotalVal.textContent = GAME_STATE.settings.maxTurns;
-    if (tribe) {
-        tribeNameLabel.textContent = TRIBE_ID_2_NAME[tribe.type] || `Player ${playerId}`;
-        starsVal.textContent = tribe.stars;
-        scoreVal.textContent = tribe.score;
-        const income = tribe.cities.reduce(
-            (sum, city) => sum + getCityProduction(GAME_STATE, city), 0,
-        );
+    if (stepTribe) {
+        tribeNameLabel.textContent = TRIBE_ID_2_NAME[stepTribe.type] || 'Unknown';
+        starsVal.textContent = stepTribe.stars;
+        scoreVal.textContent = stepTribe.score;
+        const income = stepTribe.cities.reduce((acc, cur) => acc + getCityProduction(GAME_STATE, cur), 0);
         incomeVal.textContent = `+${income}`;
     }
+
+    // Render from the POV of whoever's turn it is at this step, so the view
+    // (and FOW) follows the active player as you step through.
     renderer.render(GAME_STATE, []);
+    renderer.renderMCTSHeatmap(mctsAnalysis);
 }
 
-function updateReplayControls(data = {}) {
-    document.getElementById('replay-step-val').textContent =
-        `${REPLAY_STEP_INDEX} / ${REPLAY_TOTAL_COMMANDS}`;
-    const context = data.context;
-    document.getElementById('replay-turn-player').textContent = context
-        ? `Turn ${context.turnNumber} · Player ${context.playerId}`
-        : 'Replay complete';
-    document.getElementById('replay-command').textContent = data.currentCommand
-        ? JSON.stringify(data.currentCommand)
-        : '—';
-    const result = data.result;
-    document.getElementById('replay-result').textContent = !result
-        ? 'Result not recorded'
-        : result.draw
-            ? 'Draw'
-            : result.winnerPlayerId != null
-                ? `Winner: player ${result.winnerPlayerId}`
-                : 'Result recorded (no winner)';
-    document.getElementById('replay-play').textContent = REPLAY_PLAY_TIMER ? 'Pause' : 'Play';
+// ---- Autoplay ----------------------------------------------------------
+
+function replaySleep(ms) {
+    return new Promise(resolve => setTimeout(resolve, ms));
 }
 
-function toggleReplayPlay() {
-    if (REPLAY_PLAY_TIMER) {
-        stopReplay();
+function updatePlayButton() {
+    const btn = document.getElementById('replay-play-btn');
+    if (btn) btn.textContent = REPLAY_PLAYING ? '⏸ Pause' : '▶ Play';
+}
+
+function stopReplayPlayback() {
+    REPLAY_PLAYING = false;
+    REPLAY_PLAY_TOKEN++; // invalidate any loop currently awaiting a fetch
+    updatePlayButton();
+}
+
+async function toggleReplayPlay() {
+    if (REPLAY_PLAYING) {
+        stopReplayPlayback();
         return;
     }
-    REPLAY_PLAY_TIMER = window.setInterval(() => {
-        if (REPLAY_STEP_INDEX >= REPLAY_TOTAL_COMMANDS) {
-            stopReplay();
-        } else {
-            jumpToStep(REPLAY_STEP_INDEX + 1);
+    if (REPLAY_HISTORY.length === 0) return;
+    // Restart from the top if we're parked at the end.
+    if (REPLAY_STEP_INDEX >= REPLAY_HISTORY.length - 1) {
+        await jumpToStep(0);
+    }
+    REPLAY_PLAYING = true;
+    updatePlayButton();
+    const token = ++REPLAY_PLAY_TOKEN;
+    playReplayLoop(token);
+}
+
+// Self-pacing loop: advance one step, then wait out the remainder of the
+// interval (so slow steps never overlap and the pace stays ~REPLAY_INTERVAL_MS
+// regardless of how long each analyze call takes). Pauses on error or at end.
+async function playReplayLoop(token) {
+    while (REPLAY_PLAYING && token === REPLAY_PLAY_TOKEN) {
+        if (REPLAY_STEP_INDEX >= REPLAY_HISTORY.length - 1) {
+            stopReplayPlayback();
+            return;
         }
-    }, 700);
-    updateReplayControls();
+        const t0 = (typeof performance !== 'undefined') ? performance.now() : Date.now();
+        const ok = await jumpToStep(REPLAY_STEP_INDEX + 1);
+        if (!REPLAY_PLAYING || token !== REPLAY_PLAY_TOKEN) return; // paused/seeked mid-fetch
+        if (!ok) { stopReplayPlayback(); return; }                  // pause so the error is visible
+        const elapsed = ((typeof performance !== 'undefined') ? performance.now() : Date.now()) - t0;
+        await replaySleep(Math.max(250, REPLAY_INTERVAL_MS - elapsed));
+    }
 }
 
-function stopReplay() {
-    if (REPLAY_PLAY_TIMER) window.clearInterval(REPLAY_PLAY_TIMER);
-    REPLAY_PLAY_TIMER = null;
-    const button = document.getElementById('replay-play');
-    if (button) button.textContent = 'Play';
+function setReplaySpeed(ms) {
+    REPLAY_INTERVAL_MS = Number(ms) || 1500;
 }
 
+function extractFilename() {
+    // Hack: we didn't store filename in REPLAY_DATA in load_replay_endpoint response? 
+    // Check load_replay_endpoint... it doesn't return filename in the root.
+    // I should fix that too.
+    // For now, store it in global when loading.
+    return window.CURRENT_REPLAY_FILENAME;
+}
+
+// Flatten a mod-format replay's top-level `turns` array into a single
+// play-ordered list of command objects (turn, then playerId order). Mirrors
+// the same flattening done server-side in analyze_replay_step.
+function flattenTurns(turns) {
+    const moves = [];
+    if (!Array.isArray(turns)) return moves;
+    for (const turn of turns) {
+        const players = Array.isArray(turn && turn.players) ? [...turn.players] : [];
+        players.sort((a, b) => (a && (a.playerId ?? 0)) - (b && (b.playerId ?? 0)));
+        for (const player of players) {
+            if (player && Array.isArray(player.commands)) {
+                for (const cmd of player.commands) moves.push(cmd);
+            }
+        }
+    }
+    return moves;
+}
+
+function renderReplayAnalysis(data) {
+    const p1 = document.getElementById('replay-user-move');
+    const p2 = document.getElementById('replay-ai-move');
+    const score = document.getElementById('replay-score-diff');
+
+    if (p1) p1.textContent = data.userMove ? (data.userMove.description || "None") : "None";
+    if (p2) p2.textContent = (data.aiMove && data.aiMove.json)
+        ? (data.aiMove.description || "None")
+        : "AI disabled (no network)";
+
+    // Compare
+    // scores? data.mctsAnalysis.evaluations has the AI moves.
+    // We can try to find the user move in evaluations to compare win rates.
+}
+
+function updateReplayControls() {
+    document.getElementById('replay-step-val').textContent = `${REPLAY_STEP_INDEX} / ${REPLAY_HISTORY.length}`;
+}
+
+// Global exposure. Manual navigation pauses autoplay so it can't fight the
+// user's clicks; Play/Pause is the only thing that (re)starts the loop.
 window.openReplayMenu = openReplayMenu;
 window.openReplayFile = openReplayFile;
 window.loadReplay = loadReplay;
 window.exitReplayMode = exitReplayMode;
-window.jumpToStep = jumpToStep;
-window.firstReplayStep = () => jumpToStep(0);
-window.lastReplayStep = () => jumpToStep(REPLAY_TOTAL_COMMANDS);
-window.nextReplayStep = () => jumpToStep(REPLAY_STEP_INDEX + 1);
-window.prevReplayStep = () => jumpToStep(REPLAY_STEP_INDEX - 1);
 window.toggleReplayPlay = toggleReplayPlay;
+window.setReplaySpeed = setReplaySpeed;
+window.nextReplayStep = () => { stopReplayPlayback(); return jumpToStep(REPLAY_STEP_INDEX + 1); };
+window.prevReplayStep = () => { stopReplayPlayback(); return jumpToStep(REPLAY_STEP_INDEX - 1); };
+window.replayFirst = () => { stopReplayPlayback(); return jumpToStep(0); };
+window.replayLast = () => { stopReplayPlayback(); return jumpToStep(REPLAY_HISTORY.length - 1); };

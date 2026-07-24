@@ -69,6 +69,11 @@ pub struct GumbelMctsAgent<'a> {
     /// reused subtree rather than building a fresh tree. Exposed for tests
     /// and (future) stats reporting.
     pub tree_reuses: u64,
+    /// Multiplier on the root Gumbel(0,1) exploration noise. 1.0 = normal
+    /// self-play exploration; 0.0 = deterministic (argmax) root selection, for
+    /// eval-conditions probes. Read once from the GUMBEL_SCALE env var at
+    /// construction — diagnostic knob, not a CLI flag.
+    pub gumbel_scale: f32,
     // How much to blend the heuristic prior into the network's root priors.
     // High in the beginning to bootstrap the network but decays over time.
     pub prior_heuristic_weight: f32,
@@ -112,17 +117,11 @@ pub struct GumbelMctsAgent<'a> {
     /// of every `select_move*` call, consumed by `self_play`'s TD label
     /// bootstrap via `Brain::last_root_value`.
     last_root_value: Option<f32>,
-    /// KL(root visit distribution ‖ root prior softmax) of the most recent
-    /// search — how much information the sims added beyond the (blended)
-    /// prior. ~0 means search is just echoing the policy and the AlphaZero
-    /// improvement operator is idle. `None` when no real search ran.
-    last_search_kl: Option<f32>,
-    /// The search's own Gumbel/temperature RNG. Owned rather than drawn from
-    /// the thread-local generator so a search can be replayed: nothing could
-    /// pin search behaviour in a test, and no search experiment was
-    /// reproducible (audit T3). Two of the three draw sites are behind `&self`,
-    /// hence the cell.
-    rng: RefCell<SmallRng>,
+    /// The root's RAW NN value prediction (tanh-bounded, pre-search/pre-edge-
+    /// reward), captured at the same convergence point as `last_root_value`.
+    /// Diagnostic only (value-head calibration) — isolates the head from the
+    /// reward-shaping backup that inflates `last_root_value`.
+    last_root_own_value: Option<f32>,
 }
 
 
@@ -237,6 +236,10 @@ impl<'a> GumbelMctsAgent<'a> {
             last_chosen_idx: None,
             next_root_hash: None,
             tree_reuses: 0,
+            gumbel_scale: std::env::var("GUMBEL_SCALE")
+                .ok()
+                .and_then(|s| s.parse().ok())
+                .unwrap_or(1.0),
             prior_heuristic_weight: 0.0,
             policy_target_q_weight: 1.0,
             tree_q_weight: 1.0,
@@ -245,8 +248,7 @@ impl<'a> GumbelMctsAgent<'a> {
             unfreeze_opponent: false,
             trace: RefCell::new(None),
             last_root_value: None,
-            last_search_kl: None,
-            rng: RefCell::new(mcts_common::next_search_rng()),
+            last_root_own_value: None,
         }
     }
 
@@ -261,6 +263,11 @@ impl<'a> GumbelMctsAgent<'a> {
     /// if the most recent `select_move*` call actually ran a search.
     pub fn last_root_value(&self) -> Option<f32> {
         self.last_root_value
+    }
+
+    /// Raw NN root value of the most recent search (see field docs).
+    pub fn last_root_own_value(&self) -> Option<f32> {
+        self.last_root_own_value
     }
 
     pub fn clear_last_root_value(&mut self) {
@@ -509,7 +516,7 @@ impl<'a> GumbelMctsAgent<'a> {
         let mut rng = self.rng.borrow_mut();
         let gumbel_dist = Gumbel::new(0.0, 1.0).expect("BUG: Gumbel distribution");
         for c in &mut new_root.children {
-            c.gumbel = gumbel_dist.sample(&mut *rng);
+            c.gumbel = self.gumbel_scale * gumbel_dist.sample(&mut rng);
         }
         drop(rng);
 
@@ -565,7 +572,7 @@ impl<'a> GumbelMctsAgent<'a> {
             .into_iter()
             .zip(logits.into_iter())
             .map(|(m, l)| {
-                let g = gumbel_dist.sample(&mut *rng);
+                let g = self.gumbel_scale * gumbel_dist.sample(&mut rng);
                 GumbelNode::new(l, g, Some(m))
             })
             .collect();
@@ -1258,7 +1265,7 @@ impl<'a> GumbelMctsAgent<'a> {
     /// to know about `last_root_value` bookkeeping.
     fn store_tree(&mut self, root: GumbelNode, best_idx: usize, next_hash: Option<u64>) {
         self.last_root_value = (root.visits > 0.0).then(|| root.q_value());
-        self.last_search_kl = root_policy_kl(&root);
+        self.last_root_own_value = (root.visits > 0.0).then(|| root.own_value);
         self.tree = Some(root);
         self.last_chosen_idx = Some(best_idx);
         self.next_root_hash = next_hash;

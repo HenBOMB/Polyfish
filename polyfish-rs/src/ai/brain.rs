@@ -176,6 +176,13 @@ impl<'a> SearchAgent<'a> {
         }
     }
 
+    fn last_root_own_value(&self) -> Option<f32> {
+        match self {
+            SearchAgent::Gumbel(a) => a.last_root_own_value(),
+            _ => None,
+        }
+    }
+
     /// Clear the cached root value from the previous search. Useful when
     /// an early return (e.g. forced move) bypasses the search engine but
     /// keeps the agent alive for tree reuse.
@@ -456,11 +463,9 @@ impl<'a> Brain<'a> {
         self.agent.as_ref().and_then(SearchAgent::last_root_value)
     }
 
-    /// The most recent search's KL(visit dist ‖ prior) — the "is search
-    /// adding information beyond the policy" health metric. `None` for
-    /// non-Gumbel backends or when no real search ran.
-    pub fn last_search_kl(&self) -> Option<f32> {
-        self.agent.as_ref().and_then(SearchAgent::last_search_kl)
+    /// Raw NN root value of the most recent search (value-head calibration).
+    pub fn last_root_own_value(&self) -> Option<f32> {
+        self.agent.as_ref().and_then(SearchAgent::last_root_own_value)
     }
 
     pub fn think_with_stats(&mut self, game: &Game) -> (Option<Box<dyn Move>>, Vec<f32>) {
