@@ -301,13 +301,9 @@ struct MatchResult {
     moves_config1: u64,
     ns_config2: u64,
     moves_config2: u64,
-    seed: i64,
-    swap: bool,
-    /// True when the game ended by elimination rather than score at the cap.
-    decisive: bool,
-    turns: i32,
-    moves: u32,
-    tribes: [String; 2],
+    /// Search telemetry for config1:
+    /// (depth_sum, depth_count, depth_max, horizon_hits, agree, decisions).
+    depth_config1: Option<(u64, u64, u32, u64, u64, u64)>,
 }
 
 /// Play one game. `swap` puts config2 in the P1 seat and config1 in P2.
@@ -495,20 +491,14 @@ fn play_match(
         );
     }
 
-    let tribe_name = |pid: i32| {
-        game.state
-            .tribes
-            .get(&pid)
-            .map(|t| format!("{:?}", t.tribe_type))
-            .unwrap_or_else(|| "unknown".to_string())
-    };
-    let tribes = if swap {
-        [tribe_name(2), tribe_name(1)]
+    // config1 sits in the P2 seat when sides are swapped.
+    let depth_config1 = if swap {
+        agent_p2.depth_stats()
     } else {
-        [tribe_name(1), tribe_name(2)]
+        agent_p1.depth_stats()
     };
 
-    Ok(MatchResult {
+    MatchResult {
         winner_config,
         score_config1,
         score_config2,
@@ -516,41 +506,7 @@ fn play_match(
         moves_config1,
         ns_config2,
         moves_config2,
-        seed,
-        swap,
-        decisive,
-        turns: game.state.settings.turn,
-        moves: moves as u32,
-        tribes,
-    })
-}
-
-/// One JSON file per game in `--dump-stats-dir`. `samples` is what ladder.py
-/// summarizes; the rest is the outcome record, including dropped games.
-fn write_game_stats(
-    dir: &std::path::Path,
-    idx: usize,
-    seed: i64,
-    swap: bool,
-    samples: &[TurnSample],
-    result: Option<&MatchResult>,
-    panic: Option<&str>,
-) -> std::io::Result<()> {
-    let mut doc = serde_json::json!({
-        "seed": seed,
-        "swap": swap,
-        "config1_seat": if swap { 2 } else { 1 },
-        "config2_seat": if swap { 1 } else { 2 },
-        "dropped": result.is_none(),
-        "samples": samples,
-    });
-    if let Some(r) = result {
-        doc["winner_config"] = serde_json::json!(r.winner_config);
-        doc["decisive"] = serde_json::json!(r.decisive);
-        doc["turns"] = serde_json::json!(r.turns);
-        doc["moves"] = serde_json::json!(r.moves);
-        doc["final_score"] = serde_json::json!([r.score_config1, r.score_config2]);
-        doc["tribes"] = serde_json::json!(r.tribes);
+        depth_config1,
     }
     if let Some(p) = panic {
         doc["panic"] = serde_json::json!(p);
@@ -970,6 +926,18 @@ fn main() -> anyhow::Result<()> {
     let mut ns2_total = 0u128;
     let mut moves2_total = 0u64;
 
+    // Config 1's record split by seat (P1 = first player when !swap).
+    let mut c1_wins_p1 = 0u32;
+    let mut c1_games_p1 = 0u32;
+    let mut c1_wins_p2 = 0u32;
+    let mut c1_games_p2 = 0u32;
+    let mut depth_sum1: u128 = 0;
+    let mut depth_count1: u128 = 0;
+    let mut depth_max1: u32 = 0;
+    let mut horizon_hits1: u128 = 0;
+    let mut agree1: u128 = 0;
+    let mut decisions1: u128 = 0;
+
     for r in &results {
         match r.winner_config {
             1 => {
@@ -993,6 +961,14 @@ fn main() -> anyhow::Result<()> {
         moves1_total += r.moves_config1;
         ns2_total += r.ns_config2 as u128;
         moves2_total += r.moves_config2;
+        if let Some((s, c, m, h, ag, dc)) = r.depth_config1 {
+            depth_sum1 += s as u128;
+            depth_count1 += c as u128;
+            depth_max1 = depth_max1.max(m);
+            horizon_hits1 += h as u128;
+            agree1 += ag as u128;
+            decisions1 += dc as u128;
+        }
     }
 
     let n = results.len().max(1) as f32;
@@ -1066,6 +1042,25 @@ fn main() -> anyhow::Result<()> {
         println!(
             "Speed ratio (Config1 / Config2): {:.2}x  (>1 = Config1 is slower)",
             ratio
+        );
+    }
+    if depth_count1 > 0 {
+        println!(
+            "TREE DEPTH Config 1: mean {:.2} plies, max {}, over {} sims  |  horizon-capped descents: {} ({:.1}%)",
+            depth_sum1 as f64 / depth_count1 as f64,
+            depth_max1,
+            depth_count1,
+            horizon_hits1,
+            100.0 * horizon_hits1 as f64 / depth_count1 as f64,
+        );
+    }
+    if decisions1 > 0 {
+        let overrides = decisions1 - agree1;
+        println!(
+            "PRIOR OVERRIDE Config 1: search picked != argmax(prior) on {} / {} root decisions ({:.1}%)",
+            overrides,
+            decisions1,
+            100.0 * overrides as f64 / decisions1 as f64,
         );
     }
     println!(
