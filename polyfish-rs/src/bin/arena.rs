@@ -34,7 +34,9 @@ struct Args {
     games: usize,
 
     /// MCTS iterations per move (override per side with --mcts1 / --mcts2).
-    #[arg(long, default_value_t = 100)]
+    /// Inherits MCTS_ITERS so a reading defaults to the budget the model is
+    /// trained at; win rates are only comparable at a fixed (mcts, gumbel_k).
+    #[arg(long, env = "MCTS_ITERS", default_value_t = 64)]
     mcts: usize,
 
     /// Override MCTS iterations for configuration 1.
@@ -54,7 +56,7 @@ struct Args {
     backend2: SearchBackendArg,
 
     /// Gumbel top-k at the root (only when a backend is gumbel).
-    #[arg(long, default_value_t = 16)]
+    #[arg(long, env = "GUMBEL_K", default_value_t = 16)]
     gumbel_k: usize,
 
     /// Max game turns. Matches the self_play curriculum's terminal cap so the
@@ -586,6 +588,55 @@ fn main() -> anyhow::Result<()> {
         "Config 1 backend: {:?} (mcts={}), Config 2 backend: {:?} (mcts={}), max_turns={}",
         backend1, mcts1, backend2, mcts2, args.max_turns
     );
+
+    // Each shard sees ~1/N of the working set (hash-routed), so dividing the
+    // per-shard cache by N keeps total resident cache ~constant.
+    let per_shard_cache = eval_backend::split_cache_capacity(args.cache_cap, eval_servers);
+    let eval_config = EvalServerConfig {
+        max_batch: args.max_batch,
+        coalesce_timeout: std::time::Duration::from_micros(args.coalesce_timeout_us),
+        cache_capacity: per_shard_cache,
+        pipeline_workers: args.eval_workers,
+    };
+
+    // One shared evaluator set per config, backed by dedicated EvalServer
+    // threads — the same design self_play uses for cross-match batching.
+    // Match-worker threads below never touch a device directly.
+    let (p1_servers, p2_servers, eval1, eval2) = eval_backend::build_two_player_evaluators(
+        eval_backend_kind,
+        eval_servers,
+        eval_config,
+        PlayerBackend { model_path: &args.model1, candle_net: &net1 },
+        (!same_model).then(|| PlayerBackend { model_path: &args.model2, candle_net: &net2 }),
+    );
+
+    let backend_label = match eval_backend_kind {
+        EvalBackendKind::Tch => "tch (libtorch: MPS/CUDA/CPU)",
+        EvalBackendKind::Metal => "metal (MPSGraph)",
+        EvalBackendKind::Candle => "candle",
+    };
+
+    let base_seed = SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)?
+        .as_secs();
+
+    let total_games = args.games * 2;
+
+    let concurrency = match args.workers.filter(|&w| w > 0) {
+        Some(w) => {
+            eprintln!("--workers is deprecated, use --concurrency");
+            w
+        }
+        None if args.concurrency > 0 => args.concurrency,
+        // Oversubscribe past core count (workers mostly park awaiting
+        // eval-server replies — see the field doc), but never past
+        // total_games: a worker with no job left just exits immediately, so
+        // more than that is pure overhead, not extra throughput.
+        None => {
+            let cores = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4);
+            (cores * 4).clamp(1, total_games.max(1))
+        }
+    };
     println!(
         "Search tuning: prior_heuristic={} policy_target_q={} tree_q={}",
         tuning.prior_heuristic, tuning.policy_target_q, tuning.tree_q

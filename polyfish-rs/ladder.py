@@ -292,6 +292,17 @@ def _summarize_stats(stats_dir):
     return out
 
 
+def _model_label(args):
+    """The weights a reading measured, as a copy-pasteable path. Falls back to
+    run_training_loop.sh's gauge-snapshot naming, then to a bare label for
+    callers that pass neither (a run_id-less reading has nothing to point at)."""
+    if getattr(args, "model_path", ""):
+        return args.model_path
+    if getattr(args, "run_id", "") and args.iteration is not None:
+        return f"checkpoints/gauge_{args.run_id}_iter{args.iteration}.safetensors"
+    return f"model@iter{args.iteration}"
+
+
 def _append_reading(data, args, kind, opponent):
     win_rate = round(_win_rate(args.wins, args.losses, args.draws), 4)
     games = args.wins + args.losses + args.draws
@@ -301,7 +312,7 @@ def _append_reading(data, args, kind, opponent):
         "run_id": args.run_id,
         "iteration": args.iteration,
         "kind": kind,
-        "model": f"model@iter{args.iteration}",
+        "model": _model_label(args),
         "opponent": opponent["name"],
         "games": games,
         "wins": args.wins,
@@ -499,24 +510,8 @@ def build_parser():
         p.add_argument("--wins-p1", type=int, help="model wins seated as P1")
         p.add_argument("--wins-p2", type=int, help="model wins seated as P2")
         p.add_argument("--stats-dir", help="arena --dump-stats-dir to summarize into the reading")
-        p.add_argument("--games-attempted", type=int, default=0,
-                       help="games arena started, before panicked ones were dropped")
-        p.add_argument("--games-dropped", type=int, default=0,
-                       help="seeds arena dropped after an in-game panic")
-        p.add_argument("--unpaired-seeds", type=int, default=0,
-                       help="seeds that lost one half of their side swap")
-        p.add_argument("--tribes", default="",
-                       help="tribe pair the match was played on, from arena's `Tribes:` "
-                            "line -- not the pair self-play trained on this iteration")
-        p.add_argument("--max-turns", type=int,
-                       help="turn cap this reading was played at (the loop varies it "
-                            "with the curriculum, so it is part of the budget key)")
-        p.add_argument("--prior-heuristic-w", type=float,
-                       help="heuristic/net prior blend the gauge searched with; ramps "
-                            "with the iteration to match self-play")
-        p.add_argument("--q-weight", type=float,
-                       help="sigma(Q) weight in-tree and in the root policy target, "
-                            "matching self-play's value-trust ramp")
+        p.add_argument("--model-path", default="",
+                       help="snapshot holding the measured weights, recorded verbatim")
 
     rec = sub.add_parser("record")
     match_args(rec)
