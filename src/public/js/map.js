@@ -318,13 +318,19 @@ class MapRenderer {
             this.removeLayer(idx, 'city-stats');
         }
 
-        const unit = unitsByIndex[idx];
-        const unitFile = unit && getUnitFile(unit.tribe.type, unit.unitType || unit.type);
-        if (unitFile) {
-            const classes = ['unit'];
-            if (unit.moved || unit.attacked) classes.push('exausted');
-            if (unit.flipped) classes.push('flipped');
-            if (selectedUnitIdx === idx) classes.push('selected-unit-highlight');
+        // Units
+        const unit = (isExplored || !ENABLE_FOW) ? unitsByIndex[idx] : null;
+        if (unit) {
+            const tribeName = TRIBE_ID_2_NAME[unit.tribe.type];
+            const className = ClassNameToId[unit.unitType || unit.type];
+            if (className) {
+                const classes = ['unit'];
+                // Only the POV player's own units get the spent look; enemy units always render at full color
+                const povTribe = state.tribes[currentTribeId];
+                const isOwnUnit = povTribe && unit.tribe.type === povTribe.type;
+                if (isOwnUnit && (unit.moved || unit.attacked)) classes.push('exausted');
+                if (unit.flipped) classes.push('flipped');
+                if (this.selectedIdx === idx) classes.push('selected-unit-highlight');
 
             const unitEl = this.updateLayer(idx, 'unit', unitFile, pos, WORLD_DEPTH + 4, classes);
             unitEl.innerHTML = `<div class="health">${Math.floor(unit.health)}</div>`;
@@ -441,7 +447,7 @@ class MapRenderer {
             const road = tile.hasRoad;
 
             let html = `<strong>Tile ${idx} (${tile.coords.x}, ${tile.coords.y})</strong><br>`;
-            html += `⛰️ ${TRIBE_ID_2_NAME[tile.climate]} ${TerrainType[tile.type] || tile.type}<br>`;
+            html += `⛰️ ${CLASSIC_CLIMATE_NAMES[tile.climate] || 'Nature'} ${TerrainType[tile.type] || tile.type}<br>`;
             if (unit) html += `🪖 ${TRIBE_ID_2_NAME[unit.tribe.type]} ${ClassNameToId[unit.type || unit.unitType]} (${Math.floor(unit.health)}/${Math.floor(unit.maxHealth)})<br>`;
             if (struct) html += `🗼 ${tile.capitalOf > 0 ? `${tribe} Capital` : isCity ? 'City' : StructureTypes[struct.type] || struct.type}<br>`;
             if (road) html += `🛣️ Road<br>`;

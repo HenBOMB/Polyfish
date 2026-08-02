@@ -252,7 +252,7 @@ pub fn score_move(game: &Game, mv: &dyn Move) -> f32 {
                                     // If clearing gets us to the cost of a Road (2) or Harvest (2)
                                     if stars <= 1 {
                                         let pop_needed =
-                                            (city.level + 1).saturating_sub(city.population);
+                                            (city.level + 1).saturating_sub(city.progress);
 
                                         // Scenario A: Enables a 2-star building/harvest
                                         if pop_needed <= 2 {
@@ -527,7 +527,7 @@ pub fn score_move(game: &Game, mv: &dyn Move) -> f32 {
                             .find(|c| c._territory.contains(&(target as i32)))
                         {
                             let needed = city.level + 1;
-                            let current = city.population;
+                            let current = city.progress;
 
                             if current + pop_gain < needed {
                                 score -= 4.0; // Doesn't finish level
@@ -1150,124 +1150,42 @@ mod tests {
         );
     }
 
-    /// Teacher behaviour probe: the zero-search greedy agent (the self-play
-    /// teacher) against itself on fixed seeds, reporting the EXP_ELO_001
-    /// metrics. Measurement tool, not an assertion — `--ignored`.
     #[test]
-    #[ignore]
-    fn greedy_teacher_behaviour_probe() {
-        use crate::ai::evaluator::army::assess_unit_power;
-        use crate::ai::heuristic_mcts::GreedyHeuristicAgent;
-        use crate::mapgen::{MapGenSettings, generate};
-        use crate::types::{MapSize, MapType, ModeType};
-
-        const GAMES: i64 = 64;
-        const MAX_TURNS: i32 = 30;
-        const SAMPLE_TURN: i32 = 12;
-        const CITY_TURN: i32 = 13;
-
-        let agent = GreedyHeuristicAgent::new();
-        let mut n = 0.0f32;
-        let (mut cities12, mut units12, mut army12, mut techs12, mut spt12) =
-            (0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32);
-        let (mut front12, mut ranged12, mut mobile12, mut cover12) =
-            (0.0f32, 0.0f32, 0.0f32, 0.0f32);
-        let mut third_city = 0.0f32;
-        let mut city_n = 0.0f32;
-        let (mut techs_end, mut army_end, mut score_end, mut end_n) =
-            (0.0f32, 0.0f32, 0.0f32, 0.0f32);
-
-        for seed in 0..GAMES {
-            let mut game = Game::new();
-            game.state = generate(MapGenSettings {
-                size: MapSize::Tiny,
-                map_type: MapType::Drylands,
-                tribes: vec![TribeType::Imperius, TribeType::Bardur],
-                seed,
-                ..Default::default()
-            });
-            game.state.settings.mode = ModeType::Domination;
-            game.state.settings.max_turns = MAX_TURNS;
-            game.post_load();
-
-            let mut done: std::collections::HashSet<i32> = std::collections::HashSet::new();
-            let mut steps = 0;
-            while !crate::functions::is_game_over(&game.state) && steps < 20000 {
-                let turn = game.state.settings.turn;
-                if (turn == SAMPLE_TURN || turn == CITY_TURN) && done.insert(turn) {
-                    let ids: Vec<i32> = game.state.tribes.keys().copied().collect();
-                    for id in ids {
-                        let tribe = &game.state.tribes[&id];
-                        if turn == CITY_TURN {
-                            city_n += 1.0;
-                            if tribe.cities.len() >= 3 {
-                                third_city += 1.0;
-                            }
-                            continue;
-                        }
-                        n += 1.0;
-                        cities12 += tribe.cities.len() as f32;
-                        units12 += tribe.units.len() as f32;
-                        techs12 +=
-                            tribe.tech_vanilla.iter().filter(|t| t.discovered).count() as f32;
-                        spt12 += crate::functions::get_tribe_spt(&game.state, tribe) as f32;
-                        for u in &tribe.units {
-                            army12 += assess_unit_power(&game.state, u);
-                            if crate::functions::get_defense_bonus(&game.state, u) > 1.0 {
-                                cover12 += 1.0;
-                            }
-                            match unit_role(u.unit_type) {
-                                UnitRole::Frontline => front12 += 1.0,
-                                UnitRole::Ranged => ranged12 += 1.0,
-                                UnitRole::Mobile => mobile12 += 1.0,
-                                UnitRole::Other => {}
-                            }
-                        }
-                    }
-                }
-                let Some(mv) = agent.select_move(&mut game) else {
-                    break;
-                };
-                game.play_generated(mv.as_ref());
-                steps += 1;
-            }
-
-            let ids: Vec<i32> = game.state.tribes.keys().copied().collect();
-            for id in ids {
-                let tribe = &game.state.tribes[&id];
-                end_n += 1.0;
-                techs_end += tribe.tech_vanilla.iter().filter(|t| t.discovered).count() as f32;
-                army_end += tribe
-                    .units
-                    .iter()
-                    .map(|u| assess_unit_power(&game.state, u))
-                    .sum::<f32>();
-                score_end += tribe.score as f32;
-            }
-        }
-
-        println!("PROBE games={GAMES} seats@t12={n} seats@t13={city_n}");
-        println!(
-            "t12: cities={:.2} units={:.2} army={:.2} techs={:.2} spt={:.2} cover_frac={:.3}",
-            cities12 / n,
-            units12 / n,
-            army12 / n,
-            techs12 / n,
-            spt12 / n,
-            cover12 / units12.max(1.0)
+    fn finish_level_uses_progress_not_population() {
+        // Level-3 city with lifetime population 7 but progress 1: a 1-pop
+        // harvest does NOT finish the level (needs 4). The old code read
+        // `population` and always awarded the finish bonus.
+        let player_id = 1;
+        let mut state = explored_field_state(player_id);
+        let target = 3 * 11 + 3;
+        state.resources.insert(
+            target,
+            Some(ResourceState {
+                resource_type: ResourceType::Fruit,
+            }),
         );
-        println!(
-            "t12 roles: frontline={:.2} ranged={:.2} mobile={:.2}",
-            front12 / n,
-            ranged12 / n,
-            mobile12 / n
-        );
-        println!("t13: third_city_rate={:.3}", third_city / city_n.max(1.0));
-        println!(
-            "end: techs={:.2} army={:.2} score={:.0}",
-            techs_end / end_n,
-            army_end / end_n,
-            score_end / end_n
+        let mut city = crate::states::CityState::default();
+        city.idx = 4 * 11 + 3;
+        city.owner = player_id;
+        city.level = 3;
+        city.population = 7;
+        city.progress = 1;
+        city._territory.push(target);
+        state.tribes.get_mut(&player_id).unwrap().cities.push(city);
+        state.tribes.get_mut(&player_id).unwrap().stars = 10;
+
+        let game = Game { state };
+        let harvest = crate::moves::harvest::HarvestMove::new(target);
+        let stranding = score_move(&game, &harvest);
+
+        // Same city at progress 3: the harvest completes the level.
+        let mut game2 = Game { state: game.state.clone() };
+        game2.state.tribes.get_mut(&player_id).unwrap().cities[0].progress = 3;
+        let finishing = score_move(&game2, &harvest);
+
+        assert!(
+            finishing > stranding,
+            "finishing harvest ({finishing}) must outscore stranding one ({stranding})"
         );
     }
 }

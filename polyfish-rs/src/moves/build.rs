@@ -377,7 +377,10 @@ pub(super) fn generate_build_moves_with_occupancy(
     }
 }
 
-fn is_structure_unlocked(tribe: &crate::states::TribeState, struct_type: StructureType) -> bool {
+pub fn is_structure_unlocked(
+    tribe: &crate::states::TribeState,
+    struct_type: StructureType,
+) -> bool {
     use crate::settings::structures::get_structure_setting;
     use crate::settings::technology::technology_setting;
     use crate::types::TribeType;

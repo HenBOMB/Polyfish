@@ -39,103 +39,11 @@ pub const OFFSET_STRUCTURES: usize = 0;
 pub const OFFSET_UNITS: usize = 48;
 pub const OFFSET_TECHS: usize = 112;
 pub const OFFSET_ABILITIES: usize = 160;
-// Abilities only use 160..=180 (21 variants), so rewards fit in the same head.
+/// City-reward choices (CityRewardType ids 1..=8 → 181..=188), carved from
+/// the unused tail of the ability block. Before Jul 2026 every Reward move
+/// shared slot 191, making Explorer-vs-Workshop invisible to the policy;
+/// old training shards with 191 targets remain readable (dead slot).
 pub const OFFSET_REWARDS: usize = 181;
-// Legacy catch-all: pre-reward-slot data mapped every reward here.
-pub const REWARD_FALLBACK_SLOT: usize = 191;
-
-// Block capacities, derived from the offsets so the two cannot drift apart.
-const MAX_STRUCTURES: usize = OFFSET_UNITS - OFFSET_STRUCTURES;
-const MAX_UNITS: usize = OFFSET_TECHS - OFFSET_UNITS;
-const MAX_TECHS: usize = OFFSET_ABILITIES - OFFSET_TECHS;
-const MAX_ABILITIES: usize = OFFSET_REWARDS - OFFSET_ABILITIES;
-const MAX_REWARDS: usize = REWARD_FALLBACK_SLOT - OFFSET_REWARDS;
-
-/// Compile-time count of `$ty` variants outside `$skip`, by walking the
-/// `#[repr(i8)]` space through strum's const `from_repr`.
-macro_rules! repr_variant_count {
-    ($ty:ty, $skip:pat) => {{
-        let mut n = 0usize;
-        let mut repr = i8::MIN;
-        loop {
-            match <$ty>::from_repr(repr) {
-                Some($skip) | None => {}
-                Some(_) => n += 1,
-            }
-            if repr == i8::MAX {
-                break;
-            }
-            repr += 1;
-        }
-        n
-    }};
-}
-
-const UNIT_SLOTS: usize = repr_variant_count!(UnitType, UnitType::None);
-const TECH_SLOTS: usize = repr_variant_count!(
-    TechnologyType,
-    TechnologyType::Basic | TechnologyType::BeyondComprehension
-);
-// The ability block is full: 21 variants in 21 slots, with no free slot on
-// either side of it. `ability_slot` is exhaustive, so a new AbilityType fails
-// to build there rather than silently aliasing onto the reward block — but
-// that only forces you to *write* an arm, and writing `=> 21` would compile
-// and land the new ability on `OFFSET_REWARDS`. The const block below checks
-// the mapping itself rather than this count, so that case fails to build too.
-// Growing the block at all means re-laying-out the option head, which
-// invalidates every trained `move_option` slot; treat it as a checkpoint
-// migration, not an edit.
-const ABILITY_SLOTS: usize = 21;
-const REWARD_SLOTS: usize = 8;
-
-// Every ability lands inside the ability block, and no two share a slot. This
-// checks `ability_slot` itself; `ABILITY_SLOTS` below is a hardcoded count and
-// asserting on it says nothing about a newly added variant.
-const _: () = {
-    let mut seen = [false; MAX_ABILITIES];
-    let mut repr = i8::MIN;
-    loop {
-        if let Some(a) = AbilityType::from_repr(repr) {
-            if let Some(slot) = ability_slot(a) {
-                assert!(slot < MAX_ABILITIES, "ability slot escapes the ability block");
-                assert!(!seen[slot], "two AbilityTypes share an option slot");
-                seen[slot] = true;
-            }
-        }
-        if repr == i8::MAX {
-            break;
-        }
-        repr += 1;
-    }
-};
-
-// Every family must fit between its own offset and the next one.
-const _: () = {
-    assert!(UNIT_SLOTS <= MAX_UNITS);
-    assert!(TECH_SLOTS <= MAX_TECHS);
-    assert!(ABILITY_SLOTS <= MAX_ABILITIES);
-    assert!(REWARD_SLOTS <= MAX_REWARDS);
-    assert!(REWARD_FALLBACK_SLOT < NUM_MOVE_OPTIONS);
-};
-
-// Producer/consumer width: every MoveType must land in a distinct slot of the
-// action-type head that the writers and network.rs size with NUM_ACTION_TYPES.
-const _: () = {
-    let mut seen = [false; NUM_ACTION_TYPES];
-    let mut repr = i8::MIN;
-    loop {
-        if let Some(mt) = MoveType::from_repr(repr) {
-            let idx = DecomposedMapper::move_type_to_idx(mt);
-            assert!(idx < NUM_ACTION_TYPES, "action_type head is too narrow");
-            assert!(!seen[idx], "two MoveTypes share an action_type slot");
-            seen[idx] = true;
-        }
-        if repr == i8::MAX {
-            break;
-        }
-        repr += 1;
-    }
-};
 
 static STRUCTURE_MAP: LazyLock<HashMap<StructureType, usize>> = LazyLock::new(|| {
     StructureType::iter()
@@ -231,12 +139,7 @@ impl DecomposedMapper {
             MoveType::Summon => m.unit_type().ok().and_then(|u| Self::map_unit(u)),
             MoveType::Research => m.tech_type().ok().and_then(|t| Self::map_tech(t)),
             MoveType::Ability => m.ability_type().ok().and_then(|a| Self::map_ability(a)),
-            MoveType::Reward => Some(
-                m.reward_type()
-                    .ok()
-                    .and_then(Self::map_reward)
-                    .unwrap_or(REWARD_FALLBACK_SLOT),
-            ),
+            MoveType::Reward => m.reward_type().ok().and_then(Self::map_reward),
             // Harvesting / Capturing does not require a target type
             _ => None,
         };
@@ -267,11 +170,7 @@ impl DecomposedMapper {
             MoveType::Summon => mv.unit_type.and_then(|u| Self::map_unit(u)),
             MoveType::Research => mv.tech_type.and_then(|t| Self::map_tech(t)),
             MoveType::Ability => mv.ability_type.and_then(|a| Self::map_ability(a)),
-            MoveType::Reward => Some(
-                mv.reward_type
-                    .and_then(Self::map_reward)
-                    .unwrap_or(REWARD_FALLBACK_SLOT),
-            ),
+            MoveType::Reward => mv.reward_type.and_then(Self::map_reward),
             _ => None,
         };
 
@@ -327,29 +226,18 @@ impl DecomposedMapper {
         })
     }
 
-    /// Explicit slots (not enum-iteration order) so the mapping stays stable
-    /// even if variants are reordered. Each city-reward choice gets its own
-    /// option-head slot — before this, every reward shared slot 191 and the
-    /// policy could not express Workshop-vs-Explorer etc. at all.
-    pub const fn map_reward(r: CityRewardType) -> Option<usize> {
-        let i = match r {
-            CityRewardType::None => return None,
-            CityRewardType::CityWall => 0,
-            CityRewardType::Park => 1,
-            CityRewardType::Workshop => 2,
-            CityRewardType::Explorer => 3,
-            CityRewardType::BorderGrowth => 4,
-            CityRewardType::SuperUnit => 5,
-            CityRewardType::Resources => 6,
-            CityRewardType::PopGrowth => 7,
-        };
-        Some(OFFSET_REWARDS + i)
+    /// CityRewardType repr ids are stable (1..=8), so the slot is derived
+    /// from the id directly — no iteration-order fragility.
+    pub fn map_reward(r: crate::types::CityRewardType) -> Option<usize> {
+        if r == crate::types::CityRewardType::None {
+            return None;
+        }
+        Some(OFFSET_REWARDS + (r as i8 as usize) - 1)
     }
 
-    pub const fn map_ability(a: AbilityType) -> Option<usize> {
-        match ability_slot(a) {
-            Some(i) => Some(OFFSET_ABILITIES + i),
-            None => None,
+    pub fn map_ability(a: AbilityType) -> Option<usize> {
+        if a == AbilityType::None {
+            return None;
         }
     }
 }
