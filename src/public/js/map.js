@@ -139,7 +139,7 @@ class MapRenderer {
                 { nx: x - 1, ny: y, edge: 'SW' }
             ];
 
-            const color = TRIBE_COLORS[state.tribes[owner]?.type] || '#ffffff';
+            const color = getPlayerColor(state.tribes[owner]?.type, owner, state);
 
             neighbors.forEach(({ nx, ny, edge }) => {
                 const nOwner = getOwner(nx, ny);
@@ -263,11 +263,12 @@ class MapRenderer {
             if (struct.type === 1 && citiesByIndex[idx]) {
                 this.removeLayer(idx, 'structure');
             } else {
-                const structFile = getStructureFile(struct.type, tile.climate, undefined, struct.level);
-                const art = STRUCTURE_ART[struct.type];
-                const classes = ['structure', art === 'road' ? 'road' : 'map-structure', art];
-                if (art === 'forge' && (struct.level ?? 1) <= 1) classes.push('forge-small');
-                this.updateLayer(idx, 'structure', structFile, pos, WORLD_DEPTH + 1, classes);
+                const structFile = getStructureFile(struct.type, tile.climate, struct.level);
+                const classes = ['structure'];
+                if (struct.type === 1) classes.push('village');
+                if (struct.type === 2) classes.push('ruins');
+                if (struct.type === 29) classes.push('monument');
+                this.updateLayer(idx, 'structure', structFile, pos, 2000, classes);
             }
         } else {
             this.removeLayer(idx, 'structure');
@@ -277,7 +278,7 @@ class MapRenderer {
         const city = citiesByIndex[idx];
         if (city) {
             const tribeName = TRIBE_ID_2_NAME[city.tribe.type];
-            const tribeColor = TRIBE_COLORS[city.tribe.type] || 'rgba(0,0,0,0.5)';
+            const tribeColor = getPlayerColor(city.tribe.type, city.owner, state);
 
             const isCapital = tile.capitalOf > 0;
             this.renderCityBuildings(idx, pos, city, tile, isCapital);
@@ -332,11 +333,10 @@ class MapRenderer {
                 if (unit.flipped) classes.push('flipped');
                 if (this.selectedIdx === idx) classes.push('selected-unit-highlight');
 
-            const unitEl = this.updateLayer(idx, 'unit', unitFile, pos, WORLD_DEPTH + 4, classes);
-            unitEl.innerHTML = `<div class="health">${Math.floor(unit.health)}</div>`;
-            const hit = this.updateLayer(idx, 'unit-hit', '', pos, 27000, ['unit-hit']);
-            hit.removeAttribute('title');
-            hit.onclick = event => this.handleTileClick(event, idx, true);
+                const unitEl = this.updateLayer(idx, 'unit', `units/${tribeName}/default/${tribeName}_default_${className}`, pos, 5000, classes);
+                unitEl.style.setProperty('--tribe-outline', getPlayerColor(unit.tribe.type, unit.tribe.id, state));
+                unitEl.innerHTML = `<div class="health">${Math.floor(unit.health)}</div>`;
+            }
         } else {
             this.removeLayer(idx, 'unit');
             this.removeLayer(idx, 'unit-hit');

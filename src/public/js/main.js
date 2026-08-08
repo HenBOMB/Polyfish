@@ -91,7 +91,40 @@ var GAME_STATE = {};
 var currentLegalMoves = [];
 let selectedUnitIdx = null; // Currently selected unit's tile index
 var ENABLE_FOW = true; // Fog of War toggle
-const SHOW_PREDICTIONS = false;
+var SHOW_PREDICTIONS = false; // AI Predictions overlay toggle
+var TRAIN_MODE_ACTIVE = false; // Train Mode Toggle
+var INTERACTIVE_MODE = false; // AI Assistant Toggle
+var PENDING_AI_MOVE = null;
+const teacherHud = document.getElementById('teacher-hud');
+
+const MOVE_TYPE_ICONS = {
+    'Step': '👟',
+    'Attack': '⚔️',
+    'Research': '🧪',
+    'Summon': '🧚',
+    'Build': '🏗️',
+    'Harvest': '🍎',
+    'Capture': '🚩',
+    'EndTurn': '⌛',
+    'None': '🎓'
+};
+
+
+// Event Listener for AI VIS Toggle
+document.getElementById('btn-predictions').addEventListener('click', () => {
+    SHOW_PREDICTIONS = !SHOW_PREDICTIONS;
+    const btn = document.getElementById('btn-predictions');
+    btn.classList.toggle('active', SHOW_PREDICTIONS);
+
+    if (SHOW_PREDICTIONS) {
+        showToast("🔮 AI Vision: Enabled");
+        // Force refresh of overlays
+        if (GAME_STATE._prediction) renderer.renderFOWPredictions(GAME_STATE._prediction);
+    } else {
+        showToast("🔮 AI Vision: Disabled");
+        renderer.renderFOWPredictions(null); // Clear
+    }
+});
 
 // UI Elements
 const turnVal = document.getElementById('turn-val');
@@ -502,17 +535,18 @@ function updateSelectionInfo(clickX = null, clickY = null) {
         floatingPopup.style.left = `${clickX}px`;
         floatingPopup.style.top = `${clickY - 20}px`; // Slightly above the click point
 
-        const actions = [];
-        const addAction = (move, label, image, cost = 0, iconClass = '') => {
-            const icon = iconClass === 'poly-action-heal'
-                ? '<span class="poly-action-icon poly-action-heal" aria-hidden="true"></span>'
-                : `<img class="poly-action-icon ${iconClass}" src="textures/${image || 'misc/infoSymbol'}.png" alt="">`;
-            const costBadge = cost === 0 ? '' : `
-                <span class="cost-badge ${cost < 0 ? 'reward-badge' : ''}">
-                    <img src="textures/misc/star.png" alt="">
-                    ${cost < 0 ? '+' : ''}${Math.abs(cost)}
-                </span>`;
-            actions.push(`
+        let actionsHtml = '';
+
+        const currentStars = GAME_STATE.tribes[GAME_STATE.settings.currentPlayerTurnId].stars;
+
+        // Harvest
+        if (harvestMove) {
+            const cost = harvestMove.cost ?? 0;
+            const resEmoji = ResourceEmojis[resource.type] || "🥝";
+            const resName = ResourceTypes[resource.type] || `ID=${resource.type}`;
+            const isDisabled = currentStars < cost;
+
+            actionsHtml += `
                 <div class="poly-action-container">
                     <button type="button" class="poly-action-btn" aria-label="${label}"
                         data-move-id="${currentLegalMoves.indexOf(move)}" ${povTribe.stars < cost ? 'disabled' : ''}>
@@ -534,16 +568,31 @@ function updateSelectionInfo(clickX = null, clickY = null) {
             addAction(move, `Build ${name}`, getStructureFile(move.type, tile.climate, 'misc/infoSymbol'), StructureCosts[move.type] ?? 5);
         }
 
-        const unitCosts = {
-            2: 2, 3: 3, 4: 8, 5: 3, 8: 8, 9: 3, 10: 5, 11: 5, 12: 10, 28: 3, 31: 3, 32: 8,
-            41: 15, 42: 5, 44: 5,
-        };
-        for (const move of summonMoves) {
-            const unitType = move.type || move.unitType;
-            const name = UnitTypes[unitType] || 'Unit';
-            const label = isUnitMode ? `Upgrade to ${name}` : `Train ${name}`;
-            addAction(move, label, getUnitFile(povTribe.type, unitType), unitCosts[unitType] || 3, 'poly-action-unit');
-        }
+        buildMoves.forEach(bm => {
+            const structType = bm.type;
+            const emoji = StructureEmojis[structType] || "🏗️";
+            const name = StructureTypes[structType] || `ID=${structType}`;
+            const cost = bm.cost ?? 0;
+            const isDisabled = currentStars < cost;
+
+            actionsHtml += `
+                <div class="poly-action-container">
+                    <button class="poly-action-btn ${isDisabled ? 'disabled' : ''}" data-move-id="${currentLegalMoves.indexOf(bm)}">
+                        <span class="icon">${emoji}</span>
+                        <div class="cost-badge">⭐ ${cost}</div>
+                    </button>
+                    <div class="poly-action-label">Build ${name}</div>
+                </div>
+            `;
+        });
+
+        // Summons
+        summonMoves.forEach(m => {
+            const unitType = m.type || m.unitType;
+            const emoji = UnitEmojis[unitType] || "🪖";
+            const name = UnitTypes[unitType] || "Unknown";
+            const cost = m.cost ?? 0;
+            const isDisabled = currentStars < cost;
 
         for (const move of abilityMoves) {
             const type = typeof move.type === 'object' ? move.type?.Ok : move.type;
@@ -556,6 +605,34 @@ function updateSelectionInfo(clickX = null, clickY = null) {
         floatingPopup.querySelectorAll('img.poly-action-icon').forEach(icon => {
             icon.addEventListener('error', () => { icon.src = 'textures/misc/infoSymbol.png'; }, { once: true });
         });
+
+        // Abilities (Clear Forest, Grow Forest, Recover, etc.)
+        abilityMoves.forEach(am => {
+            const abilityType = (am.type && typeof am.type === 'object') ? am.type.Ok : am.type;
+            const emoji = AbilityEmojis[abilityType] || "🪄";
+            const name = AbilityNames[abilityType] || `ID=${abilityType}`;
+            const costValue = am.cost ?? 0;
+            const isDisabled = costValue > 0 && currentStars < costValue;
+
+            let costHtml = `<div class="cost-badge">⭐ ${costValue}</div>`;
+            if (costValue < 0) {
+                costHtml = `<div class="cost-badge reward-badge">⭐ +${Math.abs(costValue)}</div>`;
+            } else if (costValue === 0) {
+                costHtml = ''; // No badge for free actions
+            }
+
+            actionsHtml += `
+                <div class="poly-action-container">
+                    <button class="poly-action-btn ${isDisabled ? 'disabled' : ''}" data-move-id="${currentLegalMoves.indexOf(am)}">
+                        <span class="icon">${emoji}</span>
+                        ${costHtml}
+                    </button>
+                    <div class="poly-action-label">${name}</div>
+                </div>
+            `;
+        });
+
+        floatingPopup.innerHTML = `<div style="display: flex; gap: 15px; flex-wrap: wrap; justify-content: center;">${actionsHtml}</div>`;
 
         // Bind clicks
         floatingPopup.querySelectorAll('.poly-action-btn').forEach(btn => {
@@ -625,16 +702,21 @@ function updateTechModal(tribe, modalBody, overlayEl) {
         node.style.left = `calc(50% + ${x}px - 45px)`;
         node.style.top = `calc(50% + ${y}px - 45px)`;
 
-        const baseCost = 4 + cityCount * tier;
-        const cost = hasPhilosophy ? Math.ceil(baseCost * 0.66) : baseCost;
-        node.title = parentId
-            ? `Tier ${tier} · Requires ${TechnologyNames[parentId]}`
-            : `Tier ${tier}`;
+        // Cost comes from the server for every node, researchable or not — the
+        // legal-move list only carries the ones we can afford right now, so it
+        // cannot price the rest of the tree.
+        const cost = tribe.techCosts?.[techId];
+        const prereqMet = parentId === 0 || unlockedTechs.includes(parentId);
+        if (!isUnlocked && !canResearch && prereqMet) node.classList.add('expensive');
+
+        const iconHtml = meta.img
+            ? `<img class="icon" src="textures/${meta.img}.png" alt="${TechnologyNames[techId]}">`
+            : `<span class="icon">${meta.icon}</span>`;
 
         node.innerHTML = `
-            <img class="tech-icon" src="textures/${meta.icon}.png" alt="">
+            ${iconHtml}
             <div class="label">${TechnologyNames[techId]}</div>
-            ${canResearch ? `<div class="cost"><img src="textures/misc/star.png" alt="">${cost}</div>` : ''}
+            ${isUnlocked || cost === undefined ? '' : `<div class="cost">⭐ ${cost}</div>`}
         `;
 
         if (canResearch) {
@@ -756,31 +838,14 @@ function checkRewardPopup() {
     }
 }
 
+// Which resources a tribe's techs reveal is a game rule, so the server decides
+// it (`functions::is_resource_visible_to_tribe`) and serializes the answer. The
+// hand-copied switch that used to live here had drifted from the Rust table in
+// both directions. Tile-level fog is applied separately, by the caller.
 function isResourceVisible(resourceType, tribe) {
     if (!resourceType || resourceType === 0) return true;
-    if (!tribe || !tribe.tech_vanilla) return true;
-
-    const hasTech = (techId) => tribe.tech_vanilla.some(t => t.type === techId && t.discovered);
-
-    switch (resourceType) {
-        case 6: // Fruit
-        case 7: // Spores
-            return true;
-        case 8: // Starfish
-            return hasTech(14); // Navigation (14)
-        case 2: // Crop
-            return hasTech(6) || hasTech(8); // Organization (6) or Farming (8)
-        case 5: // Metal
-            return hasTech(20); // Climbing (20)
-        case 1: // Game (Animal)
-            return hasTech(15); // Hunting (15)
-        case 3: // Fish
-            return hasTech(10); // Fishing (10)
-        case 9: // AquaCrop
-            return hasTech(25); // FreeDiving (25)
-        default:
-            return true;
-    }
+    if (!tribe || !tribe.visibleResources) return true;
+    return tribe.visibleResources.includes(resourceType);
 }
 
 function getUnitAt(idx) {
@@ -792,26 +857,46 @@ function getUnitAt(idx) {
     return null;
 }
 
-function getStructureFile(type, climate, fallback = 'misc/missing', level) {
-    const variant = (min, max) => Math.max(min, Math.min(level ?? min, max));
-    const monumentClimate = climate > 1 && TRIBE_ID_2_NAME[climate] ? climate : 7;
-    const monument = id =>
-        `buildings/${TRIBE_ID_2_NAME[monumentClimate]}/Default/Monuments/Monument${id}_${terrainTextureIndex(monumentClimate)}`;
+// Keys are StructureType ids (polyfish-rs/src/types.rs). Levelled sprites are
+// numbered on disk, so the clamp bounds below are what actually exists — a level
+// outside them resolves to a missing texture, not a fallback.
+function getStructureFile(type, climate, level = 1) {
+    const clamp = (lo, hi) => Math.min(Math.max(level || lo, lo), hi);
+    const monument = (n) =>
+        `buildings/${CLASSIC_CLIMATE_NAMES[climate]}/Default/Monuments/Monument${n}_${climate}`;
+
     const map = {
         1: `buildings/common/Tribe`,
         2: `terrain/misc/ResourceGFX_ruin`,
         3: `misc/Road`,
         5: `buildings/common/Farm`,
-        6: `buildings/common/Windmill_${variant(0, 6)}`,
+        6: `buildings/common/Windmill_${clamp(0, 6)}`,
         8: `buildings/common/Port`,
         12: `buildings/common/Lumber Hut`,
-        13: `buildings/common/Sawmill`,
+        13: `buildings/common/Sawmill_${clamp(1, 8)}`,
+        17: `buildings/common/Temple_${clamp(1, 5)}`,
+        18: `buildings/common/Forest Temple_${clamp(1, 5)}`,
+        19: `buildings/common/Water Temple_${clamp(1, 5)}`,
+        20: `buildings/common/Mountain Temple_${clamp(1, 5)}`,
         21: `buildings/common/Mine`,
-        22: `buildings/common/Forge`,
-        27: `buildings/${CLASSIC_CLIMATE_NAMES[climate]}/Default/Monuments/Monument5_${climate - 1}`,
-        28: `buildings/${CLASSIC_CLIMATE_NAMES[climate]}/Default/Monuments/Monument6_${climate - 1}`,
-        29: `buildings/${CLASSIC_CLIMATE_NAMES[climate]}/Default/Monuments/Monument7_${climate - 1}`,
-        37: `buildings/Cymanti/Default/Unique/spores_4`,
+        22: `buildings/common/Forge_${clamp(1, 8)}`,
+        23: monument(1),
+        24: monument(2),
+        25: monument(3),
+        26: monument(4),
+        27: monument(5),
+        28: monument(6),
+        29: monument(7),
+        32: `buildings/∑∫ỹriȱŋ/Default/Unique/sanctuary_${clamp(1, 8)}`,
+        33: `buildings/Polaris/Default/Unique/iceport`,
+        34: `buildings/Polaris/Default/Unique/ice_bank_${clamp(1, 11)}`,
+        35: `buildings/common/Ice Temple_${clamp(1, 5)}`,
+        37: `buildings/Cymanti/Default/Unique/spores_${clamp(1, 4)}`,
+        38: `buildings/Cymanti/Default/Unique/swamp`,
+        39: `buildings/Cymanti/Default/Unique/Mycelium_${clamp(1, 4)}`,
+        47: `misc/lighthouse`,
+        48: `buildings/common/bridge`,
+        50: `buildings/common/Market01`,
     };
     !map[type] && console.log(`MISSING STRUCTURE: ${type}`);
 
@@ -825,10 +910,10 @@ function getResourceFile(type, climate, fallback = 'misc/missing') {
         2: `terrain/misc/ResourceGFX_crop`,
         3: `animals/fish`,
         5: `terrain/misc/ResourceGFX_metal`,
-        6: `fruits/ResourceGFX_fruit_${textureIndex}`,
-        7: 'buildings/Cymanti/Default/Unique/spores_4',
-        8: 'terrain/misc/ResourceGFX_starfish',
-        9: 'terrain/misc/ResourceGFX_aquacrop',
+        6: `fruits/ResourceGFX_fruit_${climate === 17 ? 16 : climate}`,
+        // 7: `buildings/Cymanti/Default/Unique/spores_4`, // requires different texture
+        8: `terrain/misc/ResourceGFX_starfish`,
+        9: `terrain/misc/ResourceGFX_aquacrop`,
     };
     !map[type] && console.log(`MISSING RESOURCE: ${type}`);
     return map[type] || fallback;
@@ -903,14 +988,71 @@ const gameFiles = document.getElementById('game-files');
 gameFiles.addEventListener('click', event => {
     if (event.target.closest('button')) gameFiles.open = false;
 });
-window.addEventListener('click', event => {
-    if (!gameFiles.contains(event.target)) gameFiles.open = false;
-    tileActionPopup.classList.add('hidden');
-});
-gameFiles.addEventListener('keydown', event => {
-    if (event.key === 'Escape') {
-        gameFiles.open = false;
-        gameFiles.querySelector('summary').focus();
+
+// AI Assistant / Interactive logic
+
+
+// Assistant functions
+
+// Teacher/Assistant logic
+async function requestAiHint() {
+    if (!INTERACTIVE_MODE || PENDING_AI_MOVE) return;
+
+    const depth = parseInt(mctsDepth.value) || 100;
+
+    // Call backend
+    const res = await fetch('/trainer/hint', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ iterations: depth })
+    });
+    const data = await res.json();
+
+    if (data.proposedMove && INTERACTIVE_MODE) {
+        PENDING_AI_MOVE = data.proposedMove;
+
+        // Determine Icon
+        let icon = MOVE_TYPE_ICONS[data.moveName] || '🎓';
+        if (data.moveName === 'Research' && data.proposedMove.type !== undefined) {
+            icon = TechNodes[data.proposedMove.type]?.icon || '🧪';
+        }
+
+        // Show HUD
+        const moveNameEl = document.getElementById('teacher-move-name');
+        const moveIconEl = document.getElementById('teacher-move-icon');
+
+        if (moveNameEl) moveNameEl.textContent = data.moveDescription || data.moveName;
+        if (moveIconEl) moveIconEl.textContent = icon;
+
+        if (teacherHud) teacherHud.classList.remove('hidden');
+
+        // Visualize on map
+        renderer.highlightMove(PENDING_AI_MOVE);
+    }
+}
+
+function acceptAiMove() {
+    if (!PENDING_AI_MOVE) return;
+    playMove(PENDING_AI_MOVE);
+    PENDING_AI_MOVE = null;
+    if (teacherHud) teacherHud.classList.add('hidden');
+}
+
+function enableOverride() {
+    PENDING_AI_MOVE = null;
+    if (teacherHud) teacherHud.classList.add('hidden');
+    renderer.clearMoveHighlight();
+    showToast("👉 Play your move now");
+}
+
+// Keyboard shortcuts for Assistant
+window.addEventListener('keydown', (e) => {
+    if (!INTERACTIVE_MODE || teacherHud.classList.contains('hidden')) return;
+
+    if (e.key.toLowerCase() === 'y') {
+        acceptAiMove();
+    } else if (e.key.toLowerCase() === 'n') {
+        enableOverride();
     }
 });
 

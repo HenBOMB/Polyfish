@@ -355,37 +355,21 @@
     transition: left 0.4s ease-in-out, top 0.4s ease-in-out, transform 0.2s ease;
 }
 
-.tile.unit-hit {
-    width: 50px;
-    height: 56px;
-    margin-left: 44px;
-    margin-top: -4px;
-    clip-path: polygon(26% 0, 74% 0, 100% 52%, 83% 100%, 17% 100%, 0 52%);
-    cursor: pointer;
-    touch-action: manipulation;
-}
-
-.tile.unit-hit.attack-target {
-    width: 70px;
-    height: 76px;
-    margin-left: 35px;
-    margin-top: -18px;
-}
-
-.capture-indicator {
-    pointer-events: none;
-}
-
-.capture-hit {
+/* Unit sprites are pre-baked per tribe and cannot be recoloured, so ownership
+   reads off a coloured ring at the unit's feet — the only cue that separates
+   the two sides in a mirror match. */
+.unit::after {
+    content: '';
     position: absolute;
-    left: 84px;
-    top: 4px;
-    width: 48px;
-    height: 48px;
-    clip-path: circle(36%);
-    pointer-events: auto;
-    cursor: pointer;
-    touch-action: manipulation;
+    left: 50%;
+    bottom: 26px;
+    width: 46px;
+    height: 22px;
+    transform: translateX(-50%);
+    border: 3px solid var(--tribe-outline, transparent);
+    border-radius: 50%;
+    box-shadow: 0 0 6px var(--tribe-outline, transparent);
+    pointer-events: none;
 }
 
 .exausted {
