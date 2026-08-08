@@ -360,11 +360,10 @@ fn generate_econ_moves(state: &GameState, occupied: &OccupiedTiles, moves: &mut 
 
     // Iterate cities for territory-based econ moves
     for city in &tribe.cities {
-        for &tile_idx in &city._territory {
-            if state.tiles.get(&tile_idx).is_none_or(|tile| {
-                tile.owner != pov_id
-                    || tile.ruling_city_coords.is_some_and(|coords| coords.idx != city.idx)
-            }) {
+        // Ruled tiles only — see the note in moves/build.rs.
+        for tile_idx in crate::rules::economy::territory_tiles(state, city) {
+            // Check for enemy unit
+            if get_enemy_at(state, tile_idx, pov_id).is_some() {
                 continue;
             }
             // Check for harvesting
@@ -866,14 +865,21 @@ fn generate_attack_moves(
     }
 }
 
-fn is_steppable(
-    state: &GameState,
-    unit: &UnitState,
-    idx: i32,
-    strict: bool,
-    occupied: Option<&OccupiedTiles>,
-) -> bool {
-    let Some(tile) = state.tiles.get(&idx).filter(|tile| tile.explorers.contains(&unit.owner)) else {
+/// Tiles within `range` of `idx` — delegates to the shared helper, which
+/// computes exactly this square (centre excluded).
+fn get_tiles_in_range(state: &GameState, idx: i32, range: i32) -> Vec<i32> {
+    crate::functions::get_adjacent_indices(state, idx, range)
+}
+
+fn is_steppable(state: &GameState, unit: &UnitState, idx: i32, strict: bool) -> bool {
+    // Can only step on explored tiles, regardless F
+    let is_explored = state
+        .tiles
+        .get(&idx)
+        .map(|t| t.explorers.contains(&unit.owner))
+        .unwrap_or(false);
+
+    if !is_explored {
         return false;
     };
 

@@ -37,35 +37,22 @@ macro_rules! adjacent {
     }};
 }
 
-/// Single source of truth for structures that have a `StructureSetting` but no working
-/// in-game effect. Movegen skips them and `BuildMove::execute` rejects them with this
-/// reason, so an unimplemented structure can never be silently paid for.
-/// Everything else Polaris-related (units, techs, Ice terrain, IceBank/IceTemple income)
-/// IS implemented; see the notes at `actions/connection.rs` and `actions/mod.rs`.
-pub fn unimplemented_reason(struct_type: StructureType) -> Option<&'static str> {
-    match struct_type {
-        StructureType::Outpost => Some(
-            "Polaris Outpost is unimplemented: nothing consumes it. A real implementation \
-             needs the 5x5 ice connection network in actions/connection.rs plus the \
-             per-outpost ice spread; building one today would only burn 5 stars.",
-        ),
-        _ => None,
-    }
-}
-
-/// Get structure settings by type
+/// Get structure settings by type — cached, returns a shared `'static` reference
+/// built once per type. Previously this allocated two `HashSet`s on every call,
+/// and `moves/build.rs` calls it inside the per-tile x per-structure loop of
+/// `generate_build_moves`, so every rollout was allocating per candidate tile.
 pub fn get_structure_setting(struct_type: StructureType) -> &'static StructureSetting {
-    static TABLE: LazyLock<Vec<Option<StructureSetting>>> = LazyLock::new(|| {
-        let max = StructureType::iter().map(|kind| kind as usize).max().unwrap();
-        let mut settings = vec![None; max + 1];
-        for kind in StructureType::iter() {
-            settings[kind as usize] = Some(build_structure_setting(kind));
-        }
-        settings
-    });
-    TABLE[struct_type as usize].as_ref().unwrap()
+    static TABLE: std::sync::LazyLock<rustc_hash::FxHashMap<StructureType, StructureSetting>> =
+        std::sync::LazyLock::new(|| {
+            use strum::IntoEnumIterator;
+            StructureType::iter()
+                .map(|s| (s, build_structure_setting(s)))
+                .collect()
+        });
+    &TABLE[&struct_type]
 }
 
+/// Build the settings for one structure type (called once per type at table init).
 fn build_structure_setting(struct_type: StructureType) -> StructureSetting {
     match struct_type {
         StructureType::None
