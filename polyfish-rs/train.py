@@ -1086,11 +1086,20 @@ def train(batch_size=BATCH_SIZE, epochs=EPOCHS, lr=LEARNING_RATE, chunk_size=Non
                         batch_spatial = apply_d4(batch_spatial, k, flip)
                         for head in ('source_spatial', 'target_spatial'):
                             if head in batch_targets:
-                                t = batch_targets[head].view(-1, MAP_SIZE, MAP_SIZE)
-                                batch_targets[head] = apply_d4(t, k, flip).reshape(-1, MAP_SIZE * MAP_SIZE)
-                        if 'ownership' in batch_values:
-                            t = batch_values['ownership'].view(-1, MAP_SIZE, MAP_SIZE)
-                            batch_values['ownership'] = apply_d4(t, k, flip).reshape(-1, MAP_SIZE * MAP_SIZE)
+                                t = batch_targets[head].view(-1, 1, MAP_SIZE, MAP_SIZE)
+                                if k > 0:
+                                    t = torch.rot90(t, k, [2, 3])
+                                if do_flip:
+                                    t = torch.flip(t, [3])
+                                batch_targets[head] = t.flatten(1)
+                        # Every tile-space aux target must co-transform too.
+                        for head in ('aux_ownership', 'aux_fog_units', 'aux_city_spt'):
+                            t = batch_aux[head].view(-1, 1, MAP_SIZE, MAP_SIZE)
+                            if k > 0:
+                                t = torch.rot90(t, k, [2, 3])
+                            if do_flip:
+                                t = torch.flip(t, [3])
+                            batch_aux[head] = t.flatten(1)
 
                 optimizer.zero_grad()
 
