@@ -150,10 +150,170 @@ function showToast(message) {
     }, 3000);
 }
 
+// --- Evaluation Bar ---
+function updateEvalBar(evaluation) {
+    if (!evaluation) return;
+    const fillP1 = document.getElementById('eval-fill-p1');
+    const fillP2 = document.getElementById('eval-fill-p2');
+    const indicator = document.getElementById('eval-indicator');
+    if (!fillP1 || !fillP2 || !indicator) return;
+
+    const adv = evaluation.advantage || 0; // -1 to 1
+    // Map advantage to fill ratio: adv=1 means P1 fills 100%, adv=-1 means P2 fills 100%
+    const p1Pct = ((1 + adv) / 2) * 100; // 0-100
+    const p2Pct = 100 - p1Pct;
+
+    fillP1.style.flex = `${p1Pct} 0 0`;
+    fillP2.style.flex = `${p2Pct} 0 0`;
+
+    // Update indicator text
+    const sign = adv > 0 ? '+' : '';
+    indicator.textContent = `${sign}${adv.toFixed(2)}`;
+
+    // Style the indicator based on who's winning
+    indicator.classList.remove('p1-winning', 'p2-winning', 'even');
+    if (adv > 0.05) {
+        indicator.classList.add('p1-winning');
+    } else if (adv < -0.05) {
+        indicator.classList.add('p2-winning');
+    } else {
+        indicator.classList.add('even');
+    }
+}
+
+// --- MCTS Analysis Panel ---
+let mctsParams = {
+    passive: false,
+};
+
+async function runPassiveAnalysis(force = false) {
+    if (!mctsParams.passive && !force) return;
+    if (pendingMctsMove || PENDING_AI_MOVE || window.MOVE_IN_FLIGHT) {
+        if (!force) setTimeout(runPassiveAnalysis, 1000);
+        return;
+    }
+
+    try {
+        const res = await fetch('/autostep', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ iterations: Number(mctsDepth.value), dry_run: true })
+        });
+        const data = await res.json();
+
+        // Update ONLY the analysis panel and heatmap to avoid full UI redraw stutter
+        if (data.mctsAnalysis) {
+            updateMctsPanel(data.mctsAnalysis);
+            renderer.renderMCTSHeatmap(data.mctsAnalysis);
+        }
+
+        // Update predictions if AI VIS is on
+        if (SHOW_PREDICTIONS && data.state && data.state._prediction) {
+            renderer.renderFOWPredictions(data.state._prediction);
+        }
+    } catch (e) {
+        console.error("Analysis Error:", e);
+    }
+
+    // Schedule next run if still enabled (and not just a forced one-shot)
+    if (mctsParams.passive && !force) {
+        setTimeout(runPassiveAnalysis, 3000);
+    }
+}
+
+function updateMctsPanel_disabled(analysis) {
+    const panels = document.querySelectorAll('.mcts-panel');
+    const moveList = document.getElementById('mcts-moves-list');
+    const pvContainer = document.getElementById('mcts-pv');
+
+    if (!analysis || !moveList || !pvContainer) {
+        return;
+    }
+
+    // 1. Top Moves
+    moveList.innerHTML = '';
+    const evals = analysis.evaluations || [];
+    const maxVisits = Math.max(...evals.map(e => e.visits || 0), 1);
+
+    if (evals.length === 0) {
+        moveList.innerHTML = '<div class="mcts-empty">No analysis available</div>';
+    } else {
+        // Show top 15
+        evals.slice(0, 15).forEach((ev, idx) => {
+            const row = document.createElement('div');
+            row.className = 'mcts-move-row' + (idx === 0 ? ' best' : '');
+
+            const isPositive = ev.win_rate > 50;
+            const isNegative = ev.win_rate < -50;
+            const winRateClass = isPositive ? 'positive' : (isNegative ? 'negative' : 'neutral');
+
+            // Normalize visits for bar width
+            const barWidth = Math.max(0, Math.min(100, (ev.visits / maxVisits) * 100));
+
+            row.innerHTML = `
+                <div class="mcts-move-rank">${idx + 1}</div>
+                <div class="mcts-move-desc" title="${ev.description || 'Unknown Move'}">${ev.description || 'Move ' + ev.target}</div>
+                <div class="mcts-move-bar-wrap">
+                    <div class="mcts-move-bar" style="width: ${barWidth}%"></div>
+                </div>
+                <div class="mcts-move-winrate ${winRateClass}">${ev.win_rate > 0 ? '+' : ''}${ev.win_rate.toFixed(0)}</div>
+            `;
+            moveList.appendChild(row);
+        });
+    }
+
+    // 2. Principal Variation
+    pvContainer.innerHTML = '';
+    const pv = analysis.principal_variation || [];
+    if (pv.length === 0) {
+        pvContainer.innerHTML = '<div class="mcts-empty">Line not explored</div>';
+    } else {
+        pv.forEach((moveDesc, i) => {
+            if (i > 0) {
+                const arrow = document.createElement('div');
+                arrow.className = 'pv-arrow';
+                arrow.textContent = '▶';
+                pvContainer.appendChild(arrow);
+            }
+            const chip = document.createElement('div');
+            chip.className = 'pv-chip';
+            chip.textContent = moveDesc;
+            pvContainer.appendChild(chip);
+        });
+    }
+}
+
 // --- Move Interaction ---
 
 const renderer = new MapRenderer(mapContainer);
 const hoverEl = document.getElementById('hovertile');
+
+let pendingMctsMove = null;
+
+async function apiAction(endpoint, body) {
+    // Single-flight: the server holds the game lock during AI search, so
+    // stacked requests queue up and execute as duplicate moves. Drop instead.
+    if (window.MOVE_IN_FLIGHT) {
+        console.warn(`Dropped ${endpoint}: another request is in flight`);
+        return {};
+    }
+    window.MOVE_IN_FLIGHT = true;
+    try {
+        const res = await fetch(endpoint, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(body)
+        });
+        const data = await res.json();
+        updateUI(data);
+        return data;
+    } catch (e) {
+        console.error("API Error:", e);
+    } finally {
+        window.MOVE_IN_FLIGHT = false;
+        document.querySelectorAll('.rts-btn').forEach(b => b.disabled = false);
+    }
+}
 
 function updateUI(data) {
     const prevSettings = GAME_STATE.settings || null;
@@ -507,8 +667,14 @@ function updateSelectionInfo(clickX = null, clickY = null) {
         </div>
     `;
 
-    const harvestMove = !isUnitMode && currentLegalMoves.find(move =>
-        move.moveType === 5 && (move.target ?? move.target_index) === idx
+    // 2. UPDATE FLOATING ACTIONS (Polytopia Style)
+    // Harvest/build stay visible even with your own unit on the tile (e.g. a
+    // warrior standing on a metal mountain must not hide "Build Mine").
+    const harvestMove = currentLegalMoves.find(m => m.moveType === 5 && (m.target === idx || m.target_index === idx));
+    const buildMovesCheck = currentLegalMoves.filter(m => m.moveType === 6 && (m.target === idx || m.target_index === idx));
+    const summonMoves = !isUnitMode ? currentLegalMoves.filter(m => m.moveType === 4 && (m.src === idx || m.src_index === idx)) : [];
+    const abilityMoves = currentLegalMoves.filter(m =>
+        m.moveType === 3 && (m.target === idx || m.target_index === idx || m.src === idx || m.src_index === idx)
     );
     const buildMoves = isUnitMode ? [] : currentLegalMoves.filter(move =>
         move.moveType === 6 && (move.target ?? move.target_index) === idx
