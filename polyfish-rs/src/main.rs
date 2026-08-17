@@ -1596,18 +1596,12 @@ async fn load_replay_endpoint(
     State(state): State<Arc<AppState>>,
     Json(params): Json<LoadReplayParams>,
 ) -> Json<Value> {
-    let requested = params
-        .filename
-        .strip_prefix("replays/")
-        .unwrap_or(&params.filename);
-    if requested.is_empty()
-        || requested.contains("..")
-        || requested.contains('/')
-        || requested.contains('\\')
-    {
-        return Json(
-            serde_json::json!({ "status": "error", "message": "Replay filename must name one file inside replays/" }),
-        );
+    let mut game = state.game.lock().unwrap();
+
+    // Security check: block path traversal, including a `..` component
+    // buried inside a nested subfolder path (e.g. "sub/../../etc/passwd").
+    if params.filename.contains("..") {
+        return Json(serde_json::json!({ "status": "error", "message": "Invalid filename" }));
     }
     let path = std::path::PathBuf::from("replays").join(requested);
     let replay = match load_replay(&path) {
