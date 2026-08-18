@@ -121,13 +121,28 @@ pub fn get_adjacent_indices(state: &GameState, idx: i32, range: i32) -> Vec<i32>
 
 pub(crate) fn adjacent_indices(size: i32, idx: i32, range: i32) -> impl Iterator<Item = i32> {
     let coords = Coords::from_index(idx, size);
-    let xs = (coords.x - range).max(0)..=(coords.x + range).min(size - 1);
-    let ys = (coords.y - range).max(0)..=(coords.y + range).min(size - 1);
-    ys.flat_map(move |y| {
-        xs.clone()
-            .filter(move |&x| x != coords.x || y != coords.y)
-            .map(move |x| y * size + x)
-    })
+    // Exact upper bound (the full (2r+1)x(2r+1) square minus the center) --
+    // pre-sized so the push loop below never reallocates. Profiling
+    // (EXP_ELO_061 throughput investigation, Aug 2026) found this call was
+    // hot enough under macro-mcts's per-ply move ranking that its realloc
+    // churn showed up as a distinct line in the CPU profile.
+    let cap = ((2 * range + 1) * (2 * range + 1) - 1).max(0) as usize;
+    let mut result = Vec::with_capacity(cap);
+
+    for dy in -range..=range {
+        for dx in -range..=range {
+            if dx == 0 && dy == 0 {
+                continue;
+            }
+            let nx = coords.x + dx;
+            let ny = coords.y + dy;
+            if nx >= 0 && nx < size && ny >= 0 && ny < size {
+                result.push(ny * size + nx);
+            }
+        }
+    }
+
+    result
 }
 
 /// Get adjacent tiles
