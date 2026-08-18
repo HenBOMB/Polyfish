@@ -696,13 +696,11 @@ async fn reset_game(
     let initial_state = generate(settings);
     game.state = initial_state;
     game.state.settings._verbose = true;
-
-    if let Some(req) = payload {
-        if let Some(mt) = req.max_turns {
-            game.state.settings.max_turns = mt;
-        }
-    }
-
+    // GameSettings::default_max_turns() is 10 -- fine as the network-feature
+    // normalization baseline (features.rs), wrong as a game length for an
+    // interactive session. self_play.rs already overrides this the same way
+    // for training games; this path never did.
+    game.state.settings.max_turns = 50;
     game.post_load();
 
     let mut tiles: Vec<_> = game.state.tiles.values().collect();
