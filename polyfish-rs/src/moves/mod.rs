@@ -246,50 +246,29 @@ pub fn generate_legal_moves(state: &GameState) -> Vec<Box<dyn Move>> {
 
     let occupied = OccupiedTiles::new(state);
     // 2. Army Moves (Units, Summons, Upgrades)
-    // Unit-action moves are emitted per unit inside generate_unit_moves.
-    generate_unit_moves(state, &occupied, &mut moves);
-    crate::moves::summon::generate_summon_moves(state, &mut moves);
-    crate::moves::upgrade::generate_upgrade_moves(state, &mut moves);
-
-    // 3. Econ Moves (Research, Build, Harvest, Econ Abilities)
-    generate_econ_moves(state, &occupied, &mut moves);
-    crate::moves::abilities::unit_actions::generate_economic_ability_moves(state, &mut moves);
-    crate::moves::abilities::diplomacy::generate_diplomacy_moves(state, &mut moves);
+    generate_unit_moves(state, &mut moves);
+    generate_non_army_moves(state, &mut moves);
 
     moves
 }
 
-// Built from the units once per legal enumeration. Custom indexes outside the
-// inline range still use the existing lookup, including its owner ordering.
-struct OccupiedTiles([u64; 16]);
+/// Everything `generate_legal_moves` generates OTHER than the per-unit army
+/// moves (capture/action/attack/step) -- split out so a caller that
+/// generates the per-unit pass itself can still produce the exact rest of
+/// the legal-move list through this one shared path, instead of a second
+/// hand-maintained copy that could drift from this function.
+pub(crate) fn generate_non_army_moves(state: &GameState, moves: &mut Vec<Box<dyn Move>>) {
+    crate::moves::summon::generate_summon_moves(state, moves);
+    crate::moves::upgrade::generate_upgrade_moves(state, moves);
+    crate::moves::abilities::unit_actions::generate_unit_action_moves(state, moves);
 
-impl OccupiedTiles {
-    fn new(state: &GameState) -> Self {
-        let mut occupied = Self([0; 16]);
-        for unit in state.tribes.values().flat_map(|tribe| &tribe.units) {
-            let index = unit.coords.idx as usize;
-            if let Some(word) = occupied.0.get_mut(index / 64) {
-                *word |= 1 << (index % 64);
-            }
-        }
-        occupied
-    }
-
-    fn may_contain(&self, index: i32) -> bool {
-        let index = index as usize;
-        self.0.get(index / 64).is_none_or(|word| word & (1 << (index % 64)) != 0)
-    }
-
-    fn enemy_at<'a>(&self, state: &'a GameState, index: i32, pov: PlayerId) -> Option<&'a UnitState> {
-        if self.may_contain(index) {
-            get_enemy_at(state, index, pov)
-        } else {
-            None
-        }
-    }
+    // 3. Econ Moves (Research, Build, Harvest, Econ Abilities)
+    generate_econ_moves(state, moves);
+    crate::moves::abilities::unit_actions::generate_economic_ability_moves(state, moves);
+    crate::moves::abilities::diplomacy::generate_diplomacy_moves(state, moves);
 }
 
-fn generate_unit_moves(state: &GameState, occupied: &OccupiedTiles, moves: &mut Vec<Box<dyn Move>>) {
+fn generate_unit_moves(state: &GameState, moves: &mut Vec<Box<dyn Move>>) {
     let pov_id = state.settings.current_player_turn_id;
 
     // Get current player's tribe
@@ -299,27 +278,40 @@ fn generate_unit_moves(state: &GameState, occupied: &OccupiedTiles, moves: &mut 
     };
 
     for unit in &tribe.units {
-        // PER UNIT ORDER: captures, actions, attacks, steps
+        generate_army_moves_for_unit(state, tribe, unit, moves);
+    }
+}
 
-        // 1. Capture
-        if !unit.moved && !unit.attacked {
-            generate_capture_moves(state, unit, moves);
-        }
+/// One unit's own army moves (capture/actions/attack/step), in the same
+/// fixed order `generate_unit_moves` always used. Split out so a caller can
+/// regenerate a single unit's candidates in isolation instead of
+/// re-deriving every unit's moves to get at one of them.
+pub(crate) fn generate_army_moves_for_unit(
+    state: &GameState,
+    tribe: &crate::states::TribeState,
+    unit: &UnitState,
+    moves: &mut Vec<Box<dyn Move>>,
+) {
+    // PER UNIT ORDER: captures, actions, attacks, steps
 
-        // 2. Actions (Promote, Disband, Recover, Ability skills)
-        crate::moves::abilities::unit_actions::generate_unit_action_moves_for_unit(
-            state, tribe, unit, moves,
-        );
+    // 1. Capture
+    if !unit.moved && !unit.attacked {
+        generate_capture_moves(state, unit, moves);
+    }
 
-        // 3. Attack (Requires positive health)
-        if !unit.attacked && unit.health > 0.0 {
-            generate_attack_moves(state, unit, unit.coords.idx, occupied, moves);
-        }
+    // 2. Actions (Promote, Disband, Recover, Ability skills)
+    crate::moves::abilities::unit_actions::generate_unit_action_moves_for_unit(
+        state, tribe, unit, moves,
+    );
 
-        // 4. Steps (Escape units will have moved=false after attacking, so this covers them)
-        if !unit.moved {
-            generate_step_moves(state, unit, occupied, moves);
-        }
+    // 3. Attack (Requires positive health)
+    if !unit.attacked && unit.health > 0.0 {
+        generate_attack_moves(state, unit, unit.coords.idx, moves);
+    }
+
+    // 4. Steps (Escape units will have moved=false after attacking, so this covers them)
+    if !unit.moved {
+        generate_step_moves(state, unit, moves);
     }
 }
 
