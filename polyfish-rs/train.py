@@ -56,20 +56,26 @@ VALUE_LOSS_WEIGHT = float(os.environ.get("VALUE_LOSS_WEIGHT", "3.0"))
 # Forward-pass values are identical either way, so this is training-only and
 # needs no change on the Rust/candle inference side.
 DETACH_VALUE_TRUNK = os.environ.get("DETACH_VALUE_TRUNK", "0") == "1"
-# Weight on the auxiliary per-tile final-ownership loss (KataGo-style). Kept
-# small so the dense spatial gradient shapes the trunk without competing with
-# policy/value. Set to 0 to disable. Training-only: search never reads the
-# ownership head, and the head reads the trunk directly (NOT gated by
-# DETACH_VALUE_TRUNK — trunk gradient is its entire purpose).
-OWNERSHIP_LOSS_WEIGHT = float(os.environ.get("OWNERSHIP_LOSS_WEIGHT", "0.15"))
-# D4 symmetry augmentation (AlphaZero-style): a random rotation/reflection per
-# batch on the spatial input and every spatial target. Geometrically valid — no
-# feature plane, player scalar, or rule is orientation-dependent — but OFF by
-# default, and this is a measured result, not caution: enabling it MID-RUN
-# collapsed play for ~8 iterations (run 1783556259; the policy lost its
-# orientation-specific fit and the degraded games fed back through self-play).
-# Legitimate ONLY for from-scratch runs, where the net never learns orientation
-# shortcuts to begin with. Training-only. Enable: AUGMENT_D4=1.
+# EXP_ELO_072: cut macro_stance/macro_order's gradient from reshaping the
+# value head's OWN feature-extraction layers. pi_macro_stance reads
+# v_latent -- the same tensor v_win/v_progress branch from -- and
+# pi_macro_order reads x, the shared trunk v_pool_conv also consumes.
+# Neither path is touched by DETACH_VALUE_TRUNK (that only cuts the value
+# head's own input, not the macro heads' consumption of value-relevant
+# tensors). Since EXP_ELO_066's goal-blind fix, both heads are read off a
+# SECOND, full, gradient-carrying forward pass per batch (not wrapped in
+# torch.no_grad(), confirmed) -- so every step already sends two different
+# gradient signals into these shared layers before this flag exists.
+# Detach only blocks backward; forward values are identical either way, so
+# network.rs needs zero changes, exactly the DETACH_VALUE_TRUNK precedent.
+DETACH_MACRO_HEADS = os.environ.get("DETACH_MACRO_HEADS", "0") == "1"
+# Random rot90/flip per batch (D4 dihedral): 8x effective spatial data.
+# Geometrically valid (no feature plane, player scalar, or rule is
+# orientation-dependent) but OFF by default: enabling it MID-RUN on the
+# 586K-param net collapsed play for ~8 iterations (run 1783556259 — policy
+# lost its orientation-specific fit, degraded games then fed back through
+# self-play). Opt in only for from-scratch runs, where the net never learns
+# orientation shortcuts to begin with.
 AUGMENT_D4 = os.environ.get("AUGMENT_D4", "0") == "1"
 # Mix teachers/ into every iteration (see the teacher-anchor note in train()).
 # Set 0 to train on self-play data only — matters most right after an archive
@@ -322,8 +328,12 @@ class PolyZeroNet(nn.Module):
         # EXP_ELO_061: reads v_latent (stance) / x (order) -- the SAME
         # trunk tensors network.rs's mirror reads (v_latent there too,
         # `shared` there == x here), post cross-attention either way.
-        values['macro_stance'] = torch.softmax(self.pi_macro_stance(v_latent), dim=1)
-        values['macro_order'] = torch.sigmoid(self.pi_macro_order(x).flatten(1))
+        # EXP_ELO_072: optionally detached (see DETACH_MACRO_HEADS above) so
+        # these heads' loss can't reshape the tensors the value head reads.
+        stance_input = v_latent.detach() if DETACH_MACRO_HEADS else v_latent
+        order_input = x.detach() if DETACH_MACRO_HEADS else x
+        values['macro_stance'] = torch.softmax(self.pi_macro_stance(stance_input), dim=1)
+        values['macro_order'] = torch.sigmoid(self.pi_macro_order(order_input).flatten(1))
 
         return policy, values, aux
 
