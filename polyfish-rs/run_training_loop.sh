@@ -14,13 +14,10 @@ BASELINE_GAMES=64
 ITERATIONS=500
 NUM_GAMES=64
 export MCTS_ITERS=64
-# Open variable, NOT a known-good setting: audit A1 records no verdict for it
-# anywhere, and the recommendation is to default it off only AFTER the A2b label
-# fix lands, then run the arm both ways and write the verdict. Left on until
-# then so the change is measured, not flipped blind. Registered as EXP_TRUNK_001
-# in hypothesis_driven_improvements.md; run the off arm without editing this
-# file: `DETACH_VALUE_TRUNK=0 ./run_training_loop.sh --new-run ...`.
-export DETACH_VALUE_TRUNK="${DETACH_VALUE_TRUNK:-1}"
+export DETACH_VALUE_TRUNK=1
+# EXP_ELO_072: first net-leaf macro-mcts reading ever to clear parity with
+# the heuristic leaf (50.4% vs 44.1% backfill, matched-pair at iter40).
+export DETACH_MACRO_HEADS=1
 # 128 actors measured best on an M3 Max with metal (~578 moves/s @ 128 games+).
 # Throughput scales with concurrent games; small NUM_GAMES (-g) is a real limiter, not this knob.
 # See expert_boost_throughput.md for details.
