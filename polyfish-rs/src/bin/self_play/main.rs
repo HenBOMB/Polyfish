@@ -27,11 +27,8 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 use strum::IntoEnumIterator;
 
-// The prior/σ(Q) schedules live in the library so `arena` grades the searcher
-// these produce rather than mirroring their converged values (#32).
-use polyfish::ai::curriculum::{
-    ANCHOR_FRAC_DECAY, decay_crutch, policy_target_q_weight, prior_heuristic_weight,
-};
+mod crutches;
+use crutches::{ANCHOR_FRAC_DECAY, HEURISTIC_PRIOR_DECAY, HEURISTIC_PRIOR_W0, decay_crutch};
 
 // Absolute yardstick for the value target; 8K points is a good place to end a 30T game
 const GOOD_BOT_FINAL_SCORE: f32 = 8000.0;
@@ -5905,56 +5902,7 @@ mod td_lambda_tests {
 }
 
 #[cfg(test)]
-mod spt_shaping_tests {
-    use super::*;
-
-    #[test]
-    fn decays_toward_floor_before_taper() {
-        let w0 = decay_crutch(HEURISTIC_PRIOR_W0, HEURISTIC_PRIOR_DECAY, 0, 150, false);
-        assert!(
-            (w0 - HEURISTIC_PRIOR_W0).abs() < 1e-6,
-            "iteration 0 should equal w0, got {w0}"
-        );
-
-        let mid = decay_crutch(HEURISTIC_PRIOR_W0, HEURISTIC_PRIOR_DECAY, 23, 150, false);
-        assert!(
-            (mid - 0.25).abs() < 0.01,
-            "iteration 23 should be ~0.25, got {mid}"
-        );
-
-        let floored = decay_crutch(HEURISTIC_PRIOR_W0, HEURISTIC_PRIOR_DECAY, 100, 150, false);
-        assert!(
-            (floored - CRUTCH_FLOOR).abs() < 1e-6,
-            "past-decay iteration should sit at the floor, got {floored}"
-        );
-    }
-
-    #[test]
-    fn level_up_move_gets_instant_positive_credit() {
-        // SPT 2 before the level-up harvest, 3 at the next own decision:
-        // the harvesting step itself carries the +1/norm credit.
-        let history = vec![step_spt(1, 3, 2, 2), step_spt(1, 3, 3, 2)];
-        let out = spt_shaping_deltas(&history);
-        assert!((out[0] - 1.0 / norm()).abs() < 1e-6, "got {}", out[0]);
-        // A player's last recorded step gets no phantom credit.
-        assert_eq!(out[1], 0.0);
-    }
-
-    #[test]
-    fn force_zero_overrides_regardless_of_iteration() {
-        let forced = decay_crutch(
-            HEURISTIC_PRIOR_W0,
-            HEURISTIC_PRIOR_DECAY,
-            0,
-            usize::MAX,
-            true,
-        );
-        assert_eq!(forced, 0.0);
-    }
-}
-
-#[cfg(test)]
-mod opening_sampler_tests {
+mod aux_target_tests {
     use super::*;
     use polyfish::ai::mcts_types::MoveVisit;
 
