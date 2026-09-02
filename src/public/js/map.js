@@ -73,7 +73,7 @@ class MapRenderer {
     }
 
     render(state, legalMoves, povOverride = null) {
-        const currentTribeId = povOverride !== null ? povOverride : state.settings.currentPlayerTurnId;
+        const currentTribeId = povOverride ?? state.settings.currentPlayerTurnId;
         this.currentPovId = currentTribeId;
 
         const unitsByIndex = {};
@@ -437,12 +437,93 @@ class MapRenderer {
     handleTileClick(event, idx, selectUnit) {
         event.stopPropagation();
 
-        const repeatSelection = this.selectedIdx === idx && (selectedUnitIdx === idx) === selectUnit;
-        this.selectedIdx = this.isTileVisible(idx) && !repeatSelection ? idx : null;
-        selectedUnitIdx = selectUnit ? this.selectedIdx : null;
+        if (ENABLE_FOW) {
+            const tile = GAME_STATE.tiles[idx];
+            const currentTribeId = this.currentPovId;
+            const isExplored = tile && tile.explorers && tile.explorers.map(Number).includes(Number(currentTribeId));
 
-        this.render(GAME_STATE, currentLegalMoves);
-        updateSelectionInfo(event.clientX, event.clientY);
+            if (!isExplored) {
+                this.selectedIdx = null;
+                selectedUnitIdx = null;
+                // Keep the POV we were already rendering. Defaulting would fall
+                // back to the acting player, so a click during the AI's turn
+                // would repaint the board through the AI's eyes.
+                this.render(GAME_STATE, this.viewerMoves(), this.currentPovId);
+                updateSelectionInfo();
+                return;
+            }
+        }
+
+        const hasUnit = !!unit;
+        const struct = GAME_STATE.structures[idx];
+        const resource = GAME_STATE.resources[idx];
+        // Village (3) or City (4)
+        const isCity = struct && (struct.structureType === 3 || struct.structureType === 4 || struct.type === 3 || struct.type === 4);
+        const hasActions = isCity || !!resource;
+
+        // Toggle selection with cycle: Unit -> City -> None
+        if (this.selectedIdx !== idx) {
+            // New tile selected
+            this.selectedIdx = idx;
+            selectedUnitIdx = hasUnit ? idx : null;
+        } else {
+            // Same tile clicked again
+            if (selectedUnitIdx === idx) {
+                // Check if we can trigger a self-action/ability (e.g. Recover)
+                // Filter for Ability moves (Type 3)
+                // Exclude Disband (Type 8) to avoid accidents
+                // Prioritize: Promote > Recover > Others
+                const abilityMoves = currentLegalMoves.filter(m =>
+                    m.src === idx &&
+                    m.moveType === 3 &&
+                    m.type !== 8 // Exclude Disband
+                );
+
+                if (abilityMoves.length > 0) {
+                    // Sort by priority (Recover=7, Promote=16, HealOthers=9)
+                    // We want Promote first, then Recover, then others.
+                    abilityMoves.sort((a, b) => {
+                        const score = (type) => {
+                            if (type === 16) return 100; // Promote
+                            if (type === 7) return 50;  // Recover
+                            if (type === 9) return 40;  // HealOthers
+                            return 0; // Others
+                        };
+                        return score(b.type) - score(a.type);
+                    });
+
+                    // Execute the best move
+                    playMove(abilityMoves[0]);
+                    return;
+                }
+
+                // Was on Unit, move to City if it has actions
+                if (hasActions) {
+                    selectedUnitIdx = null;
+                } else {
+                    // No city, deselect
+                    this.selectedIdx = null;
+                    selectedUnitIdx = null;
+                }
+            } else {
+                // Was on City (or tile with neither), deselect
+                this.selectedIdx = null;
+                selectedUnitIdx = null;
+            }
+        }
+
+        this.render(GAME_STATE, this.viewerMoves(), this.currentPovId);
+        updateSelectionInfo(e.clientX, e.clientY);
+    }
+
+    /// The legal moves belong to whoever is acting; they may only be drawn when
+    /// the actor is also the viewer. Otherwise the overlays -- capture
+    /// indicators especially, which place markers by tile index with no FOW
+    /// check -- would leak the AI's options during its turn.
+    viewerMoves() {
+        return GAME_STATE.settings?.currentPlayerTurnId === this.currentPovId
+            ? currentLegalMoves
+            : [];
     }
 
     setupHover(el, idx, isExplored) {
