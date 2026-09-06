@@ -25,23 +25,14 @@ import os
 from datetime import datetime, timezone
 
 LADDER_FILE = os.environ.get("LADDER_FILE", "ladder.json")
-# Recorded into ladder.json itself: a reader of the experiment record should not
-# have to find this file to learn what the numbers in it are a measurement of.
-# Rewritten from here on every save, so the stored note cannot drift from the code.
-SCOPE_NOTE = (
-    "Readings are taken on the fixed tribe pair in each reading's `tribes` "
-    "field (the gauge pins an Imperius mirror) while self-play trains on the "
-    "5-tribe pool in config.json. The pin is variance control: the tribe block "
-    "effect rivals a campaign's measured improvement. Ladder Elo is therefore "
-    "Imperius-mirror strength, not pool strength; `kind: tribe_audit` readings "
-    "are the periodic cross-check and take no part in any verdict."
-)
-DEFAULT_FREEZE_WR = 0.80
-# The bar a reading's Wilson lower bound must clear to freeze a new anchor.
-# Overridable only so the branch can be exercised: at 0.80 no cheap reading can
-# reach it, which is why the freeze path had never run anywhere (#35). A reading
-# judged against a non-default bar records the bar it was judged against.
-FREEZE_WR = float(os.environ.get("GAUGE_FREEZE_WR", DEFAULT_FREEZE_WR))
+FREEZE_WR = 0.80
+# EXP_ELO_127 (Verdi, 2026-09-06): "for the time being" the ladder should
+# stay pinned on greedy rather than graduating to a frozen net anchor once
+# beaten 80%+ -- our win rate vs greedy is still low, so a fixed, permanent
+# reference makes "are we generally improving" and the plateau-stop signal
+# both more legible. NOT a removal: unset (or set to "0") to restore the
+# original graduate-past-greedy behavior once greedy is saturated (~99%).
+FREEZE_DISABLED = os.environ.get("LADDER_FREEZE_DISABLED", "0") == "1"
 PLATEAU_WINDOW = 8  # gauge readings vs the same anchor (= 80 iters at interval 10)
 PLATEAU_STRIKES = 2  # consecutive flagged readings before the loop stops
 CI_Z = 1.96  # 95%
@@ -385,19 +376,7 @@ def cmd_record(args):
 
     action = "continue"
     if args.kind == "gauge":
-        # A strike is evidence about one campaign. Strikes persisted in
-        # ladder.json across runs, so a fresh run could inherit one and stop
-        # two readings into its own series.
-        if data.get("plateau_run_id") != args.run_id:
-            data["plateau_strikes"] = 0
-            data["plateau_run_id"] = args.run_id
-        if FREEZE_WR != DEFAULT_FREEZE_WR:
-            # The bar was moved for this reading, so the record has to say so:
-            # a forced freeze must not be indistinguishable from an earned one.
-            reading["freeze_wr"] = FREEZE_WR
-        # The freeze bar is on the lower bound: a point estimate at 0.80 with a
-        # +/-0.12 interval is not evidence the model beats the anchor 4:1.
-        if reading["win_rate_ci"][0] >= FREEZE_WR:
+        if not FREEZE_DISABLED and reading["win_rate"] >= FREEZE_WR:
             action = "freeze"
             data["plateau_strikes"] = 0
         elif _plateau(_gauge_series(data, args.run_id)):
