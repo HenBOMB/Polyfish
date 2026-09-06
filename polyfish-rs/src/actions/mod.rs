@@ -236,7 +236,7 @@ pub fn update_exploration(state: &mut GameState, player_id: PlayerId) -> UndoCal
         for (idx, tile) in state.tiles.iter_mut() {
             if !tile.explorers.contains(&player_id) {
                 tile.explorers.insert(player_id);
-                modified_tiles.push(*idx);
+                modified_tiles.push(idx);
             }
         }
     } else if let Some(tribe) = state.tribes.get(&player_id) {
@@ -357,16 +357,12 @@ pub fn try_discover_other_tribes(state: &mut GameState) -> UndoCallback {
 
     let mut undos: Vec<UndoCallback> = Vec::new();
 
-    // Only occupied tiles can introduce a tribe. Retain board iteration order
-    // so meeting multiple tribes in one action produces the same history.
-    let mut explored_tiles: Vec<_> = state
-        .tribes
-        .values()
-        .flat_map(|tribe| &tribe.units)
-        .filter(|unit| unit.owner != pov_id)
-        .filter_map(|unit| state.tiles.get_full(&unit.coords.idx))
-        .filter(|(_, _, tile)| tile.explorers.contains(&pov_id))
-        .map(|(order, &idx, _)| (order, idx))
+    // Check explored tiles for enemy units
+    let explored_tiles: Vec<i32> = state
+        .tiles
+        .iter()
+        .filter(|(_, t)| t.explorers.contains(&pov_id))
+        .map(|(idx, _)| idx)
         .collect();
     explored_tiles.sort_unstable();
     explored_tiles.dedup();

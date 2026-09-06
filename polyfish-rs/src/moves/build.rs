@@ -363,20 +363,21 @@ pub(super) fn generate_build_moves_with_occupancy(
             }
         }
 
-        // 4. Roads in neutral territory. Skip the board scan when roads are unavailable.
-        if let Some((_, road)) = unlocked_structures
-            .iter()
-            .find(|(kind, _)| *kind == StructureType::Road)
-        {
-            for (&idx, tile) in &state.tiles {
-                if tile.owner == 0
-                    && !tile.has_road
-                    && (!state.settings._fow || tile.explorers.contains(&pov_id))
-                    && road.terrain_types.contains(&tile.terrain_type)
-                    && !tile.is_algae()
-                    && occupied.enemy_at(state, idx, pov_id).is_none()
-                {
-                    moves.push(Box::new(BuildMove::new(idx, StructureType::Road)));
+        // 4. Roads in neutral territory
+        for (idx, tile) in state.tiles.iter() {
+            if tile.owner == 0 && crate::functions::is_tile_explored(state, idx, pov_id) && !tile.has_road {
+                // Cannot build if an enemy unit is on the tile
+                if crate::functions::get_enemy_at(state, idx, pov_id).is_some() {
+                    continue;
+                }
+
+                for &(struct_type, ref settings) in &unlocked_structures {
+                    if struct_type == StructureType::Road {
+                        if settings.terrain_types.contains(&tile.terrain_type) && !tile.is_algae() {
+                            moves.push(Box::new(BuildMove::new(idx, struct_type)));
+                        }
+                        break;
+                    }
                 }
             }
         }
