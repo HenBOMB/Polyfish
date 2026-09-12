@@ -94,32 +94,19 @@ fn main() -> anyhow::Result<()> {
         }
     }
 
-    if args.print_curriculum {
-        let (map_size, max_turns) = curriculum(args.iteration);
-        // The search knobs are on the same footing as max_turns: callers that
-        // must reproduce this iteration's searcher (the gauge) ask for them
-        // rather than mirroring the schedules (#32).
-        let prior_w = prior_heuristic_weight(args.iteration, args.decay_last_iter as usize);
-        let q_w = args
-            .value_trust
-            .unwrap_or_else(|| policy_target_q_weight(args.iteration));
-        println!(
-            "{}",
-            json!({
-                "iteration": args.iteration,
-                "map_size": format!("{map_size:?}"),
-                "max_turns": max_turns,
-                "prior_heuristic_w": prior_w,
-                "policy_target_q_w": q_w,
-                "tree_q_w": q_w,
-            })
-        );
-        return Ok(());
+    // EXP_ELO_141: --bootstrap-own-w > 0.0 requires root_own_value to
+    // actually be populated, which requires this env var — force it on so
+    // the flag can never silently do nothing for want of the env var (the
+    // exact `goal-w-tree`-shaped footgun this project has been bitten by
+    // before). Safety: same single-threaded-at-startup argument as
+    // POLYFISH_PLY_TRACE above (macro_root_own_value_enabled's OnceLock
+    // hasn't been read yet).
+    if args.bootstrap_own_w > 0.0 && std::env::var("POLYFISH_MACRO_ROOT_OWN_VALUE").is_err() {
+        unsafe {
+            std::env::set_var("POLYFISH_MACRO_ROOT_OWN_VALUE", "1");
+        }
     }
 
-    if args.anchor_frac > 0.0 && args.opponent_preset.is_some() {
-        anyhow::bail!("--anchor-frac and --opponent-preset are mutually exclusive");
-    }
     if args.anchor_frac > 0.0 && args.opponent.is_some() {
         anyhow::bail!("--anchor-frac and --opponent are mutually exclusive");
     }
