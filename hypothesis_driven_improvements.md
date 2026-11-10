@@ -1065,4 +1065,32 @@ Every game so far is an Imperius mirror, a pairing J1 never saw in training (the
 | V9 | J1 with margin 0.05 is better by the rule (≥ 32 of 50) on each of two non-mirror pairings, Bardur–Oumaji and Kickoo–XinXi, seed 717171 | ≤ 25 of 50 on either |
 
 ### Third addendum results
-NOT YET RUN.
+200 full-length games per arm against plain Greedy, Imperius mirror, the same maps for every arm:
+
+| Arm | Wins | Eliminated Greedy | Eliminated by Greedy | At the cap | Overrides of Greedy |
+|---|---|---|---|---|---|
+| V8 no judge | 101 | 25 | 24 | 76–75 | 1 in 89,236 decisions |
+| V3 score margin | 90 | 15 | 70 | 75–40 | not counted |
+| V1 `v_win`, margin 0 | 95 | 83 | 21 | 12–84 | not counted |
+| V6 `v_win`, margin 0.05 | 137 (68.5% [61.8, 74.5]) | 106 | 18 | 31–45 | 2.6% of decisions, 8.7 a game |
+| V7 `v_win`, margin 0.02 | 149 (74.5% [68.0, 80.0]) | 124 | 9 | 25–42 | 8.0% of decisions, 25.9 a game |
+
+| | Result | Verdict |
+|---|---|---|
+| V6r | 103 of 150 on fresh maps | HELD |
+| V7r | 113 of 150 on fresh maps | HELD |
+| V8 | 101 of 200 | HELD. The one-round elimination check changes nothing by itself; the learned head does the work. |
+
+**Reading.**
+1. This is the first agent in this log that beats Greedy. It is Greedy's own game with 9 to 26 moves a game replaced, the ones where the value head sees a difference of 2 to 5 points in elimination probability one round ahead.
+2. The margin is what separates signal from noise. Margin 0 lets every small difference through and loses the economy Greedy builds (12–84 at the cap); margin 0.02 keeps the kills (124 against 83) and most of the economy (25–42).
+3. Its weak side is still the game that goes the distance, because `elim` has nothing to say about one.
+
+### Fifth addendum, registered Nov 10 before running
+J1c finished training (label `code`, from scratch, 16 inputs). V5 stands as registered, at margin 0. Since the margin turned out to be what makes the `elim` head usable, the `code` head gets the same two margins; its values are on `outcome_for`'s scale, so 0.02 and 0.05 are not the same quantities as for J1.
+
+| | Prediction | Falsifier |
+|---|---|---|
+| V10 | J1c at margin 0.02 or 0.05 is better than Greedy by the two-step rule, and wins more of its turn-cap games than J1 did at the same margin (25–42 and 31–45) | neither margin reaches 115 of 200 |
+
+My prior is about 50%.
