@@ -1241,7 +1241,7 @@ The 4 that remain were not traced; the counter scores the real board and the sea
 - In-tree expansion (`mcts_common.rs`) still strips EndTurn.
 
 ## EXP_TEACH_002: Greedy holds below EndTurn
-*Nov 10, 2026 · REGISTERED before the first game with the flag on*
+*Nov 10, 2026 · REGISTERED before the first game with the flag on · T1, A4 and T5 falsified; the bot's result holds; instrument COMMITTED*
 
 ### Defect
 Reported by Hen's agent while checking the Gumbel root fix above; confirmed in the code and counted below. `scoring.rs` prices EndTurn at 0.0 and gives finite scores below it to moves it means to lose to stopping: an unforced suicide attack (−15, "strictly penalized below EndTurn (0.0) so the unit holds position"), Destroy (−10), Disband (−50), Clear Forest (−2 and down, "lower than EndTurn"), research with negative utility. But every agent strips EndTurn from its candidates whenever another legal move exists, and `GreedyHeuristicAgent` then drops only the −∞ moves. So the comparison with 0.0 never happens: once the moves it likes are spent, Greedy plays the ones it scored below stopping, one after another, until none is legal.
@@ -1303,3 +1303,53 @@ T1 to T4 and A0 to A5 are in (results below). The ablation changed which baselin
 | T6 | the same bot with `GREEDY_JUDGE_HOLD=1`, so the Greedy inside it refuses Destroy too, against the same opponent | it still beats the strongest Greedy on record: 115 or more | 100 or fewer; 101 to 114 is not distinguishable from level |
 
 My priors: T5 75%, T6 70%. If T6 fails, the bot's edge was over a Greedy that pulls down its own cities and the head has to be retrained on games of the repaired one before anything else is built on it.
+
+### Actual Results
+*Nov 10, 2026 · full-length games, `--adversarial`, Imperius mirror, laptop CPU*
+
+Greedy variants against plain Greedy, 400 games each (seed 525252 × 200 pairs):
+
+| | Refuses, below EndTurn | Wins | Eliminations for / against | At the cap | Verdict |
+|---|---|---|---|---|---|
+| T1 | every kind | 218 (54.5% [49.6, 59.3]) | 82 / 70 | 136–112 | **FALSIFIED** (predicted 240 or more) |
+| A0 | every kind, listed one by one | replays T1 in all 400 games | | | HELD |
+| A1 | Destroy | 270 (67.5% [62.8, 71.9]) | 65 / 63 | 205–67 | HELD |
+| A2 | forest abilities | 192 (48.0%) | 72 / 58 | 120–150 | HELD: no clear difference |
+| A3 | suicide attacks | 199 (49.8%) | 59 / 60 | 140–141 | HELD: no clear difference |
+| A4 | research with negative utility | 221 (55.2%) | 63 / 64 | 158–115 | **FALSIFIED** (predicted 200 or fewer) |
+| A5 | everything except research | 268 (67.0%) | 76 / 63 | 192–68 | HELD on the bar of 232; A1 is 2 ahead of it, so it is not the best arm |
+
+The bot (J1c, margin 0.05), 200 games per cell on V10's maps:
+
+| Greedy inside the bot | against plain Greedy | against the all-kinds hold | against the Destroy-refusing Greedy |
+|---|---|---|---|
+| plain | 150 (V10) | 136 (T2) | 140 (T5) |
+| all-kinds hold | 150 (T4) | 159 (T3) | not run |
+| Destroy-refusing | not run | not run | 147 (T6) |
+
+| | Result | Verdict |
+|---|---|---|
+| T2 | 136 of 200 (68.0% [61.2, 74.1]) | HELD (fewer than 150), though far above my 110 |
+| T3 | 159 of 200 (79.5% [73.4, 84.5]) | HELD |
+| T4 | 150 of 200 | HELD |
+| T5 | 140 of 200 (70.0% [63.3, 75.9]) | **FALSIFIED** (predicted fewer than 136) |
+| T6 | 147 of 200 (73.5% [67.0, 79.1]); eliminated the opponent 102 times, was eliminated 4, 45–48 at the cap | HELD |
+
+Instrument checks. With every flag off the rebuilt bot replays V10's first 50 games exactly. The ablation was run on the scratch build as registered; `GREEDY_HOLD_KINDS` was then committed, and the committed build replays T1 and A1 to A5 game for game. T2 to T6 ran on committed builds.
+
+**Reading.**
+1. The report is right about the mechanism and it is not a corner case: 13% of plain Greedy's moves are ones its own scoring puts below ending the turn.
+2. Stopping at the line is not the repair. It wins 54.5%, and the ablation says why: two of the kinds pay the side that is made to play them. Clear Forest gains a star or two in this engine (`forest.rs`, `get_clear_forest_stars`), so forced clearing is income, and a Greedy that refuses it is 1.8 units and 2.1 techs behind at turn 10 (A2). Research the heuristic scores below zero still pays: refusing it on top of everything else costs 50 of 400 games (268 to 218). Those two scores say "worse than stopping" about moves that are better than stopping.
+3. One kind does the damage. A Greedy that refuses only Destroy beats plain Greedy 270 to 130, almost all of it in games that reach the cap (205–67). At turn 40 its income is 19.2 to plain Greedy's 13.1 and its score 8,203 to 5,042.
+4. The bot's result stands against the strongest Greedy on record. As it is, it wins 140 of 200 against the Destroy-refusing Greedy; with the same repair inside, 147. It wins by eliminating the opponent before the late game matters, and is level at the cap (45–48), as it was against plain Greedy (46–43). A scratch counter on V10's first 50 games shows the judge was already declining most of the self-destruction: the bot destroyed 9.0 of its own structures a game to plain Greedy's 35.9.
+5. The search is made to play these moves too. The same counter on 12 games of the foundation net (Gumbel k = 8, 32 simulations, prior weight 0.1) against Greedy: 27.4 of its 195 moves a game score below EndTurn (5.7 Destroy, 13.8 forest, 4.5 research, 2.4 attacks).
+
+### Verdict
+**COMMITTED as an instrument: `GreedyHeuristicAgent::hold`, the `greedy-hold` backend, `GREEDY_HOLD_KINDS`.** Off by default; plain `greedy` is unchanged and remains the yardstick every number above was taken against.
+
+For Hen to decide, since it moves that yardstick: a Greedy that never plays Destroy. For Greedy that is the same as scoring Destroy −∞ in `scoring.rs` (one line), or making `Hold::DESTROY` the default; either makes the teacher, the arena baseline and the heuristic prior a stronger player, and every result against "Greedy" has to be retaken. The bot's numbers against it are the T5 and T6 cells.
+
+Not shown, and not changed:
+- The search. A −∞ Destroy is masked while the prior weight is above 0; at weight 0 the root still has to play every legal move, Destroy included. That needs the root to be able to end a turn, which is the experiment named in the Gumbel note above.
+- Whether the scores of Clear Forest and of negative-utility research should be raised. Being made to play them helps, which says the scores are too low, but by how much is a question for whoever owns the heuristic.
+- J1c was trained on plain Greedy's games. A head trained on the Destroy-refusing Greedy's games is the natural first corpus for the loop.
