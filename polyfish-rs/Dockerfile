@@ -22,7 +22,7 @@ ENV CUDA_COMPUTE_CAP=$CUDA_COMPUTE_CAP
 
 RUN mkdir -p /app/target/bin_sm${CUDA_COMPUTE_CAP} && \
     CARGO_PROFILE_RELEASE_LTO=thin CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16 \
-    cargo build --bin polyfish --bin self_play --bin arena --bin benchmark --release --no-default-features --features cuda && \
+    cargo build --bin polyfish --bin self_play --bin arena --bin benchmark --bin value_corpus --release --no-default-features --features cuda && \
     cp /app/target/release/polyfish /app/target/release/self_play /app/target/release/arena /app/target/release/benchmark /app/target/bin_sm${CUDA_COMPUTE_CAP}/ && \
     echo "$CUDA_COMPUTE_CAP" > /app/target/release/.cuda_cap
 
@@ -62,6 +62,8 @@ COPY --from=builder /app/target/release/polyfish ./target/release/polyfish
 COPY --from=builder /app/target/release/self_play ./target/release/self_play
 COPY --from=builder /app/target/release/arena ./target/release/arena
 COPY --from=builder /app/target/release/benchmark ./target/release/benchmark
+# CPU-only corpus generator for value_lab.py (EXP_VALUE_001); the runtime image has no cargo.
+COPY --from=builder /app/target/release/value_corpus ./target/release/value_corpus
 COPY --from=builder /app/target/release/.cuda_cap ./target/release/.cuda_cap
 COPY --from=builder /app/target/bin_sm* ./target/
 

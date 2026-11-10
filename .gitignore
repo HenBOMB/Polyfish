@@ -54,6 +54,10 @@ polyfish-rs/.current_run
 polyfish-rs/server.log
 polyfish-rs/checkpoints_old/
 
+# Value lab corpora, checkpoints and reports (EXP_VALUE_001)
+polyfish-rs/value_corpus/
+polyfish-rs/value_runs/
+
 # Telemetry JSON
 polyfish-rs/.*.json
 polyfish-rs/*.json

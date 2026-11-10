@@ -844,3 +844,76 @@ $$\mathcal{L}_{\text{macro}} = -\sum \left( \text{opt} \cdot \log \text{softmax}
 3. **Siege Survivability**: Average turns-to-elimination in besieged positions increases by $\ge 15\%$ due to localized defensive builds and unit spawns.
 4. **Compatibility Loss Convergence**: `loss_compat_unit` and `loss_compat_grounded` decline smoothly from $\sim 8.0$ (uniform init) to $\sim 2.5 - 3.5$ within 15 iterations without value loss destabilization.
 
+
+---
+
+## EXP_VALUE_001: Offline value lab — train and grade `v_win` on Greedy-game outcomes
+*Nov 9, 2026 · REGISTERED before any corpus or model existed · first run started the same day*
+
+### Motivation
+Greedy beats every searched net on record (exp 2, iter 130, lost 95% of Hen's arena match against it on Nov 9), and `value_r2_holdout` sat near 0.55 for iters 100–126 of that run. The search reads `v_win` at every leaf, so a head that cannot tell who is winning caps everything built on it.
+
+Three open items bear on that head and none has been measured: A2b (what the label should read), R2 (all 16 player scalars are own-side, `features.rs:705-722`) and EXP_TRUNK_001 (`DETACH_VALUE_TRUNK=1`, still exported by `run_training_runpod.sh`). Each costs pod-days to test through self-play. Greedy plays about 10 full 45-turn games per second on a laptop CPU, so the same questions can be asked offline in hours.
+
+Measured while preparing this entry (CPU, 052dd7ce):
+
+| | |
+|---|---|
+| Score-leader rule names the eventual winner, 200 distinct full Greedy-mirror games, turns 5/10/15/20/25/30 | 58 / 69 / 79 / 85 / 90 / 94 % |
+| Same games, logistic on one side's own score only (what today's inputs carry) | 52 / 62 / 71 / 78 / 86 / 90 % |
+| Greedy mirror games that end by elimination | 31% by turn 45, 41% by turn 150 (100 games) |
+
+The second row is R2 in numbers. The third fixes the label: in Domination only elimination counts as a win (score "only tells how much you own"), and letting Greedy play on does not resolve the rest, so games stay at 45 turns and an unresolved game is labelled 0.
+
+### Design (instrumentation; no behaviour change)
+- **`value_corpus`** (`src/ai/value_corpus.rs`, `src/bin/value_corpus.rs`) plays the arena's `greedy` backend against itself on the arena's game (Tiny, Drylands, symmetric, Domination, 45 turns), one game per seed, two distinct tribes from the config.json pool. A move is drawn from Greedy's own softmax with probability `--explore-eps` (0.03), so games differ and positions off the main line get labelled.
+- **Samples:** for a `--sample-rate` share of player-turns, the turn-start position and one random later decision of that turn. Features are `state_to_cpu_features(&state, pov)`, stored sparse: the spatial tensor is ~1–3% non-zero, so a position is a few KB, where `self_play`'s dense writer needs 68.7 KB.
+- **Results are stored raw** (who was eliminated, who lost a capital and when, both final scores), so labels are computed in Python and a label change never needs regeneration.
+- **`value_lab.py`** trains `train.py`'s `PolyZeroNet` on the value loss only and grades judges on a disjoint seed range. `tests/test_value_lab.py` pins its value path to `train.py`'s and its columns to the Rust writer's.
+
+Labels: `elim` (+1 eliminated the opponent, −1 was eliminated, 0 otherwise) is the default. `code` is `self_play.rs`'s `outcome_for` without the mirror-pair blend, i.e. what `v_win` means today.
+
+| Arm | Judge | Tests |
+|---|---|---|
+| B0 | score-leader rule (legal information) | the bar |
+| B0u | unit-count leader (reads the opponent's hidden count) | upper reference, as in A2b |
+| B1 | per-turn logistic on own-side scalars | what today's inputs allow |
+| J1 | from scratch, 16 inputs, label `elim` | data source |
+| J2 | J1 plus the opponent's live score as a 17th player scalar (Python-only) | R2 |
+| J2c | J2 with label `code` | A2b |
+| J2q | J2 on a quarter of the training games | data volume |
+| J3 | foundation trunk frozen, value layers only, label `elim` | EXP_TRUNK_001, offline |
+| J3c | J3 with label `code`, saved without the bilinear keys so Rust keeps the foundation's policy | a drop-in checkpoint for the existing search |
+| B2 | any existing dual-path checkpoint's `v_win`, untouched | the head as MCTS self-play trained it |
+
+```bash
+cd polyfish-rs
+./target/release/value_corpus --games 24000 --seed 1000000 --out-dir value_runs/train
+./target/release/value_corpus --games 6000  --seed 9000000 --sample-rate 0.5 --out-dir value_runs/test
+.venv/bin/python3 value_lab.py train --train value_runs/train --test value_runs/test --out value_runs/j2 --opp score
+.venv/bin/python3 value_lab.py eval --train value_runs/train --test value_runs/test \
+    --checkpoint value_runs/j2.safetensors --checkpoint checkpoints/<exp 2 iter 130>.safetensors
+```
+
+### Expected Results (registered before the first run)
+Primary metric: held-out games **that ended by elimination**, turn-start positions, turns 6–25, share where `sign(judge)` names the eventual eliminator, each turn weighted equally (A2b's protocol). Differences carry a 95% interval from resampling games.
+
+| | Prediction | Falsifier |
+|---|---|---|
+| P1 opponent info | J2 beats J1 by ≥ 3 points | gap < 1 point |
+| P2 trustworthy judge | J2 beats B0 by ≥ 3 points, interval excluding 0 | gain < 1 point |
+| P3 trunk gradient | J1 beats J3 by ≥ 2 points | gap < 0.5 point |
+| P4 data volume | J2 beats J2q by ≥ 1 point | gap < 0.3 point |
+| P5 label | J2 and J2c differ by < 2 points | they differ by ≥ 2 points |
+| P6 drop-in | the foundation with J3c's value layers, under the existing Gumbel search (32 sims, k=8, adversarial), still loses clearly to Greedy: ≤ 18 wins of 50 full games | ≥ 19 wins |
+
+What each outcome leads to: P2 passing makes the next patch a look-ahead agent on Greedy that reads this head (J1 loads in Rust as-is; J2 needs `PLAYER_STATE_DIM` 16 → 17 across `features.rs`, `network.rs`, `train.py` and the tch/metal backends). P1 passing with P2 failing still argues for R2 in the main net. P6 failing means the value head was the search's bottleneck after all.
+
+### Limits
+- The head learns who gets eliminated if both sides keep playing like Greedy. That is the right question for look-ahead on Greedy and not automatically for MCTS self-play.
+- Only about a third of Greedy games produce a winner under the `elim` definition, so that label is 0 for most positions.
+- Winner accuracy is a proxy; the gate that matters is whether look-ahead with the head beats Greedy.
+- B2 cannot be read for the foundation checkpoint in Python: `_migrate_checkpoint` re-initialises its pre-dual-path value layers.
+
+### Actual Results
+NOT YET RECORDED. The first run (24,000 training games, 6,000 test games, laptop CPU) was started on Nov 9; its tables land in a follow-up commit.

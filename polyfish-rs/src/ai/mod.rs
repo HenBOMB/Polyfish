@@ -22,6 +22,7 @@ pub mod metal_network;
 pub mod scoring;
 pub mod policy_composer;
 pub mod reward;
+pub mod value_corpus;
 pub mod genes;
 pub mod gene_ordering;
 pub mod gene_agent;
