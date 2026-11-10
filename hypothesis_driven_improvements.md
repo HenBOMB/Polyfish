@@ -1024,7 +1024,7 @@ The two judges produce mirror-image players:
 My prior is about 50% on each.
 
 ### Addendum results
-**V4: FALSIFIED at the first look.** Reading J3c the agent won 13 of the first 50 (26%), which the rule calls worse without the follow-up games. It eliminated Greedy once, was eliminated 9 times, lost 28 of the 40 games that reached the cap, and held 3.4 units to Greedy's 12.3 at turn 20. J3c scored 87.7% in EXP_VALUE_001, above the score rule and above the score-margin judge's implied accuracy, and still chose moves worse than either. A head's accuracy at naming winners does not rank it as a move chooser.
+**V4: FALSIFIED at the first look.** Reading J3c the agent won 13 of the first 50 (26%), which the rule calls worse without the follow-up games. It eliminated Greedy once, was eliminated 9 times, lost 28 of the 40 games that reached the cap, and held 3.4 units to Greedy's 12.3 at turn 20. J3c scored 87.7% in EXP_VALUE_001, above the score rule's 85.1%, and still chose moves worse than the score-margin judge did. A head's accuracy at naming winners does not rank it as a move chooser.
 
 V5 (J1c) is training.
 
@@ -1039,4 +1039,23 @@ The `elim` head is right about kills and threats and has no opinion otherwise, y
 Two margins are two chances, so a pass on either is a WATCH until it repeats on fresh seeds. My prior is about 55% that at least one passes.
 
 ### Second addendum results
+First 50 games, the same 25 maps as V1:
+
+| | Wins | Eliminated Greedy | Eliminated by Greedy | At the cap |
+|---|---|---|---|---|
+| V1, margin 0 (for reference) | 27 | 26 | 4 | 1–19 |
+| V6, margin 0.05 | 34 (68%) | 26 | 2 | 8–14 |
+| V7, margin 0.02 | 36 (72%) | 30 | 3 | 6–11 |
+
+Both margin arms are better by the rule (32 or more of 50). They share their maps with each other and with V1, so this is one piece of evidence and not two; as registered it stays a WATCH until it repeats.
+
+### Third addendum, registered Nov 10 before running
+| | Prediction | Falsifier |
+|---|---|---|
+| V6r, V7r replication | each margin arm wins ≥ 87 of 150 further games on fresh maps (seed 616161), which a coin flip does about 3% of the time | ≤ 75 of 150 |
+| V8 control | with no judge at all (`GREEDY_JUDGE_EVAL=none`: only an elimination inside the one-round rollout separates candidates) the agent does not clearly beat Greedy: ≤ 114 of 200 on the same maps | ≥ 115 of 200, which would mean the one-round elimination check does the work and not the learned head |
+
+My prior on V8 is about 60%; a one-round check that never walks into an elimination and never misses one could be worth a lot by itself.
+
+### Third addendum results
 NOT YET RUN.

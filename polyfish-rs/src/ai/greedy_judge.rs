@@ -33,6 +33,8 @@ pub enum Judge {
     Value,
     /// Score margin, mover minus opponent: the control arm.
     Score,
+    /// No opinion: only an elimination inside the rollout separates candidates.
+    None,
 }
 
 pub struct GreedyJudgeAgent<'a> {
@@ -83,7 +85,8 @@ fn alive(state: &GameState, pid: PlayerId) -> bool {
 
 impl<'a> GreedyJudgeAgent<'a> {
     /// Knobs default to 4 candidates, 1 turn, margin 0, the value head, and are
-    /// overridable through `GREEDY_JUDGE_K` / `_HORIZON` / `_MARGIN` / `_EVAL=score`.
+    /// overridable through `GREEDY_JUDGE_K` / `_HORIZON` / `_MARGIN` / `_EVAL=score|none`.
+    /// `GREEDY_JUDGE_STATS=1` prints each agent's override count when it is dropped.
     pub fn new(evaluator: &'a Evaluator) -> Self {
         Self {
             evaluator,
@@ -91,10 +94,10 @@ impl<'a> GreedyJudgeAgent<'a> {
             candidates: env("GREEDY_JUDGE_K", 4usize).max(1),
             horizon: env("GREEDY_JUDGE_HORIZON", 1i32).max(1),
             margin: env("GREEDY_JUDGE_MARGIN", 0.0f32),
-            judge: if env("GREEDY_JUDGE_EVAL", String::new()) == "score" {
-                Judge::Score
-            } else {
-                Judge::Value
+            judge: match env("GREEDY_JUDGE_EVAL", String::new()).as_str() {
+                "score" => Judge::Score,
+                "none" => Judge::None,
+                _ => Judge::Value,
             },
             decisions: 0,
             overrides: 0,
@@ -164,6 +167,7 @@ impl<'a> GreedyJudgeAgent<'a> {
                     let (my, opp) = crate::ai::reward::score_snapshot(&game.state, me);
                     Leaf::Score((my - opp) as f32)
                 }
+                Judge::None => Leaf::Score(0.0),
             }
         };
         while let Some(undo) = undos.pop() {
@@ -217,6 +221,17 @@ impl<'a> GreedyJudgeAgent<'a> {
         _move_count: usize,
     ) -> (Option<Box<dyn Move>>, Vec<MoveVisit>) {
         (self.select_move(game), Vec::new())
+    }
+}
+
+impl Drop for GreedyJudgeAgent<'_> {
+    fn drop(&mut self) {
+        if std::env::var("GREEDY_JUDGE_STATS").is_ok() {
+            eprintln!(
+                "GREEDY_JUDGE decisions={} overrides={}",
+                self.decisions, self.overrides
+            );
+        }
     }
 }
 
@@ -295,6 +310,22 @@ mod tests {
         assert!(moves > 40, "game ended after {moves} moves");
         assert_eq!(judged.overrides, 0);
         assert!(judged.decisions > 0);
+    }
+
+    /// With no judge and no elimination in reach, nothing separates the candidates.
+    #[test]
+    fn no_judge_and_no_elimination_is_plain_greedy() {
+        let evaluator = Evaluator::Dummy(DummyEvalHandle::new());
+        let mut judged = agent(&evaluator, 0.0, Judge::None);
+        let mut game = fresh_game(45);
+        let mut moves = 0;
+        while !crate::functions::is_game_over(&game.state) && moves < 300 {
+            let m = judged.select_move(&mut game).unwrap();
+            let _ = game.play_move(m.as_ref()).unwrap();
+            moves += 1;
+        }
+        assert!(judged.decisions > 0);
+        assert_eq!(judged.overrides, 0);
     }
 
     /// Rollouts are simulate-and-undo; a decision must not move the game.
