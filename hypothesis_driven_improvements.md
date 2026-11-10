@@ -962,7 +962,7 @@ Secondary tables: on mid-turn positions J2 is at 90.5% against 85.7% for the sco
 ---
 
 ## EXP_VALUE_002: Greedy with one round of look-ahead, read by the lab's value head
-*Nov 10, 2026 · REGISTERED before the first judged game*
+*Nov 10, 2026 · REGISTERED before the first judged game · WATCH*
 
 ### Motivation
 EXP_VALUE_001's P2 held: the lab's value head names the eventual eliminator about 5 points more often than the score rule. That is a statement about whole positions. Section 4 of `BOTTLENECK.md` records the opposite outcome once before (EXP_ELO_069: a well-calibrated value leaf that played 13 points worse than the heuristic leaf), because telling who is ahead is not the same as telling sibling moves apart. And P6 showed the existing 32-simulation search does not turn a better head into wins. So the head has to be tested where it would be used: choosing between complete turns.
@@ -990,4 +990,38 @@ Full-length games, Imperius mirror, read by the two-step rule (50 games; 32 or m
 My prior on V1 is about 35–40%: the judge was graded on naming winners, not on ranking four sibling moves.
 
 ### Actual Results
+*Nov 10, 2026 · 200 full-length games per arm (seed 515151 × 25 pairs, then 616161 × 75 pairs), laptop CPU*
+
+| | Result | Verdict |
+|---|---|---|
+| V0 instrument check | 10 of 10 seed pairs split 1–1, with identical lengths and mirrored scores | HELD |
+| V1 strength | 27 of the first 50, 95 of 200 (47.5% [40.7, 54.4]) | **FALSIFIED** (≤ 100 of 200) |
+| V2 survival | eliminated in 21 of 200 games (10.5%) | HELD |
+| V3 control | the score-margin judge won 90 of 200 (45.0%) | HELD |
+
+The two judges produce mirror-image players:
+
+| 200 games against Greedy | eliminated Greedy | eliminated by Greedy | won at the cap | lost at the cap |
+|---|---|---|---|---|
+| `v_win` (J1, label `elim`) | 83 | 21 | 12 | 84 |
+| score margin | 15 | 70 | 75 | 40 |
+
+**Reading.**
+1. The head does transfer to choosing between moves. Swapping the score margin for `v_win` in the same agent turned 15 eliminations of Greedy into 83 and 70 eliminations by Greedy into 21. The EXP_ELO_069 failure, a calibrated leaf that could not tell siblings apart, did not recur at the turn level.
+2. It optimises what its label counts and nothing else. `elim` is 0 for every game that reaches the cap, so the head is indifferent between cap outcomes, and the agent following it falls behind when the kill does not come: 3.5 units to Greedy's 13.4 at turn 30 in games still running, 4,595 to 5,933 on score at the cap.
+3. Whether the result is 95–105 or 83–21 depends on what a game that reaches turn 45 is worth. Under the arena's adjudication the agent is level with Greedy. Counting eliminations only, it wins four decided games in five; in the undecided ones it is the side that is behind.
+
+**Verdict: WATCH.** V1 as registered is falsified. The promotion trigger is a judge whose label also prices the long game, registered below before either arm was run.
+
+### Addendum, registered Nov 10 before running
+`code` is the label the arena adjudicates by (±1 on elimination, score margin at the cap), and EXP_VALUE_001's P5 showed it costs nothing in naming eliminators.
+
+| | Prediction | Falsifier |
+|---|---|---|
+| V4 | `greedy-judge` reading J3c (label `code`, frozen foundation trunk) beats Greedy by the two-step rule | ≤ 18 of 50, or ≤ 100 of 200 |
+| V5 | reading J1c (label `code`, from scratch on the same 24,000 games, trained after this entry was written) it beats Greedy by the two-step rule | same |
+
+My prior is about 50% on each.
+
+### Addendum results
 NOT YET RUN.
