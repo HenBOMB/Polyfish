@@ -1277,3 +1277,19 @@ My priors: T1 85%, T2 80%, T3 60%, T4 65%. T3 is the one that matters. J1c was t
 
 ### Not changed, pending T1
 The same stripping applies to the search: `gumbel_mcts.rs` masks only scores of −100 and lower, so at a root where every other move scores between −100 and 0 the search must play one. Whether the search should stop there, or keep EndTurn as a root candidate and let the search decide, is a change to what self-play generates and is left out of this entry.
+
+### Addendum, registered Nov 10 before running: which moves below EndTurn matter
+T1 is in and falsified my prediction: `greedy-hold` won 218 of 400 (54.5%). T2 to T4 are still playing. The per-turn record of T1 says why to look closer. At turn 10 the holding Greedy has 5.5 units and 6.0 techs to plain Greedy's 7.2 and 8.1; at turn 40 it has 9.8 units to 8.3 and an income of 18.2 to 13.4. Holding costs something early and pays late, and the moves it gives up are of different kinds. So each kind is taken away separately.
+
+Scratch build (the diff travels with the match records; it is not in the repository): with `GREEDY_HOLD_KINDS` set, `greedy-hold` refuses only the listed kinds of move scored below EndTurn and plays the rest as plain Greedy does. Each arm plays plain `greedy` over T1's 400 games (seed 525252 × 200 pairs). Against a level opponent 400 games resolve about 20 wins, so 220 or more is better than plain Greedy and 180 or fewer is worse.
+
+| | Refuses | Prediction | Falsifier |
+|---|---|---|---|
+| A0 instrument check | all six kinds | replays T1: the same result in all 400 games | any game that differs |
+| A1 | Destroy | better than plain Greedy: 220 or more | 200 or fewer |
+| A2 | forest abilities (Clear, Grow, Burn) | no clear difference: 181 to 219 | outside that range |
+| A3 | suicide attacks | no clear difference: 181 to 219 | outside that range |
+| A4 | research with negative utility | worse than plain Greedy: 200 or fewer | 220 or more |
+| A5 | everything except research | the best arm: 232 or more (58%) | 218 or fewer, T1's score |
+
+My priors: A1 70%, A4 60%, A5 55%.
