@@ -1152,3 +1152,15 @@ Why I expect no gain. J1c learned from games in which both sides spend whatever 
 Reported either way: stops per game and by the move Greedy wanted, stars in hand at the end of a turn (the option-off rerun is the reference), units and techs at turns 10, 20 and 30.
 
 A loss would not show the idea is wrong, only that this head cannot price it. The test that could is a head trained on games in which stopping occurs, which is the loop named in the verdict above.
+
+### Seventh addendum, registered Nov 10 before any game on seed 919191
+Written while S1 and S2 are still playing. S0 has finished and held (below). The first 50 games of each arm are in, 39 for `tail` and 43 for `spend` against the reference's 34 on the same maps, and their other 150 are not; nothing is decided on the 50. This entry fixes what "repeated" in the falsifier column means before a fresh map is played.
+
+Fresh maps: seed 919191 × 75 pairs, Imperius mirror, the same settings. Three arms on the same 150 games: option off, `tail`, `spend`. The arena replays exactly (S0), so an arm's game and the option-off game on the same map and seat are one game until the first stop, and the pair is the unit of comparison.
+
+| | Prediction | Falsifier |
+|---|---|---|
+| S4 replication | an arm that reached 167 of 200 also wins more of the 150 fresh games than the option-off agent, and the pairs with different winners favour it at p < 0.05 (exact sign test, one-sided) | it wins no more than the option-off agent: the 167 was the maps. More wins without p < 0.05 is a WATCH |
+| S5 reference | the option-off agent wins between 99 and 126 of the 150 fresh games, the range its 150 of 200 predicts for a new sample | outside that range |
+
+For an arm that did not reach 167 the fresh games are more data and decide nothing.
