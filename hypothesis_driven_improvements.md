@@ -1057,5 +1057,12 @@ Both margin arms are better by the rule (32 or more of 50). They share their map
 
 My prior on V8 is about 60%; a one-round check that never walks into an elimination and never misses one could be worth a lot by itself.
 
+### Fourth addendum, registered Nov 10 before running
+Every game so far is an Imperius mirror, a pairing J1 never saw in training (the corpus draws two distinct tribes). If the margin arm's edge is real it should not depend on the mirror.
+
+| | Prediction | Falsifier |
+|---|---|---|
+| V9 | J1 with margin 0.05 is better by the rule (≥ 32 of 50) on each of two non-mirror pairings, Bardur–Oumaji and Kickoo–XinXi, seed 717171 | ≤ 25 of 50 on either |
+
 ### Third addendum results
 NOT YET RUN.
