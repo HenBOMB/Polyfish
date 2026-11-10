@@ -1214,3 +1214,28 @@ Over all 350 pairs `tail` won 42 games the reference lost and lost 37 it won (p 
 4. The 50-game look is the instructive part: +9 wins in 50 for `spend`, p = 0.02 paired, and +2 in each of the next two sets of 150.
 
 **Verdict: WATCH.** `GREEDY_JUDGE_ENDTURN` stays off by default and the recommended setting is unchanged (J1c, margin 0.05). The promotion trigger is the loop named in the verdict above: a head trained on games in which stopping occurs has seen what a banked star is worth, and the option should be retested on that head, against that head without it.
+
+## Gumbel root: end the turn when the prior masks every other move
+*Nov 10, 2026 · fix with regression tests · measured after the fact, not pre-registered*
+
+### Defect
+Reported by Hen's agent and confirmed in the code. `build_fresh_root` and `finish_reused_root` strip EndTurn from the root whenever another legal move exists. The heuristic blend then turns every move scored −100 or lower into a −∞ prior. When that covers every move left, `build_in_cut` keeps them anyway, because it drops masked moves only if something finite remains; the search plays one, and `extract_policy_targets` writes a policy target over moves the prior had ruled out. `GreedyHeuristicAgent` ends the turn in this case. The search did not.
+
+### Change
+`search_and_extract` returns an empty root when the prior weight is above 0, EndTurn is legal and the prior masks every other legal move. The callers already turn an empty root into EndTurn with no policy target, the path a forced move takes, so self-play records no sample for it. `heuristic_masks()` is now the one definition of "masked", shared with the blend.
+
+### Measured
+Foundation net, Gumbel k = 8, 32 simulations, prior weight 0.1, `--adversarial`, Imperius mirror, seed 31000, 50 games against Greedy. A scratch counter in the arena, not part of the change, scores every move played on the real board and counts the masked ones.
+
+| | Before | After |
+|---|---|---|
+| Masked moves played | 37 of 8,955 | 4 of 9,837 |
+| Research among them | 27, costing 123 stars (4.3% of the stars spent on research) | 0 |
+| Wins against Greedy | 2 of 50 | 2 of 50 |
+
+The 4 that remain were not traced; the counter scores the real board and the search sees its fogged copy. The arena does not pin the search's random stream (`next_search_rng` seeds from the OS, and the same binary on the same three seeds gave six different games), so before and after are different games, and at this win rate 50 of them cannot resolve a change in strength. None is claimed. What the change removes for certain is the policy target written at those roots, one for each masked move the search was made to play: 37 in 50 games before.
+
+### Not changed
+- At prior weight 0 nothing is masked and the rule never fires. The root still cannot end a turn while any other legal move exists: stars are spent until nothing is affordable and units act until none can. `decay_crutch` cuts the weight to 0 at `--decay-last-iter`. This is the gap Hen pointed out in `greedy-judge` (sixth addendum above), in the search. A root that may choose EndTurn changes behaviour and belongs in a registered experiment; it is not folded into this fix.
+- Teacher-corpus mode (`end_turn_retained`) keeps EndTurn as a root candidate, and the search already picks it there with the target on EndTurn (`tests/test_gumbel_root_stop_teacher.rs`).
+- In-tree expansion (`mcts_common.rs`) still strips EndTurn.
