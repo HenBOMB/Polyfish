@@ -1024,4 +1024,19 @@ The two judges produce mirror-image players:
 My prior is about 50% on each.
 
 ### Addendum results
+**V4: FALSIFIED at the first look.** Reading J3c the agent won 13 of the first 50 (26%), which the rule calls worse without the follow-up games. It eliminated Greedy once, was eliminated 9 times, lost 28 of the 40 games that reached the cap, and held 3.4 units to Greedy's 12.3 at turn 20. J3c scored 87.7% in EXP_VALUE_001, above the score rule and above the score-margin judge's implied accuracy, and still chose moves worse than either. A head's accuracy at naming winners does not rank it as a move chooser.
+
+V5 (J1c) is training.
+
+### Second addendum, registered Nov 10 before running
+The `elim` head is right about kills and threats and has no opinion otherwise, yet with margin 0 it overrides Greedy on any difference, noise included. `GREEDY_JUDGE_MARGIN` makes it speak only when it sees something: Greedy's move stands unless an alternative beats it by the margin. `v_win` here estimates P(eliminate) − P(be eliminated), so the margins below are 5 and 2 points of that.
+
+| | Prediction | Falsifier |
+|---|---|---|
+| V6 | J1 with margin 0.05 beats Greedy by the two-step rule | ≤ 18 of 50, or ≤ 100 of 200 |
+| V7 | J1 with margin 0.02 beats Greedy by the two-step rule | same |
+
+Two margins are two chances, so a pass on either is a WATCH until it repeats on fresh seeds. My prior is about 55% that at least one passes.
+
+### Second addendum results
 NOT YET RUN.
