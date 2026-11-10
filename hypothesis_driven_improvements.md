@@ -1293,3 +1293,13 @@ Scratch build (the diff travels with the match records; it is not in the reposit
 | A5 | everything except research | the best arm: 232 or more (58%) | 218 or fewer, T1's score |
 
 My priors: A1 70%, A4 60%, A5 55%.
+
+### Second addendum, registered Nov 10 before running: the bot against the strongest Greedy
+T1 to T4 and A0 to A5 are in (results below). The ablation changed which baseline matters: refusing Destroy alone made Greedy win 270 of 400 against plain Greedy, far more than refusing everything (218). So T3, which I called the one that matters, was asked of the wrong opponent. `GREEDY_HOLD_KINDS` is now in the code, and the committed build replays T1 and A1 to A5 game for game. The same two questions, against the Greedy that refuses only Destroy (`GREEDY_HOLD_KINDS=destroy`), on V10's 200 games:
+
+| | Arm | Prediction | Falsifier |
+|---|---|---|---|
+| T5 | the bot as it stands (J1c, margin 0.05, plain Greedy inside) against `greedy-hold` refusing Destroy | below its 136 against the all-kinds hold; point estimate 118 | 136 or more |
+| T6 | the same bot with `GREEDY_JUDGE_HOLD=1`, so the Greedy inside it refuses Destroy too, against the same opponent | it still beats the strongest Greedy on record: 115 or more | 100 or fewer; 101 to 114 is not distinguishable from level |
+
+My priors: T5 75%, T6 70%. If T6 fails, the bot's edge was over a Greedy that pulls down its own cities and the head has to be retrained on games of the repaired one before anything else is built on it.
