@@ -8,6 +8,7 @@ pub mod evaluator;
 pub mod features;
 pub mod gumbel_mcts;
 pub mod gumbel_qtransform;
+pub mod greedy_judge;
 pub mod heuristic_mcts;
 pub mod mapper;
 pub mod mcts;

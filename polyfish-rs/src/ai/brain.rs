@@ -19,6 +19,9 @@ pub enum SearchBackend {
     /// for bulk imitation corpora. No evaluator, no tree.
     Greedy,
     StateDiffGreedy,
+    /// Greedy with one round of look-ahead read by the value head
+    /// (`greedy_judge.rs`). Uses the evaluator's value output only.
+    GreedyJudge,
     /// Uniform-random legal moves. The fixed 0-Elo anchor for `elo.py`.
     Random,
     /// Evolved parameters candidate agent (gen_896).
@@ -40,6 +43,7 @@ pub enum SearchBackendArg {
     Heuristic,
     Greedy,
     StateDiffGreedy,
+    GreedyJudge,
     Random,
     Gene,
 }
@@ -52,6 +56,7 @@ impl From<SearchBackendArg> for SearchBackend {
             SearchBackendArg::Heuristic => SearchBackend::Heuristic,
             SearchBackendArg::Greedy => SearchBackend::Greedy,
             SearchBackendArg::StateDiffGreedy => SearchBackend::StateDiffGreedy,
+            SearchBackendArg::GreedyJudge => SearchBackend::GreedyJudge,
             SearchBackendArg::Random => SearchBackend::Random,
             SearchBackendArg::Gene => SearchBackend::Gene,
         }
@@ -102,6 +107,7 @@ pub enum SearchAgent<'a> {
     Heuristic(crate::ai::heuristic_mcts::HeuristicMctsAgent),
     Greedy(crate::ai::heuristic_mcts::GreedyHeuristicAgent),
     StateDiffGreedy(crate::ai::heuristic_mcts::StateDiffGreedyAgent),
+    GreedyJudge(crate::ai::greedy_judge::GreedyJudgeAgent<'a>),
     Random(crate::ai::heuristic_mcts::RandomAgent),
     Gene(crate::ai::gene_agent::GeneAgent),
 }
@@ -114,6 +120,7 @@ impl<'a> SearchAgent<'a> {
             SearchAgent::Heuristic(a) => a.select_move(game),
             SearchAgent::Greedy(a) => a.select_move(game),
             SearchAgent::StateDiffGreedy(a) => a.select_move(game),
+            SearchAgent::GreedyJudge(a) => a.select_move(game),
             SearchAgent::Random(a) => a.select_move(game),
             SearchAgent::Gene(a) => a.select_move(game),
         }
@@ -132,6 +139,7 @@ impl<'a> SearchAgent<'a> {
             SearchAgent::StateDiffGreedy(a) => {
                 a.select_move_with_decomposed_visits(game, move_count)
             }
+            SearchAgent::GreedyJudge(a) => a.select_move_with_decomposed_visits(game, move_count),
             SearchAgent::Random(a) => a.select_move_with_decomposed_visits(game, move_count),
             SearchAgent::Gene(a) => a.select_move_with_decomposed_visits(game, move_count),
         }
@@ -145,6 +153,7 @@ impl<'a> SearchAgent<'a> {
             SearchAgent::Heuristic(a) => (a.select_move(game), Vec::new()),
             SearchAgent::Greedy(a) => (a.select_move(game), Vec::new()),
             SearchAgent::StateDiffGreedy(a) => (a.select_move(game), Vec::new()),
+            SearchAgent::GreedyJudge(a) => (a.select_move(game), Vec::new()),
             SearchAgent::Random(a) => (a.select_move(game), Vec::new()),
             SearchAgent::Gene(a) => (a.select_move(game), Vec::new()),
         }
@@ -236,6 +245,9 @@ pub fn make_search_agent(
         }
         SearchBackend::StateDiffGreedy => {
             SearchAgent::StateDiffGreedy(crate::ai::heuristic_mcts::StateDiffGreedyAgent)
+        }
+        SearchBackend::GreedyJudge => {
+            SearchAgent::GreedyJudge(crate::ai::greedy_judge::GreedyJudgeAgent::new(evaluator))
         }
         SearchBackend::Random => SearchAgent::Random(crate::ai::heuristic_mcts::RandomAgent::new()),
         SearchBackend::Gene => {

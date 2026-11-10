@@ -202,6 +202,7 @@ fn player_name(backend: SearchBackend, model: &str, mcts: usize) -> String {
         SearchBackend::Random => "random".to_string(),
         SearchBackend::Greedy => "greedy".to_string(),
         SearchBackend::StateDiffGreedy => "statediffgreedy".to_string(),
+        SearchBackend::GreedyJudge => format!("{stem}@greedyjudge"),
         SearchBackend::Heuristic => format!("heuristic{mcts}"),
         SearchBackend::Zero => format!("{stem}@zero{mcts}"),
         SearchBackend::Gumbel { k } => format!("{stem}@gumbel{mcts}k{k}"),
@@ -509,6 +510,7 @@ fn backend_from_arg(arg: SearchBackendArg, k: usize) -> SearchBackend {
         SearchBackendArg::Heuristic => SearchBackend::Heuristic,
         SearchBackendArg::Greedy => SearchBackend::Greedy,
         SearchBackendArg::StateDiffGreedy => SearchBackend::StateDiffGreedy,
+        SearchBackendArg::GreedyJudge => SearchBackend::GreedyJudge,
         SearchBackendArg::Random => SearchBackend::Random,
         SearchBackendArg::Gene => SearchBackend::Gene,
     }

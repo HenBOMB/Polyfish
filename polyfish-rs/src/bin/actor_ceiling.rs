@@ -171,6 +171,7 @@ fn main() -> anyhow::Result<()> {
         SearchBackendArg::Heuristic => SearchBackend::Heuristic,
         SearchBackendArg::Greedy => SearchBackend::Greedy,
         SearchBackendArg::StateDiffGreedy => SearchBackend::StateDiffGreedy,
+        SearchBackendArg::GreedyJudge => SearchBackend::GreedyJudge,
         SearchBackendArg::Random => SearchBackend::Random,
         SearchBackendArg::Gene => SearchBackend::Gene,
     };

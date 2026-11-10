@@ -958,3 +958,36 @@ Secondary tables: on mid-turn positions J2 is at 90.5% against 85.7% for the sco
 **Verdict: COMMITTED as an instrument.** P2 is the gate for the next patch: a look-ahead agent on Greedy that reads J1, graded against plain Greedy.
 
 **Nov 10 addition, after review.** `elim` means every city was taken, which is the engine's only elimination (`actions/city.rs:317-331`); a fallen capital alone does not set it. The shards already store when each starting capital fell, so `value_lab.py` gained a `capital` label and a matching table without regeneration. In the 24,000 training games 39.8% ended by elimination and another 5.3% saw a starting capital fall without one; in eliminations the first capital to fall was the loser's 99.8% of the time. On the 2,723 test games decided either way, J2 names the winner 87.8% of the time against 83.0% for the score rule (+4.8 [+4.3, +5.4]), the same picture as the primary table.
+
+---
+
+## EXP_VALUE_002: Greedy with one round of look-ahead, read by the lab's value head
+*Nov 10, 2026 · REGISTERED before the first judged game*
+
+### Motivation
+EXP_VALUE_001's P2 held: the lab's value head names the eventual eliminator about 5 points more often than the score rule. That is a statement about whole positions. Section 4 of `BOTTLENECK.md` records the opposite outcome once before (EXP_ELO_069: a well-calibrated value leaf that played 13 points worse than the heuristic leaf), because telling who is ahead is not the same as telling sibling moves apart. And P6 showed the existing 32-simulation search does not turn a better head into wins. So the head has to be tested where it would be used: choosing between complete turns.
+
+A scratch prototype on Nov 9 did exactly this with the score margin as the judge (Greedy's top 4 moves, each played out by Greedy for one round) and lost to plain Greedy 81–119 over 200 full games. It kept pace on score, held 4.0 units to Greedy's 10.2 at turn 20, and was eliminated 72 times.
+
+### Change
+`src/ai/greedy_judge.rs`, arena backend `greedy-judge`. At each decision: Greedy's own move plus its three best-scored alternatives; each is played out by Greedy for both sides until the mover is next to act one turn on; the board reached is scored by `v_win` from the mover's point of view (an elimination inside the rollout outranks any score). The best candidate is played, and Greedy's own move keeps ties and anything within `GREEDY_JUDGE_MARGIN`. A judge that cannot separate the candidates therefore leaves plain Greedy. `GREEDY_JUDGE_EVAL=score` swaps in the score margin as the control arm. Needs `--adversarial` so the opponent's reply is simulated.
+
+```bash
+./target/release/arena --model1 value_runs/j1.safetensors --model2 value_runs/j1.safetensors \
+    --backend1 greedy-judge --backend2 greedy --adversarial --games 25 --seed 515151
+```
+
+### Expected Results
+Full-length games, Imperius mirror, read by the two-step rule (50 games; 32 or more wins is better, 18 or fewer is worse, otherwise 150 more on fresh seeds and 115 or more of 200 is better).
+
+| | Prediction | Falsifier |
+|---|---|---|
+| V0 instrument check | with `GREEDY_JUDGE_MARGIN=inf` the agent is Greedy: every seed pair against Greedy splits 1–1 | any pair that does not |
+| V1 strength | with J1 (4 candidates, 1 turn, margin 0) it beats plain Greedy | ≤ 18 of 50, or ≤ 100 of 200 |
+| V2 survival | it is eliminated in under 25% of its games (the score-judge prototype: 36%) | ≥ 36% |
+| V3 control | the same agent with the score margin as judge does not beat Greedy (≤ 100 of 200) | ≥ 115 of 200 |
+
+My prior on V1 is about 35–40%: the judge was graded on naming winners, not on ranking four sibling moves.
+
+### Actual Results
+NOT YET RUN.

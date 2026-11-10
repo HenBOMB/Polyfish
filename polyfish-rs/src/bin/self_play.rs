@@ -1570,6 +1570,7 @@ fn main() -> anyhow::Result<()> {
         SearchBackendArg::Heuristic => SearchBackend::Heuristic,
         SearchBackendArg::Greedy => SearchBackend::Greedy,
         SearchBackendArg::StateDiffGreedy => SearchBackend::StateDiffGreedy,
+        SearchBackendArg::GreedyJudge => SearchBackend::GreedyJudge,
         SearchBackendArg::Random => SearchBackend::Random,
         SearchBackendArg::Gene => SearchBackend::Gene,
     };
@@ -1836,6 +1837,7 @@ fn main() -> anyhow::Result<()> {
         SearchBackend::Heuristic => "Heuristic MCTS (no NN)".to_string(),
         SearchBackend::Greedy => "Greedy heuristic (no NN, no search)".to_string(),
         SearchBackend::StateDiffGreedy => "State-diff exp greedy (no NN, no search)".to_string(),
+        SearchBackend::GreedyJudge => "Greedy + one-turn look-ahead read by the value head".to_string(),
         SearchBackend::Random => "Uniform random (no NN, no search)".to_string(),
         SearchBackend::Gene => "Gene-based candidate (no NN)".to_string(),
     };
