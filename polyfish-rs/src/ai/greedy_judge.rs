@@ -8,6 +8,11 @@
 //!
 //! Needs `adversarial_search()` for the opponent's reply to be simulated;
 //! without it the rollout stops at the mover's own next turn.
+//!
+//! Greedy never ends a turn while a move it values remains, so by default
+//! neither does this agent. `Stop` adds "end the turn here" as one more
+//! candidate where Greedy is about to spend stars, which is the only way the
+//! judge can choose to bank them.
 
 use crate::actions::UndoCallback;
 use crate::ai::eval_server::Evaluator;
@@ -25,6 +30,7 @@ const ELIMINATED: f32 = -2.0;
 const ELIMINATOR: f32 = 2.0;
 /// Rollout safety cap, in moves.
 const ROLLOUT_CAP: usize = 4000;
+const MOVE_TYPES: usize = MoveType::Resign as usize + 1;
 
 /// What scores the board a rollout reaches.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -35,6 +41,20 @@ pub enum Judge {
     Score,
     /// No opinion: only an elimination inside the rollout separates candidates.
     None,
+    /// Stars in hand: a judge that wants to bank, so tests can force a stop.
+    #[cfg(test)]
+    Bank,
+}
+
+/// When ending the turn is offered against a move Greedy wants to make.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Stop {
+    /// Never: the turn ends where Greedy ends it.
+    Never,
+    /// Whenever Greedy's own move spends stars.
+    Spend,
+    /// Only when every move Greedy has left spends stars.
+    Tail,
 }
 
 pub struct GreedyJudgeAgent<'a> {
@@ -47,9 +67,16 @@ pub struct GreedyJudgeAgent<'a> {
     /// Edge over Greedy's own move an alternative needs to be played.
     pub margin: f32,
     pub judge: Judge,
+    pub stop: Stop,
     /// Decisions made / decisions where the judge overrode Greedy.
     pub decisions: u64,
     pub overrides: u64,
+    /// Overrides that ended the turn, in total and by the move Greedy wanted.
+    pub stops: u64,
+    pub stops_by: [u64; MOVE_TYPES],
+    /// Turns ended / stars still in hand when they ended.
+    pub turns: u64,
+    pub banked: i64,
 }
 
 enum Leaf {
@@ -76,6 +103,21 @@ fn same_move(a: &dyn Move, b: &dyn Move) -> bool {
         && a.reward_type().ok() == b.reward_type().ok()
 }
 
+fn stars(state: &GameState, pid: PlayerId) -> i32 {
+    state.tribes.get(&pid).map_or(0, |t| t.stars)
+}
+
+/// Whether playing `m` costs `me` stars, measured by simulating it.
+fn spends_stars(game: &mut Game, m: &dyn Move, me: PlayerId) -> bool {
+    let before = stars(&game.state, me);
+    let Some(undo) = game.simulate_move(m) else {
+        return false;
+    };
+    let after = stars(&game.state, me);
+    undo(&mut game.state);
+    after < before
+}
+
 fn alive(state: &GameState, pid: PlayerId) -> bool {
     state
         .tribes
@@ -85,8 +127,9 @@ fn alive(state: &GameState, pid: PlayerId) -> bool {
 
 impl<'a> GreedyJudgeAgent<'a> {
     /// Knobs default to 4 candidates, 1 turn, margin 0, the value head, and are
-    /// overridable through `GREEDY_JUDGE_K` / `_HORIZON` / `_MARGIN` / `_EVAL=score|none`.
-    /// `GREEDY_JUDGE_STATS=1` prints each agent's override count when it is dropped.
+    /// overridable through `GREEDY_JUDGE_K` / `_HORIZON` / `_MARGIN` / `_EVAL=score|none`
+    /// / `_ENDTURN=spend|tail`. `GREEDY_JUDGE_STATS=1` prints each agent's
+    /// override counts when it is dropped.
     pub fn new(evaluator: &'a Evaluator) -> Self {
         Self {
             evaluator,
@@ -99,29 +142,58 @@ impl<'a> GreedyJudgeAgent<'a> {
                 "none" => Judge::None,
                 _ => Judge::Value,
             },
+            stop: match env("GREEDY_JUDGE_ENDTURN", String::new()).as_str() {
+                "spend" => Stop::Spend,
+                "tail" => Stop::Tail,
+                _ => Stop::Never,
+            },
             decisions: 0,
             overrides: 0,
+            stops: 0,
+            stops_by: [0; MOVE_TYPES],
+            turns: 0,
+            banked: 0,
         }
     }
 
-    /// Greedy's move first, then its best-scored alternatives.
-    fn candidate_moves(&self, game: &mut Game) -> Vec<Box<dyn Move>> {
+    /// Greedy's move first, then its best-scored alternatives, then ending the
+    /// turn where `self.stop` offers it.
+    fn candidate_moves(&self, game: &mut Game, me: PlayerId) -> Vec<Box<dyn Move>> {
         let Some(own) = self.greedy.select_move(game) else {
             return Vec::new();
         };
-        if own.move_type() == MoveType::EndTurn || self.candidates <= 1 {
+        if own.move_type() == MoveType::EndTurn {
             return vec![own];
         }
-        let mut scored: Vec<(f32, Box<dyn Move>)> = game
-            .legal_moves()
-            .into_iter()
-            .filter(|m| m.move_type() != MoveType::EndTurn && !same_move(m.as_ref(), own.as_ref()))
-            .map(|m| (crate::ai::scoring::score_move(game, m.as_ref()), m))
-            .filter(|(s, _)| *s > f32::NEG_INFINITY)
-            .collect();
+        let mut offer_stop = self.stop != Stop::Never && spends_stars(game, own.as_ref(), me);
+        let mut end_turn = None;
+        let mut scored: Vec<(f32, Box<dyn Move>)> = Vec::new();
+        for m in game.legal_moves() {
+            if m.move_type() == MoveType::EndTurn {
+                end_turn = Some(m);
+                continue;
+            }
+            let score = crate::ai::scoring::score_move(game, m.as_ref());
+            if score > f32::NEG_INFINITY {
+                if offer_stop && self.stop == Stop::Tail && !spends_stars(game, m.as_ref(), me) {
+                    offer_stop = false;
+                }
+                if !same_move(m.as_ref(), own.as_ref()) {
+                    scored.push((score, m));
+                }
+            }
+        }
         scored.sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap_or(std::cmp::Ordering::Equal));
         let mut out = vec![own];
-        out.extend(scored.into_iter().take(self.candidates - 1).map(|(_, m)| m));
+        out.extend(
+            scored
+                .into_iter()
+                .take(self.candidates.saturating_sub(1))
+                .map(|(_, m)| m),
+        );
+        if offer_stop {
+            out.extend(end_turn);
+        }
         out
     }
 
@@ -168,6 +240,8 @@ impl<'a> GreedyJudgeAgent<'a> {
                     Leaf::Score((my - opp) as f32)
                 }
                 Judge::None => Leaf::Score(0.0),
+                #[cfg(test)]
+                Judge::Bank => Leaf::Score(stars(&game.state, me) as f32),
             }
         };
         while let Some(undo) = undos.pop() {
@@ -178,7 +252,19 @@ impl<'a> GreedyJudgeAgent<'a> {
 
     pub fn select_move(&mut self, game: &mut Game) -> Option<Box<dyn Move>> {
         let me = game.state.settings.current_player_turn_id;
-        let mut candidates = self.candidate_moves(game);
+        let chosen = self.choose(game, me);
+        if chosen
+            .as_ref()
+            .is_some_and(|m| m.move_type() == MoveType::EndTurn)
+        {
+            self.turns += 1;
+            self.banked += stars(&game.state, me) as i64;
+        }
+        chosen
+    }
+
+    fn choose(&mut self, game: &mut Game, me: PlayerId) -> Option<Box<dyn Move>> {
+        let mut candidates = self.candidate_moves(game, me);
         if candidates.len() <= 1 {
             return candidates.pop();
         }
@@ -211,6 +297,10 @@ impl<'a> GreedyJudgeAgent<'a> {
         }
         self.decisions += 1;
         self.overrides += (best != 0) as u64;
+        if best != 0 && candidates[best].move_type() == MoveType::EndTurn {
+            self.stops += 1;
+            self.stops_by[candidates[0].move_type() as usize] += 1;
+        }
         Some(candidates.swap_remove(best))
     }
 
@@ -227,9 +317,21 @@ impl<'a> GreedyJudgeAgent<'a> {
 impl Drop for GreedyJudgeAgent<'_> {
     fn drop(&mut self) {
         if std::env::var("GREEDY_JUDGE_STATS").is_ok() {
+            let stops_by: Vec<String> = self
+                .stops_by
+                .iter()
+                .enumerate()
+                .filter(|(_, n)| **n > 0)
+                .map(|(i, n)| format!("{:?}:{n}", MoveType::from(i as i32)))
+                .collect();
             eprintln!(
-                "GREEDY_JUDGE decisions={} overrides={}",
-                self.decisions, self.overrides
+                "GREEDY_JUDGE decisions={} overrides={} stops={} stops_by={} turns={} banked={}",
+                self.decisions,
+                self.overrides,
+                self.stops,
+                stops_by.join(","),
+                self.turns,
+                self.banked
             );
         }
     }
@@ -283,34 +385,166 @@ mod tests {
             horizon: 1,
             margin,
             judge,
+            stop: Stop::Never,
             decisions: 0,
             overrides: 0,
+            stops: 0,
+            stops_by: [0; MOVE_TYPES],
+            turns: 0,
+            banked: 0,
         }
     }
 
-    /// A judge that scores every board the same must leave plain Greedy.
+    /// A judge that scores every board the same must leave plain Greedy,
+    /// whether or not ending the turn is on offer.
     #[test]
     fn a_blind_judge_plays_greedys_game() {
         let _switches = crate::game::hold_switches();
         let evaluator = Evaluator::Dummy(DummyEvalHandle::new());
-        let mut judged = agent(&evaluator, 0.0, Judge::Value);
         let greedy = GreedyHeuristicAgent::new();
-        let (mut a, mut b) = (fresh_game(41), fresh_game(41));
-        let mut moves = 0;
-        while !crate::functions::is_game_over(&a.state) && moves < 400 {
-            let ma = judged.select_move(&mut a).unwrap();
-            let mb = greedy.select_move(&mut b).unwrap();
-            assert!(
-                same_move(ma.as_ref(), mb.as_ref()),
-                "diverged at move {moves}"
-            );
-            let _ = a.play_move(ma.as_ref()).unwrap();
-            let _ = b.play_move(mb.as_ref()).unwrap();
-            moves += 1;
+        for stop in [Stop::Never, Stop::Spend, Stop::Tail] {
+            let mut judged = agent(&evaluator, 0.0, Judge::Value);
+            judged.stop = stop;
+            let (mut a, mut b) = (fresh_game(41), fresh_game(41));
+            let mut moves = 0;
+            while !crate::functions::is_game_over(&a.state) && moves < 400 {
+                let ma = judged.select_move(&mut a).unwrap();
+                let mb = greedy.select_move(&mut b).unwrap();
+                assert!(
+                    same_move(ma.as_ref(), mb.as_ref()),
+                    "{stop:?} diverged at move {moves}"
+                );
+                let _ = a.play_move(ma.as_ref()).unwrap();
+                let _ = b.play_move(mb.as_ref()).unwrap();
+                moves += 1;
+            }
+            assert!(moves > 40, "game ended after {moves} moves");
+            assert_eq!(judged.overrides, 0);
+            assert!(judged.decisions > 0);
         }
-        assert!(moves > 40, "game ended after {moves} moves");
-        assert_eq!(judged.overrides, 0);
-        assert!(judged.decisions > 0);
+    }
+
+    /// Purchases cost stars and steps do not; measuring must not move the game.
+    #[test]
+    fn spends_stars_tells_purchases_from_steps() {
+        let _switches = crate::game::hold_switches();
+        let greedy = GreedyHeuristicAgent::new();
+        let mut game = fresh_game(46);
+        let (mut bought, mut free) = (0, 0);
+        for _ in 0..80 {
+            if crate::functions::is_game_over(&game.state) {
+                break;
+            }
+            let me = game.state.settings.current_player_turn_id;
+            let before = fingerprint(&game);
+            for m in game.legal_moves() {
+                let spends = spends_stars(&mut game, m.as_ref(), me);
+                match m.move_type() {
+                    MoveType::Research | MoveType::Summon => {
+                        assert!(spends, "{:?} cost nothing", m.move_type());
+                        bought += 1;
+                    }
+                    MoveType::Step | MoveType::EndTurn => {
+                        assert!(!spends, "{:?} cost stars", m.move_type());
+                        free += 1;
+                    }
+                    _ => {}
+                }
+            }
+            assert_eq!(before, fingerprint(&game));
+            let m = greedy.select_move(&mut game).unwrap();
+            let _ = game.play_move(m.as_ref()).unwrap();
+        }
+        assert!(bought > 0 && free > 0, "bought {bought}, free {free}");
+    }
+
+    /// `Spend` offers the stop exactly where Greedy's move costs stars; `Tail`
+    /// only once nothing Greedy still values is free.
+    #[test]
+    fn the_stop_is_offered_where_the_mode_says() {
+        let _switches = crate::game::hold_switches();
+        let evaluator = Evaluator::Dummy(DummyEvalHandle::new());
+        let greedy = GreedyHeuristicAgent::new();
+        let mut spend = agent(&evaluator, 0.0, Judge::None);
+        let mut tail = agent(&evaluator, 0.0, Judge::None);
+        spend.stop = Stop::Spend;
+        tail.stop = Stop::Tail;
+        let offered = |agent: &GreedyJudgeAgent, game: &mut Game, me| {
+            let c = agent.candidate_moves(game, me);
+            c.len() > 1 && c.last().unwrap().move_type() == MoveType::EndTurn
+        };
+        let mut game = fresh_game(47);
+        let (mut at_tail, mut mid_turn) = (0, 0);
+        for _ in 0..300 {
+            if crate::functions::is_game_over(&game.state) {
+                break;
+            }
+            let me = game.state.settings.current_player_turn_id;
+            let before = fingerprint(&game);
+            let own = greedy.select_move(&mut game).unwrap();
+            let buying =
+                own.move_type() != MoveType::EndTurn && spends_stars(&mut game, own.as_ref(), me);
+            let free_left = game.legal_moves().iter().any(|m| {
+                matches!(
+                    m.move_type(),
+                    MoveType::Step | MoveType::Attack | MoveType::Capture
+                ) && crate::ai::scoring::score_move(&game, m.as_ref()) > f32::NEG_INFINITY
+            });
+            let on_spend = offered(&spend, &mut game, me);
+            let on_tail = offered(&tail, &mut game, me);
+            assert_eq!(before, fingerprint(&game));
+            assert_eq!(on_spend, buying);
+            assert!(!on_tail || (on_spend && !free_left));
+            at_tail += on_tail as u32;
+            mid_turn += (on_spend && !on_tail) as u32;
+            let _ = game.play_move(own.as_ref()).unwrap();
+        }
+        assert!(
+            at_tail > 0 && mid_turn > 0,
+            "tail {at_tail}, mid-turn {mid_turn}"
+        );
+    }
+
+    /// A judge that wants stars in hand can end a turn early only when the stop is on offer.
+    #[test]
+    fn a_banking_judge_stops_only_when_offered() {
+        let _switches = crate::game::hold_switches();
+        let evaluator = Evaluator::Dummy(DummyEvalHandle::new());
+        let play = |stop: Stop| {
+            let mut judged = agent(&evaluator, 0.0, Judge::Bank);
+            judged.stop = stop;
+            let mut game = fresh_game(48);
+            let (mut moves, mut ended, mut held) = (0, 0u64, 0i64);
+            while !crate::functions::is_game_over(&game.state) && moves < 600 {
+                let me = game.state.settings.current_player_turn_id;
+                let m = judged.select_move(&mut game).unwrap();
+                if m.move_type() == MoveType::EndTurn {
+                    ended += 1;
+                    held += stars(&game.state, me) as i64;
+                }
+                let _ = game.play_move(m.as_ref()).unwrap();
+                if m.move_type() == MoveType::EndTurn
+                    && !crate::functions::is_game_over(&game.state)
+                {
+                    assert_ne!(game.state.settings.current_player_turn_id, me);
+                }
+                moves += 1;
+            }
+            assert!(ended > 4, "{stop:?}: {ended} turns");
+            assert_eq!((judged.turns, judged.banked), (ended, held));
+            assert_eq!(judged.stops, judged.stops_by.iter().sum::<u64>());
+            assert_eq!(judged.stops_by[MoveType::EndTurn as usize], 0);
+            (judged.stops, held as f64 / ended as f64)
+        };
+        let (never_stops, never_banked) = play(Stop::Never);
+        let (tail_stops, tail_banked) = play(Stop::Tail);
+        let (spend_stops, spend_banked) = play(Stop::Spend);
+        assert_eq!(never_stops, 0);
+        assert!(tail_stops > 0 && spend_stops > 0);
+        assert!(
+            tail_banked > never_banked && spend_banked > never_banked,
+            "banked per turn: never {never_banked}, tail {tail_banked}, spend {spend_banked}"
+        );
     }
 
     /// With no judge and no elimination in reach, nothing separates the candidates.
@@ -336,6 +570,7 @@ mod tests {
         let _switches = crate::game::hold_switches();
         let evaluator = Evaluator::Dummy(DummyEvalHandle::new());
         let mut judged = agent(&evaluator, 0.0, Judge::Score);
+        judged.stop = Stop::Spend;
         let mut game = fresh_game(42);
         for _ in 0..25 {
             if crate::functions::is_game_over(&game.state) {
