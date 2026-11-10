@@ -170,6 +170,7 @@ fn main() -> anyhow::Result<()> {
         SearchBackendArg::Gumbel => SearchBackend::Gumbel { k: args.gumbel_k },
         SearchBackendArg::Heuristic => SearchBackend::Heuristic,
         SearchBackendArg::Greedy => SearchBackend::Greedy,
+        SearchBackendArg::GreedyHold => SearchBackend::GreedyHold,
         SearchBackendArg::StateDiffGreedy => SearchBackend::StateDiffGreedy,
         SearchBackendArg::GreedyJudge => SearchBackend::GreedyJudge,
         SearchBackendArg::Random => SearchBackend::Random,

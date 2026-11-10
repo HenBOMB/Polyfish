@@ -128,12 +128,12 @@ fn alive(state: &GameState, pid: PlayerId) -> bool {
 impl<'a> GreedyJudgeAgent<'a> {
     /// Knobs default to 4 candidates, 1 turn, margin 0, the value head, and are
     /// overridable through `GREEDY_JUDGE_K` / `_HORIZON` / `_MARGIN` / `_EVAL=score|none`
-    /// / `_ENDTURN=spend|tail`. `GREEDY_JUDGE_STATS=1` prints each agent's
-    /// override counts when it is dropped.
+    /// / `_ENDTURN=spend|tail` / `_HOLD=1` (the inner Greedy holds below EndTurn).
+    /// `GREEDY_JUDGE_STATS=1` prints each agent's override counts when it is dropped.
     pub fn new(evaluator: &'a Evaluator) -> Self {
         Self {
             evaluator,
-            greedy: GreedyHeuristicAgent::new(),
+            greedy: GreedyHeuristicAgent::new().with_hold(env("GREEDY_JUDGE_HOLD", 0u8) != 0),
             candidates: env("GREEDY_JUDGE_K", 4usize).max(1),
             horizon: env("GREEDY_JUDGE_HORIZON", 1i32).max(1),
             margin: env("GREEDY_JUDGE_MARGIN", 0.0f32),

@@ -18,6 +18,8 @@ pub enum SearchBackend {
     /// Zero-search softmax over `ordering::score_move` — the fastest teacher
     /// for bulk imitation corpora. No evaluator, no tree.
     Greedy,
+    /// `Greedy` that ends its turn once every move left scores below EndTurn.
+    GreedyHold,
     StateDiffGreedy,
     /// Greedy with one round of look-ahead read by the value head
     /// (`greedy_judge.rs`). Uses the evaluator's value output only.
@@ -42,6 +44,7 @@ pub enum SearchBackendArg {
     Gumbel,
     Heuristic,
     Greedy,
+    GreedyHold,
     StateDiffGreedy,
     GreedyJudge,
     Random,
@@ -55,6 +58,7 @@ impl From<SearchBackendArg> for SearchBackend {
             SearchBackendArg::Gumbel => SearchBackend::Gumbel { k: 16 },
             SearchBackendArg::Heuristic => SearchBackend::Heuristic,
             SearchBackendArg::Greedy => SearchBackend::Greedy,
+            SearchBackendArg::GreedyHold => SearchBackend::GreedyHold,
             SearchBackendArg::StateDiffGreedy => SearchBackend::StateDiffGreedy,
             SearchBackendArg::GreedyJudge => SearchBackend::GreedyJudge,
             SearchBackendArg::Random => SearchBackend::Random,
@@ -243,6 +247,9 @@ pub fn make_search_agent(
         SearchBackend::Greedy => {
             SearchAgent::Greedy(crate::ai::heuristic_mcts::GreedyHeuristicAgent::new())
         }
+        SearchBackend::GreedyHold => SearchAgent::Greedy(
+            crate::ai::heuristic_mcts::GreedyHeuristicAgent::new().with_hold(true),
+        ),
         SearchBackend::StateDiffGreedy => {
             SearchAgent::StateDiffGreedy(crate::ai::heuristic_mcts::StateDiffGreedyAgent)
         }

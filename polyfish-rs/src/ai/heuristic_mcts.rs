@@ -104,6 +104,9 @@ impl Node {
 /// than the rollout MCTS — built for bulk imitation-corpus generation.
 pub struct GreedyHeuristicAgent {
     rng: std::cell::RefCell<rand::rngs::SmallRng>,
+    /// End the turn once every move left scores below EndTurn, the line `scoring.rs`
+    /// prices moves against. Off: every finite-scored move is played first.
+    pub hold: bool,
 }
 
 impl Default for GreedyHeuristicAgent {
@@ -122,7 +125,13 @@ impl GreedyHeuristicAgent {
     pub fn new() -> Self {
         Self {
             rng: std::cell::RefCell::new(crate::ai::mcts_common::next_search_rng()),
+            hold: false,
         }
+    }
+
+    pub fn with_hold(mut self, hold: bool) -> Self {
+        self.hold = hold;
+        self
     }
 
     /// Pin this agent's RNG stream, for a test or a replayable experiment.
@@ -148,6 +157,7 @@ impl GreedyHeuristicAgent {
         use crate::ai::mcts_types::MoveVisit;
 
         let mut moves = game.legal_moves();
+        let can_end = moves.iter().any(|m| m.move_type() == MoveType::EndTurn);
         // Mirror the search backends' root EndTurn suppression (skipped in
         // teacher-corpus mode; see `game::end_turn_retained`).
         let has_other = moves.iter().any(|m| m.move_type() != MoveType::EndTurn);
@@ -176,6 +186,13 @@ impl GreedyHeuristicAgent {
             .collect();
         let max_score = scores.iter().cloned().fold(f32::NEG_INFINITY, f32::max);
         if !max_score.is_finite() {
+            return (Some(Box::new(EndTurnMove)), Vec::new());
+        }
+        if self.hold
+            && can_end
+            && !crate::game::end_turn_retained()
+            && max_score < crate::ai::scoring::score_move(game, &EndTurnMove)
+        {
             return (Some(Box::new(EndTurnMove)), Vec::new());
         }
 
@@ -784,5 +801,94 @@ mod teacher_end_turn_tests {
         // Restore process-global state for any later test.
         crate::game::set_teacher_keep_end_turn(false);
         crate::game::set_adversarial_search(false);
+    }
+}
+
+#[cfg(test)]
+mod hold_tests {
+    use super::*;
+    use crate::mapgen::{MapGenSettings, generate};
+    use crate::types::{MapSize, MapType, ModeType, TribeType};
+
+    fn fresh_game(seed: i64) -> Game {
+        let mut game = Game::new();
+        game.state = generate(MapGenSettings {
+            size: MapSize::Tiny,
+            map_type: MapType::Drylands,
+            tribes: vec![TribeType::Imperius, TribeType::Bardur],
+            seed,
+            symmetric: true,
+            ..Default::default()
+        });
+        game.state.settings.mode = ModeType::Domination;
+        game.post_load();
+        game
+    }
+
+    fn score(game: &Game, m: &dyn Move) -> f32 {
+        crate::ai::scoring::score_move(game, m)
+    }
+
+    /// Moves played below EndTurn's score, and turns ended with such a move still legal.
+    fn play(agent: &GreedyHeuristicAgent, seed: i64, moves: usize) -> (usize, usize) {
+        let mut game = fresh_game(seed);
+        let (mut below, mut held) = (0, 0);
+        for _ in 0..moves {
+            if crate::functions::is_game_over(&game.state) {
+                break;
+            }
+            let m = agent.select_move(&mut game).unwrap();
+            if m.move_type() == MoveType::EndTurn {
+                held += game.legal_moves().iter().any(|o| {
+                    o.move_type() != MoveType::EndTurn
+                        && score(&game, o.as_ref()) > f32::NEG_INFINITY
+                }) as usize;
+            } else {
+                below += (score(&game, m.as_ref()) < 0.0) as usize;
+            }
+            let _ = game.play_move(m.as_ref()).unwrap();
+        }
+        (below, held)
+    }
+
+    /// Plain Greedy plays moves its own scoring puts below EndTurn; with `hold` it never does.
+    #[test]
+    fn hold_never_plays_below_end_turn() {
+        let _switches = crate::game::hold_switches();
+        let (mut plain_below, mut hold_held) = (0, 0);
+        for seed in 60..62 {
+            let (below, held) = play(&GreedyHeuristicAgent::new(), seed, 700);
+            assert_eq!(held, 0, "plain Greedy ended a turn early at seed {seed}");
+            plain_below += below;
+            let (below, held) = play(&GreedyHeuristicAgent::new().with_hold(true), seed, 700);
+            assert_eq!(below, 0, "hold played a move below EndTurn at seed {seed}");
+            hold_held += held;
+        }
+        assert!(plain_below > 0, "plain Greedy never went below EndTurn");
+        assert!(hold_held > 0, "hold never had a turn to end early");
+    }
+
+    /// The two agents are the same player until plain Greedy's first move below EndTurn.
+    #[test]
+    fn hold_is_greedy_until_the_first_move_below_end_turn() {
+        let _switches = crate::game::hold_switches();
+        let plain = GreedyHeuristicAgent::new();
+        let hold = GreedyHeuristicAgent::new().with_hold(true);
+        let mut game = fresh_game(61);
+        for step in 0..1500 {
+            assert!(
+                !crate::functions::is_game_over(&game.state),
+                "no move below EndTurn in {step} moves"
+            );
+            let a = plain.select_move(&mut game).unwrap();
+            let b = hold.select_move(&mut game).unwrap();
+            if a.move_type() != MoveType::EndTurn && score(&game, a.as_ref()) < 0.0 {
+                assert_eq!(b.move_type(), MoveType::EndTurn, "step {step}");
+                return;
+            }
+            assert_eq!(a.serialize(), b.serialize(), "diverged at step {step}");
+            let _ = game.play_move(a.as_ref()).unwrap();
+        }
+        panic!("no move below EndTurn in 1500 moves");
     }
 }
