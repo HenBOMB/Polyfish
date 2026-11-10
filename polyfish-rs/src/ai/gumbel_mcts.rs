@@ -425,6 +425,17 @@ impl<'a> GumbelMctsAgent<'a> {
     fn search_and_extract(&mut self, game: &mut Game) -> GumbelNode {
         let start_turn = game.state.settings.turn;
 
+        // Root EndTurn is stripped below, so a root whose other moves are all
+        // masked by the prior would be made to play one: end the turn instead.
+        if self.prior_heuristic_weight > 0.0
+            && !crate::game::end_turn_retained()
+            && only_masked_moves_remain(game)
+        {
+            let mut root = GumbelNode::new(0.0, 0.0, None);
+            root.is_expanded = true;
+            return root;
+        }
+
         let features = features::state_to_cpu_features(
             &game.state,
             game.state.settings.current_player_turn_id,
@@ -1208,6 +1219,26 @@ fn clone_child_move(root: &GumbelNode, idx: usize) -> Option<Box<dyn Move>> {
         .map(|m| dyn_clone::clone_box(&**m))
 }
 
+/// A heuristic score the blend turns into a `-inf` prior.
+fn heuristic_masks(score: f32) -> bool {
+    score == f32::NEG_INFINITY || score <= -100.0
+}
+
+/// True when EndTurn is legal and the prior masks every other legal move.
+fn only_masked_moves_remain(game: &Game) -> bool {
+    let (mut can_end, mut others) = (false, false);
+    for m in game.legal_moves() {
+        if m.move_type() == MoveType::EndTurn {
+            can_end = true;
+        } else if heuristic_masks(crate::ai::scoring::score_move(game, m.as_ref())) {
+            others = true;
+        } else {
+            return false;
+        }
+    }
+    can_end && others
+}
+
 /// Blend a heuristic prior into a raw logit slice in place.
 /// Formula `p' = (1-w)*p_net + w*p_heur`, `p_heur = softmax(heur_scores / TEMP)`.
 /// Shared by the root blend (`blend_heuristic_prior`) and in-tree expansion.
@@ -1222,7 +1253,7 @@ fn blend_heuristic_into_logits(logits: &mut [f32], heur_scores: &[f32], weight: 
     let p_heur = softmax(&scaled);
 
     for (i, l) in logits.iter_mut().enumerate() {
-        if heur_scores[i] == f32::NEG_INFINITY || heur_scores[i] <= -100.0 {
+        if heuristic_masks(heur_scores[i]) {
             *l = f32::NEG_INFINITY;
             continue;
         }
