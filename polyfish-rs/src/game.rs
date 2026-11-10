@@ -97,6 +97,15 @@ pub fn set_teacher_keep_end_turn(on: bool) {
     );
 }
 
+/// Lib tests that flip the two process-wide switches above, and the ones
+/// whose expectations depend on those switches staying put, hold this; the
+/// test runner is multi-threaded and the switches are shared.
+#[cfg(test)]
+pub(crate) fn hold_switches() -> std::sync::MutexGuard<'static, ()> {
+    static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    LOCK.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
 /// The single gate every backend consults before stripping root `EndTurn`.
 /// Returns true when `EndTurn` should be *retained* (teacher corpus mode).
 #[inline]

@@ -547,12 +547,14 @@ mod tests {
 
     #[test]
     fn same_seed_same_record() {
+        let _switches = crate::game::hold_switches();
         let cfg = short(1.0, 0.2);
         assert_eq!(play_game(11, &cfg), play_game(11, &cfg));
     }
 
     #[test]
     fn sampling_does_not_change_the_game() {
+        let _switches = crate::game::hold_switches();
         let all = play_game(12, &short(1.0, 0.2)).unwrap();
         let none = play_game(12, &short(0.0, 0.2)).unwrap();
         assert!(none.samples.is_empty());
@@ -577,6 +579,7 @@ mod tests {
 
     #[test]
     fn exploration_changes_the_game_and_zero_is_pure_greedy() {
+        let _switches = crate::game::hold_switches();
         let pure = play_game(13, &short(0.0, 0.0)).unwrap();
         assert_eq!(pure.explored, 0);
         let noisy = play_game(13, &short(0.0, 0.5)).unwrap();
@@ -585,6 +588,7 @@ mod tests {
 
     #[test]
     fn every_sampled_turn_has_a_start_and_at_most_one_mid_sample() {
+        let _switches = crate::game::hold_switches();
         let g = play_game(14, &short(1.0, 0.0)).unwrap();
         let mut seen: HashMap<(PlayerId, i32), (usize, usize)> = HashMap::new();
         for s in &g.samples {
@@ -607,6 +611,7 @@ mod tests {
 
     #[test]
     fn side_scalars_match_the_player_vector() {
+        let _switches = crate::game::hold_switches();
         // features.rs layout: [3]=spt [4]=score [5]=techs [9]=cities [10]=units.
         let g = play_game(15, &short(1.0, 0.0)).unwrap();
         for s in &g.samples {
@@ -634,6 +639,7 @@ mod tests {
 
     #[test]
     fn fixed_pair_and_pool_draw() {
+        let _switches = crate::game::hold_switches();
         let mirror = CorpusConfig {
             pair: Some([TribeType::Imperius, TribeType::Imperius]),
             ..short(0.0, 0.0)
@@ -660,6 +666,7 @@ mod tests {
 
     #[test]
     fn result_rows_are_from_the_samples_point_of_view() {
+        let _switches = crate::game::hold_switches();
         // No 6-turn game ends by elimination, so decide one by hand: player 2
         // eliminated player 1, whose capital fell on turn 9.
         let mut g = play_game(17, &short(1.0, 0.0)).unwrap();
@@ -690,6 +697,7 @@ mod tests {
 
     #[test]
     fn shard_round_trip() {
+        let _switches = crate::game::hold_switches();
         let cfg = short(1.0, 0.1);
         let games: Vec<GameRecord> = (20..23).filter_map(|s| play_game(s, &cfg)).collect();
         let n: usize = games.iter().map(|g| g.samples.len()).sum();

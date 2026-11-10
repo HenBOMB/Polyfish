@@ -291,6 +291,7 @@ mod tests {
     /// A judge that scores every board the same must leave plain Greedy.
     #[test]
     fn a_blind_judge_plays_greedys_game() {
+        let _switches = crate::game::hold_switches();
         let evaluator = Evaluator::Dummy(DummyEvalHandle::new());
         let mut judged = agent(&evaluator, 0.0, Judge::Value);
         let greedy = GreedyHeuristicAgent::new();
@@ -315,6 +316,7 @@ mod tests {
     /// With no judge and no elimination in reach, nothing separates the candidates.
     #[test]
     fn no_judge_and_no_elimination_is_plain_greedy() {
+        let _switches = crate::game::hold_switches();
         let evaluator = Evaluator::Dummy(DummyEvalHandle::new());
         let mut judged = agent(&evaluator, 0.0, Judge::None);
         let mut game = fresh_game(45);
@@ -331,6 +333,7 @@ mod tests {
     /// Rollouts are simulate-and-undo; a decision must not move the game.
     #[test]
     fn deciding_leaves_the_game_untouched() {
+        let _switches = crate::game::hold_switches();
         let evaluator = Evaluator::Dummy(DummyEvalHandle::new());
         let mut judged = agent(&evaluator, 0.0, Judge::Score);
         let mut game = fresh_game(42);
@@ -348,6 +351,7 @@ mod tests {
     /// An unreachable margin pins the agent to Greedy whatever the judge says.
     #[test]
     fn an_infinite_margin_never_overrides() {
+        let _switches = crate::game::hold_switches();
         let evaluator = Evaluator::Dummy(DummyEvalHandle::new());
         let mut judged = agent(&evaluator, f32::INFINITY, Judge::Score);
         let greedy = GreedyHeuristicAgent::new();
@@ -367,6 +371,7 @@ mod tests {
     /// The score judge is a real signal, so with no margin it must sometimes disagree with Greedy.
     #[test]
     fn the_score_judge_overrides_sometimes() {
+        let _switches = crate::game::hold_switches();
         let evaluator = Evaluator::Dummy(DummyEvalHandle::new());
         let mut judged = agent(&evaluator, 0.0, Judge::Score);
         let mut game = fresh_game(44);

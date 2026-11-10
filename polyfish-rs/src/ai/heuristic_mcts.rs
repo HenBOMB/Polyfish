@@ -753,6 +753,7 @@ mod teacher_end_turn_tests {
     /// Covers both modes plus restoration.
     #[test]
     fn teacher_end_turn_flag_controls_candidate_set() {
+        let _switches = crate::game::hold_switches();
         // Legacy: strip EndTurn whenever another move exists.
         crate::game::set_teacher_keep_end_turn(false);
         let mut game_a = fresh_game();

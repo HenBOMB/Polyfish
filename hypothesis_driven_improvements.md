@@ -962,7 +962,7 @@ Secondary tables: on mid-turn positions J2 is at 90.5% against 85.7% for the sco
 ---
 
 ## EXP_VALUE_002: Greedy with one round of look-ahead, read by the lab's value head
-*Nov 10, 2026 · REGISTERED before the first judged game · WATCH*
+*Nov 10, 2026 · REGISTERED before the first judged game · V1 falsified; the margin and `code`-label arms COMMITTED*
 
 ### Motivation
 EXP_VALUE_001's P2 held: the lab's value head names the eventual eliminator about 5 points more often than the score rule. That is a statement about whole positions. Section 4 of `BOTTLENECK.md` records the opposite outcome once before (EXP_ELO_069: a well-calibrated value leaf that played 13 points worse than the heuristic leaf), because telling who is ahead is not the same as telling sibling moves apart. And P6 showed the existing 32-simulation search does not turn a better head into wins. So the head has to be tested where it would be used: choosing between complete turns.
@@ -1094,3 +1094,43 @@ J1c finished training (label `code`, from scratch, 16 inputs). V5 stands as regi
 | V10 | J1c at margin 0.02 or 0.05 is better than Greedy by the two-step rule, and wins more of its turn-cap games than J1 did at the same margin (25–42 and 31–45) | neither margin reaches 115 of 200 |
 
 My prior is about 50%.
+
+### Fourth addendum results
+J1 at margin 0.05 against plain Greedy on the two non-mirror pairings:
+
+| Pairing | First 50 | All 200 | Eliminated Greedy | Eliminated by Greedy | At the cap |
+|---|---|---|---|---|---|
+| Bardur–Oumaji | 30 | 133 (66.5% [59.7, 72.7]) | 113 | 16 | 20–51 |
+| Kickoo–XinXi | 31 | 138 (69.0% [62.3, 75.0]) | 125 | 17 | 13–45 |
+
+V9 asked for 32 of the first 50 on each pairing and got 30 and 31: inside the rule's no-verdict band, and nowhere near the falsifier. The rule's 150 follow-up games (seed 818181) put both clearly above Greedy. **HELD on the follow-up**: the edge does not depend on the mirror.
+
+### Fifth addendum results
+J1c scored 89.9% on EXP_VALUE_001's primary metric (+4.8 [+4.3, +5.5] over the score rule), level with J2 and without the opponent's score. Against plain Greedy, 200 full-length games per arm, Imperius mirror, the same maps as the arms above:
+
+| Arm | Wins | Eliminated Greedy | Eliminated by Greedy | At the cap | Overrides of Greedy |
+|---|---|---|---|---|---|
+| V5, J1c, margin 0 | 132 (66.0% [59.2, 72.2]) | 91 | 14 | 41–53 | 37% of decisions, 123 a game |
+| V10, J1c, margin 0.02 | 150 (75.0% [68.6, 80.5]) | 117 | 11 | 33–39 | 10% of decisions, 33 a game |
+| V10, J1c, margin 0.05 | 150 (75.0% [68.6, 80.5]) | 104 | 7 | 46–43 | 3.5% of decisions, 13.5 a game |
+
+| | Result | Verdict |
+|---|---|---|
+| V5 | 25 of the first 50, 132 of 200 | HELD |
+| V10 | 35 and 34 of the first 50; 115 and 116 of the 150 on fresh maps; a better turn-cap record than J1 at both margins | HELD |
+
+### Verdict
+**COMMITTED: `greedy-judge` reading a value head trained from scratch in the lab.** V1 as first registered (label `elim`, margin 0) stays falsified.
+
+What the nine arms say together:
+1. A value head trained on Greedy's own games, read one round ahead, beats Greedy three games in four (150 of 200, twice), and two in three on the two non-mirror pairings tried. Without the head the same look-ahead is plain Greedy (101 of 200), and with the score margin in its place it loses (90 of 200).
+2. The label decides what the agent is good at. `elim` makes a killer that neglects the long game and needs the margin to be usable; `code` beats Greedy even at margin 0 and is level in games that reach the cap.
+3. The trunk has to be trained for the job. The same `code` label on the frozen foundation trunk (J3c) chose moves worse than the score margin did (13 of 50), although it named winners more often. Lab accuracy screens heads; only games rank them.
+4. Recommended setting: J1c with `GREEDY_JUDGE_MARGIN=0.05`. It replaces about 14 of Greedy's moves a game, was eliminated 7 times in 200 games, and eliminated Greedy 104 times.
+
+Not shown: anything against an opponent other than Greedy, more than one round of look-ahead, or whether repeating the loop (a corpus of this agent's games, a head trained on it, the agent reading that head) keeps improving. That loop is the next experiment.
+
+```bash
+GREEDY_JUDGE_MARGIN=0.05 ./target/release/arena --model1 value_runs/j1c.safetensors --model2 value_runs/j1c.safetensors \
+    --backend1 greedy-judge --backend2 greedy --adversarial --games 100 --seed 616161
+```
