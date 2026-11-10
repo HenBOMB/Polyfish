@@ -1164,3 +1164,53 @@ Fresh maps: seed 919191 × 75 pairs, Imperius mirror, the same settings. Three a
 | S5 reference | the option-off agent wins between 99 and 126 of the 150 fresh games, the range its 150 of 200 predicts for a new sample | outside that range |
 
 For an arm that did not reach 167 the fresh games are more data and decide nothing.
+
+### Sixth addendum results
+*Nov 10, 2026 · 200 full-length games per arm against plain Greedy, J1c at margin 0.05, the maps of the arms above*
+
+| Arm | Wins | Eliminated Greedy | Eliminated by Greedy | At the cap | Stops a game | Stars in hand at end of turn |
+|---|---|---|---|---|---|---|
+| option off (rerun) | 150 (75.0% [68.6, 80.5]) | 104 | 7 | 46–43 | none | 1.5 |
+| `tail` | 157 (78.5% [72.3, 83.6]) | 108 | 8 | 49–35 | 3.1 | 4.2 |
+| `spend` | 161 (80.5% [74.5, 85.4]) | 98 | 9 | 63–30 | 7.6 | 17.8 |
+
+| | Result | Verdict |
+|---|---|---|
+| S0 | all 200 games match the Nov 10 record in winner, length, move count and both scores. The 4-worker diagnostic replays below match their 10-worker originals the same way | HELD. The arena replays this matchup exactly. |
+| S1 | 157 of 200 | HELD: no measurable difference |
+| S2 | 161 of 200, 4 ahead of `tail` | HELD: no measurable difference |
+| S3 | Research was 312 of `tail`'s 621 stops (50.2%), 340 of `spend`'s 1,519 (22.4%), 30.5% of all of them | **FALSIFIED** |
+
+Paired by game, same map and same seat: `tail` won 25 games the reference lost and lost 18 it won (sign test p = 0.36); `spend` won 27 and lost 16 (p = 0.13). Units, techs and income at turns 10, 20 and 30 are within 0.5 units, 0.4 techs and 0.5 stars a turn of the reference in both arms.
+
+The 50-game look would have been wrong. On the first 25 maps the arms won 39 and 43 against 34; on the other 75 they won 118 and 118 against 116. Nothing was decided at 50, as registered, and the difference at 50 was the maps.
+
+**What the stops were.** A scratch build that prints one line per offered stop replayed the first 50 games of each arm. It is not in the repository (the diff travels with the match records), and its game records match the registered ones exactly.
+- `tail` was offered the stop 82 times a game and took it 4% of the time; `spend` was offered it 116 times a game and took it 6%.
+- The purchases declined most were Riders, Hunting, Mountain Temples, roads and sawmills. Greedy's scoring liked them: 4% of the declined moves scored below EndTurn's own 0.0, so this is not the judge removing moves Greedy already rated worse than stopping.
+- A single purchase left at the end of a turn, the case in Hen's note, was 2 of `tail`'s 167 stops. Nearly always several purchases were still on offer.
+- In `spend`, 58% of the stops came while Greedy still valued a move that costs nothing, which is a unit's step, attack or capture. That arm therefore changes two things at once, banking stars and giving up the rest of the units' moves, and cannot say which matters.
+- The hoarding I registered as a risk is there. From turn 31 on the agent held 71 stars on average when it stopped in `tail` and 155 in `spend`, and went on declining purchases. The head was trained on games in which nobody banks stars, and it behaves as if it reads them as strength. That did not show up as lost games: both arms won more of their games at the cap than the reference (49–35 and 63–30 against 46–43).
+
+### Seventh addendum results
+| Maps | Option off | `tail` | `spend` |
+|---|---|---|---|
+| first 50 (seed 515151) | 34 | 39 | 43 |
+| next 150 (seed 616161) | 116 | 118 | 118 |
+| fresh 150 (seed 919191) | 119 | 117 | 121 |
+| all 350 | 269 (76.9% [72.2, 81.0]) | 274 (78.3% [73.7, 82.3]) | 282 (80.6% [76.1, 84.4]) |
+
+| | Result | Verdict |
+|---|---|---|
+| S4 | not triggered: neither arm reached 167 | not applicable |
+| S5 | the option-off agent won 119 of the 150 fresh games | HELD |
+
+Over all 350 pairs `tail` won 42 games the reference lost and lost 37 it won (p = 0.65); `spend` won 47 and lost 34 (p = 0.18). On the label's own scale (±1 for an elimination, the score margin at the cap) the paired difference is +0.049 [−0.027, +0.128] for `tail` and +0.064 [−0.014, +0.145] for `spend`. The pooled figures were not registered and decide nothing; they are the best estimate available.
+
+**Reading.**
+1. Hen's observation is correct about the code: the committed agent could not decline to spend. Given the choice, the judge uses it 3 to 8 times a game.
+2. It does not measurably change the result. `tail` is level with the reference (+1.4 points over 350 games). `spend` is +3.7 points, with a 95% half-width of 6.1; if that is real, it lies in games that reach the cap (99–51 against 86–66) and not in eliminations (183 against 183).
+3. My reason for expecting no gain was half right. The agent does hoard. But the stops fell on units and buildings more than on research, and the hoarding did not show up as lost games.
+4. The 50-game look is the instructive part: +9 wins in 50 for `spend`, p = 0.02 paired, and +2 in each of the next two sets of 150.
+
+**Verdict: WATCH.** `GREEDY_JUDGE_ENDTURN` stays off by default and the recommended setting is unchanged (J1c, margin 0.05). The promotion trigger is the loop named in the verdict above: a head trained on games in which stopping occurs has seen what a banked star is worth, and the option should be retested on that head, against that head without it.
