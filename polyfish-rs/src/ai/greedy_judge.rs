@@ -17,7 +17,7 @@
 use crate::actions::UndoCallback;
 use crate::ai::eval_server::Evaluator;
 use crate::ai::features::{RawFeatures, state_to_cpu_features};
-use crate::ai::heuristic_mcts::GreedyHeuristicAgent;
+use crate::ai::heuristic_mcts::{GreedyHeuristicAgent, Hold};
 use crate::ai::mcts_types::MoveVisit;
 use crate::game::Game;
 use crate::moves::Move;
@@ -128,12 +128,16 @@ fn alive(state: &GameState, pid: PlayerId) -> bool {
 impl<'a> GreedyJudgeAgent<'a> {
     /// Knobs default to 4 candidates, 1 turn, margin 0, the value head, and are
     /// overridable through `GREEDY_JUDGE_K` / `_HORIZON` / `_MARGIN` / `_EVAL=score|none`
-    /// / `_ENDTURN=spend|tail` / `_HOLD=1` (the inner Greedy holds below EndTurn).
+    /// / `_ENDTURN=spend|tail` / `_HOLD=1` (the inner Greedy holds, see `Hold::from_env`).
     /// `GREEDY_JUDGE_STATS=1` prints each agent's override counts when it is dropped.
     pub fn new(evaluator: &'a Evaluator) -> Self {
         Self {
             evaluator,
-            greedy: GreedyHeuristicAgent::new().with_hold(env("GREEDY_JUDGE_HOLD", 0u8) != 0),
+            greedy: GreedyHeuristicAgent::new().with_hold(if env("GREEDY_JUDGE_HOLD", 0u8) != 0 {
+                Hold::from_env()
+            } else {
+                Hold::NONE
+            }),
             candidates: env("GREEDY_JUDGE_K", 4usize).max(1),
             horizon: env("GREEDY_JUDGE_HORIZON", 1i32).max(1),
             margin: env("GREEDY_JUDGE_MARGIN", 0.0f32),

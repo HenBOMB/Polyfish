@@ -18,7 +18,7 @@ pub enum SearchBackend {
     /// Zero-search softmax over `ordering::score_move` — the fastest teacher
     /// for bulk imitation corpora. No evaluator, no tree.
     Greedy,
-    /// `Greedy` that ends its turn once every move left scores below EndTurn.
+    /// `Greedy` that refuses moves scored below EndTurn (`GREEDY_HOLD_KINDS`, default all).
     GreedyHold,
     StateDiffGreedy,
     /// Greedy with one round of look-ahead read by the value head
@@ -248,7 +248,8 @@ pub fn make_search_agent(
             SearchAgent::Greedy(crate::ai::heuristic_mcts::GreedyHeuristicAgent::new())
         }
         SearchBackend::GreedyHold => SearchAgent::Greedy(
-            crate::ai::heuristic_mcts::GreedyHeuristicAgent::new().with_hold(true),
+            crate::ai::heuristic_mcts::GreedyHeuristicAgent::new()
+                .with_hold(crate::ai::heuristic_mcts::Hold::from_env()),
         ),
         SearchBackend::StateDiffGreedy => {
             SearchAgent::StateDiffGreedy(crate::ai::heuristic_mcts::StateDiffGreedyAgent)

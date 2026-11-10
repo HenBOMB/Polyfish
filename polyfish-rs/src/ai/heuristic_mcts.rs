@@ -104,9 +104,73 @@ impl Node {
 /// than the rollout MCTS — built for bulk imitation-corpus generation.
 pub struct GreedyHeuristicAgent {
     rng: std::cell::RefCell<rand::rngs::SmallRng>,
-    /// End the turn once every move left scores below EndTurn, the line `scoring.rs`
-    /// prices moves against. Off: every finite-scored move is played first.
-    pub hold: bool,
+    /// Kinds of move this agent will not play while they score below EndTurn,
+    /// the line `scoring.rs` prices moves against. `Hold::NONE`: all are played.
+    pub hold: Hold,
+}
+
+/// Kinds of move scored below EndTurn that a holding Greedy refuses to play.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Hold(u8);
+
+impl Hold {
+    pub const NONE: Hold = Hold(0);
+    pub const RESEARCH: Hold = Hold(1);
+    pub const ATTACK: Hold = Hold(2);
+    pub const DESTROY: Hold = Hold(4);
+    pub const FOREST: Hold = Hold(8);
+    pub const DISBAND: Hold = Hold(16);
+    pub const OTHER: Hold = Hold(32);
+    pub const ALL: Hold = Hold(63);
+
+    /// Comma-separated `research,attack,destroy,forest,disband,other`, or `all`.
+    pub fn parse(kinds: &str) -> Result<Hold, String> {
+        let mut hold = Hold::NONE;
+        for kind in kinds.split(',').map(str::trim).filter(|k| !k.is_empty()) {
+            hold.0 |= match kind {
+                "research" => Hold::RESEARCH,
+                "attack" => Hold::ATTACK,
+                "destroy" => Hold::DESTROY,
+                "forest" => Hold::FOREST,
+                "disband" => Hold::DISBAND,
+                "other" => Hold::OTHER,
+                "all" => Hold::ALL,
+                _ => return Err(format!("unknown hold kind '{kind}'")),
+            }
+            .0;
+        }
+        Ok(hold)
+    }
+
+    /// `GREEDY_HOLD_KINDS`, or every kind when it is unset. Panics on a kind it does not know.
+    pub fn from_env() -> Hold {
+        match std::env::var("GREEDY_HOLD_KINDS") {
+            Ok(kinds) => Hold::parse(&kinds).expect("GREEDY_HOLD_KINDS"),
+            Err(_) => Hold::ALL,
+        }
+    }
+
+    /// The kind `m` belongs to.
+    pub fn of(m: &dyn Move) -> Hold {
+        use crate::types::AbilityType;
+        match m.move_type() {
+            MoveType::Research => Hold::RESEARCH,
+            MoveType::Attack => Hold::ATTACK,
+            MoveType::Ability => match m.ability_type() {
+                Ok(AbilityType::Destroy) => Hold::DESTROY,
+                Ok(
+                    AbilityType::ClearForest | AbilityType::GrowForest | AbilityType::BurnForest,
+                ) => Hold::FOREST,
+                Ok(AbilityType::Disband) => Hold::DISBAND,
+                _ => Hold::OTHER,
+            },
+            _ => Hold::OTHER,
+        }
+    }
+
+    pub fn refuses(self, m: &dyn Move) -> bool {
+        self.0 & Hold::of(m).0 != 0
+    }
 }
 
 impl Default for GreedyHeuristicAgent {
@@ -125,11 +189,11 @@ impl GreedyHeuristicAgent {
     pub fn new() -> Self {
         Self {
             rng: std::cell::RefCell::new(crate::ai::mcts_common::next_search_rng()),
-            hold: false,
+            hold: Hold::NONE,
         }
     }
 
-    pub fn with_hold(mut self, hold: bool) -> Self {
+    pub fn with_hold(mut self, hold: Hold) -> Self {
         self.hold = hold;
         self
     }
@@ -180,19 +244,23 @@ impl GreedyHeuristicAgent {
             return (Some(Box::new(EndTurnMove)), Vec::new());
         }
 
+        if self.hold != Hold::NONE && can_end && !crate::game::end_turn_retained() {
+            let end_turn = crate::ai::scoring::score_move(game, &EndTurnMove);
+            moves.retain(|m| {
+                crate::ai::scoring::score_move(game, m.as_ref()) >= end_turn
+                    || !self.hold.refuses(m.as_ref())
+            });
+            if moves.is_empty() {
+                return (Some(Box::new(EndTurnMove)), Vec::new());
+            }
+        }
+
         let scores: Vec<f32> = moves
             .iter()
             .map(|m| crate::ai::scoring::score_move(game, m.as_ref()))
             .collect();
         let max_score = scores.iter().cloned().fold(f32::NEG_INFINITY, f32::max);
         if !max_score.is_finite() {
-            return (Some(Box::new(EndTurnMove)), Vec::new());
-        }
-        if self.hold
-            && can_end
-            && !crate::game::end_turn_retained()
-            && max_score < crate::ai::scoring::score_move(game, &EndTurnMove)
-        {
             return (Some(Box::new(EndTurnMove)), Vec::new());
         }
 
@@ -831,8 +899,14 @@ mod hold_tests {
 
     /// Moves played below EndTurn's score, and turns ended with such a move still legal.
     fn play(agent: &GreedyHeuristicAgent, seed: i64, moves: usize) -> (usize, usize) {
+        let (below, held) = play_by_kind(agent, seed, moves);
+        (below.len(), held)
+    }
+
+    /// The same, with the kind of each move played below EndTurn's score.
+    fn play_by_kind(agent: &GreedyHeuristicAgent, seed: i64, moves: usize) -> (Vec<Hold>, usize) {
         let mut game = fresh_game(seed);
-        let (mut below, mut held) = (0, 0);
+        let (mut below, mut held) = (Vec::new(), 0);
         for _ in 0..moves {
             if crate::functions::is_game_over(&game.state) {
                 break;
@@ -843,12 +917,52 @@ mod hold_tests {
                     o.move_type() != MoveType::EndTurn
                         && score(&game, o.as_ref()) > f32::NEG_INFINITY
                 }) as usize;
-            } else {
-                below += (score(&game, m.as_ref()) < 0.0) as usize;
+            } else if score(&game, m.as_ref()) < 0.0 {
+                below.push(Hold::of(m.as_ref()));
             }
             let _ = game.play_move(m.as_ref()).unwrap();
         }
         (below, held)
+    }
+
+    #[test]
+    fn hold_kinds_parse() {
+        assert_eq!(Hold::parse("").unwrap(), Hold::NONE);
+        assert_eq!(Hold::parse("all").unwrap(), Hold::ALL);
+        assert_eq!(
+            Hold::parse("research,attack,destroy,forest,disband,other").unwrap(),
+            Hold::ALL
+        );
+        assert_eq!(Hold::parse(" destroy , forest ").unwrap().0, 12);
+        assert!(Hold::parse("destory").is_err());
+    }
+
+    /// Refusing one kind removes exactly that kind from the moves played below EndTurn.
+    #[test]
+    fn hold_refuses_only_the_kinds_named() {
+        let _switches = crate::game::hold_switches();
+        for m in fresh_game(60).legal_moves() {
+            let want = match m.move_type() {
+                MoveType::Research => Hold::RESEARCH,
+                MoveType::Step | MoveType::Summon | MoveType::EndTurn => Hold::OTHER,
+                _ => continue,
+            };
+            assert_eq!(Hold::of(m.as_ref()), want, "{:?}", m.move_type());
+        }
+        let (plain, _) = play_by_kind(&GreedyHeuristicAgent::new(), 60, 900);
+        let mut kinds: Vec<Hold> = Vec::new();
+        for k in plain {
+            if !kinds.contains(&k) {
+                kinds.push(k);
+            }
+        }
+        assert!(kinds.len() >= 2, "plain Greedy played only {kinds:?} below EndTurn");
+        for &refused in &kinds {
+            let agent = GreedyHeuristicAgent::new().with_hold(refused);
+            let (below, _) = play_by_kind(&agent, 60, 900);
+            assert!(!below.contains(&refused), "{refused:?} was still played");
+            assert!(!below.is_empty(), "refusing {refused:?} stopped every kind");
+        }
     }
 
     /// Plain Greedy plays moves its own scoring puts below EndTurn; with `hold` it never does.
@@ -860,7 +974,7 @@ mod hold_tests {
             let (below, held) = play(&GreedyHeuristicAgent::new(), seed, 700);
             assert_eq!(held, 0, "plain Greedy ended a turn early at seed {seed}");
             plain_below += below;
-            let (below, held) = play(&GreedyHeuristicAgent::new().with_hold(true), seed, 700);
+            let (below, held) = play(&GreedyHeuristicAgent::new().with_hold(Hold::ALL), seed, 700);
             assert_eq!(below, 0, "hold played a move below EndTurn at seed {seed}");
             hold_held += held;
         }
@@ -873,7 +987,7 @@ mod hold_tests {
     fn hold_is_greedy_until_the_first_move_below_end_turn() {
         let _switches = crate::game::hold_switches();
         let plain = GreedyHeuristicAgent::new();
-        let hold = GreedyHeuristicAgent::new().with_hold(true);
+        let hold = GreedyHeuristicAgent::new().with_hold(Hold::ALL);
         let mut game = fresh_game(61);
         for step in 0..1500 {
             assert!(
