@@ -1134,3 +1134,21 @@ Not shown: anything against an opponent other than Greedy, more than one round o
 GREEDY_JUDGE_MARGIN=0.05 ./target/release/arena --model1 value_runs/j1c.safetensors --model2 value_runs/j1c.safetensors \
     --backend1 greedy-judge --backend2 greedy --adversarial --games 100 --seed 616161
 ```
+
+### Sixth addendum, registered Nov 10 before running
+Hen's observation on the committed agent: Greedy ends its turn only when every move left is worthless to it, and `greedy-judge` inherited that, so the judge can swap one purchase for another move but can never decline to spend. `GREEDY_JUDGE_ENDTURN` adds ending the turn as one extra candidate, judged like the others and held to the same margin. `spend` offers it whenever Greedy's own move costs stars, which is the proposal as written. `tail` offers it only when every move Greedy still values costs stars, so that stopping gives up purchases and never a unit's move. Whether a move costs stars is measured by simulating it. The option is off by default, and with a judge that cannot tell boards apart both modes play Greedy's game move for move (unit test).
+
+Arms: J1c, margin 0.05, 4 candidates, 1 turn, against plain Greedy on the maps every arm above used (seed 515151 × 25 pairs, 616161 × 75 pairs). Each arm plays all 200 games; there is no early look. The reference is V10 at this setting, 150 of 200. Two 200-game arms resolve a difference of about 17 wins at 95%, so 167 or more is a gain, 133 or fewer is a loss, and anything between is no measurable difference.
+
+| | Prediction | Falsifier |
+|---|---|---|
+| S0 instrument check | with the option off, the rebuilt agent replays V10's margin-0.05 record: the same winner, length and scores in all 200 games | any game that differs; the Nov 10 binary is then rerun to tell a repeatability limit of the arena from a change in the agent |
+| S1 `tail` | no gain: fewer than 167 of 200 | 167 or more, repeated on 150 fresh maps (seed 919191) against the option-off agent on those maps |
+| S2 `spend` | no gain by the same bar, and not ahead of `tail` by 17 or more | either |
+| S3 what gets vetoed | more than half of all stops replace a Research | half or fewer |
+
+Why I expect no gain. J1c learned from games in which both sides spend whatever Greedy values, so the stars a side holds at the start of its turn are its income plus small change. A board with a turn's purchases still in hand lies outside that data, and the head may read the extra stars as income. It also cannot see what a tech buys: its inputs carry the number of techs known, where one tech moves the input by 0.04, and not which ones. So I expect the stop to be taken mostly against research, on grounds the head cannot assess. My split is 50% no measurable difference, 30% a loss by hoarding, 20% a gain of some size, and about 10% a gain that clears the bar.
+
+Reported either way: stops per game and by the move Greedy wanted, stars in hand at the end of a turn (the option-off rerun is the reference), units and techs at turns 10, 20 and 30.
+
+A loss would not show the idea is wrong, only that this head cannot price it. The test that could is a head trained on games in which stopping occurs, which is the loop named in the verdict above.
