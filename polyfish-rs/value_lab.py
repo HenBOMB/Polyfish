@@ -45,7 +45,8 @@ VALUE_KEYS = ("v_spatial_conv.", "v_fc1.", "v_fc2.", "v_win.")
 _STATS = ("score", "units", "cities", "spt", "techs", "stars")
 REQUIRED_COLUMNS = {
     "meta": ("turn", "kind") + tuple(f"{side}_{s}" for s in _STATS for side in ("my", "opp")),
-    "result": ("elim", "decisive", "my_final_score", "opp_final_score"),
+    "result": ("elim", "decisive", "my_final_score", "opp_final_score",
+               "my_capital_lost_turn", "opp_capital_lost_turn"),
     "opp": OPP_MODES["all"],
 }
 
@@ -152,17 +153,26 @@ def load_corpus(path, max_games=None):
 def labels(corpus, kind):
     """Value target per sample, from the mover's point of view.
 
-    elim: +1 eliminated the opponent, -1 was eliminated, 0 neither (Hen's win).
-    code: self_play.rs `outcome_for` without shaping or mirror blend:
-          +-1 on elimination, clamp(3 * (my - opp) / (my + opp)) at the cap.
-    win:  the arena's adjudication: elimination, else the higher final score.
+    elim:    +1 eliminated the opponent (took every city), -1 was eliminated, 0 neither.
+    capital: `elim`, and where nobody was eliminated, +1 if only the opponent's
+             starting capital fell (or fell first), -1 for the mirror, 0 otherwise.
+    code:    self_play.rs `outcome_for` without shaping or mirror blend:
+             +-1 on elimination, clamp(3 * (my - opp) / (my + opp)) at the cap.
+    win:     the arena's adjudication: elimination, else the higher final score.
     """
     elim = corpus.r("elim").astype(np.float32)
     if kind == "elim":
         return elim
+    decisive = corpus.r("decisive") != 0
+    if kind == "capital":
+        mine = corpus.r("my_capital_lost_turn")
+        theirs = corpus.r("opp_capital_lost_turn")
+        # A capital that never fell (-1) outlasts one that did; two that fell compare by turn.
+        never = np.iinfo(np.int32).max
+        first = np.sign(np.where(mine < 0, never, mine).astype(np.int64) - np.where(theirs < 0, never, theirs))
+        return np.where(decisive, elim, first).astype(np.float32)
     my = corpus.r("my_final_score").astype(np.float32)
     opp = corpus.r("opp_final_score").astype(np.float32)
-    decisive = corpus.r("decisive") != 0
     if kind == "code":
         total = my + opp
         margin = np.where(total > 0, np.clip(3.0 * (my - opp) / np.maximum(total, 1.0), -1.0, 1.0), 0.0)
@@ -264,11 +274,15 @@ def predict(model, corpus, opp_mode, batch_size=1024):
 def truth_and_mask(corpus, population):
     """(winner sign per sample, rows that count) for a grading population.
 
-    elim: games that ended by elimination (Hen's definition of a decided game).
-    all:  every game, by the arena's adjudication; exact score ties are dropped.
+    elim:    games that ended by elimination (the registered population).
+    capital: those, plus games where a starting capital fell without an elimination.
+    all:     every game, by the arena's adjudication; exact score ties are dropped.
     """
     if population == "elim":
         return corpus.r("elim").astype(np.float32), corpus.r("decisive") != 0
+    if population == "capital":
+        truth = labels(corpus, "capital")
+        return truth, truth != 0
     if population == "all":
         truth = labels(corpus, "win")
         return truth, truth != 0
@@ -400,7 +414,8 @@ def r_squared(pred, target):
 
 def print_report(report):
     names = list(report["judges"])
-    pop = "elimination-decided games" if report["population"] == "elim" else "all games, arena adjudication"
+    pop = {"elim": "elimination-decided games", "capital": "games decided by elimination or a fallen capital",
+           "all": "all games, arena adjudication"}[report["population"]]
     kind = "turn start" if report["kind"] == KIND_TURN_START else "mid-turn"
     print(f"\n{pop}, {kind}: {report['games']} games, {report['positions']} positions")
     width = max(12, max(len(n) for n in names) + 1)
@@ -431,14 +446,15 @@ def load_test_corpus(path):
 
 
 def full_evaluation(test, judges, extra=None, compare=()):
-    """The registered primary table plus two secondary ones."""
+    """The registered primary table plus three secondary ones."""
     out = {
         "primary": grade(test, judges, "elim", KIND_TURN_START, compare=compare),
         "mid_turn": grade(test, judges, "elim", KIND_MID_TURN, compare=compare),
+        "capital": grade(test, judges, "capital", KIND_TURN_START, compare=compare),
         "all_games": grade(test, judges, "all", KIND_TURN_START, compare=compare),
     }
     out.update(extra or {})
-    for key in ("primary", "mid_turn", "all_games"):
+    for key in ("primary", "mid_turn", "capital", "all_games"):
         print_report(out[key])
     return out
 
@@ -634,7 +650,7 @@ def main(argv=None):
     tr.add_argument("--train", required=True, help="training corpus directory")
     tr.add_argument("--test", help="held-out corpus directory (disjoint seeds), graded after training")
     tr.add_argument("--out", required=True, help="output prefix: writes <out>.safetensors and <out>.json")
-    tr.add_argument("--label", choices=("elim", "code", "win"), default="elim")
+    tr.add_argument("--label", choices=("elim", "capital", "code", "win"), default="elim")
     tr.add_argument("--opp", choices=tuple(OPP_MODES), default="none",
                     help="opponent scalars appended to the player vector")
     tr.add_argument("--init", help="checkpoint to start from (default: fresh weights)")

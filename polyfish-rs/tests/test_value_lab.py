@@ -92,12 +92,14 @@ def write_shard(directory, rows, name="value_1_1.safetensors", spatial_len=None)
     return arrays
 
 
-def position(seed, turn, lead, won, decisive=1, kind=0, final=(1000, 900)):
-    """One turn-start sample: `lead` is my score minus the opponent's."""
+def position(seed, turn, lead, won, decisive=1, kind=0, final=(1000, 900), capitals=(-1, -1)):
+    """One turn-start sample: `lead` is my score minus the opponent's;
+    `capitals` is the turn (my, the opponent's) starting capital fell, -1 = never."""
     return {
         "seed": seed, "turn": turn, "kind": kind, "my_score": 500 + lead, "opp_score": 500,
         "elim": won if decisive else 0, "decisive": decisive,
         "my_final_score": final[0], "opp_final_score": final[1],
+        "my_capital_lost_turn": capitals[0], "opp_capital_lost_turn": capitals[1],
     }
 
 
@@ -194,10 +196,28 @@ class LabelTest(unittest.TestCase):
         self.assertEqual(lab.labels(self.c, "win").tolist(), [1, -1, 1, -1, 1, 0])
 
     def test_labels_are_antisymmetric_between_the_two_seats(self):
-        for kind in ("elim", "code", "win"):
+        for kind in ("elim", "capital", "code", "win"):
             y = lab.labels(self.c, kind)
             self.assertAlmostEqual(float(y[0] + y[1]), 0.0, places=6)
             self.assertAlmostEqual(float(y[2] + y[3]), 0.0, places=6)
+
+    def test_capital_label_adds_fallen_capitals_to_eliminations(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        write_shard(tmp.name, [
+            position(1, 6, 0, 0, decisive=0, capitals=(-1, 20)),    # took their capital, no elimination
+            position(1, 6, 0, 0, decisive=0, capitals=(20, -1)),    # the same game from the other seat
+            position(2, 6, 0, 0, decisive=0, capitals=(30, 12)),    # both fell, theirs first
+            position(3, 6, 0, 0, decisive=0, capitals=(9, 9)),      # both fell on the same turn
+            position(4, 6, 0, 0, decisive=0),                       # neither fell
+            position(5, 6, 0, 1, decisive=1, capitals=(8, 25)),     # lost the capital first, still eliminated them
+        ])
+        c = lab.load_corpus(tmp.name)
+        self.assertEqual(lab.labels(c, "capital").tolist(), [1, -1, 1, 0, 0, 1])
+        self.assertEqual(lab.labels(c, "elim").tolist(), [0, 0, 0, 0, 0, 1])
+        score = np.ones(len(c), dtype=np.float32)
+        self.assertEqual(lab.grade(c, {"B0 score": score}, "capital", n_boot=0)["positions"], 4)
+        self.assertEqual(lab.grade(c, {"B0 score": score}, "elim", n_boot=0)["positions"], 1)
 
 
 @unittest.skipUnless(HAVE_NUMPY, "value_lab.py requires numpy and safetensors")

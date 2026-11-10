@@ -848,7 +848,7 @@ $$\mathcal{L}_{\text{macro}} = -\sum \left( \text{opt} \cdot \log \text{softmax}
 ---
 
 ## EXP_VALUE_001: Offline value lab — train and grade `v_win` on Greedy-game outcomes
-*Nov 9, 2026 · REGISTERED before any corpus or model existed · first run started the same day*
+*Nov 9, 2026 · REGISTERED before any corpus or model existed · first run Nov 9–10 · COMMITTED as an instrument*
 
 ### Motivation
 Greedy beats every searched net on record (exp 2, iter 130, lost 95% of Hen's arena match against it on Nov 9), and `value_r2_holdout` sat near 0.55 for iters 100–126 of that run. The search reads `v_win` at every leaf, so a head that cannot tell who is winning caps everything built on it.
@@ -916,4 +916,45 @@ What each outcome leads to: P2 passing makes the next patch a look-ahead agent o
 - B2 cannot be read for the foundation checkpoint in Python: `_migrate_checkpoint` re-initialises its pre-dual-path value layers.
 
 ### Actual Results
-NOT YET RECORDED. The first run (24,000 training games, 6,000 test games, laptop CPU) was started on Nov 9; its tables land in a follow-up commit.
+*Nov 10, 2026 · first run, laptop CPU (i5-12600H, no GPU), 6.5 hours end to end*
+
+**Corpus.** 24,000 training games (seeds from 1,000,000; 366,888 samples; 40.0% ended by elimination) and 6,000 test games (seeds from 9,000,000, sample rate 0.5; 458,641 samples; 39.9%). About 980 moves per game, 11.5 games/s on 10 threads, no aborted games. Six epochs per arm, best epoch chosen on a 5% slice of the training games.
+
+**Primary metric**: 2,394 held-out games that ended by elimination, 41,313 turn-start positions, turns 6–25, 95% intervals resampled by game.
+
+| Judge | Names the eliminator | vs score rule |
+|---|---|---|
+| B0 score-leader rule | 85.1% [84.2, 86.0] | |
+| B0u unit-count leader (hidden information) | 86.6% | +1.5 [+0.8, +2.3] |
+| B1 own-side logistic | 83.8% | −1.3 [−2.0, −0.7] |
+| B5 both-sides logistic (hidden information) | 89.2% | +4.1 [+3.5, +4.7] |
+| J3 frozen foundation trunk, `elim` | 86.9% | +1.8 [+1.1, +2.5] |
+| J3c frozen foundation trunk, `code` | 87.7% | +2.6 [+2.0, +3.3] |
+| J2q opponent score, quarter of the games | 88.7% | +3.6 [+3.1, +4.2] |
+| J1 from scratch, 16 inputs | 89.3% | +4.2 [+3.6, +4.9] |
+| J2 from scratch, opponent score | 90.0% | +4.9 [+4.4, +5.6] |
+| J2c J2 with label `code` | 90.5% | +5.4 [+4.8, +6.0] |
+
+By turn, score rule / J1 / J2: turn 6 70.9 / 71.4 / 75.7 · turn 10 78.4 / 80.4 / 82.1 · turn 15 83.1 / 91.0 / 91.1 · turn 20 91.4 / 97.2 / 97.0 · turn 25 96.8 / 99.3 / 99.7.
+
+| | Result | Verdict |
+|---|---|---|
+| P1 opponent info | J2 − J1 = +0.7 [+0.5, +1.0] | **FALSIFIED** (< 1 point). The opponent's score is worth 2–4 points at turns 6–9, about 1 at turns 10–12, and nothing from turn 13 on. |
+| P2 trustworthy judge | J2 − B0 = +4.9 [+4.4, +5.6] | **HELD** |
+| P3 trunk gradient | J1 − J3 = +2.4 [+1.9, +2.9] | **HELD** |
+| P4 data volume | J2 − J2q = +1.3 [+1.1, +1.6] | **HELD** |
+| P5 label | J2 − J2c = −0.4 [−0.7, −0.2] | **HELD**. `code` is, if anything, the better label for naming the eliminator. |
+| P6 drop-in | vs Greedy over the same 50 full games: foundation 3 wins, foundation + J3c's value layers 2, + J3's 3 | **HELD**. Greedy eliminated the net 21, 18 and 23 times. |
+
+Secondary tables: on mid-turn positions J2 is at 90.5% against 85.7% for the score rule. Over all 5,995 test games under the arena's adjudication, J2 is at 86.3% and J2c at 87.1% against 82.4%. Test R² against each arm's own label (turns 6–25): J2c 0.647, J3c 0.565, J2 0.342, J1 0.333. Only the `code` arms are on `value_r2_holdout`'s scale, and their positions come from Greedy games, so the comparison with the exp 2 run's ~0.55 is indicative only.
+
+**Reading.**
+1. A value head trained on Greedy games names the eventual eliminator about 5 points more often than the score rule across turns 6–25, and 6–8 points more often at turns 14–19. P2's bar is met, so the look-ahead test is next.
+2. R2 is real and small: worth doing for the opening, not a reason the head fails.
+3. A trunk trained on the value question beats value layers riding the DAgger policy trunk by 2.4 points. That is offline evidence for EXP_TRUNK_001's `DETACH_VALUE_TRUNK=0` arm. The two arms also differ in initialisation and augmentation, so it is not the clean on/off test that entry registers.
+4. Four times the data bought 1.3 points; 24,000 games is not the ceiling.
+5. Swapping the lab's value layers into the foundation net did not change its result under the existing search (2–3 wins of 50 either way). At 32 simulations the search does not turn a better head into wins. The foundation's own pre-dual-path head could not be graded in Python, so "better" here means better than the score rule, not measured against the head it replaced.
+
+**Verdict: COMMITTED as an instrument.** P2 is the gate for the next patch: a look-ahead agent on Greedy that reads J1, graded against plain Greedy.
+
+**Nov 10 addition, after review.** `elim` means every city was taken, which is the engine's only elimination (`actions/city.rs:317-331`); a fallen capital alone does not set it. The shards already store when each starting capital fell, so `value_lab.py` gained a `capital` label and a matching table without regeneration. In the 24,000 training games 39.8% ended by elimination and another 5.3% saw a starting capital fall without one; in eliminations the first capital to fall was the loser's 99.8% of the time. On the 2,723 test games decided either way, J2 names the winner 87.8% of the time against 83.0% for the score rule (+4.8 [+4.3, +5.4]), the same picture as the primary table.
