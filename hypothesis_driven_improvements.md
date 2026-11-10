@@ -1239,3 +1239,41 @@ The 4 that remain were not traced; the counter scores the real board and the sea
 - At prior weight 0 nothing is masked and the rule never fires. The root still cannot end a turn while any other legal move exists: stars are spent until nothing is affordable and units act until none can. `decay_crutch` cuts the weight to 0 at `--decay-last-iter`. This is the gap Hen pointed out in `greedy-judge` (sixth addendum above), in the search. A root that may choose EndTurn changes behaviour and belongs in a registered experiment; it is not folded into this fix.
 - Teacher-corpus mode (`end_turn_retained`) keeps EndTurn as a root candidate, and the search already picks it there with the target on EndTurn (`tests/test_gumbel_root_stop_teacher.rs`).
 - In-tree expansion (`mcts_common.rs`) still strips EndTurn.
+
+## EXP_TEACH_002: Greedy holds below EndTurn
+*Nov 10, 2026 · REGISTERED before the first game with the flag on*
+
+### Defect
+Reported by Hen's agent while checking the Gumbel root fix above; confirmed in the code and counted below. `scoring.rs` prices EndTurn at 0.0 and gives finite scores below it to moves it means to lose to stopping: an unforced suicide attack (−15, "strictly penalized below EndTurn (0.0) so the unit holds position"), Destroy (−10), Disband (−50), Clear Forest (−2 and down, "lower than EndTurn"), research with negative utility. But every agent strips EndTurn from its candidates whenever another legal move exists, and `GreedyHeuristicAgent` then drops only the −∞ moves. So the comparison with 0.0 never happens: once the moves it likes are spent, Greedy plays the ones it scored below stopping, one after another, until none is legal.
+
+Counted on the board Greedy sees, 200 Greedy-against-Greedy games (seed 424242 × 100 pairs, full length): 26,596 of 204,558 decisions (13.0%) were moves scored below EndTurn. Per player per game:
+
+| Move | Score | Times |
+|---|---|---|
+| Destroy one of its own structures | −10 | 39.8 |
+| Clear Forest | −2 to −122 | 20.9 |
+| Research with negative utility | −0.5 to −15 | 2.7 |
+| Suicide attack | −15 | 2.5 |
+| Grow Forest, Disband | −5, −50 | 0.6 |
+
+The same player makes 78.5 Build moves a game, so about half of what it builds it also pulls down. Destroy is legal from Chivalry on and costs nothing. This is the Greedy that the arena results in this log are measured against, that the value lab's corpus was played by, and that `greedy-judge` uses for its own move and for both sides of its rollouts.
+
+Teacher-corpus mode (`POLYFISH_TEACHER_KEEP_END_TURN=1`) keeps EndTurn in the list at 0.0, and there Greedy does stop at the line. It is process-wide, it needs adversarial search, and nothing in the repository turns it on.
+
+### Change
+`GreedyHeuristicAgent::hold` (off by default): when every move left scores below EndTurn's own score and EndTurn is legal, end the turn. Arena backend `greedy-hold` is Greedy with the flag on. `GREEDY_JUDGE_HOLD=1` turns it on for the Greedy inside `greedy-judge`. With the flag off nothing changes. The counter above is a scratch trace and is not part of the change.
+
+### Expected Results
+Full-length games, `--adversarial`, Imperius mirror. No early look; every arm plays all its games.
+
+| | Arm | Prediction | Falsifier |
+|---|---|---|---|
+| T1 | `greedy-hold` against `greedy`, 400 games (seed 525252 × 200 pairs) | holding is clearly stronger: 240 or more (60%) | 220 or fewer (55%) |
+| T2 | the recommended bot as it stands (J1c, margin 0.05, plain Greedy inside) against `greedy-hold`, the 200 games of V10's maps | its 150 of 200 does not survive a baseline that stopped hurting itself: fewer than 150, point estimate 110 | 150 or more |
+| T3 | the same bot with `GREEDY_JUDGE_HOLD=1` against `greedy-hold`, same maps | it still beats the repaired baseline: 115 or more of 200 | 100 or fewer; between 101 and 114 is not distinguishable from level |
+| T4 | the same bot with `GREEDY_JUDGE_HOLD=1` against plain `greedy`, same maps | at least the 150 it scores with plain Greedy inside | 133 or fewer |
+
+My priors: T1 85%, T2 80%, T3 60%, T4 65%. T3 is the one that matters. J1c was trained on plain Greedy's games, where both sides churn their buildings, and has never seen a board where nobody does. If T3 fails, "the first agent in this log that beats Greedy" is true only of the Greedy that demolishes its own cities, and the next step is a corpus of `greedy-hold` games and a head trained on it.
+
+### Not changed, pending T1
+The same stripping applies to the search: `gumbel_mcts.rs` masks only scores of −100 and lower, so at a root where every other move scores between −100 and 0 the search must play one. Whether the search should stop there, or keep EndTurn as a root candidate and let the search decide, is a change to what self-play generates and is left out of this entry.
