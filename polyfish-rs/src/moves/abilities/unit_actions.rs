@@ -98,7 +98,7 @@ pub fn generate_economic_ability_moves(state: &GameState, moves: &mut Vec<Box<dy
         None => return,
     };
 
-    let has_destroy = technology::has_technology(&tribe.tech_vanilla, TechnologyType::FreeSpirit);
+    let has_destroy = technology::has_technology(&tribe.tech_vanilla, TechnologyType::Chivalry);
     let has_decompose =
         technology::has_technology(&tribe.tech_vanilla, TechnologyType::Construction); // Recycling replaces Construction
     let is_cymanti = tribe.tribe_type == crate::types::TribeType::Cymanti;
