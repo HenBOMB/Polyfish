@@ -1,16 +1,21 @@
 //! Generates the value-head corpus `value_lab.py` trains and grades on
-//! (EXP_VALUE_001): Greedy-vs-Greedy games, a sparse sample of positions per
-//! game, raw results. CPU only; no network is loaded.
+//! (EXP_VALUE_001): a sparse sample of positions per game and raw results.
+//! Both seats are Greedy, or `greedy-judge` reading `--judge` (EXP_VALUE_003).
+//! CPU only.
 
 #[global_allocator]
 static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::time::Instant;
 
+use candle_core::Device;
 use clap::Parser;
-use polyfish::ai::value_corpus::{CorpusConfig, GameRecord, play_game, write_shard};
+use polyfish::ai::eval_server::{Evaluator, InlineEvalHandle};
+use polyfish::ai::network::PolyZeroNet;
+use polyfish::ai::value_corpus::{CorpusConfig, GameRecord, play_game_with, write_shard};
 use polyfish::types::TribeType;
 use rayon::prelude::*;
 use strum::IntoEnumIterator;
@@ -62,6 +67,15 @@ struct Args {
     /// Worker threads; 0 = all cores.
     #[arg(long, default_value_t = 0)]
     workers: usize,
+
+    /// Each mover decides on its fog-obscured view, as in the arena. Implied by --judge.
+    #[arg(long, default_value_t = false)]
+    fog_view: bool,
+
+    /// Value checkpoint: both seats are played by greedy-judge reading it
+    /// (GREEDY_JUDGE_* knobs apply; adversarial search is switched on).
+    #[arg(long)]
+    judge: Option<PathBuf>,
 }
 
 fn parse_tribe(s: &str) -> anyhow::Result<TribeType> {
@@ -104,6 +118,7 @@ fn main() -> anyhow::Result<()> {
         "--sample-rate must be in [0, 1]"
     );
 
+    let fog_view = args.fog_view || args.judge.is_some();
     let cfg = CorpusConfig {
         pool,
         pair,
@@ -112,7 +127,22 @@ fn main() -> anyhow::Result<()> {
         symmetric: args.symmetric,
         explore_eps: args.explore_eps,
         sample_rate: args.sample_rate,
+        fog_view,
         ..Default::default()
+    };
+    let judge = match &args.judge {
+        Some(path) => {
+            polyfish::game::set_adversarial_search(true);
+            let vs = unsafe {
+                candle_nn::VarBuilder::from_mmaped_safetensors(
+                    &[path],
+                    candle_core::DType::F32,
+                    &Device::Cpu,
+                )?
+            };
+            Some(Arc::new(PolyZeroNet::new(vs)?))
+        }
+        None => None,
     };
     std::fs::create_dir_all(&args.out_dir)?;
 
@@ -122,6 +152,16 @@ fn main() -> anyhow::Result<()> {
     info.insert("max_turns".to_string(), args.max_turns.to_string());
     info.insert("gamemode".to_string(), args.gamemode.to_string());
     info.insert("symmetric".to_string(), args.symmetric.to_string());
+    info.insert("fog_view".to_string(), fog_view.to_string());
+    let player = match &args.judge {
+        Some(path) => format!(
+            "greedy-judge:{}:margin={}",
+            path.file_stem().unwrap_or_default().to_string_lossy(),
+            std::env::var("GREEDY_JUDGE_MARGIN").unwrap_or_else(|_| "0".to_string()),
+        ),
+        None => "greedy".to_string(),
+    };
+    info.insert("player".to_string(), player.clone());
     info.insert(
         "tribes".to_string(),
         args.pair
@@ -134,11 +174,13 @@ fn main() -> anyhow::Result<()> {
         .num_threads(args.workers)
         .build()?;
     println!(
-        "value_corpus: {} games from seed {} -> {} ({} threads, explore {}, sample rate {}, {} turns)",
+        "value_corpus: {} games from seed {} -> {} ({} threads, player {}, fog view {}, explore {}, sample rate {}, {} turns)",
         args.games,
         args.seed,
         args.out_dir.display(),
         pool.current_num_threads(),
+        player,
+        fog_view,
         args.explore_eps,
         args.sample_rate,
         args.max_turns,
@@ -154,7 +196,14 @@ fn main() -> anyhow::Result<()> {
         let records: Vec<Option<GameRecord>> = pool.install(|| {
             (0..count as i64)
                 .into_par_iter()
-                .map(|i| play_game(base + i, &cfg))
+                .map_init(
+                    || {
+                        judge
+                            .as_ref()
+                            .map(|net| Evaluator::Inline(InlineEvalHandle::new(net.clone())))
+                    },
+                    |evaluator, i| play_game_with(base + i, &cfg, evaluator.as_ref()),
+                )
                 .collect()
         });
         let games: Vec<GameRecord> = records.into_iter().flatten().collect();

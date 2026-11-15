@@ -13,7 +13,9 @@ use rand::rngs::SmallRng;
 use rand::{Rng, SeedableRng};
 use safetensors::tensor::{Dtype, TensorView};
 
+use crate::ai::eval_server::Evaluator;
 use crate::ai::features::{self, state_to_cpu_features};
+use crate::ai::greedy_judge::GreedyJudgeAgent;
 use crate::ai::heuristic_mcts::GreedyHeuristicAgent;
 use crate::ai::mcts_types::MoveVisit;
 use crate::game::Game;
@@ -87,6 +89,8 @@ pub struct CorpusConfig {
     /// Per-player-turn probability of recording that turn.
     pub sample_rate: f32,
     pub max_moves: usize,
+    /// Each mover decides on its fog-obscured view, as in the arena, not on the true board.
+    pub fog_view: bool,
 }
 
 impl Default for CorpusConfig {
@@ -106,6 +110,7 @@ impl Default for CorpusConfig {
             explore_eps: 0.03,
             sample_rate: 0.1,
             max_moves: 50_000,
+            fog_view: false,
         }
     }
 }
@@ -276,6 +281,16 @@ fn pick_tribes(cfg: &CorpusConfig, rng: &mut impl Rng) -> [TribeType; 2] {
 /// knobs only: sampling draws from its own stream, so `sample_rate` never
 /// changes which game is played. `None` if the engine rejected a legal move.
 pub fn play_game(seed: i64, cfg: &CorpusConfig) -> Option<GameRecord> {
+    play_game_with(seed, cfg, None)
+}
+
+/// `play_game` with both seats played by `greedy-judge` reading `judge`
+/// (knobs from the `GREEDY_JUDGE_*` environment), or by Greedy when it is `None`.
+pub fn play_game_with(
+    seed: i64,
+    cfg: &CorpusConfig,
+    judge: Option<&Evaluator>,
+) -> Option<GameRecord> {
     let mut game_rng = SmallRng::seed_from_u64((seed as u64).wrapping_mul(GAME_SALT));
     let mut sample_rng =
         SmallRng::seed_from_u64((seed as u64).wrapping_mul(SAMPLE_SALT).wrapping_add(1));
@@ -305,6 +320,7 @@ pub fn play_game(seed: i64, cfg: &CorpusConfig) -> Option<GameRecord> {
     let mut capital_lost_turn = [-1i32; 2];
 
     let agent = GreedyHeuristicAgent::new().with_search_seed(seed as u64);
+    let mut judged = judge.map(GreedyJudgeAgent::new);
     let mut samples: Vec<Sample> = Vec::new();
     let mut pending_mid: Option<Sample> = None;
     let mut player_turn = (0, i32::MIN);
@@ -333,11 +349,16 @@ pub fn play_game(seed: i64, cfg: &CorpusConfig) -> Option<GameRecord> {
             }
         }
 
-        let (greedy, visits) = agent.select_move_with_decomposed_visits(&mut game, usize::MAX);
-        let mut chosen = greedy;
+        let mut view = cfg.fog_view.then(|| game.clone_for_mcts(pov));
+        let board = view.as_mut().unwrap_or(&mut game);
+        let (greedy, visits) = agent.select_move_with_decomposed_visits(board, usize::MAX);
+        let mut chosen = match judged.as_mut() {
+            Some(judged) => judged.select_move(board),
+            None => greedy,
+        };
         if visits.len() > 1
             && game_rng.random::<f32>() < cfg.explore_eps
-            && let Some(m) = sample_from_visits(&game, &visits, &mut game_rng)
+            && let Some(m) = sample_from_visits(board, &visits, &mut game_rng)
         {
             chosen = Some(m);
             explored += 1;
@@ -550,6 +571,66 @@ mod tests {
         let _switches = crate::game::hold_switches();
         let cfg = short(1.0, 0.2);
         assert_eq!(play_game(11, &cfg), play_game(11, &cfg));
+    }
+
+    /// A judge that scores every board the same is Greedy, so its corpus is Greedy's.
+    #[test]
+    fn a_blind_judge_plays_the_greedy_corpus() {
+        use crate::ai::eval_server::DummyEvalHandle;
+        let _switches = crate::game::hold_switches();
+        let blind = Evaluator::Dummy(DummyEvalHandle::new());
+        for fog_view in [false, true] {
+            let cfg = CorpusConfig {
+                fog_view,
+                ..short(1.0, 0.2)
+            };
+            let greedy = play_game_with(12, &cfg, None).unwrap();
+            assert!(greedy.moves > 40, "game ended after {} moves", greedy.moves);
+            assert_eq!(play_game_with(12, &cfg, Some(&blind)), Some(greedy));
+        }
+    }
+
+    /// A judge with opinions is consulted: its games are its own, and they repeat.
+    #[test]
+    fn a_judge_with_opinions_changes_the_game() {
+        use crate::ai::eval_server::InlineEvalHandle;
+        use crate::ai::network::PolyZeroNet;
+        let _switches = crate::game::hold_switches();
+        let varmap = candle_nn::VarMap::new();
+        let vs = candle_nn::VarBuilder::from_varmap(
+            &varmap,
+            candle_core::DType::F32,
+            &candle_core::Device::Cpu,
+        );
+        let net = std::sync::Arc::new(PolyZeroNet::new(vs).unwrap());
+        let judge = Evaluator::Inline(InlineEvalHandle::new(net));
+        let cfg = CorpusConfig {
+            max_turns: 3,
+            fog_view: true,
+            ..short(1.0, 0.0)
+        };
+        let judged = play_game_with(13, &cfg, Some(&judge));
+        assert!(judged.is_some());
+        assert_eq!(judged, play_game_with(13, &cfg, Some(&judge)));
+        assert_ne!(judged, play_game_with(13, &cfg, None));
+    }
+
+    /// Deciding on the fogged view is a different player from deciding on the true board.
+    #[test]
+    fn the_fog_view_changes_what_is_played() {
+        let _switches = crate::game::hold_switches();
+        let on_board = CorpusConfig {
+            max_turns: 14,
+            ..short(0.2, 0.0)
+        };
+        let in_fog = CorpusConfig {
+            fog_view: true,
+            ..on_board.clone()
+        };
+        assert!(
+            (20..26).any(|seed| play_game(seed, &on_board) != play_game(seed, &in_fog)),
+            "six games came out the same with and without the fog view"
+        );
     }
 
     #[test]
