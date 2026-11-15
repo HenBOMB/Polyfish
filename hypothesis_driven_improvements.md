@@ -1359,3 +1359,49 @@ Two statements above are wrong or incomplete. No result depends on either.
 
 1. **Destroy is gated on FreeSpirit, not Chivalry.** "Legal from Chivalry on" is what `settings/technology.rs` says. The move generator checks FreeSpirit (`moves/abilities/unit_actions.rs:101`), and that is what decides. The report from Hen's agent had this right and I corrected it wrongly from the table. It matters. Greedy never wants FreeSpirit: all 290 purchases in the 200 counted games were scored below EndTurn. It is made to buy it in about 7 player-games of 10, and from then on Destroy is legal on every structure it owns. So the chain is forced research, then FreeSpirit, then forced Destroy. The table puts Destroy at Chivalry, and so does the Polytopia wiki's Chivalry entry (read through a search summary; I could not open the page). Greedy researched Chivalry 16 times in those 400 player-games. Scratch check, not a registered arm: with line 101 reading Chivalry, the same 200 games show 4.6 Destroys per player per game where there were 39.8, 63 builds where there were 78.5, and a mean final score of 8,156 where it was 4,954. This is a third way to stop the damage, next to the two in the verdict, and the one that follows the game's rules.
 2. **Burn Forest is not covered by the hold.** The `forest` kind lists it, but it is scored a flat +5.0 (`scoring.rs:185`; the comment says "unless contextual" and there is no context). That is above EndTurn, so no hold refuses it, and A2 covered Clear Forest and Grow Forest only. It was not played once in the 200 counted games, because Greedy never researched Construction, which unlocks it. With Construction in hand Greedy would burn a forest, at 3 or 4 stars each, whenever nothing left scores above 5. Pointed out by Hen's agent.
+
+## EXP_VALUE_003: the judge on the repaired engine, and one turn of the loop
+*Nov 15, 2026 · REGISTERED before the first game on the repaired engine · this is "exp 4"*
+
+### Why this is exp 4
+Hen handed the choice of exp 4 to this side. The pod experiments so far each changed the network and were measured only after a pod run; exp 2 and exp 3 then lost about 95% and 90% of their games to Greedy. The one agent that beats Greedy is `greedy-judge`, and what it has not shown is whether it improves when its judge is trained on its own games. That is the cheapest open question with the largest consequence: if the loop climbs, the project has a training method that runs on a laptop CPU; if it does not, that is known before any pod is rented for it. A turn-level policy head can be tested the same way afterwards, against whatever this produces.
+
+### Two changes land first
+1. **The engine.** Destroy is gated on Chivalry (`unit_actions.rs:101`), as the settings table and the game have it. Every game in this entry is played on the repaired engine, and no number above this entry is comparable with one below it. B1 retakes the baseline.
+2. **The corpus generator.** `value_corpus --fog-view` makes each mover decide on its fog-obscured view, which is how every arena agent plays; `--judge` has both seats played by `greedy-judge`. EXP_VALUE_001's corpus had Greedy deciding on the true board. The new corpora all use the fogged view, so J0 below differs from J1c in two ways at once, engine and view. That is accepted: the question about J0 is whether it is the better judge for arena play, not which of the two changes did it.
+
+### Design
+All heads: 16 inputs, label `code`, from scratch, 6 epochs, the recipe of J1c. All matches: `greedy-judge` at margin 0.05, 4 candidates, 1 turn, full-length, `--adversarial`, Imperius mirror, seed 515151 × 25 pairs then 616161 × 75 pairs, every game played, no early look.
+
+| Step | What | Size |
+|---|---|---|
+| B1 | J1c, the head recommended above, against Greedy on the repaired engine | 200 games |
+| R0 corpus | Greedy both seats, fogged view, seeds from 2,000,000 (train) and 9,500,000 (test, sample rate 0.5) | 24,000 + 6,000 games |
+| J0 | trained on the R0 corpus | |
+| R0a | J0 against Greedy | 200 games |
+| R0b | J0 against J1c, bot against bot | 200 games |
+| R1 corpus | `greedy-judge` reading J0 in both seats, seeds from 3,000,000 (train) and 9,800,000 (test), sample rate 0.5 | 5,000 + 600 games |
+| J1 | trained on the R0 and R1 train corpora together | |
+| R1a | J1 against J0, bot against bot | 200 games |
+| R1b | J1 against Greedy | 200 games |
+
+### Expected Results
+Read with the two-step rule's bars for 200 games: 115 or more is better than the opponent, 85 or fewer is worse.
+
+| | Prediction | Falsifier |
+|---|---|---|
+| B1 | the bot still beats Greedy on the repaired engine: 115 or more, point estimate 140 (it won 140 and 147 against the Destroy-refusing Greedy) | 100 or fewer |
+| R0a | J0 is at least as good against Greedy as J1c: no more than 17 below B1 | more than 17 below B1 |
+| R0b | head to head J0 is not worse than J1c: 86 or more, point estimate 108 | 85 or fewer |
+| R1a | **the loop step improves the bot: J1 beats J0, 115 or more** | 85 or fewer means the step made it worse; 86 to 114 means one step at this size does not measurably help |
+| R1b | J1 is no worse against Greedy than J0: no more than 17 below R0a | more than 17 below R0a |
+| L1 (lab) | on the R0 test games J0 names the eliminator more often than J1c does | J1c is ahead |
+| L2 (lab) | on the R1 test games (bot against bot) J1 names the eliminator more often than J0 does | J0 is ahead |
+
+My priors: B1 85%, R0a 75%, R0b 75% (and 35% that it reaches 115), R1a 40%, R1b 70%, L1 70%, L2 80%. R1a is the experiment. I put it under even because the judge's leaves are still reached by Greedy's rollouts, 5,000 games is a small corpus, and a head that learns how bot games end is not thereby better at ranking four sibling moves; J3c already showed that lab accuracy does not carry to play.
+
+### Decision rule
+- R1a at 115 or more: the loop works at laptop cost. Next is a second round with the same recipe, registered as its own entry, and the pod line is measured against J1.
+- R1a between 86 and 114: no measurable gain from one round of 5,000 games. The next question is whether more look-ahead helps more than more data, not a bigger corpus by default.
+- R1a at 85 or fewer: the step hurts; J0 stays and the corpus design is wrong somewhere.
+- Whichever of J1c, J0 and J1 wins its head-to-head matches becomes the recommended judge.
