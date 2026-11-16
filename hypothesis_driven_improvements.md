@@ -1446,3 +1446,12 @@ R0b and R1a each moved the bot by a few points and neither is measurable alone. 
 | R2 | the two steps together are a measurable gain: J1 wins 115 or more | 85 or fewer. 86 to 114 means exp 4 as a whole did not measurably improve the bot it started from |
 
 My prior is 50%. Adding the two margins (55.0% and 53.5%) on the log-odds scale gives about 58%, which is 117 of 200 against a bar of 115.
+
+### Addendum result
+| | Match | Wins | Eliminations for / against | At the cap | Verdict |
+|---|---|---|---|---|---|
+| R2 | J1 against J1c | 108 (54.0% [47.1, 60.8]) | 65 / 62 | 43–30 | **NOT MET** (the bar was 115) |
+
+By the registered reading, exp 4 as a whole did not measurably improve the bot it started from. Bot to bot the newest judge is 108 to 92 against the first; against Greedy it wins 15 more of the same 200 games (162 against 147, p = 0.08). The first 50 games read 30 and the other 150 read 78, the fourth time in this log that a 50-game look ran ahead of the result.
+
+A note on the record. The process was stopped after its 150th game of the second part had finished and before it wrote its summary and JSON record: the host shut down background work when the PC ran low on memory. The 150 results are the per-game lines of `r2b.out`. The same parser rebuilds `r2a.jsonl` from `r2a.out` game for game, and the match replays exactly, so rerunning it regenerates the missing file.
