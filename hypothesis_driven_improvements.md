@@ -1361,7 +1361,7 @@ Two statements above are wrong or incomplete. No result depends on either.
 2. **Burn Forest is not covered by the hold.** The `forest` kind lists it, but it is scored a flat +5.0 (`scoring.rs:185`; the comment says "unless contextual" and there is no context). That is above EndTurn, so no hold refuses it, and A2 covered Clear Forest and Grow Forest only. It was not played once in the 200 counted games, because Greedy never researched Construction, which unlocks it. With Construction in hand Greedy would burn a forest, at 3 or 4 stars each, whenever nothing left scores above 5. Pointed out by Hen's agent.
 
 ## EXP_VALUE_003: the judge on the repaired engine, and one turn of the loop
-*Nov 15, 2026 · REGISTERED before the first game on the repaired engine · this is "exp 4"*
+*Nov 15, 2026 · REGISTERED before the first game on the repaired engine · this is "exp 4" · the loop step (R1a) NOT MET: WATCH*
 
 ### Why this is exp 4
 Hen handed the choice of exp 4 to this side. The pod experiments so far each changed the network and were measured only after a pod run; exp 2 and exp 3 then lost about 95% and 90% of their games to Greedy. The one agent that beats Greedy is `greedy-judge`, and what it has not shown is whether it improves when its judge is trained on its own games. That is the cheapest open question with the largest consequence: if the loop climbs, the project has a training method that runs on a laptop CPU; if it does not, that is known before any pod is rented for it. A turn-level policy head can be tested the same way afterwards, against whatever this produces.
@@ -1405,3 +1405,35 @@ My priors: B1 85%, R0a 75%, R0b 75% (and 35% that it reaches 115), R1a 40%, R1b 
 - R1a between 86 and 114: no measurable gain from one round of 5,000 games. The next question is whether more look-ahead helps more than more data, not a bigger corpus by default.
 - R1a at 85 or fewer: the step hurts; J0 stays and the corpus design is wrong somewhere.
 - Whichever of J1c, J0 and J1 wins its head-to-head matches becomes the recommended judge.
+
+### Actual Results
+*Nov 15 to 16, 2026 · 14 hours on a laptop CPU, 14 threads, below-normal priority · every match 200 full-length games on the repaired engine*
+
+| | Match | Wins | Eliminations for / against | At the cap | Verdict |
+|---|---|---|---|---|---|
+| B1 | J1c against Greedy | 147 (73.5% [67.0, 79.1]) | 103 / 4 | 44–49 | HELD |
+| R0a | J0 against Greedy | 156 (78.0% [71.8, 83.2]) | 110 / 12 | 46–32 | HELD: 9 above B1 |
+| R0b | J0 against J1c | 110 (55.0% [48.1, 61.7]) | 73 / 60 | 37–30 | HELD as registered (not worse); not a measurable gain |
+| R1a | **J1 against J0** | **107 (53.5% [46.6, 60.3])** | 60 / 73 | 47–20 | **NOT MET.** Inside the 86 to 114 band: one step at this size does not measurably help |
+| R1b | J1 against Greedy | 162 (81.0% [75.0, 85.8]) | 107 / 13 | 55–25 | HELD: 6 above R0a |
+
+| | Lab reading (eliminator named, turn start, turns 6 to 25) | Verdict |
+|---|---|---|
+| L1 | on 2,617 Greedy games: J0 89.2%, J1c 89.1%, difference +0.1 [−0.1, +0.3] | HELD by the letter; level in substance |
+| L2 | on 452 bot-against-bot games: J1 89.8%, J0 88.1%, difference +1.7 [+1.0, +2.3] | HELD |
+| | J1 on the Greedy games: −0.1 [−0.3, +0.1] against J0 | nothing forgotten |
+
+The corpora: Greedy against Greedy ends by elimination in 43% of games (933 moves a game); the bot reading J0 against itself in 75% (730 moves a game). The 5,000 bot games took 6.9 hours to play and J1 2.1 hours to train.
+
+**Reading.**
+1. The engine repair did not take the result away. Against a Greedy that no longer pulls down its own structures the bot as it stood wins 147 of 200.
+2. Three steps, all pointing the same way, none measurable by itself. Against Greedy on the same 200 games the three judges win 147, 156 and 162; bot to bot the newer judge wins 110 and 107. On those games J1 beats Greedy in 39 where J1c did not and loses 24 where J1c won (sign test p = 0.08).
+3. The loop step changed what kind of player the bot is more than how strong it is. Against J0, J1 lost the elimination count 60 to 73 and won the games that went the distance 47 to 20, with 13.4 units to 6.4 and an income of 23.4 to 16.3 at turn 40. Its eliminations come later (turn 27.4 on average, against 24.9).
+4. The head learned what it was shown and that was not enough. It names the winner of bot games 1.7 points more often and lost nothing on Greedy games; that bought 3.5 points of win rate at most. Lab accuracy screens judges and does not rank them, for the third time in this log.
+
+### Verdict
+**WATCH.** The registered claim, that one turn of the loop makes a measurably better bot, is not met: 107 of 200. It is not refuted either; nothing got worse, and J1 has the best record against Greedy of any agent in this log (81%). By the rule written before the run, a second round at this size is not the default next step.
+
+**Recommended judge on the repaired engine: J1** (`run5_loop\judges\j1.safetensors`), pending the direct match registered below. It won its head-to-head, J0 won its own, and neither margin is clear.
+
+What exp 4 settled for the larger question: a judge trained on 24,000 games of a simple heuristic player, read one turn ahead, wins 3 games in 4 against that player on a correct engine; retraining it on its own games for a night moves it by a few points at most. More of the same data is not where the next large gain is.
