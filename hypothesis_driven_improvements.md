@@ -1437,3 +1437,12 @@ The corpora: Greedy against Greedy ends by elimination in 43% of games (933 move
 **Recommended judge on the repaired engine: J1** (`run5_loop\judges\j1.safetensors`), pending the direct match registered below. It won its head-to-head, J0 won its own, and neither margin is clear.
 
 What exp 4 settled for the larger question: a judge trained on 24,000 games of a simple heuristic player, read one turn ahead, wins 3 games in 4 against that player on a correct engine; retraining it on its own games for a night moves it by a few points at most. More of the same data is not where the next large gain is.
+
+### Addendum, registered Nov 16 before running: the two steps together
+R0b and R1a each moved the bot by a few points and neither is measurable alone. Whether the two together are has not been asked. R2 is J1 against J1c, bot to bot, on the same 200 games with the same settings.
+
+| | Prediction | Falsifier |
+|---|---|---|
+| R2 | the two steps together are a measurable gain: J1 wins 115 or more | 85 or fewer. 86 to 114 means exp 4 as a whole did not measurably improve the bot it started from |
+
+My prior is 50%. Adding the two margins (55.0% and 53.5%) on the log-odds scale gives about 58%, which is 117 of 200 against a bar of 115.
