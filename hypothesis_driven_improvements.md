@@ -1499,3 +1499,16 @@ Over all 350 games D2 won 213 (60.9%) and W8 won 240 (68.6%). Thinking time per 
 
 ### Verdict
 **COMMITTED: 8 candidates.** Recommended setting on the repaired engine: J1, `GREEDY_JUDGE_K=8`, horizon 1, `GREEDY_JUDGE_MARGIN=0.05`, at twice the thinking time of the 4-candidate bot (about 0.18 s a move on a laptop CPU). The code default stays at 4 so that the matches above replay as recorded. Horizon 2 is a measured gain as well; whether it adds to 8 candidates is the next arm.
+
+### Addendum, registered Nov 17 before running: do the gains add, and does wider keep paying
+Both arms cleared and repeated, so the rule's next step is the combination against the better arm. Two more questions are cheap to ask at the same time. All three use J1 at margin 0.05 on the usual 200 games, with no early look.
+
+| | Side 1 | Side 2 | Prediction | Falsifier |
+|---|---|---|---|---|
+| C28 | 8 candidates, horizon 2 | 8 candidates, horizon 1 | the gains add: 115 or more | 85 or fewer means the combination is worse; 86 to 114 means depth adds nothing measurable on top of width |
+| W16 | 16 candidates | 8 candidates | wider keeps paying: 115 or more | same reading |
+| G8 | 8 candidates | plain Greedy | at least the 162 of 200 the 4-candidate bot scored (EXP_VALUE_003, R1b) | fewer than 162 |
+
+My priors are 50% for C28, 45% for W16 and 75% for G8. They are less sceptical than my last two forecasts were, because both of those erred toward "no gain". Adding D2's and W8's margins on the log-odds scale puts C28 near 61%, but D2's strength was eliminations and W8 already eliminates the reference often, so the two may overlap. For W16 the candidates added are the ones Greedy scored ninth to sixteenth, and at some width they stop containing anything.
+
+The same rule applies: an arm of C28 or W16 at 115 or more is replayed on 150 fresh games (seed 919191 × 75 pairs) and needs 87 or more to change the recommended setting. Each would cost about twice the 8-candidate bot's time again.
