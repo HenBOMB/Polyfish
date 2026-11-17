@@ -1457,7 +1457,7 @@ By the registered reading, exp 4 as a whole did not measurably improve the bot i
 A note on the record. The process was stopped after its 150th game of the second part had finished and before it wrote its summary and JSON record: the host shut down background work when the PC ran low on memory. The 150 results are the per-game lines of `r2b.out`. The same parser rebuilds `r2a.jsonl` from `r2a.out` game for game, and the match replays exactly, so rerunning it regenerates the missing file.
 
 ## EXP_VALUE_004: deeper or wider look-ahead for the judge
-*Nov 17, 2026 · REGISTERED before the first game*
+*Nov 17, 2026 · REGISTERED before the first game · both forecasts FALSIFIED: 8 candidates COMMITTED*
 
 ### Motivation
 EXP_VALUE_003's rule for its own outcome: when one round of the loop does not measurably help, test look-ahead before more data. The bot weighs Greedy's move against its three best-scored alternatives (4 candidates) and judges each after one round of Greedy play (horizon 1). There are two cheap ways to look further, and neither needs training: judge after two rounds, or weigh eight candidates. Until now the judge's knobs were process-wide, so two settings could not meet in one arena; `GREEDY_JUDGE_<KNOB>_1` and `_2` now set them per side.
@@ -1479,3 +1479,23 @@ Reported either way: wins, eliminations, the record at the cap, overrides per ga
 - An arm at 115 or more is replayed on 150 fresh games (seed 919191 × 75 pairs). With 87 or more there, which a coin flip does about 3% of the time, it becomes the recommended setting, with its cost stated. If both arms clear, the combination is registered and played against the better one.
 - An arm at 85 or fewer is worse and is dropped.
 - If neither clears, Greedy-played look-ahead is not where the gain is either. The two cheap levers, more of the bot's own data and more look-ahead, are then both spent, and what is left is structural: who proposes the candidates and who plays the rollout.
+
+### Actual Results
+*Nov 17, 2026 · bot against bot, both sides reading J1 at margin 0.05, side 2 the reference (4 candidates, horizon 1)*
+
+| | Registered 200 | First 50 / next 150 | Eliminations for / against | At the cap | Fresh 150 (seed 919191) | Verdict |
+|---|---|---|---|---|---|---|
+| E0 | all 25 pairs split 1–1, with the same length and mirrored scores | | | | | HELD |
+| D2, horizon 2 | 122 (61.0% [54.1, 67.5]) | 30 / 92 | 91 / 44 | 31–34 | 91 (60.7% [52.7, 68.1]) | my forecast **FALSIFIED**; the gain repeats |
+| W8, 8 candidates | 138 (69.0% [62.3, 75.0]) | 33 / 105 | 99 / 40 | 39–22 | 102 (68.0% [60.2, 74.9]) | my forecast **FALSIFIED**; the gain repeats |
+
+Over all 350 games D2 won 213 (60.9%) and W8 won 240 (68.6%). Thinking time per move, variant against reference: 173 ms to 86 ms for D2 and 177 ms to 91 ms for W8, so each costs twice the reference. Overrides of Greedy per game: 21.2 for D2 against the reference's 18.0, and 22.9 for W8 against 16.5.
+
+**Reading.**
+1. Both forecasts were wrong, and wrong the same way. I expected the difference between sibling moves to wash out with more Greedy play and more candidates to let more noise through the margin. The bot got 11 and 19 points stronger, and the fresh maps agree to within a point.
+2. Wider beats deeper at the same cost. Greedy's ranking hides good moves below its fourth choice, and the judge finds them: the wider bot overrides only six more of Greedy's moves a game than the reference does and wins 69% against it. It builds as it goes (10.3 units to 5.8 and an income of 20.4 to 14.8 at turn 30) and wins both ways.
+3. Deeper is a different player. It eliminates the reference twice as often as it is eliminated (91 to 44) and is no better in games that go the distance (31–34), where it ends behind on units (7.5 to 10.1 at turn 40).
+4. Scale. A night of training the judge on the bot's own games moved the bot 3.5 points (EXP_VALUE_003). One setting, with no training, moved it 11 and 19. On this evidence the four-candidate list was holding the bot back more than the judge was.
+
+### Verdict
+**COMMITTED: 8 candidates.** Recommended setting on the repaired engine: J1, `GREEDY_JUDGE_K=8`, horizon 1, `GREEDY_JUDGE_MARGIN=0.05`, at twice the thinking time of the 4-candidate bot (about 0.18 s a move on a laptop CPU). The code default stays at 4 so that the matches above replay as recorded. Horizon 2 is a measured gain as well; whether it adds to 8 candidates is the next arm.
