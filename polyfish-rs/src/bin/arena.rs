@@ -109,6 +109,11 @@ struct Args {
     #[arg(long)]
     dump_stats_dir: Option<PathBuf>,
 
+    /// Each worker evaluates on its own thread, with no shared evaluation server.
+    /// Faster on a CPU-only box, where the server is one thread for every worker.
+    #[arg(long, default_value_t = false)]
+    inline_eval: bool,
+
     /// Heuristic/network prior blend, gumbel backends only.
     #[arg(long)]
     prior_heuristic_weight: Option<f32>,
@@ -203,7 +208,7 @@ fn player_name(backend: SearchBackend, model: &str, mcts: usize) -> String {
         SearchBackend::Greedy => "greedy".to_string(),
         SearchBackend::GreedyHold => "greedyhold".to_string(),
         SearchBackend::StateDiffGreedy => "statediffgreedy".to_string(),
-        SearchBackend::GreedyJudge => format!("{stem}@greedyjudge"),
+        SearchBackend::GreedyJudge { .. } => format!("{stem}@greedyjudge"),
         SearchBackend::Heuristic => format!("heuristic{mcts}"),
         SearchBackend::Zero => format!("{stem}@zero{mcts}"),
         SearchBackend::Gumbel { k } => format!("{stem}@gumbel{mcts}k{k}"),
@@ -504,7 +509,8 @@ fn write_game_stats(
     std::fs::write(dir.join(format!("{stem}_{idx:05}.json")), bytes)
 }
 
-fn backend_from_arg(arg: SearchBackendArg, k: usize) -> SearchBackend {
+/// `side` is the arena config (1 or 2) the backend is built for.
+fn backend_from_arg(arg: SearchBackendArg, k: usize, side: u8) -> SearchBackend {
     match arg {
         SearchBackendArg::Zero => SearchBackend::Zero,
         SearchBackendArg::Gumbel => SearchBackend::Gumbel { k },
@@ -512,7 +518,7 @@ fn backend_from_arg(arg: SearchBackendArg, k: usize) -> SearchBackend {
         SearchBackendArg::Greedy => SearchBackend::Greedy,
         SearchBackendArg::GreedyHold => SearchBackend::GreedyHold,
         SearchBackendArg::StateDiffGreedy => SearchBackend::StateDiffGreedy,
-        SearchBackendArg::GreedyJudge => SearchBackend::GreedyJudge,
+        SearchBackendArg::GreedyJudge => SearchBackend::GreedyJudge { side },
         SearchBackendArg::Random => SearchBackend::Random,
         SearchBackendArg::Gene => SearchBackend::Gene,
     }
@@ -555,8 +561,8 @@ fn main() -> anyhow::Result<()> {
 
     let mcts1 = args.mcts1.unwrap_or(args.mcts);
     let mcts2 = args.mcts2.unwrap_or(args.mcts);
-    let backend1 = backend_from_arg(args.backend1, args.gumbel_k);
-    let backend2 = backend_from_arg(args.backend2, args.gumbel_k);
+    let backend1 = backend_from_arg(args.backend1, args.gumbel_k, 1);
+    let backend2 = backend_from_arg(args.backend2, args.gumbel_k, 2);
 
     // No iteration in hand, so fall back to the converged end of self-play's
     // ramps rather than mirroring their values. Early in a run the real knobs
@@ -649,7 +655,7 @@ fn main() -> anyhow::Result<()> {
     let skipped = AtomicU32::new(0);
     let results_mutex: Mutex<Vec<MatchResult>> = Mutex::new(Vec::with_capacity(total_games));
 
-    let use_eval_server = !device.is_metal();
+    let use_eval_server = !device.is_metal() && !args.inline_eval;
     // The "| eval <backend>" shape is what run_training_loop.sh greps to record
     // the reading's evaluation conditions.
     println!(

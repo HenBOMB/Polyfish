@@ -22,8 +22,9 @@ pub enum SearchBackend {
     GreedyHold,
     StateDiffGreedy,
     /// Greedy with one round of look-ahead read by the value head
-    /// (`greedy_judge.rs`). Uses the evaluator's value output only.
-    GreedyJudge,
+    /// (`greedy_judge.rs`). Uses the evaluator's value output only. `side` 1 or 2
+    /// selects that arena side's `GREEDY_JUDGE_<KNOB>_<side>` overrides.
+    GreedyJudge { side: u8 },
     /// Uniform-random legal moves. The fixed 0-Elo anchor for `elo.py`.
     Random,
     /// Evolved parameters candidate agent (gen_896).
@@ -60,7 +61,7 @@ impl From<SearchBackendArg> for SearchBackend {
             SearchBackendArg::Greedy => SearchBackend::Greedy,
             SearchBackendArg::GreedyHold => SearchBackend::GreedyHold,
             SearchBackendArg::StateDiffGreedy => SearchBackend::StateDiffGreedy,
-            SearchBackendArg::GreedyJudge => SearchBackend::GreedyJudge,
+            SearchBackendArg::GreedyJudge => SearchBackend::GreedyJudge { side: 0 },
             SearchBackendArg::Random => SearchBackend::Random,
             SearchBackendArg::Gene => SearchBackend::Gene,
         }
@@ -254,9 +255,9 @@ pub fn make_search_agent(
         SearchBackend::StateDiffGreedy => {
             SearchAgent::StateDiffGreedy(crate::ai::heuristic_mcts::StateDiffGreedyAgent)
         }
-        SearchBackend::GreedyJudge => {
-            SearchAgent::GreedyJudge(crate::ai::greedy_judge::GreedyJudgeAgent::new(evaluator))
-        }
+        SearchBackend::GreedyJudge { side } => SearchAgent::GreedyJudge(
+            crate::ai::greedy_judge::GreedyJudgeAgent::for_side(evaluator, side),
+        ),
         SearchBackend::Random => SearchAgent::Random(crate::ai::heuristic_mcts::RandomAgent::new()),
         SearchBackend::Gene => {
             let genes = crate::ai::genes::AIGenes::load("gen_896.json")

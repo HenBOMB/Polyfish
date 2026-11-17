@@ -172,7 +172,7 @@ fn main() -> anyhow::Result<()> {
         SearchBackendArg::Greedy => SearchBackend::Greedy,
         SearchBackendArg::GreedyHold => SearchBackend::GreedyHold,
         SearchBackendArg::StateDiffGreedy => SearchBackend::StateDiffGreedy,
-        SearchBackendArg::GreedyJudge => SearchBackend::GreedyJudge,
+        SearchBackendArg::GreedyJudge => SearchBackend::GreedyJudge { side: 0 },
         SearchBackendArg::Random => SearchBackend::Random,
         SearchBackendArg::Gene => SearchBackend::Gene,
     };

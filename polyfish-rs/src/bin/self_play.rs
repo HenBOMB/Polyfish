@@ -1571,7 +1571,7 @@ fn main() -> anyhow::Result<()> {
         SearchBackendArg::Greedy => SearchBackend::Greedy,
         SearchBackendArg::GreedyHold => SearchBackend::GreedyHold,
         SearchBackendArg::StateDiffGreedy => SearchBackend::StateDiffGreedy,
-        SearchBackendArg::GreedyJudge => SearchBackend::GreedyJudge,
+        SearchBackendArg::GreedyJudge => SearchBackend::GreedyJudge { side: 0 },
         SearchBackendArg::Random => SearchBackend::Random,
         SearchBackendArg::Gene => SearchBackend::Gene,
     };
@@ -1839,7 +1839,7 @@ fn main() -> anyhow::Result<()> {
         SearchBackend::Greedy => "Greedy heuristic (no NN, no search)".to_string(),
         SearchBackend::GreedyHold => "Greedy that holds below EndTurn (no NN, no search)".to_string(),
         SearchBackend::StateDiffGreedy => "State-diff exp greedy (no NN, no search)".to_string(),
-        SearchBackend::GreedyJudge => "Greedy + one-turn look-ahead read by the value head".to_string(),
+        SearchBackend::GreedyJudge { .. } => "Greedy + one-turn look-ahead read by the value head".to_string(),
         SearchBackend::Random => "Uniform random (no NN, no search)".to_string(),
         SearchBackend::Gene => "Gene-based candidate (no NN)".to_string(),
     };

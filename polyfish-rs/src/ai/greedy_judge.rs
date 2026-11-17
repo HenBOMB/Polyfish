@@ -77,6 +77,8 @@ pub struct GreedyJudgeAgent<'a> {
     /// Turns ended / stars still in hand when they ended.
     pub turns: u64,
     pub banked: i64,
+    /// Which arena side's knobs this agent read (0 = the shared ones); printed with the stats.
+    pub side: u8,
 }
 
 enum Leaf {
@@ -85,11 +87,21 @@ enum Leaf {
     Score(f32),
 }
 
-fn env<T: std::str::FromStr>(key: &str, default: T) -> T {
-    std::env::var(key)
-        .ok()
+/// `<key>_<side>` when `side` is 1 or 2 and that variable is set, else `<key>`.
+fn knob_from<T: std::str::FromStr>(
+    get: impl Fn(&str) -> Option<String>,
+    key: &str,
+    side: u8,
+    default: T,
+) -> T {
+    let own = (side > 0).then(|| get(&format!("{key}_{side}"))).flatten();
+    own.or_else(|| get(key))
         .and_then(|v| v.parse().ok())
         .unwrap_or(default)
+}
+
+fn knob<T: std::str::FromStr>(key: &str, side: u8, default: T) -> T {
+    knob_from(|k| std::env::var(k).ok(), key, side, default)
 }
 
 fn same_move(a: &dyn Move, b: &dyn Move) -> bool {
@@ -131,26 +143,35 @@ impl<'a> GreedyJudgeAgent<'a> {
     /// / `_ENDTURN=spend|tail` / `_HOLD=1` (the inner Greedy holds, see `Hold::from_env`).
     /// `GREEDY_JUDGE_STATS=1` prints each agent's override counts when it is dropped.
     pub fn new(evaluator: &'a Evaluator) -> Self {
+        Self::for_side(evaluator, 0)
+    }
+
+    /// `new` for one side of an arena match: `GREEDY_JUDGE_<KNOB>_<side>` (side 1 or 2)
+    /// takes precedence over `GREEDY_JUDGE_<KNOB>`, so two settings can meet.
+    pub fn for_side(evaluator: &'a Evaluator, side: u8) -> Self {
         Self {
             evaluator,
-            greedy: GreedyHeuristicAgent::new().with_hold(if env("GREEDY_JUDGE_HOLD", 0u8) != 0 {
-                Hold::from_env()
-            } else {
-                Hold::NONE
-            }),
-            candidates: env("GREEDY_JUDGE_K", 4usize).max(1),
-            horizon: env("GREEDY_JUDGE_HORIZON", 1i32).max(1),
-            margin: env("GREEDY_JUDGE_MARGIN", 0.0f32),
-            judge: match env("GREEDY_JUDGE_EVAL", String::new()).as_str() {
+            greedy: GreedyHeuristicAgent::new().with_hold(
+                if knob("GREEDY_JUDGE_HOLD", side, 0u8) != 0 {
+                    Hold::from_env()
+                } else {
+                    Hold::NONE
+                },
+            ),
+            candidates: knob("GREEDY_JUDGE_K", side, 4usize).max(1),
+            horizon: knob("GREEDY_JUDGE_HORIZON", side, 1i32).max(1),
+            margin: knob("GREEDY_JUDGE_MARGIN", side, 0.0f32),
+            judge: match knob("GREEDY_JUDGE_EVAL", side, String::new()).as_str() {
                 "score" => Judge::Score,
                 "none" => Judge::None,
                 _ => Judge::Value,
             },
-            stop: match env("GREEDY_JUDGE_ENDTURN", String::new()).as_str() {
+            stop: match knob("GREEDY_JUDGE_ENDTURN", side, String::new()).as_str() {
                 "spend" => Stop::Spend,
                 "tail" => Stop::Tail,
                 _ => Stop::Never,
             },
+            side,
             decisions: 0,
             overrides: 0,
             stops: 0,
@@ -329,7 +350,11 @@ impl Drop for GreedyJudgeAgent<'_> {
                 .map(|(i, n)| format!("{:?}:{n}", MoveType::from(i as i32)))
                 .collect();
             eprintln!(
-                "GREEDY_JUDGE decisions={} overrides={} stops={} stops_by={} turns={} banked={}",
+                "GREEDY_JUDGE side={} k={} horizon={} margin={} decisions={} overrides={} stops={} stops_by={} turns={} banked={}",
+                self.side,
+                self.candidates,
+                self.horizon,
+                self.margin,
                 self.decisions,
                 self.overrides,
                 self.stops,
@@ -396,7 +421,27 @@ mod tests {
             stops_by: [0; MOVE_TYPES],
             turns: 0,
             banked: 0,
+            side: 0,
         }
+    }
+
+    /// A side's own variable wins, the shared one is the fallback, and side 0 reads only the shared one.
+    #[test]
+    fn a_sides_knob_overrides_the_shared_one() {
+        let vars = |k: &str| match k {
+            "GREEDY_JUDGE_HORIZON" => Some("1".to_string()),
+            "GREEDY_JUDGE_HORIZON_2" => Some("3".to_string()),
+            "GREEDY_JUDGE_K_1" => Some("8".to_string()),
+            "GREEDY_JUDGE_MARGIN" => Some("not a number".to_string()),
+            _ => None,
+        };
+        assert_eq!(knob_from(vars, "GREEDY_JUDGE_HORIZON", 0, 9), 1);
+        assert_eq!(knob_from(vars, "GREEDY_JUDGE_HORIZON", 1, 9), 1);
+        assert_eq!(knob_from(vars, "GREEDY_JUDGE_HORIZON", 2, 9), 3);
+        assert_eq!(knob_from(vars, "GREEDY_JUDGE_K", 0, 4usize), 4);
+        assert_eq!(knob_from(vars, "GREEDY_JUDGE_K", 1, 4usize), 8);
+        assert_eq!(knob_from(vars, "GREEDY_JUDGE_K", 2, 4usize), 4);
+        assert_eq!(knob_from(vars, "GREEDY_JUDGE_MARGIN", 1, 0.5f32), 0.5);
     }
 
     /// A judge that scores every board the same must leave plain Greedy,
