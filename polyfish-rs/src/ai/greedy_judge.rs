@@ -79,6 +79,8 @@ pub struct GreedyJudgeAgent<'a> {
     pub banked: i64,
     /// Which arena side's knobs this agent read (0 = the shared ones); printed with the stats.
     pub side: u8,
+    /// Candidates judged, summed over decisions: shows how often `candidates` is the limit.
+    pub weighed: u64,
 }
 
 enum Leaf {
@@ -172,6 +174,7 @@ impl<'a> GreedyJudgeAgent<'a> {
                 _ => Stop::Never,
             },
             side,
+            weighed: 0,
             decisions: 0,
             overrides: 0,
             stops: 0,
@@ -321,6 +324,7 @@ impl<'a> GreedyJudgeAgent<'a> {
             }
         }
         self.decisions += 1;
+        self.weighed += candidates.len() as u64;
         self.overrides += (best != 0) as u64;
         if best != 0 && candidates[best].move_type() == MoveType::EndTurn {
             self.stops += 1;
@@ -350,13 +354,14 @@ impl Drop for GreedyJudgeAgent<'_> {
                 .map(|(i, n)| format!("{:?}:{n}", MoveType::from(i as i32)))
                 .collect();
             eprintln!(
-                "GREEDY_JUDGE side={} k={} horizon={} margin={} decisions={} overrides={} stops={} stops_by={} turns={} banked={}",
+                "GREEDY_JUDGE side={} k={} horizon={} margin={} decisions={} overrides={} weighed={} stops={} stops_by={} turns={} banked={}",
                 self.side,
                 self.candidates,
                 self.horizon,
                 self.margin,
                 self.decisions,
                 self.overrides,
+                self.weighed,
                 self.stops,
                 stops_by.join(","),
                 self.turns,
@@ -422,6 +427,7 @@ mod tests {
             turns: 0,
             banked: 0,
             side: 0,
+            weighed: 0,
         }
     }
 
