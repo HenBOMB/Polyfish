@@ -1530,3 +1530,15 @@ Over its 350 games W16 won 220 (62.9% [57.7, 67.8]), with 176 eliminations to 80
 
 ### Verdict after the addendum
 **Recommended setting: 16 candidates** (`GREEDY_JUDGE_K=16`), horizon 1, margin 0.05, J1. By the registered rule the fresh maps decide, and they did. The cost is 1.8 times the 8-candidate bot per move, about 3.5 times the 4-candidate one; where thinking time matters, 8 candidates is most of the gain for half the time. Horizon 2 is dropped.
+
+### Second addendum, registered Nov 17 before running: how wide
+Each doubling of the candidate list has paid so far, less each time. The next doubling, and the yardstick for the new setting, on the usual 200 games with J1 at margin 0.05:
+
+| | Side 1 | Side 2 | Prediction | Falsifier |
+|---|---|---|---|---|
+| W32 | 32 candidates | 16 candidates | wider still pays: 115 or more | 85 or fewer means too wide is worse; 86 to 114 means the gain has run out by 16 |
+| G16 | 16 candidates | plain Greedy | at least the 173 the 8-candidate bot scored | fewer than 173 |
+
+My priors are 50% for W32 and 55% for G16. Against Greedy there is little room left above 86%, so G16 is a yardstick and a weak test. The statistics now report how many candidates were weighed per decision, which says how far 32 is from "every move Greedy values".
+
+The same rule applies to W32: at 115 or more it is replayed on 150 fresh games (seed 919191 × 75 pairs) and needs 87 or more to change the recommended setting, at roughly twice the 16-candidate bot's time per move.
