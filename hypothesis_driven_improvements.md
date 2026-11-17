@@ -1457,7 +1457,7 @@ By the registered reading, exp 4 as a whole did not measurably improve the bot i
 A note on the record. The process was stopped after its 150th game of the second part had finished and before it wrote its summary and JSON record: the host shut down background work when the PC ran low on memory. The 150 results are the per-game lines of `r2b.out`. The same parser rebuilds `r2a.jsonl` from `r2a.out` game for game, and the match replays exactly, so rerunning it regenerates the missing file.
 
 ## EXP_VALUE_004: deeper or wider look-ahead for the judge
-*Nov 17, 2026 · REGISTERED before the first game · both forecasts FALSIFIED: 8 candidates COMMITTED*
+*Nov 17, 2026 · REGISTERED before the first game · both forecasts FALSIFIED: wider look-ahead COMMITTED (16 candidates after the addendum)*
 
 ### Motivation
 EXP_VALUE_003's rule for its own outcome: when one round of the loop does not measurably help, test look-ahead before more data. The bot weighs Greedy's move against its three best-scored alternatives (4 candidates) and judges each after one round of Greedy play (horizon 1). There are two cheap ways to look further, and neither needs training: judge after two rounds, or weigh eight candidates. Until now the judge's knobs were process-wide, so two settings could not meet in one arena; `GREEDY_JUDGE_<KNOB>_1` and `_2` now set them per side.
@@ -1512,3 +1512,21 @@ Both arms cleared and repeated, so the rule's next step is the combination again
 My priors are 50% for C28, 45% for W16 and 75% for G8. They are less sceptical than my last two forecasts were, because both of those erred toward "no gain". Adding D2's and W8's margins on the log-odds scale puts C28 near 61%, but D2's strength was eliminations and W8 already eliminates the reference often, so the two may overlap. For W16 the candidates added are the ones Greedy scored ninth to sixteenth, and at some width they stop containing anything.
 
 The same rule applies: an arm of C28 or W16 at 115 or more is replayed on 150 fresh games (seed 919191 × 75 pairs) and needs 87 or more to change the recommended setting. Each would cost about twice the 8-candidate bot's time again.
+
+### Addendum results
+| | Match | Wins | First 50 / next 150 | Eliminations for / against | At the cap | Fresh 150 (seed 919191) | Verdict |
+|---|---|---|---|---|---|---|---|
+| G8 | 8 candidates against Greedy | 173 (86.5% [81.1, 90.6]) | 43 / 130 | 128 / 6 | 45–21 | not required | HELD (the bar was 162) |
+| C28 | 8 candidates at horizon 2 against 8 at horizon 1 | 89 (44.5% [37.8, 51.4]) | 22 / 67 | 81 / 75 | 8–36 | not required | **NOT MET.** Depth adds nothing on top of width, and it sits 4 games above the line for "worse" |
+| W16 | 16 candidates against 8 | 115 (57.5% [50.6, 64.1]) | 32 / 83 | 95 / 52 | 20–33 | 105 (70.0% [62.2, 76.8]) | HELD at the bar, and repeated |
+
+Over its 350 games W16 won 220 (62.9% [57.7, 67.8]), with 176 eliminations to 80 and 44–50 at the cap. Thinking time per move: W16 costs 1.8 times the 8-candidate bot and C28 1.6 times.
+
+**Reading.**
+1. Against Greedy the 8-candidate bot wins 173 of 200, 11 more than the 4-candidate bot on the same games (it won 25 that the other lost and lost 14 that the other won, p = 0.11). It eliminated Greedy 128 times and was eliminated 6.
+2. Depth and width do not add. On top of 8 candidates, horizon 2 loses the games that go the distance 8 to 36 and holds 3.8 units to 11.2 at turn 30. What horizon 2 added to the 4-candidate bot was eliminations, and the wider bot already has them.
+3. Wider keeps paying, more slowly and unevenly: 16 against 8 won 64%, 55% and 70% on the three map sets, 62.9% in all, where 8 against 4 won 68.6%. After the middle set I expected the fresh maps to fall short. That is the third forecast in this entry that erred toward "no gain".
+4. The candidate limit binds nearly always: with 8 allowed the bot weighs 7.4 moves a decision.
+
+### Verdict after the addendum
+**Recommended setting: 16 candidates** (`GREEDY_JUDGE_K=16`), horizon 1, margin 0.05, J1. By the registered rule the fresh maps decide, and they did. The cost is 1.8 times the 8-candidate bot per move, about 3.5 times the 4-candidate one; where thinking time matters, 8 candidates is most of the gain for half the time. Horizon 2 is dropped.
