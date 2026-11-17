@@ -1455,3 +1455,27 @@ My prior is 50%. Adding the two margins (55.0% and 53.5%) on the log-odds scale 
 By the registered reading, exp 4 as a whole did not measurably improve the bot it started from. Bot to bot the newest judge is 108 to 92 against the first; against Greedy it wins 15 more of the same 200 games (162 against 147, p = 0.08). The first 50 games read 30 and the other 150 read 78, the fourth time in this log that a 50-game look ran ahead of the result.
 
 A note on the record. The process was stopped after its 150th game of the second part had finished and before it wrote its summary and JSON record: the host shut down background work when the PC ran low on memory. The 150 results are the per-game lines of `r2b.out`. The same parser rebuilds `r2a.jsonl` from `r2a.out` game for game, and the match replays exactly, so rerunning it regenerates the missing file.
+
+## EXP_VALUE_004: deeper or wider look-ahead for the judge
+*Nov 17, 2026 · REGISTERED before the first game*
+
+### Motivation
+EXP_VALUE_003's rule for its own outcome: when one round of the loop does not measurably help, test look-ahead before more data. The bot weighs Greedy's move against its three best-scored alternatives (4 candidates) and judges each after one round of Greedy play (horizon 1). There are two cheap ways to look further, and neither needs training: judge after two rounds, or weigh eight candidates. Until now the judge's knobs were process-wide, so two settings could not meet in one arena; `GREEDY_JUDGE_<KNOB>_1` and `_2` now set them per side.
+
+### Design
+Both sides read the same judge, J1 of EXP_VALUE_003, at margin 0.05. Side 2 is the reference: 4 candidates, horizon 1. Bot against bot on the repaired engine, 200 full-length games (seed 515151 × 25 pairs, then 616161 × 75 pairs), `--adversarial`, Imperius mirror, `--inline-eval`. Every game is played; there is no early look.
+
+| | Side 1 | Prediction | Falsifier |
+|---|---|---|---|
+| E0 instrument check | the reference against itself, the first 25 pairs | identical agents: every pair splits 1–1 | any pair that does not |
+| D2 | horizon 2 (`GREEDY_JUDGE_HORIZON_1=2`) | not a measurable gain: fewer than 115 | 115 or more |
+| W8 | 8 candidates (`GREEDY_JUDGE_K_1=8`) | not a measurable gain: fewer than 115 | 115 or more |
+
+My priors are 65% for D2's prediction and 60% for W8's. Horizon 2 judges a board two rounds of Greedy play away from the move in question, so what separates sibling moves is diluted by everything Greedy does afterwards, and the head was trained to name winners, not to rank siblings. Eight candidates add moves Greedy scored lower, and every extra candidate is another chance for noise to clear the margin. Either costs roughly twice the thinking time.
+
+Reported either way: wins, eliminations, the record at the cap, overrides per game and milliseconds per move for each side.
+
+### Decision rule
+- An arm at 115 or more is replayed on 150 fresh games (seed 919191 × 75 pairs). With 87 or more there, which a coin flip does about 3% of the time, it becomes the recommended setting, with its cost stated. If both arms clear, the combination is registered and played against the better one.
+- An arm at 85 or fewer is worse and is dropped.
+- If neither clears, Greedy-played look-ahead is not where the gain is either. The two cheap levers, more of the bot's own data and more look-ahead, are then both spent, and what is left is structural: who proposes the candidates and who plays the rollout.
