@@ -1558,3 +1558,51 @@ The 32-candidate bot takes 524 ms a move against 284 ms for 16 candidates (1.8 t
 
 ### Verdict after the second addendum
 **Recommended setting unchanged: 16 candidates, horizon 1, margin 0.05, J1.** Against plain Greedy it wins 182 of 200. Width as a knob is spent as a cheap lever. What remains is the question the first decision rule ended on: which candidates are proposed, not how many.
+
+### Diagnostic, Nov 17: which candidates the judge ends up playing (no registered games)
+G16's first 50 games (seed 515151) were replayed with a trace of every judged decision; each replay matches the recorded match game for game. 17,726 decisions, 228,781 alternatives weighed, 1,142 overrides. The trace and the code that wrote it are in `run6_lookahead\diagnostics`.
+
+| Would this find the moves the judge plays? | Measured | Reading |
+|---|---|---|
+| Greedy's own ranking | at the 13,672 decisions with all 16 candidates, 15% of the overriding moves are among Greedy's first 3 alternatives and 35% among its first 7; a uniform draw gives 20% and 47% | worse than chance inside the list, which is why each widening paid |
+| Dropping moves Greedy plays later the same turn anyway | 16% of the alternatives weighed, 3% of the overrides | right, and worth 2 slots in 13 |
+| The kind of move | played per 100 weighed: Capture 27.5, Reward 5.2, Harvest 1.6, Summon 1.5, Attack 1.5, Ability 0.9, Research 0.6, Step 0.41, Build 0.24 | those first five kinds are 7% of what is weighed and 25% of the overrides; Steps are 69% and 57%, and nothing here tells one Step from another |
+| A screen: the judge's value of the board right after the move, no rollout | the overriding move is in the screen's top 4 of 16 in 48% of cases and its top 8 in 67% (chance: 25% and 50%) | informative, and not cheap (below) |
+
+The screen was built (`GREEDY_JUDGE_SCREEN=<pool>`, with tests) and timed against Greedy on throwaway maps (seed 111 × 7 pairs, 14 games at once):
+
+| Rollouts | Screened first | ms per move |
+|---|---|---|
+| 8 | none | 181 |
+| 8 | pool of 16 | 243 |
+| 8 | pool of 32 | 347 |
+| 16 | none | 237 |
+| 16 | pool of 32 | 426 |
+
+A screened move costs 5 to 9 ms and one more rollout 8.6 ms: the evaluation is the cost, not the rollout. Rolling out the whole pool is therefore as cheap as screening it and sees strictly more, so the screen was not registered and is not in this series (the diff is kept in the run folder; on a GPU, where evaluations batch, this is unmeasured).
+
+Two more facts from the same trace. 76% of the overrides fall in turns 0 to 14, which hold 41% of the decisions; from turn 25 on, 26% of the decisions hold 3% of the overrides (against Greedy, where the game is usually decided by then). And 60% of the overrides carry an edge under 0.10 over Greedy's move, 79% under 0.15.
+
+**Reading.** No hand-written rule found here picks the judge's moves at a price worth a registered match. The proposer that would is a policy trained on the bot's own choices, which is the policy head's job; `greedy-judge` exports no policy target yet (`select_move_with_decomposed_visits` returns an empty one).
+
+### Third addendum, registered Nov 17 before running: the margin at 16 candidates, and other tribes
+Two things about the recommended setting have never been measured.
+
+**The margin.** 0.05 was settled when the bot weighed 4 candidates (V10: J1c scored 150 of 200 against Greedy at 0.02 and at 0.05). The best of 16 noisy values is higher than the best of 4, so the same margin lets more noise through. Both sides: J1, 16 candidates, horizon 1; side 2 at margin 0.05; the registered 200 games (seed 515151 × 25 pairs, 616161 × 75 pairs).
+
+| | Side 1 margin | What it changes, from the trace | Prediction | Falsifier |
+|---|---|---|---|---|
+| M10 | 0.10 | keeps about 40% of the overrides | no measurable difference: 86 to 114 | 115 or more: the small edges were noise; 85 or fewer: they were signal |
+| M02 | 0.025 | adds overrides with an edge of 0.025 to 0.05 | no measurable difference: 86 to 114 | 115 or more: 0.05 was already too strict; 85 or fewer: 0.05 is a floor |
+| M15 | 0.15 | keeps about 21% of the overrides | 86 to 114; runs only if M10 scores 100 or more | as M10 |
+
+My point forecasts are 102, 97 and 95, with about 25% on M10 reaching 115. A margin that reaches 115 is replayed on 150 fresh games (seed 919191 × 75 pairs) and needs 87 or more there to replace 0.05. A one-pair rehearsal of M10 and M02 on the first map of seed 515151 ran before this registration to check the knobs; both pairs split, and those four games are part of the registered sets.
+
+**Other tribes.** Every arena match of EXP_VALUE_002 to 004 is an Imperius mirror. J1's training games are all between two different tribes out of Imperius, Bardur, Oumaji, Kickoo and XinXi (counted in the corpus: ten pairings, no mirror), so the mirror is a pairing the judge never saw and the two below are not. 16 candidates, margin 0.05, against plain Greedy, 200 games a pair on maps of their own (seed 727272 × 25 pairs, 828282 × 75 pairs); each side plays each tribe once per map.
+
+| | Tribes | Prediction | Falsifier |
+|---|---|---|---|
+| N1 | Bardur and Oumaji | better than Greedy by the two-step rule, and 150 or more | under 115: the bot's edge is an Imperius-mirror result; 115 to 149: it carries, weaker |
+| N2 | Kickoo and XinXi | the same | the same |
+
+My priors are 90% that both reach 115 and 60% that both reach 150 (the mirror read 182). Two unequal tribes pull the count toward 100, because the favoured tribe wins some games whoever plays it. T1 and T2 measure that pull: Greedy against Greedy on the same maps and tribes, which is deterministic, so each map gives one result, the tribe that wins it. They are reported, not tested. The settings rehearsals for N and T ran on other seeds (111, 112, 717171, 818181), none of them used here.
