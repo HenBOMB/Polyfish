@@ -1606,3 +1606,34 @@ My point forecasts are 102, 97 and 95, with about 25% on M10 reaching 115. A mar
 | N2 | Kickoo and XinXi | the same | the same |
 
 My priors are 90% that both reach 115 and 60% that both reach 150 (the mirror read 182). Two unequal tribes pull the count toward 100, because the favoured tribe wins some games whoever plays it. T1 and T2 measure that pull: Greedy against Greedy on the same maps and tribes, which is deterministic, so each map gives one result, the tribe that wins it. They are reported, not tested. The settings rehearsals for N and T ran on other seeds (111, 112, 717171, 818181), none of them used here.
+
+### Third addendum results
+| | Match | Wins | First 50 / next 150 | Eliminations for / against | At the cap | Verdict |
+|---|---|---|---|---|---|---|
+| M10 | margin 0.10 against 0.05 | 80 (40.0% [33.5, 46.9]) | 14 / 66 | 30 / 101 | 50–19 | **FALSIFIED**: worse (the bar was 85 or fewer) |
+| M02 | margin 0.025 against 0.05 | 93 (46.5% [39.7, 53.4]) | 24 / 69 | 84 / 84 | 9–23 | HELD: no measurable difference |
+| M15 | margin 0.15 against 0.05 | not played | | | | M10 scored under 100 |
+| N1 | Bardur and Oumaji, against Greedy | 156 (78.0% [71.8, 83.2]) | 41 / 115 | 126 / 15 | 30–29 | HELD |
+| N2 | Kickoo and XinXi, against Greedy | 183 (91.5% [86.8, 94.6]) | 47 / 136 | 159 / 7 | 24–10 | HELD |
+
+No match reached 115 on the margin, so no fresh-map replay was triggered. The overnight driver miscounted both margin totals (it printed 2 and 2); the branches it took are the ones the true counts require, checked afterwards against the match files, and the driver is fixed.
+
+The margin decides how often the bot leaves Greedy's move: 4.0% of its decisions at 0.10, 9.1% at 0.05, 19.1% at 0.025, at the same time per move (250 to 330 ms on every side).
+
+By tribe, with Greedy in the same seat on the same maps from T1 and T2 (Greedy against Greedy: Bardur wins 77 maps of 100 against Oumaji, Kickoo 58 of 100 against XinXi):
+
+| The bot holds | Against Greedy holding | Bot wins of 100 | Greedy in that seat | Maps only the bot wins / only Greedy wins | Bot eliminated |
+|---|---|---|---|---|---|
+| Bardur | Oumaji | 100 | 77 | 23 / 0 | 0 |
+| Oumaji | Bardur | 56 | 23 | 38 / 5 | 15 |
+| Kickoo | XinXi | 96 | 58 | 40 / 2 | 2 |
+| XinXi | Kickoo | 87 | 42 | 46 / 1 | 5 |
+
+**Reading.**
+1. 0.05 is bracketed at 16 candidates. Doubling it loses 60–40 (maps lost from both seats 32, won from both 12, p = 0.004): my forecast of no measurable difference was wrong, and this time the variant did worse than I expected, not better. Halving it doubles the overrides and reads 46.5%, inside the band.
+2. The two directions fail differently. The stricter bot wins the long games (50–19 at the cap) and is eliminated in the short ones (101 against 30): the overrides with an edge of 0.05 to 0.10, which it gives up, are the ones that decide fights. The looser bot holds its own in eliminations (84 each) and loses at the cap (9–23): its extra overrides cost the economy Greedy's own moves build. That is what V1 showed at margin 0 (12–84 at the cap), now measured on both sides of the setting.
+3. The bot's edge over Greedy is not an Imperius-mirror result. On pairings from the judge's own training pool it wins 78% and 91.5%, and in each of the four seats it beats what Greedy does in the same seat on the same maps (147 maps only the bot wins, 8 only Greedy).
+4. Tribe matters more than any knob measured here. Greedy's Bardur beats Greedy's Oumaji 77–23, and the bot holding Oumaji against it is the one weak seat: 56 of 100, and 15 of its 22 eliminations in these 400 games. A mirror hides this; a ladder read on a mirror says nothing about it.
+
+### Verdict after the third addendum
+**Recommended setting unchanged and now bracketed on every knob: J1, 16 candidates, horizon 1, margin 0.05.** It holds on the training tribes. The knobs of this bot are spent: candidates (4, 8, 16, 32), horizon (1, 2), margin (0.025, 0.05, 0.10) and the stop option have each been measured. The diagnostic above says what is left: a proposer that knows which moves are worth weighing, which is a policy trained on this bot's choices. That needs `greedy-judge` to export its choice as a policy target, and it is the next thing to register.
