@@ -1542,3 +1542,19 @@ Each doubling of the candidate list has paid so far, less each time. The next do
 My priors are 50% for W32 and 55% for G16. Against Greedy there is little room left above 86%, so G16 is a yardstick and a weak test. The statistics now report how many candidates were weighed per decision, which says how far 32 is from "every move Greedy values".
 
 The same rule applies to W32: at 115 or more it is replayed on 150 fresh games (seed 919191 × 75 pairs) and needs 87 or more to change the recommended setting, at roughly twice the 16-candidate bot's time per move.
+
+### Second addendum results
+| | Match | Wins | First 50 / next 150 | Eliminations for / against | At the cap | Verdict |
+|---|---|---|---|---|---|---|
+| G16 | 16 candidates against Greedy | 182 (91.0% [86.2, 94.2]) | 49 / 133 | 147 / 3 | 35–15 | HELD (the bar was 173) |
+| W32 | 32 candidates against 16 | 114 (57.0% [50.1, 63.7]) | 32 / 82 | 89 / 61 | 25–25 | **NOT MET**, by one game |
+
+The 32-candidate bot takes 524 ms a move against 284 ms for 16 candidates (1.8 times) and weighs 24.0 candidates a decision; the 16-candidate bot weighs 13.5.
+
+**Reading.**
+1. Against Greedy the bot now wins 91% and was eliminated 3 times in 200 games. Greedy has stopped being a yardstick that can show improvement: 162, 173 and 182 for 4, 8 and 16 candidates, with the last two steps inside each other's intervals (16 against 8 on the same games: 19 won only by the wider bot, 10 only by the narrower, p = 0.14). From here strength has to be read bot against bot.
+2. W32 is one game under the line W16 stood on. Its two map sets read 64% and 55%, the same shape as W16's first 200 games, which then repeated at 70% on fresh maps. The rule is a line and 114 is under it: no fresh-map replay is triggered and the recommended setting stays at 16. The honest summary is that the next doubling is unsettled, not refuted, and that at half a second a move its price is already most of the case against it.
+3. Three doublings of the list won 69%, 63% and 57% against the list before, at 2.0, 1.8 and 1.8 times the thinking time. Even 32 is not every move Greedy values: the bot weighs 24 of the 32 it is allowed.
+
+### Verdict after the second addendum
+**Recommended setting unchanged: 16 candidates, horizon 1, margin 0.05, J1.** Against plain Greedy it wins 182 of 200. Width as a knob is spent as a cheap lever. What remains is the question the first decision rule ended on: which candidates are proposed, not how many.
