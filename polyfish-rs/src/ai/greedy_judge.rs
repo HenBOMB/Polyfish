@@ -13,12 +13,17 @@
 //! neither does this agent. `Stop` adds "end the turn here" as one more
 //! candidate where Greedy is about to spend stars, which is the only way the
 //! judge can choose to bank them.
+//!
+//! As a teacher it exports each decision as a policy target (`label`), and as a
+//! pupil it can take its candidates in the order the policy head ranks them
+//! (`Proposer::Policy`) in place of Greedy's score (EXP_TEACH_003).
 
 use crate::actions::UndoCallback;
 use crate::ai::eval_server::Evaluator;
 use crate::ai::features::{RawFeatures, state_to_cpu_features};
 use crate::ai::heuristic_mcts::{GreedyHeuristicAgent, Hold};
 use crate::ai::mcts_types::MoveVisit;
+use crate::ai::policy_composer;
 use crate::game::Game;
 use crate::moves::Move;
 use crate::states::{GameState, PlayerId};
@@ -57,6 +62,15 @@ pub enum Stop {
     Tail,
 }
 
+/// What ranks the alternatives to Greedy's own move.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Proposer {
+    /// Greedy's score for each move.
+    Greedy,
+    /// The network's policy prior for the position.
+    Policy,
+}
+
 pub struct GreedyJudgeAgent<'a> {
     evaluator: &'a Evaluator,
     greedy: GreedyHeuristicAgent,
@@ -68,6 +82,10 @@ pub struct GreedyJudgeAgent<'a> {
     pub margin: f32,
     pub judge: Judge,
     pub stop: Stop,
+    pub proposer: Proposer,
+    /// Temperature of the exported policy label, in the judge's value units;
+    /// 0 puts the whole label on the move played.
+    pub label_temp: f32,
     /// Decisions made / decisions where the judge overrode Greedy.
     pub decisions: u64,
     pub overrides: u64,
@@ -117,6 +135,20 @@ fn same_move(a: &dyn Move, b: &dyn Move) -> bool {
         && a.reward_type().ok() == b.reward_type().ok()
 }
 
+fn visit(m: &dyn Move, visits: f32) -> MoveVisit {
+    MoveVisit {
+        move_type: m.move_type(),
+        visits,
+        source_idx: m.source_idx().ok(),
+        target_idx: m.target_idx().ok(),
+        structure_type: m.structure_type().ok(),
+        unit_type: m.unit_type().ok(),
+        tech_type: m.tech_type().ok(),
+        ability_type: m.ability_type().ok(),
+        reward_type: m.reward_type().ok(),
+    }
+}
+
 fn stars(state: &GameState, pid: PlayerId) -> i32 {
     state.tribes.get(&pid).map_or(0, |t| t.stars)
 }
@@ -142,7 +174,8 @@ fn alive(state: &GameState, pid: PlayerId) -> bool {
 impl<'a> GreedyJudgeAgent<'a> {
     /// Knobs default to 4 candidates, 1 turn, margin 0, the value head, and are
     /// overridable through `GREEDY_JUDGE_K` / `_HORIZON` / `_MARGIN` / `_EVAL=score|none`
-    /// / `_ENDTURN=spend|tail` / `_HOLD=1` (the inner Greedy holds, see `Hold::from_env`).
+    /// / `_ENDTURN=spend|tail` / `_HOLD=1` (the inner Greedy holds, see `Hold::from_env`)
+    /// / `_PROPOSER=policy` / `_LABEL_TEMP` (default 0.0125, a quarter of the margin in use).
     /// `GREEDY_JUDGE_STATS=1` prints each agent's override counts when it is dropped.
     pub fn new(evaluator: &'a Evaluator) -> Self {
         Self::for_side(evaluator, 0)
@@ -173,6 +206,11 @@ impl<'a> GreedyJudgeAgent<'a> {
                 "tail" => Stop::Tail,
                 _ => Stop::Never,
             },
+            proposer: match knob("GREEDY_JUDGE_PROPOSER", side, String::new()).as_str() {
+                "policy" => Proposer::Policy,
+                _ => Proposer::Greedy,
+            },
+            label_temp: knob("GREEDY_JUDGE_LABEL_TEMP", side, 0.0125f32),
             side,
             weighed: 0,
             decisions: 0,
@@ -184,8 +222,29 @@ impl<'a> GreedyJudgeAgent<'a> {
         }
     }
 
-    /// Greedy's move first, then its best-scored alternatives, then ending the
-    /// turn where `self.stop` offers it.
+    /// `moves` in the order the policy head ranks them for this position, best first.
+    /// Ties, and a position that cannot be evaluated, keep the order given.
+    fn by_policy(
+        &self,
+        game: &Game,
+        me: PlayerId,
+        moves: Vec<Box<dyn Move>>,
+    ) -> Vec<Box<dyn Move>> {
+        let Ok(features) = state_to_cpu_features(&game.state, me) else {
+            return moves;
+        };
+        let Some((_, _, policy)) = self.evaluator.evaluate(vec![features]).pop() else {
+            return moves;
+        };
+        let map_size = game.state.settings.size as usize;
+        let log_probs = policy_composer::compute_move_log_probs_raw(&policy, &moves, map_size);
+        let mut ranked: Vec<(f32, Box<dyn Move>)> = log_probs.into_iter().zip(moves).collect();
+        ranked.sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap_or(std::cmp::Ordering::Equal));
+        ranked.into_iter().map(|(_, m)| m).collect()
+    }
+
+    /// Greedy's move first, then the alternatives `self.proposer` ranks best, then
+    /// ending the turn where `self.stop` offers it.
     fn candidate_moves(&self, game: &mut Game, me: PlayerId) -> Vec<Box<dyn Move>> {
         let Some(own) = self.greedy.select_move(game) else {
             return Vec::new();
@@ -212,12 +271,15 @@ impl<'a> GreedyJudgeAgent<'a> {
             }
         }
         scored.sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap_or(std::cmp::Ordering::Equal));
+        let mut alternatives: Vec<Box<dyn Move>> = scored.into_iter().map(|(_, m)| m).collect();
+        if self.proposer == Proposer::Policy && alternatives.len() > 1 {
+            alternatives = self.by_policy(game, me, alternatives);
+        }
         let mut out = vec![own];
         out.extend(
-            scored
+            alternatives
                 .into_iter()
-                .take(self.candidates.saturating_sub(1))
-                .map(|(_, m)| m),
+                .take(self.candidates.saturating_sub(1)),
         );
         if offer_stop {
             out.extend(end_turn);
@@ -279,22 +341,41 @@ impl<'a> GreedyJudgeAgent<'a> {
     }
 
     pub fn select_move(&mut self, game: &mut Game) -> Option<Box<dyn Move>> {
-        let me = game.state.settings.current_player_turn_id;
-        let chosen = self.choose(game, me);
-        if chosen
-            .as_ref()
-            .is_some_and(|m| m.move_type() == MoveType::EndTurn)
-        {
-            self.turns += 1;
-            self.banked += stars(&game.state, me) as i64;
-        }
-        chosen
+        self.select_move_with_decomposed_visits(game, 0).0
     }
 
-    fn choose(&mut self, game: &mut Game, me: PlayerId) -> Option<Box<dyn Move>> {
+    /// The policy target of one decision: a softmax at `label_temp` over the values of
+    /// the candidates weighed, with every alternative handicapped by `margin`, so that
+    /// its mode is the move played and the alternatives the judge rated share the rest.
+    fn label(&self, candidates: &[Box<dyn Move>], values: &[f32], best: usize) -> Vec<MoveVisit> {
+        let handicapped = |i: usize| values[i] - if i == 0 { 0.0 } else { self.margin };
+        let top = handicapped(best);
+        let weights: Vec<f32> = (0..values.len())
+            .map(|i| {
+                if i == best {
+                    return 1.0;
+                }
+                let w = ((handicapped(i) - top) / self.label_temp).exp();
+                if self.label_temp > 0.0 && w.is_finite() {
+                    w
+                } else {
+                    0.0
+                }
+            })
+            .collect();
+        let total: f32 = weights.iter().sum();
+        candidates
+            .iter()
+            .zip(weights)
+            .filter(|(_, w)| *w > 0.0)
+            .map(|(m, w)| visit(m.as_ref(), w / total))
+            .collect()
+    }
+
+    fn choose(&mut self, game: &mut Game, me: PlayerId) -> (Option<Box<dyn Move>>, Vec<MoveVisit>) {
         let mut candidates = self.candidate_moves(game, me);
         if candidates.len() <= 1 {
-            return candidates.pop();
+            return (candidates.pop(), Vec::new());
         }
 
         let mut values = vec![f32::NEG_INFINITY; candidates.len()];
@@ -330,16 +411,27 @@ impl<'a> GreedyJudgeAgent<'a> {
             self.stops += 1;
             self.stops_by[candidates[0].move_type() as usize] += 1;
         }
-        Some(candidates.swap_remove(best))
+        let label = self.label(&candidates, &values, best);
+        (Some(candidates.swap_remove(best)), label)
     }
 
-    /// Same contract as the search agents; this agent exports no policy target.
+    /// Same contract as the search agents: the move to play and its policy target
+    /// (`label`), which is empty when Greedy's move had nothing to be weighed against.
     pub fn select_move_with_decomposed_visits(
         &mut self,
         game: &mut Game,
         _move_count: usize,
     ) -> (Option<Box<dyn Move>>, Vec<MoveVisit>) {
-        (self.select_move(game), Vec::new())
+        let me = game.state.settings.current_player_turn_id;
+        let (chosen, label) = self.choose(game, me);
+        if chosen
+            .as_ref()
+            .is_some_and(|m| m.move_type() == MoveType::EndTurn)
+        {
+            self.turns += 1;
+            self.banked += stars(&game.state, me) as i64;
+        }
+        (chosen, label)
     }
 }
 
@@ -354,7 +446,7 @@ impl Drop for GreedyJudgeAgent<'_> {
                 .map(|(i, n)| format!("{:?}:{n}", MoveType::from(i as i32)))
                 .collect();
             eprintln!(
-                "GREEDY_JUDGE side={} k={} horizon={} margin={} decisions={} overrides={} weighed={} stops={} stops_by={} turns={} banked={}",
+                "GREEDY_JUDGE side={} k={} horizon={} margin={} decisions={} overrides={} weighed={} stops={} stops_by={} turns={} banked={} proposer={:?}",
                 self.side,
                 self.candidates,
                 self.horizon,
@@ -365,7 +457,8 @@ impl Drop for GreedyJudgeAgent<'_> {
                 self.stops,
                 stops_by.join(","),
                 self.turns,
-                self.banked
+                self.banked,
+                self.proposer
             );
         }
     }
@@ -420,6 +513,8 @@ mod tests {
             margin,
             judge,
             stop: Stop::Never,
+            proposer: Proposer::Greedy,
+            label_temp: 0.05,
             decisions: 0,
             overrides: 0,
             stops: 0,
@@ -457,9 +552,15 @@ mod tests {
         let _switches = crate::game::hold_switches();
         let evaluator = Evaluator::Dummy(DummyEvalHandle::new());
         let greedy = GreedyHeuristicAgent::new();
-        for stop in [Stop::Never, Stop::Spend, Stop::Tail] {
+        for (stop, proposer) in [
+            (Stop::Never, Proposer::Greedy),
+            (Stop::Spend, Proposer::Greedy),
+            (Stop::Tail, Proposer::Greedy),
+            (Stop::Never, Proposer::Policy),
+        ] {
             let mut judged = agent(&evaluator, 0.0, Judge::Value);
             judged.stop = stop;
+            judged.proposer = proposer;
             let (mut a, mut b) = (fresh_game(41), fresh_game(41));
             let mut moves = 0;
             while !crate::functions::is_game_over(&a.state) && moves < 400 {
@@ -467,7 +568,7 @@ mod tests {
                 let mb = greedy.select_move(&mut b).unwrap();
                 assert!(
                     same_move(ma.as_ref(), mb.as_ref()),
-                    "{stop:?} diverged at move {moves}"
+                    "{stop:?} {proposer:?} diverged at move {moves}"
                 );
                 let _ = a.play_move(ma.as_ref()).unwrap();
                 let _ = b.play_move(mb.as_ref()).unwrap();
@@ -656,6 +757,187 @@ mod tests {
             let _ = game.play_move(got.as_ref()).unwrap();
         }
         assert_eq!(judged.overrides, 0);
+    }
+
+    fn judge_with_opinions() -> Evaluator {
+        use crate::ai::eval_server::InlineEvalHandle;
+        use crate::ai::network::PolyZeroNet;
+        let varmap = candle_nn::VarMap::new();
+        let vs = candle_nn::VarBuilder::from_varmap(
+            &varmap,
+            candle_core::DType::F32,
+            &candle_core::Device::Cpu,
+        );
+        Evaluator::Inline(InlineEvalHandle::new(std::sync::Arc::new(
+            PolyZeroNet::new(vs).unwrap(),
+        )))
+    }
+
+    fn is(m: &dyn Move, v: &MoveVisit) -> bool {
+        let w = visit(m, 0.0);
+        (w.move_type, w.source_idx, w.target_idx, w.structure_type)
+            == (v.move_type, v.source_idx, v.target_idx, v.structure_type)
+            && (w.unit_type, w.tech_type, w.ability_type, w.reward_type)
+                == (v.unit_type, v.tech_type, v.ability_type, v.reward_type)
+    }
+
+    /// The label weighs each candidate by its value, alternatives handicapped by the margin:
+    /// checked against hand-computed weights, a failed rollout, and temperature 0.
+    #[test]
+    fn the_label_weighs_candidates_by_handicapped_value() {
+        let _switches = crate::game::hold_switches();
+        let evaluator = Evaluator::Dummy(DummyEvalHandle::new());
+        let mut judged = agent(&evaluator, 0.05, Judge::Value);
+        let moves: Vec<Box<dyn Move>> = fresh_game(50)
+            .legal_moves()
+            .into_iter()
+            .filter(|m| m.move_type() != MoveType::EndTurn)
+            .take(4)
+            .collect();
+        assert_eq!(moves.len(), 4);
+        let weights = |label: &[MoveVisit]| -> Vec<f32> {
+            moves
+                .iter()
+                .map(|m| {
+                    label
+                        .iter()
+                        .find(|v| is(m.as_ref(), v))
+                        .map_or(0.0, |v| v.visits)
+                })
+                .collect()
+        };
+        let close = |got: &[f32], want: [f32; 4]| {
+            let total: f32 = want.iter().sum();
+            for (g, w) in got.iter().zip(want) {
+                assert!(
+                    (g - w / total).abs() < 1e-5,
+                    "got {got:?}, want {want:?} / {total}"
+                );
+            }
+        };
+        let e = |x: f32| x.exp();
+
+        // An override: candidate 2 clears the margin over Greedy's move; candidate 3's rollout failed.
+        let played = judged.label(&moves, &[0.10, 0.13, 0.25, f32::NEG_INFINITY], 2);
+        assert_eq!(played.len(), 3);
+        close(&weights(&played), [e(-2.0), e(-2.4), 1.0, 0.0]);
+
+        // Greedy's move kept: candidate 1 is valued above it, but by less than the margin.
+        let kept = judged.label(&moves, &[0.10, 0.13, 0.02, f32::NEG_INFINITY], 0);
+        close(&weights(&kept), [1.0, e(-0.4), e(-2.6), 0.0]);
+
+        judged.label_temp = 0.0;
+        let one_hot = judged.label(&moves, &[0.10, 0.13, 0.25, f32::NEG_INFINITY], 2);
+        assert_eq!(weights(&one_hot), [0.0, 0.0, 1.0, 0.0]);
+    }
+
+    /// Along a game the label is a distribution over the candidates weighed and no candidate
+    /// outweighs the move played, whether or not Greedy was overridden; at temperature 0 it
+    /// is the move played alone.
+    #[test]
+    fn the_label_follows_the_move_played() {
+        let _switches = crate::game::hold_switches();
+        let evaluator = Evaluator::Dummy(DummyEvalHandle::new());
+        let mut judged = agent(&evaluator, 0.0, Judge::Score);
+        let mut game = fresh_game(44);
+        let (mut labelled, mut shared, mut moves, mut one_hot_overrides) = (0, 0, 0, 0);
+        while !crate::functions::is_game_over(&game.state) && moves < 300 {
+            let one_hot = moves % 2 == 1;
+            judged.label_temp = if one_hot { 0.0 } else { 200.0 };
+            let before = fingerprint(&game);
+            let overrides = judged.overrides;
+            let (played, label) = judged.select_move_with_decomposed_visits(&mut game, 0);
+            let played = played.unwrap();
+            assert_eq!(before, fingerprint(&game));
+            if one_hot && !label.is_empty() {
+                assert!(label.len() == 1 && is(played.as_ref(), &label[0]));
+                one_hot_overrides += judged.overrides - overrides;
+            }
+            if !label.is_empty() {
+                let total: f32 = label.iter().map(|v| v.visits).sum();
+                assert!((total - 1.0).abs() < 1e-4, "label sums to {total}");
+                assert!(label.len() <= judged.candidates);
+                let top = label.iter().map(|v| v.visits).fold(0.0f32, f32::max);
+                let mine = label
+                    .iter()
+                    .find(|v| is(played.as_ref(), v))
+                    .map_or(0.0, |v| v.visits);
+                assert!(
+                    mine >= top - 1e-6,
+                    "the move played weighs {mine}, another {top}"
+                );
+                labelled += 1;
+                shared += (label.len() > 1) as u32;
+            }
+            let _ = game.play_move(played.as_ref()).unwrap();
+            moves += 1;
+        }
+        assert!(
+            one_hot_overrides > 0 && shared > 0,
+            "overrides labelled one-hot {one_hot_overrides}, shared {shared}"
+        );
+        assert_eq!(labelled as u64, judged.decisions);
+    }
+
+    /// With the policy proposing, Greedy's move stays first and the alternatives are the
+    /// ones the policy head ranks highest, in its order.
+    #[test]
+    fn the_policy_proposer_ranks_the_alternatives() {
+        let _switches = crate::game::hold_switches();
+        let evaluator = judge_with_opinions();
+        let greedy = GreedyHeuristicAgent::new();
+        let by_score = agent(&evaluator, 0.0, Judge::Value);
+        let mut by_policy = agent(&evaluator, 0.0, Judge::Value);
+        by_policy.proposer = Proposer::Policy;
+        let mut game = fresh_game(51);
+        let (mut cut, mut differs) = (0, 0);
+        for _ in 0..40 {
+            if crate::functions::is_game_over(&game.state) {
+                break;
+            }
+            let me = game.state.settings.current_player_turn_id;
+            let before = fingerprint(&game);
+            let own = greedy.select_move(&mut game).unwrap();
+            let got = by_policy.candidate_moves(&mut game, me);
+            let scored = by_score.candidate_moves(&mut game, me);
+            assert!(same_move(got[0].as_ref(), own.as_ref()));
+            assert_eq!(got.len(), scored.len());
+
+            let pool: Vec<Box<dyn Move>> = game
+                .legal_moves()
+                .into_iter()
+                .filter(|m| {
+                    m.move_type() != MoveType::EndTurn
+                        && !same_move(m.as_ref(), own.as_ref())
+                        && crate::ai::scoring::score_move(&game, m.as_ref()) > f32::NEG_INFINITY
+                })
+                .collect();
+            if own.move_type() != MoveType::EndTurn && pool.len() > 3 {
+                let features = state_to_cpu_features(&game.state, me).unwrap();
+                let (_, _, policy) = evaluator.evaluate(vec![features]).pop().unwrap();
+                let size = game.state.settings.size as usize;
+                let log_probs = policy_composer::compute_move_log_probs_raw(&policy, &pool, size);
+                let mut order: Vec<usize> = (0..pool.len()).collect();
+                order.sort_by(|&a, &b| log_probs[b].partial_cmp(&log_probs[a]).unwrap());
+                // Compared by prior, not by move: moves the head cannot tell apart tie.
+                let prior = |m: &dyn Move| {
+                    log_probs[pool.iter().position(|p| same_move(p.as_ref(), m)).unwrap()]
+                };
+                for (slot, &i) in order.iter().take(3).enumerate() {
+                    let got_prior = prior(got[slot + 1].as_ref());
+                    assert!(
+                        (got_prior - log_probs[i]).abs() < 1e-4,
+                        "slot {slot} holds prior {got_prior}, the policy's choice has {}",
+                        log_probs[i]
+                    );
+                }
+                cut += 1;
+                differs += (1..4).any(|s| !same_move(got[s].as_ref(), scored[s].as_ref())) as u32;
+            }
+            assert_eq!(before, fingerprint(&game));
+            let _ = game.play_move(own.as_ref()).unwrap();
+        }
+        assert!(cut > 5 && differs > 0, "cut {cut}, differs {differs}");
     }
 
     /// The score judge is a real signal, so with no margin it must sometimes disagree with Greedy.
