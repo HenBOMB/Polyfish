@@ -1637,3 +1637,46 @@ By tribe, with Greedy in the same seat on the same maps from T1 and T2 (Greedy a
 
 ### Verdict after the third addendum
 **Recommended setting unchanged and now bracketed on every knob: J1, 16 candidates, horizon 1, margin 0.05.** It holds on the training tribes. The knobs of this bot are spent: candidates (4, 8, 16, 32), horizon (1, 2), margin (0.025, 0.05, 0.10) and the stop option have each been measured. The diagnostic above says what is left: a proposer that knows which moves are worth weighing, which is a policy trained on this bot's choices. That needs `greedy-judge` to export its choice as a policy target, and it is the next thing to register.
+
+---
+
+## EXP_TEACH_003: the judge bot as teacher
+**Date**: Nov 23, 2026 · **Status**: REGISTERED · **Runs in**: `run7_teach` (CPU, no pod)
+
+### Why
+Hen offered a pod for "the new changes". None of them changes what a pod run learns: they built a bot that beats Greedy 91% and left the network's policy untouched, and the pod runs of EXP 1 to 3, which start from a foundation cloned from Greedy, won 5 to 10% against Greedy. The open question is whether this network can learn to play from a better teacher, and it can be asked on a CPU first, with the pod's own trainer.
+
+### What changed in the code
+- `greedy-judge` exports each decision as a policy target, in the format Greedy's teacher already uses (`select_move_with_decomposed_visits`): a softmax over the values of the candidates it weighed, every alternative handicapped by the margin so that the move played weighs most. Until now `self_play --search-backend greedy-judge` recorded no position at all. The temperature (`GREEDY_JUDGE_LABEL_TEMP`) is 0.0125, a quarter of the margin: in a two-game smoke at 0.05 the heaviest target tile held 27% of a label on average, at 0.0125 it holds 73%.
+- `GREEDY_JUDGE_PROPOSER=policy` ranks the bot's candidates by the network's policy prior in place of Greedy's score. Off by default: G8a and the first 16 games of W16a replay game for game on the patched arena.
+
+### Design
+1. **Data.** 2,000 games of the bot against itself, written by `self_play --search-backend greedy-judge --iteration 100` (Tiny, 45 turns, adversarial): J1, 16 candidates, margin 0.05. Each batch of 14 games plays one ordered pair of the judge's five tribes, in rotation, the way the pod launcher pins a pair per iteration (self-play's unpinned pool has 12 tribes, seven of which J1 never saw). About a million labelled positions.
+2. **Training.** `train.py` as the pod runs it (batch 256, lr 2e-3, value weight 3, 15% of the files held out), three epochs over all files with the learning rate decaying across them. Two starting points: **F**, the DAgger foundation (`model_dagger_foundation.safetensors`, where a pod run starts), and **J**, the judge J1 itself (trained value head, untrained policy head). From F, `train.py` re-initialises the value head (EXP_ARCH_002) and adds the bilinear policy head (EXP_ARCH_003), as it does at the start of a pod run, so F's value head is learned from these files alone.
+3. **Matches**, 200 games each on the registered maps (seed 515151 × 25 pairs, 616161 × 75 pairs), Imperius mirror, repaired engine, `--adversarial`.
+
+| | Side 1 | Side 2 | Question |
+|---|---|---|---|
+| S0 | the foundation under the pod's search (Gumbel, 32 simulations, k = 8; the arena's defaults: heuristic prior 0.1, σ(Q) weights 1) | plain Greedy | the baseline |
+| S1 | F after training, same search | plain Greedy | does the bot's label make the pod's player better |
+| S2 | J after training, same search | plain Greedy | the same, from the judge's weights |
+| P1 | J after training as judge, 8 candidates ranked by its own policy | the same net, 8 candidates ranked by Greedy | does the policy propose better candidates |
+| P2 | J after training as judge, 16 candidates | J1, 16 candidates | did training on these files hurt the judge |
+
+### Expected Results
+| | Prediction | Falsifier |
+|---|---|---|
+| S0 | the foundation wins 20 or fewer | more than 20 |
+| S1 | within 15 wins of S0: no gain | S0 + 30 or more |
+| S2 | about 25 wins, short of S0 + 30 | S0 + 30 or more |
+| P1 | 86 to 114: no measurable difference | 115 or more (then replayed on seed 919191 × 75 pairs, needing 87) |
+| P2 | 86 to 114 | 85 or fewer: `train.py`'s value labels on these files damage the judge |
+
+My priors that the bar is cleared: S1 15%, S2 25%, P1 30%. I hold the sceptical side on purpose: the player lost to Greedy when Greedy taught it, and the bot differs from Greedy in under a tenth of its moves.
+
+### Decision rule
+- **S1 or S2 reaches S0 + 30:** the network learns to play from the bot. The next patch makes the bot the teacher of `self_play --dagger` (hard-wired to Greedy today), and that is the pod run.
+- **Neither does:** this is cloning from the teacher's own games, which this project already saw collapse until DAgger rounds were added (`04_ADVERSARIAL_DAGGER_TRACKING.md`). One DAgger round, the student playing and the bot labelling, is then run on this PC as a registered follow-up before any pod is rented.
+- **P1 passes and the S matches do not:** the policy is useful to the bot and not yet to the search; that is CPU work, not a pod.
+
+The S matches use a search seeded from the clock and do not replay; the P matches do. The whole chain was rehearsed at toy size on throwaway maps (4 games, one epoch, one pair of seed 111 per match).
