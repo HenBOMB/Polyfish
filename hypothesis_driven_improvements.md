@@ -1641,7 +1641,7 @@ By tribe, with Greedy in the same seat on the same maps from T1 and T2 (Greedy a
 ---
 
 ## EXP_TEACH_003: the judge bot as teacher
-**Date**: Nov 23, 2026 · **Status**: REGISTERED · **Runs in**: `run7_teach` (CPU, no pod)
+**Date**: Nov 23, 2026 · **Status**: DONE, bar not met (results below) · **Runs in**: `run7_teach` (CPU, no pod)
 
 ### Why
 Hen offered a pod for "the new changes". None of them changes what a pod run learns: they built a bot that beats Greedy 91% and left the network's policy untouched, and the pod runs of EXP 1 to 3, which start from a foundation cloned from Greedy, won 5 to 10% against Greedy. The open question is whether this network can learn to play from a better teacher, and it can be asked on a CPU first, with the pod's own trainer.
@@ -1680,3 +1680,33 @@ My priors that the bar is cleared: S1 15%, S2 25%, P1 30%. I hold the sceptical 
 - **P1 passes and the S matches do not:** the policy is useful to the bot and not yet to the search; that is CPU work, not a pod.
 
 The S matches use a search seeded from the clock and do not replay; the P matches do. The whole chain was rehearsed at toy size on throwaway maps (4 games, one epoch, one pair of seed 111 per match).
+
+### Actual Results
+**Status**: DONE, Nov 24, 2026. **Bar not met; no pod.**
+
+The data: 2,000 games in 143 files, about 1.28 million positions, 85 GB. Generation took 10 h 40 min, training 1 h 44 min an arm.
+
+| Arm | Policy loss after epoch 1 / 2 / 3 | Value R², files fitted / files held out |
+|---|---|---|
+| F, from the foundation | 13.27 / 11.18 / 10.49 | 0.79 / 0.54 |
+| J, from the judge | 13.41 / 11.19 / 10.42 | 0.79 / 0.60 |
+
+| | Match | Wins | First 50 / next 150 | Eliminations for / against | At the cap | Verdict |
+|---|---|---|---|---|---|---|
+| S0 | the foundation under search, against Greedy | 1 (0.5% [0.1, 2.8]) | 0 / 1 | 0 / 81 | 1–118 | HELD (20 or fewer) |
+| S1 | F after training, same search | 13 (6.5% [3.8, 10.8]) | 1 / 12 | 0 / 86 | 13–101 | HELD: 12 more than S0, the bar was 30 more |
+| S2 | J after training, same search | 7 (3.5% [1.7, 7.0]) | 1 / 6 | 3 / 85 | 4–108 | under the bar; my "about 25" was high |
+| P1 | 8 candidates ranked by the trained policy, against ranked by Greedy | 106 (53.0% [46.1, 59.8]) | 24 / 82 | 73 / 81 | 33–13 | HELD, and uninformative (see 4) |
+| P2 | J after training as judge, against J1 | 14 (7.0% [4.2, 11.4]) | 4 / 10 | 10 / 140 | 4–46 | **FALSIFIED**: the judge is destroyed |
+
+**Reading.**
+1. The pod's starting player wins one game in 200 against the repaired Greedy and never eliminates it.
+2. Training on the bot's games moves it to 13 (p = 0.0015 against S0, Fisher's exact test). The gain is real, small, and all of it at the turn cap. It is not the bar.
+3. `train.py` turned J1 into a judge that loses 186 of 200 to J1. As a judge the retrained net overrides Greedy on 16.1% of its decisions, where J1 overrides on 4.9%, and it is eliminated 140 times. Its value R² on held-out files is 0.60: a head can fit outcomes that well and still be noise when it has to rank sibling positions a margin apart. The cause is not established. Two measured differences from how J1 was trained are the suspects: these files hold 2,000 outcomes spread over 1.28 million positions (J1 saw 29,000 games at about 15 positions each), and `self_play`'s value target is a ramp, not the outcome (in a sampled file the mean absolute target is 0.14 over the first tenth of a game and 0.87 over the last; 0.2% of positions carry a plain ±1).
+4. P1 therefore says nothing about the proposer: both of its sides judged with the damaged head.
+5. S1 and S2 carry the same confound. Their value heads came out of the same trainer, so their low scores do not separate "the policy did not learn" from "the search was fed a bad value".
+
+### Verdict
+**No pod.** Neither trained net reaches the bar, and the result that matters most was not on the list of hopes: the pod's trainer, run as it is on these files, destroys the one component that makes the bot strong. A pod run through that trainer would do the same.
+
+The registered next step was one DAgger round. It is postponed, and that is a change to the rule made here, for this reason: the round would go through the same trainer and inherit the damage in 3, so it could not be read. Two questions come first, both on CPU: whether the pod's search can turn a good judge into wins at all, and whether the trained policy helps the bot when the judge is left untouched.
