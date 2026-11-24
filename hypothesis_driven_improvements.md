@@ -1710,3 +1710,17 @@ The data: 2,000 games in 143 files, about 1.28 million positions, 85 GB. Generat
 **No pod.** Neither trained net reaches the bar, and the result that matters most was not on the list of hopes: the pod's trainer, run as it is on these files, destroys the one component that makes the bot strong. A pod run through that trainer would do the same.
 
 The registered next step was one DAgger round. It is postponed, and that is a change to the rule made here, for this reason: the round would go through the same trainer and inherit the damage in 3, so it could not be read. Two questions come first, both on CPU: whether the pod's search can turn a good judge into wins at all, and whether the trained policy helps the bot when the judge is left untouched.
+
+### Follow-up, registered Nov 24 before running: can the pod's search use the judge
+The bot and the pod's player differ in three things at once: the value head, the priors, and how they search. S3 and S4 hold the first two at their best known values and vary only the third. The net is J1 untouched, so the value is the judge that wins 91% inside the bot; `--prior-heuristic-weight 1.0` replaces J1's untrained policy with Greedy's own scores as priors at the root and in the tree. No code changes. 200 games each on the registered maps, Imperius mirror, `--adversarial`, against plain Greedy. For reference, the bot with this judge and 8 candidates wins 173 of 200.
+
+| | Side 1 | Prediction | Falsifier |
+|---|---|---|---|
+| S3 | Gumbel search, 32 simulations, k = 8 (the pod's setting) | under 100; my point forecast is 50 | 115 or more |
+| S4 | the same with 128 simulations | under 100, and more than S3 | 115 or more |
+
+- **Either reaches 115:** the search can use a good judge. The pod's player is then limited by its heads, not by the search, and a pod run becomes worth designing once the trainer is kept away from the judge (frozen value path, or a separate network).
+- **Both stay under 100:** with the best value and priors available the flat search still loses to Greedy, so no training run fixes the pod's player. What is worth scaling is the bot's design: candidates, a Greedy round, the judge.
+- **100 to 114:** unsettled; S4 is replayed on seed 919191 × 75 pairs.
+
+A two-pair rehearsal on throwaway maps (seed 111) checked the settings. By a scripting slip S3a was also started 47 seconds before this entry was committed; that process was killed before it wrote a result, nothing from it was read, and the match was restarted from zero after the commit.
