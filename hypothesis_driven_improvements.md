@@ -1792,3 +1792,19 @@ One check needs no new games. Whether a trained policy could finish the turn in 
 - **Under 86:** a policy weaker than Greedy would hand the judge worse boards than Greedy does. The rollout job is closed for these networks, and what remains is the proposer trained on the alternatives.
 
 The forecasts are low because the settings rehearsal was not blind: F's policy lost all 8 of its games on throwaway maps (seed 111), by about 2,000 points to 7,000.
+
+### Third follow-up results
+| | The policy of | Wins | Eliminations for / against | At the cap | Mean final score, policy / Greedy | Verdict |
+|---|---|---|---|---|---|---|
+| R0 | the foundation | 3 (1.5% [0.5, 4.3]) | 0 / 70 | 3–127 | 3,693 / 11,204 | reference |
+| R1f | F after training | 0 (0.0% [0.0, 1.9]) | 0 / 111 | 0–89 | 3,151 / 9,817 | HELD: under 86 |
+| R1j | J after training | 1 (0.5% [0.1, 2.8]) | 0 / 107 | 1–92 | 3,184 / 9,687 | HELD: under 86 |
+
+**Reading.**
+1. Offered only the moves Greedy values, and stopped where Greedy stops, none of the three policies wins more than 3 games in 200 or eliminates Greedy once. The rollout job is closed for these networks.
+2. R0 is the number to keep. The foundation is a clone of Greedy made by DAgger, and playing alone it ends with a third of Greedy's score. Taught by Greedy or by the bot, this policy head has not learned to pick the move. The limit is in the head or in how it is trained (four marginals, and bilinear terms fitted to products of those marginals), not in who the teacher is.
+3. Training on the bot's games did not improve the first choice (0 and 1 against the foundation's 3, and eliminated more often). Under search the same net did better than the foundation (S1), so whatever improved there was not this.
+4. P3 has its explanation as well: a policy that plays like this alone could only lean as a proposer.
+
+### Verdict after the third follow-up
+The policy head as it stands has no job in the bot: closed as the rollout player, a five-point lean as the proposer. More games in the same format would be more of the same label through the same head. The question that is left is what the policy should be, and the judge's own rollout values point at one answer: a head that scores a whole move, trained on the value the judge gave each candidate. That is a design decision, not the next run.
