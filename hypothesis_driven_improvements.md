@@ -1724,3 +1724,22 @@ The bot and the pod's player differ in three things at once: the value head, the
 - **100 to 114:** unsettled; S4 is replayed on seed 919191 × 75 pairs.
 
 A two-pair rehearsal on throwaway maps (seed 111) checked the settings. By a scripting slip S3a was also started 47 seconds before this entry was committed; that process was killed before it wrote a result, nothing from it was read, and the match was restarted from zero after the commit.
+
+### Follow-up results
+| | Match | Wins | First 50 / next 150 | Eliminations for / against | At the cap | Time per move | Verdict |
+|---|---|---|---|---|---|---|---|
+| S3 | J1 under Gumbel search, 32 simulations, Greedy's priors | 11 (5.5% [3.1, 9.6]) | 1 / 10 | 5 / 73 | 6–116 | 0.38 s | HELD: under 100 (my point forecast of 50 was far too high) |
+| S4 | the same, 128 simulations | 18 (9.0% [5.8, 13.8]) | 1 / 17 | 10 / 65 | 8–117 | 1.84 s | HELD: under 100, and more than S3 |
+
+For scale, on the same maps and against the same Greedy: the bot with this judge and 8 candidates wins 173 at 0.18 s a move.
+
+**Reading.**
+1. The same judge that wins 86% inside the bot wins 5.5% inside the pod's search, with Greedy's own scores as priors. The value head and the priors were the best this project has; what is left is the search.
+2. Four times the search buys seven more wins (18 against 11; p = 0.25, not a measurable difference) at five times the time. More simulations are not the missing piece at any budget a training run could afford.
+3. The difference between the two players is where the judge is asked. The bot asks it once per candidate, after Greedy has finished the turn and the opponent has replied. The search asks it in the middle of a turn, about boards that will change many more times before the opponent moves: `notes.md` puts the tree at 2 to 3 plies deep against about 8 plies a turn, and the bot's turns in these matches average 12 moves. This is that turn-depth problem, measured from the other side.
+4. With this, S1 and S2 have their explanation: a net trained on the bot's games could not have reached the bar inside this search, whatever its heads had learned.
+
+### Verdict after the follow-up
+**Do not rent a pod for the present loop.** Both of its halves fail on evidence from this week: its player cannot use a good judge (S3, S4), and its trainer destroys one (P2). No amount of self-play through that loop fixes either.
+
+What works, and is the thing to build a training loop around, is the bot's shape: propose candidates, let a fast policy finish the turn, judge the board after the opponent's reply. In that shape a trained network has two jobs, and each has a test that fits on a CPU: judging (done; J1) and proposing (the policy head, not yet tested with the judge left intact, because `greedy-judge` reads both from one checkpoint).
