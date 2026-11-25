@@ -1743,3 +1743,19 @@ For scale, on the same maps and against the same Greedy: the bot with this judge
 **Do not rent a pod for the present loop.** Both of its halves fail on evidence from this week: its player cannot use a good judge (S3, S4), and its trainer destroys one (P2). No amount of self-play through that loop fixes either.
 
 What works, and is the thing to build a training loop around, is the bot's shape: propose candidates, let a fast policy finish the turn, judge the board after the opponent's reply. In that shape a trained network has two jobs, and each has a test that fits on a CPU: judging (done; J1) and proposing (the policy head, not yet tested with the judge left intact, because `greedy-judge` reads both from one checkpoint).
+
+### Second follow-up, registered Nov 25 before running: the trained policy as proposer, the judge left alone
+P1 could not answer its question because both of its sides judged with the head `train.py` had damaged. `GREEDY_JUDGE_PROPOSER_MODEL=<checkpoint>` (new) reads the proposer from a second network, so here the judge is J1 on both sides and only the ranking of the candidates differs. 8 candidates, margin 0.05, the registered 200 games, Imperius mirror; side 2 ranks by Greedy's score. Side 1 pays one more evaluation per decision.
+
+| | Side 1's candidates are ranked by | Prediction | Falsifier |
+|---|---|---|---|
+| P3f | the policy of F after training (`models\f`) | 86 to 114; my point forecast is 106 | 115 or more, then 87 or more of 150 on seed 919191 × 75 pairs; or 85 or fewer |
+| P3j | the policy of J after training (`models\j`) | the same | the same |
+
+My prior is 35% for each arm. For the policy: Greedy's ranking is worse than chance at finding the moves the judge plays, so the bar is low. Against it: these heads were trained to predict the move played, which nine times in ten is Greedy's own and is candidate 0 already; what they know about the other candidates is what leaks from that. Two arms are two chances, so a pass counts only with its replay.
+
+- **A pass with its replay:** the bot with J1 as judge and a trained proposer is the first place a trained policy earns its keep here. Next is how few policy-ranked candidates match 16 Greedy-ranked ones.
+- **86 to 114:** a policy trained on the move played does not propose better than Greedy. The label then has to be about the alternatives (which of them beats Greedy's move), not about the move played.
+- **85 or fewer:** the same, and Greedy's ranking is the better of the two.
+
+Rehearsed with two pairs on throwaway maps (seed 111); a wrong checkpoint path aborts the match.
