@@ -19,15 +19,18 @@
 //! (`Proposer::Policy`) in place of Greedy's score (EXP_TEACH_003).
 
 use crate::actions::UndoCallback;
-use crate::ai::eval_server::Evaluator;
+use crate::ai::eval_server::{Evaluator, InlineEvalHandle};
 use crate::ai::features::{RawFeatures, state_to_cpu_features};
 use crate::ai::heuristic_mcts::{GreedyHeuristicAgent, Hold};
 use crate::ai::mcts_types::MoveVisit;
+use crate::ai::network::PolyZeroNet;
 use crate::ai::policy_composer;
 use crate::game::Game;
 use crate::moves::Move;
 use crate::states::{GameState, PlayerId};
 use crate::types::MoveType;
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex, OnceLock};
 
 /// Value of a rollout that ends in the mover's elimination / the opponent's;
 /// outside `v_win`'s [-1, 1] so no judged position outranks or undercuts them.
@@ -83,6 +86,8 @@ pub struct GreedyJudgeAgent<'a> {
     pub judge: Judge,
     pub stop: Stop,
     pub proposer: Proposer,
+    /// A second network whose policy head ranks in place of the judge's own.
+    pub proposer_net: Option<Evaluator>,
     /// Temperature of the exported policy label, in the judge's value units;
     /// 0 puts the whole label on the move played.
     pub label_temp: f32,
@@ -122,6 +127,27 @@ fn knob_from<T: std::str::FromStr>(
 
 fn knob<T: std::str::FromStr>(key: &str, side: u8, default: T) -> T {
     knob_from(|k| std::env::var(k).ok(), key, side, default)
+}
+
+/// The network at `path` on the CPU, loaded once per process. A path that does not
+/// load is fatal: falling back to the judge's own policy would change the match silently.
+fn second_net(path: &str) -> Arc<PolyZeroNet> {
+    static NETS: OnceLock<Mutex<HashMap<String, Arc<PolyZeroNet>>>> = OnceLock::new();
+    let mut nets = NETS.get_or_init(Default::default).lock().unwrap();
+    if let Some(net) = nets.get(path) {
+        return net.clone();
+    }
+    let device = candle_core::Device::Cpu;
+    // SAFETY: the checkpoint is mapped read-only, as every other loader of it does.
+    let vars = unsafe {
+        candle_nn::VarBuilder::from_mmaped_safetensors(&[path], candle_core::DType::F32, &device)
+    };
+    let net = vars
+        .and_then(PolyZeroNet::new)
+        .unwrap_or_else(|e| panic!("GREEDY_JUDGE_PROPOSER_MODEL={path}: {e}"));
+    let net = Arc::new(net);
+    nets.insert(path.to_string(), net.clone());
+    net
 }
 
 fn same_move(a: &dyn Move, b: &dyn Move) -> bool {
@@ -175,7 +201,8 @@ impl<'a> GreedyJudgeAgent<'a> {
     /// Knobs default to 4 candidates, 1 turn, margin 0, the value head, and are
     /// overridable through `GREEDY_JUDGE_K` / `_HORIZON` / `_MARGIN` / `_EVAL=score|none`
     /// / `_ENDTURN=spend|tail` / `_HOLD=1` (the inner Greedy holds, see `Hold::from_env`)
-    /// / `_PROPOSER=policy` / `_LABEL_TEMP` (default 0.0125, a quarter of the margin in use).
+    /// / `_PROPOSER=policy` / `_PROPOSER_MODEL=<checkpoint>` (a second network proposes)
+    /// / `_LABEL_TEMP` (default 0.0125, a quarter of the margin in use).
     /// `GREEDY_JUDGE_STATS=1` prints each agent's override counts when it is dropped.
     pub fn new(evaluator: &'a Evaluator) -> Self {
         Self::for_side(evaluator, 0)
@@ -184,6 +211,7 @@ impl<'a> GreedyJudgeAgent<'a> {
     /// `new` for one side of an arena match: `GREEDY_JUDGE_<KNOB>_<side>` (side 1 or 2)
     /// takes precedence over `GREEDY_JUDGE_<KNOB>`, so two settings can meet.
     pub fn for_side(evaluator: &'a Evaluator, side: u8) -> Self {
+        let proposer_model = knob("GREEDY_JUDGE_PROPOSER_MODEL", side, String::new());
         Self {
             evaluator,
             greedy: GreedyHeuristicAgent::new().with_hold(
@@ -208,8 +236,11 @@ impl<'a> GreedyJudgeAgent<'a> {
             },
             proposer: match knob("GREEDY_JUDGE_PROPOSER", side, String::new()).as_str() {
                 "policy" => Proposer::Policy,
+                _ if !proposer_model.is_empty() => Proposer::Policy,
                 _ => Proposer::Greedy,
             },
+            proposer_net: (!proposer_model.is_empty())
+                .then(|| Evaluator::Inline(InlineEvalHandle::new(second_net(&proposer_model)))),
             label_temp: knob("GREEDY_JUDGE_LABEL_TEMP", side, 0.0125f32),
             side,
             weighed: 0,
@@ -233,7 +264,8 @@ impl<'a> GreedyJudgeAgent<'a> {
         let Ok(features) = state_to_cpu_features(&game.state, me) else {
             return moves;
         };
-        let Some((_, _, policy)) = self.evaluator.evaluate(vec![features]).pop() else {
+        let evaluator = self.proposer_net.as_ref().unwrap_or(self.evaluator);
+        let Some((_, _, policy)) = evaluator.evaluate(vec![features]).pop() else {
             return moves;
         };
         let map_size = game.state.settings.size as usize;
@@ -446,7 +478,7 @@ impl Drop for GreedyJudgeAgent<'_> {
                 .map(|(i, n)| format!("{:?}:{n}", MoveType::from(i as i32)))
                 .collect();
             eprintln!(
-                "GREEDY_JUDGE side={} k={} horizon={} margin={} decisions={} overrides={} weighed={} stops={} stops_by={} turns={} banked={} proposer={:?}",
+                "GREEDY_JUDGE side={} k={} horizon={} margin={} decisions={} overrides={} weighed={} stops={} stops_by={} turns={} banked={} proposer={:?} second_net={}",
                 self.side,
                 self.candidates,
                 self.horizon,
@@ -458,7 +490,8 @@ impl Drop for GreedyJudgeAgent<'_> {
                 stops_by.join(","),
                 self.turns,
                 self.banked,
-                self.proposer
+                self.proposer,
+                self.proposer_net.is_some()
             );
         }
     }
@@ -514,6 +547,7 @@ mod tests {
             judge,
             stop: Stop::Never,
             proposer: Proposer::Greedy,
+            proposer_net: None,
             label_temp: 0.05,
             decisions: 0,
             overrides: 0,
@@ -759,18 +793,22 @@ mod tests {
         assert_eq!(judged.overrides, 0);
     }
 
-    fn judge_with_opinions() -> Evaluator {
-        use crate::ai::eval_server::InlineEvalHandle;
-        use crate::ai::network::PolyZeroNet;
+    fn fresh_net() -> Arc<PolyZeroNet> {
         let varmap = candle_nn::VarMap::new();
         let vs = candle_nn::VarBuilder::from_varmap(
             &varmap,
             candle_core::DType::F32,
             &candle_core::Device::Cpu,
         );
-        Evaluator::Inline(InlineEvalHandle::new(std::sync::Arc::new(
-            PolyZeroNet::new(vs).unwrap(),
-        )))
+        Arc::new(PolyZeroNet::new(vs).unwrap())
+    }
+
+    fn inline(net: &Arc<PolyZeroNet>) -> Evaluator {
+        Evaluator::Inline(InlineEvalHandle::new(net.clone()))
+    }
+
+    fn judge_with_opinions() -> Evaluator {
+        inline(&fresh_net())
     }
 
     fn is(m: &dyn Move, v: &MoveVisit) -> bool {
@@ -879,16 +917,11 @@ mod tests {
         assert_eq!(labelled as u64, judged.decisions);
     }
 
-    /// With the policy proposing, Greedy's move stays first and the alternatives are the
-    /// ones the policy head ranks highest, in its order.
-    #[test]
-    fn the_policy_proposer_ranks_the_alternatives() {
-        let _switches = crate::game::hold_switches();
-        let evaluator = judge_with_opinions();
+    /// Plays a game checking that `by_policy` lists Greedy's move first and then the
+    /// alternatives `priors` ranks highest, in its order.
+    fn assert_ranked_by(by_policy: &GreedyJudgeAgent, priors: &Evaluator) {
         let greedy = GreedyHeuristicAgent::new();
-        let by_score = agent(&evaluator, 0.0, Judge::Value);
-        let mut by_policy = agent(&evaluator, 0.0, Judge::Value);
-        by_policy.proposer = Proposer::Policy;
+        let by_score = agent(priors, 0.0, Judge::Value);
         let mut game = fresh_game(51);
         let (mut cut, mut differs) = (0, 0);
         for _ in 0..40 {
@@ -914,7 +947,7 @@ mod tests {
                 .collect();
             if own.move_type() != MoveType::EndTurn && pool.len() > 3 {
                 let features = state_to_cpu_features(&game.state, me).unwrap();
-                let (_, _, policy) = evaluator.evaluate(vec![features]).pop().unwrap();
+                let (_, _, policy) = priors.evaluate(vec![features]).pop().unwrap();
                 let size = game.state.settings.size as usize;
                 let log_probs = policy_composer::compute_move_log_probs_raw(&policy, &pool, size);
                 let mut order: Vec<usize> = (0..pool.len()).collect();
@@ -938,6 +971,28 @@ mod tests {
             let _ = game.play_move(own.as_ref()).unwrap();
         }
         assert!(cut > 5 && differs > 0, "cut {cut}, differs {differs}");
+    }
+
+    /// With the policy proposing, Greedy's move stays first and the alternatives are the
+    /// ones the judge's own policy head ranks highest, in its order.
+    #[test]
+    fn the_policy_proposer_ranks_the_alternatives() {
+        let _switches = crate::game::hold_switches();
+        let evaluator = judge_with_opinions();
+        let mut by_policy = agent(&evaluator, 0.0, Judge::Value);
+        by_policy.proposer = Proposer::Policy;
+        assert_ranked_by(&by_policy, &evaluator);
+    }
+
+    /// Given a second network, its policy head ranks and the judge's own is not consulted.
+    #[test]
+    fn a_second_network_can_propose() {
+        let _switches = crate::game::hold_switches();
+        let (judge, proposer) = (judge_with_opinions(), fresh_net());
+        let mut by_policy = agent(&judge, 0.0, Judge::Value);
+        by_policy.proposer = Proposer::Policy;
+        by_policy.proposer_net = Some(inline(&proposer));
+        assert_ranked_by(&by_policy, &inline(&proposer));
     }
 
     /// The score judge is a real signal, so with no margin it must sometimes disagree with Greedy.
