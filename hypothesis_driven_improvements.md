@@ -1844,3 +1844,18 @@ My priors: 60% that L1 passes, 30% that L2 does. Offline, a quarter of the games
 - **L1 passes, L2 does not:** 24,000 Greedy games are enough of that kind. The dose to try next is the bot's own games in quantity, read with this ruler.
 
 The chain was rehearsed at toy size on throwaway data and maps (300-game judges, one map pair a part, seeds 111 to 412).
+
+### Actual Results: rung 1
+| | Match | Wins of 800 | By part of 200 | Eliminations for / against | At the cap | Maps won from both seats / lost from both | Overrides, side 1 / side 2 | Verdict |
+|---|---|---|---|---|---|---|---|---|
+| L1 | J0 (24,000 games) against Jq (6,000) | 570 (71.2% [68.0, 74.3]) | 144 / 148 / 140 / 138 | 413 / 141 | 157–89 | 204 / 34 | 5.8% / 7.3% of decisions | **HELD**, by far more than forecast (445) |
+
+Jq's best epoch was 7 of 24: its held-out error fell to 0.299 and then rose, so the extra steps bought it nothing and the comparison is data against data. On the 6,000-game test corpus Jq's R² is 0.588 and J0's 0.615.
+
+**Reading.**
+1. Four times the games is worth 71% in play, the same size of step as the first doubling of the candidate list (69%) and the largest effect of training data this log has measured. The judge was nowhere near saturated at 6,000 games.
+2. Offline it is almost invisible: 0.03 of R². No offline score in this project prices data; only play does.
+3. The weaker judge overrides Greedy more often (7.3% against 5.8%), the pattern of P2 in miniature: a judge's noise shows up as extra overrides.
+4. EXP_VALUE_003's loop round (5,000 games added to 24,000, read 107 of 200) was a 20% dose read with a short ruler. It is not evidence that the loop is dead.
+
+Rung 2 started on this result, as registered.
