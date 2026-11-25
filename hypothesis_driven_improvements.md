@@ -1778,3 +1778,17 @@ The two sides override Greedy equally often (8.4% and 8.8% of decisions for the 
 - **Settled:** no pod for the present loop (S0 to S4, P2). The recommended bot is unchanged: J1, 16 candidates ranked by Greedy, horizon 1, margin 0.05.
 - **Not settled:** whether a trained policy can earn its place in the bot. As a proposer by imitation it leans five points and does not pass. Two jobs for it have not been tried: a proposer trained on which alternative beats Greedy's move, and the policy that finishes the turn in the rollout in place of Greedy.
 - **Cost of the next step, stated before it is taken:** either job needs new labelled games. In `self_play`'s dense format that is about 43 MB a game (2,000 games were 85 GB and 10 h 40 min on this PC); a sparse writer in `value_corpus` would cut the disk roughly fifteenfold (an estimate from the 3% of the input planes that are non-zero; it is not built).
+
+### Third follow-up, registered Nov 25 before running: the trained policy alone
+One check needs no new games. Whether a trained policy could finish the turn in the bot's rollout in place of Greedy depends first on how it plays by itself. `GREEDY_JUDGE_PLAY=policy` (new) plays the policy's first choice among the moves Greedy gives a finite score and ends the turn where Greedy does: no look-ahead, no judge. 200 games each on the registered maps, Imperius mirror, against plain Greedy.
+
+| | The policy of | Prediction | Falsifier |
+|---|---|---|---|
+| R0 | the foundation, cloned from Greedy by DAgger | about 20 wins | a reference, not a test |
+| R1f | F after training on the bot's games | about 10; under 86 | 86 or more |
+| R1j | J after training | about 5; under 86 | 86 or more |
+
+- **86 or more** (not measurably worse than Greedy): the rollout job is open. The next patch lets that policy finish the turn inside the bot, played against the bot as it is.
+- **Under 86:** a policy weaker than Greedy would hand the judge worse boards than Greedy does. The rollout job is closed for these networks, and what remains is the proposer trained on the alternatives.
+
+The forecasts are low because the settings rehearsal was not blind: F's policy lost all 8 of its games on throwaway maps (seed 111), by about 2,000 points to 7,000.
