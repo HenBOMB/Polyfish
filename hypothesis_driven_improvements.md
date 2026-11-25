@@ -1808,3 +1808,39 @@ The forecasts are low because the settings rehearsal was not blind: F's policy l
 
 ### Verdict after the third follow-up
 The policy head as it stands has no job in the bot: closed as the rollout player, a five-point lean as the proposer. More games in the same format would be more of the same label through the same head. The question that is left is what the policy should be, and the judge's own rollout values point at one answer: a head that scores a whole move, trained on the value the judge gave each candidate. That is a design decision, not the next run.
+
+---
+
+## EXP_VALUE_005: does the judge get stronger with more games
+**Date**: Nov 25, 2026 · **Status**: REGISTERED · **Runs in**: `run8_ladder` (CPU, no pod)
+
+### Why
+A pod is worth renting when more games make a stronger player. EXP_TEACH_003 showed that cannot be the present loop, and it ended on a design question. That question was put, with every measured result, to a council of five independent advisors and five anonymous reviewers (the transcript is kept with the run records). All five reviewers named the same gap in every proposal, the lead's whole-move head included: each one scales a copy of the judge, and none scales the judge, which is the only place a game's outcome enters the player. A head trained on the judge's values can make the bot cheaper; it cannot know more than the judge. So "does it improve with more games" has to be asked of the judge first. It has been asked once, weakly: EXP_VALUE_003's loop round added 5,000 games to 24,000 and read 107 of 200.
+
+### The ruler
+The council's other point is about this log's own bar. A true 55% edge reaches 115 of 200 in 26% of matches, so 107, 110, 111 and 114 are unresolved, not nulls. For effects of that size this experiment plays 800 games (400 map pairs): **430 or more is better, 370 or fewer is worse.** With no real difference 430 is reached 1.8% of the time (115 of 200: 2.0%); a true 55% edge reaches it 77% of the time, a true 53% edge 35%.
+
+### Design
+Bot against bot; only the judge differs. 8 candidates, margin 0.05, horizon 1, Imperius mirror, repaired engine. Every judge is J0's recipe in `value_lab.py` (label `code`, 16 inputs, D4, batch 256, lr 1e-3, from scratch) on Greedy games written by the `value_corpus` build that wrote J0's.
+
+| Rung | Side 1 | Side 2 | Maps |
+|---|---|---|---|
+| L1 | J0: 24,000 Greedy games, 6 epochs | Jq: the first 6,000 of those games, 24 epochs, which is the same number of training steps | seed 131313 × 400 pairs |
+| L2 | J120: those 24,000 plus 96,000 fresh ones (seed 4,000,000), 6 epochs | J0 | seed 141414 × 400 pairs |
+
+L2 runs only if L1 passes. Each side's override rate is reported with its wins, because a judge can lose by overriding Greedy too often (P2). Cost: L1 about an hour of training and two of play, no new games; L2 about 2.5 hours of generation (5 GB in the sparse format), 5.5 of training and 2 of play.
+
+### Expected Results
+| | Prediction | Falsifier |
+|---|---|---|
+| L1 | the full-data judge wins 430 or more; point forecast 445 | under 430 |
+| L2 | under 430; point forecast 420 | 430 or more |
+
+My priors: 60% that L1 passes, 30% that L2 does. Offline, a quarter of the games cost 1.3 points of accuracy in EXP_VALUE_001 (88.7% against 90.0%), which is a small edge to carry into play.
+
+### Decision rule
+- **L1 under 430:** an 800-game match cannot see a fourfold difference in the judge's data. More Greedy games buy nothing measurable, anything distilled from the judge inherits that, and there is no case for a pod. (370 or fewer would say less data is better and point at the recipe.)
+- **L1 and L2 pass:** the judge improves with scale. That is the first job found for more compute, and the scaled run is registered next.
+- **L1 passes, L2 does not:** 24,000 Greedy games are enough of that kind. The dose to try next is the bot's own games in quantity, read with this ruler.
+
+The chain was rehearsed at toy size on throwaway data and maps (300-game judges, one map pair a part, seeds 111 to 412).
