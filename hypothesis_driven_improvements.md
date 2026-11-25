@@ -1759,3 +1759,22 @@ My prior is 35% for each arm. For the policy: Greedy's ranking is worse than cha
 - **85 or fewer:** the same, and Greedy's ranking is the better of the two.
 
 Rehearsed with two pairs on throwaway maps (seed 111); a wrong checkpoint path aborts the match.
+
+### Second follow-up results
+| | Side 1's candidates ranked by | Wins | First 50 / next 150 | Eliminations for / against | At the cap | Maps won from both seats / lost from both | Verdict |
+|---|---|---|---|---|---|---|---|
+| P3f | F's policy | 111 (55.5% [48.6, 62.2]) | 27 / 84 | 86 / 67 | 25–22 | 22 / 11 | HELD: under 115 |
+| P3j | J's policy | 110 (55.0% [48.1, 61.7]) | 30 / 80 | 93 / 69 | 17–21 | 22 / 12 | HELD: under 115 |
+
+The two sides override Greedy equally often (8.4% and 8.8% of decisions for the policy-ranked side, 8.4% and 8.0% for the other) and weigh the same 7.3 candidates. The extra evaluation costs the policy-ranked side about 15% more time a move.
+
+**Reading.**
+1. Neither arm reaches the bar, so no replay is triggered and nothing is adopted. My forecast of 106 was close.
+2. Both arms lean the same way by the same amount, and so did P1 (106) with a damaged judge. Three matches on the same 100 maps are not three independent readings, so this is a lean of about five points, not a finding. It is the same position W32 was left in.
+3. A policy that has only been taught the move played is at best slightly better at proposing than Greedy's score, which is itself worse than chance at it. Imitating the move played is the wrong label for this job, as the rule said: nine labels in ten point at the candidate the bot already has.
+4. What this follow-up leaves behind is the instrument. Any checkpoint can now be tried as the proposer without touching the judge, so a proposer can be trained with `train.py` as it is; its damage to the value head does not matter in a network whose value is never read.
+
+### Where EXP_TEACH_003 leaves the project
+- **Settled:** no pod for the present loop (S0 to S4, P2). The recommended bot is unchanged: J1, 16 candidates ranked by Greedy, horizon 1, margin 0.05.
+- **Not settled:** whether a trained policy can earn its place in the bot. As a proposer by imitation it leans five points and does not pass. Two jobs for it have not been tried: a proposer trained on which alternative beats Greedy's move, and the policy that finishes the turn in the rollout in place of Greedy.
+- **Cost of the next step, stated before it is taken:** either job needs new labelled games. In `self_play`'s dense format that is about 43 MB a game (2,000 games were 85 GB and 10 h 40 min on this PC); a sparse writer in `value_corpus` would cut the disk roughly fifteenfold (an estimate from the 3% of the input planes that are non-zero; it is not built).
