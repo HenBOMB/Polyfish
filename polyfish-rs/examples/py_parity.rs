@@ -2,15 +2,6 @@
 //! `scripts/py_parity.py` can compare it against train.py's PyTorch
 //! definition on the same weights and the same input.
 //!
-//! This is the check audit T1 calls the highest-value missing test in the repo.
-//! The Rust and Python networks read and write the same `model.safetensors`, so
-//! they must stay byte-compatible, and until now nothing loaded a
-//! Python-produced checkpoint into the Rust network and compared outputs.
-//! `tch_parity.rs` and `metal_parity.rs` cover candle-vs-tch and tch-vs-MPS,
-//! both of which need libtorch and (for the latter) Apple hardware — neither
-//! covers the split that actually matters, and neither runs on a plain CI box.
-//! This one needs only the default candle-CPU build and a CPU torch wheel.
-//!
 //! Run:
 //!   cargo run --no-default-features --example py_parity -- model.safetensors > /tmp/rust.json
 //!   .venv/bin/python3 scripts/py_parity.py /tmp/rust.json model.safetensors

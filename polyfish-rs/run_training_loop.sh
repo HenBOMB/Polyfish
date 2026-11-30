@@ -62,14 +62,8 @@ echo "Logging to $LOG_FILE"
 echo "Building binaries..."
 # Detect platform and use appropriate GPU features
 if [[ "$OSTYPE" == "darwin"* ]]; then
-    # macOS: Metal/Accelerate + metal-eval (MPSGraph, auto-preferred) with
-    # tch-eval kept as an explicit --eval-backend tch fallback
-    echo "Building with Metal + Accelerate + metal-eval (MPSGraph) + tch-eval for macOS..."
-    export LIBTORCH_USE_PYTORCH=1
-    export LIBTORCH_BYPASS_VERSION_CHECK=1
-    PATH="$(pwd)/.venv/bin:$PATH" cargo build --bin polyfish --bin self_play --bin arena --release --features metal,accelerate,metal-eval,tch-eval
-    # The tch-linked binary has no rpath for libtorch; point dyld at the venv's torch dylibs
-    export DYLD_LIBRARY_PATH="$(.venv/bin/python3 -c "import torch, os; print(os.path.join(os.path.dirname(torch.__file__), 'lib'))")${DYLD_LIBRARY_PATH:+:$DYLD_LIBRARY_PATH}"
+    echo "Building with MPSGraph, Candle Metal, and Accelerate for macOS..."
+    cargo build --bin polyfish --bin self_play --bin arena --release --features metal,accelerate,metal-eval
 elif command -v nvcc >/dev/null 2>&1; then
     # CUDA toolkit available; compile CUDA support into the binary.
     # Runtime selection will verify that a usable CUDA device exists.

@@ -1,13 +1,5 @@
 #!/usr/bin/env python3
-"""Rust↔Python forward parity — the check audit T1 calls the highest-value
-missing test in the repo.
-
-`network.rs` (candle) and `train.py` (PyTorch) are two implementations of one
-architecture that read and write the same `model.safetensors`. Nothing enforced
-that they agree: a mismatch surfaces as a load error if you are lucky and as
-silent garbage if you are not. `tch_parity.rs` and `metal_parity.rs` cover
-candle-vs-tch and tch-vs-MPS, both of which need libtorch and Apple hardware,
-and neither covers this split.
+"""Compare Candle and PyTorch on identical CPU inputs and checkpoint weights.
 
 Usage:
     cargo run --no-default-features --example py_parity -- MODEL > /tmp/rust.json
@@ -16,8 +8,7 @@ Usage:
 Or just `scripts/run_forward_parity.sh`, which does both halves.
 
 Compares RAW logits, not softmaxed ones: softmax is shift-invariant and would
-hide a constant logit offset — the same reasoning `tch_parity.rs` records for
-its own tolerance.
+hide a constant logit offset.
 """
 import json
 import os

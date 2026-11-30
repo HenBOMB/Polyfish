@@ -1441,25 +1441,12 @@ fn main() -> anyhow::Result<()> {
         #[arg(long, default_value_t = 524288)]
         cache_cap: usize,
 
-        /// NN inference backend: "candle" (Metal/CUDA/CPU), "tch"
-        /// (libtorch/MPS, ~19x faster on Metal, requires --features
-        /// tch-eval), or "metal" (MPSGraph, bypasses libtorch's serial MPS
-        /// dispatch queue, requires --features metal-eval — see
-        /// metal_network.rs). Empty = auto: "metal" if the metal-eval
-        /// feature is compiled in, else "tch" if tch-eval is, else "candle".
+        /// NN inference backend: "metal" (MPSGraph) or "candle" (Metal/CUDA/CPU).
+        /// When omitted, prefer MPSGraph if built with --features metal-eval.
         #[arg(long, default_value = "")]
         eval_backend: String,
 
-        /// Number of concurrent eval-server threads (shards). Each owns its
-        /// own weights copy + LRU cache; leaves are routed by hash so cache
-        /// locality is preserved. Never use >1 on tch: measured (2026-07-05)
-        /// that 2 tch shards HALVE throughput (156.6 moves/s @ 1 vs 83.3 @ 2)
-        /// because libtorch's MPS backend serializes across threads at the
-        /// C++ level. candle rejects >1 (Metal corrupts when >1 thread
-        /// encodes on the same device — see the bug_handoff invariant in
-        /// eval_server.rs). On metal, 3 shards × 2 workers is the measured
-        /// best (~610–650 moves/s, see expert_boost_throughput.md).
-        /// 0 = auto (3 on metal, 1 on tch/candle). Overridable.
+        /// Eval-server shards. 0 = auto (3 for MPSGraph, 1 for Candle).
         #[arg(long, default_value_t = 0)]
         eval_servers: usize,
 
@@ -1467,7 +1454,7 @@ fn main() -> anyhow::Result<()> {
         /// Each owns its own MTLCommandQueue, so N coalesced batches can be
         /// in flight on the GPU while the coalescer collects the next one —
         /// unlike --eval-servers sharding, the batch stream and cache stay
-        /// unified. Ignored by candle/tch.
+        /// unified. Ignored by Candle.
         #[arg(long, default_value_t = 2)]
         eval_workers: usize,
 
@@ -1650,30 +1637,10 @@ fn main() -> anyhow::Result<()> {
     // for the Metal cross-thread-tensor invariant this design preserves).
     let games_start = Instant::now();
 
-    use polyfish::ai::eval_backend::{resolve_eval_backend_kind, EvalBackendKind};
-
-    // Resolve the eval backend: explicit --eval-backend, else auto (metal
-    // when compiled in, else tch when compiled in, else candle).
+    use polyfish::ai::eval_backend::{resolve_eval_backend_kind, resolve_eval_servers, EvalBackendKind};
     let eval_backend_kind = resolve_eval_backend_kind(args.eval_backend.as_str())?;
-    // Resolve shard count. We default to the best measured throughput
-    let eval_servers = match args.eval_servers {
-        0 => {
-            if eval_backend_kind == EvalBackendKind::Metal {
-                3
-            } else {
-                1
-            }
-        }
-        n => {
-            if n > 1 && eval_backend_kind == EvalBackendKind::Candle {
-                anyhow::bail!(
-                    "--eval-servers > 1 requires --eval-backend tch or metal \
-                     (candle Metal corrupts when >1 thread encodes on the same device)"
-                );
-            }
-            n
-        }
-    };
+    let eval_servers = resolve_eval_servers(eval_backend_kind, args.eval_servers)?;
+
     // Each shard sees ~1/N of the working set (hash-routed), so dividing the
     // per-shard cache by N keeps total resident cache ~constant while
     // preserving the hit rate (cache / working-set ratio is unchanged).
@@ -1828,7 +1795,6 @@ fn main() -> anyhow::Result<()> {
         None => "self-play".to_string(),
     };
     let backend_label = match eval_backend_kind {
-        EvalBackendKind::Tch => "tch (libtorch/MPS)",
         EvalBackendKind::Metal => "metal (MPSGraph)",
         EvalBackendKind::Candle => "candle",
     };
@@ -2694,13 +2660,7 @@ fn main() -> anyhow::Result<()> {
         sim_end_turns as f64 / (total_moves as f64).max(1.0)
     );
 
-    // Deterministic teardown. Drop the evaluator handles first — these hold the
-    // only remaining request-channel senders, so dropping them makes each eval
-    // thread's `recv` error out and return, which drops its inference backend
-    // (and any MPS/device tensors). Then join the threads so that drop finishes
-    // *before* the process starts static/atexit teardown. Without this the
-    // detached eval thread races libtorch's atexit mutex destruction and the
-    // process aborts with "recursive_mutex lock failed: Invalid argument".
+    // Close the request channels before joining the eval servers.
     drop(eval1);
     drop(eval2);
     for server in p1_servers {

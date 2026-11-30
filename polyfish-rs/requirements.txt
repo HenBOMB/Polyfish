@@ -11,8 +11,3 @@ tqdm==4.70.0
 # (PyPI/MPS, CPU, cu128). All three setup scripts read the pin from the next
 # line, so it stays a single source of truth instead of drifting per script.
 # POLYFISH_TORCH_VERSION=2.12.1
-#
-# 2.12.x is required by the tch-eval backend: tch 0.25 targets PyTorch 2.12 and
-# LIBTORCH_BYPASS_VERSION_CHECK is only justified across 2.12 patch releases
-# (Cargo.toml, tch dependency comment). Candle-only builds tolerate newer torch,
-# but raising this pin means re-checking tch-rs first.
