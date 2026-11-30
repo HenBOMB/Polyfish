@@ -108,7 +108,7 @@ pub fn generate_research_moves(state: &GameState, moves: &mut Vec<Box<dyn Move>>
             if req_opt.is_none() {
                 if let Some(replaced) = settings.replaces_tech {
                     let replaced_settings =
-                        crate::settings::technology::technology_setting(replaced);
+                        crate::settings::technology::get_technology_setting(replaced);
                     req_opt = replaced_settings.requires;
                 }
             }
@@ -169,7 +169,7 @@ mod tests {
     fn research_pushes_message_only_when_verbose() {
         let mut verbose_state = base_state();
         verbose_state.settings._verbose = true;
-        let res = ResearchMove::new(TechnologyType::Riding).execute(&mut verbose_state);
+        let res = ResearchMove::new(TechnologyType::Riding).execute(&mut verbose_state, crate::moves::MoveExecution::INTERNAL);
         assert!(res.is_ok(), "research should succeed: {:?}", res.err());
         assert_eq!(
             verbose_state._messages,
@@ -179,7 +179,7 @@ mod tests {
 
         let mut quiet_state = base_state();
         // _verbose defaults to false
-        let res = ResearchMove::new(TechnologyType::Riding).execute(&mut quiet_state);
+        let res = ResearchMove::new(TechnologyType::Riding).execute(&mut quiet_state, crate::moves::MoveExecution::INTERNAL);
         assert!(res.is_ok(), "research should succeed: {:?}", res.err());
         assert!(
             quiet_state._messages.is_empty(),

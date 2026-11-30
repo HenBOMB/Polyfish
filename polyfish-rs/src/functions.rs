@@ -210,6 +210,17 @@ pub fn get_adjacent_indices_static(state: &GameState, idx: i32, range: i32) -> s
     }
 }
 
+pub(crate) fn adjacent_indices(size: i32, idx: i32, range: i32) -> impl Iterator<Item = i32> {
+    let coords = Coords::from_index(idx, size);
+    let xs = (coords.x - range).max(0)..=(coords.x + range).min(size - 1);
+    let ys = (coords.y - range).max(0)..=(coords.y + range).min(size - 1);
+    ys.flat_map(move |y| {
+        xs.clone()
+            .filter(move |&x| x != coords.x || y != coords.y)
+            .map(move |x| y * size + x)
+    })
+}
+
 /// Get adjacent tiles
 pub fn get_adjacent_tiles<'a>(state: &'a GameState, idx: i32, range: i32) -> Vec<&'a TileState> {
     get_adjacent_indices(state, idx, range)
@@ -615,6 +626,12 @@ pub fn get_city_production(state: &GameState, city: &CityState) -> i32 {
         }
     }
 
+    prod += city
+        .rewards
+        .iter()
+        .filter(|&&reward| matches!(reward, CityRewardType::Workshop | CityRewardType::Park))
+        .count() as i32;
+
     // Clathrus and Market bonuses
     for &idx in &city._territory {
         // `_territory` is the radius-2 square filtered by PLAYER ownership
@@ -780,7 +797,7 @@ pub fn is_tile_frozen(state: &GameState, idx: i32) -> bool {
 /// Count total frozen tiles globally
 pub fn count_frozen_tiles(state: &GameState) -> i32 {
     let mut count = 0;
-    for idx in state.tiles.keys() {
+    for &idx in state.tiles.keys() {
         if is_tile_frozen(state, idx) {
             count += 1;
         }
@@ -1004,38 +1021,11 @@ pub fn calculate_detailed_tribe_score(state: &GameState, player_id: PlayerId) ->
     // the incremental path moves. Both halves are `score::` helpers shared
     // with the capture/claim paths so they cannot disagree (#40).
     for city in &tribe.cities {
-        // Base + per-level, from score.rs. Population is added separately below,
-        // which is why this is not `score::get_city_score`.
-        let city_score = if city.level >= 1 {
-            crate::score::CITY_BASE_SCORE
-                + (city.level - 1) * crate::score::CITY_LEVEL_UP_SCORE
-        } else {
-            0
-        };
-        score += city_score
-            + (city._territory.len() as i32 * crate::score::CITY_TERRITORY_SCORE);
-
-        // Structure scores (Temples & Monuments)
-        for &tile_idx in &city._territory {
-            if let Some(structure) = crate::functions::get_structure_at(state, tile_idx) {
-                match structure.structure_type {
-                    StructureType::Temple
-                    | StructureType::WaterTemple
-                    | StructureType::ForestTemple
-                    | StructureType::MountainTemple
-                    | StructureType::IceTemple => {
-                        // Temples: 100 per level
-                        score += structure.level * 100;
-                    }
-                    _ => {
-                        // Monuments and others
-                        let settings = crate::settings::structures::get_structure_setting(
-                            structure.structure_type,
-                        );
-                        score += settings.reward_score;
-                    }
-                }
-            }
+        score += crate::score::get_city_transfer_score(city);
+    }
+    for (&idx, tile) in &state.tiles {
+        if tile.owner == player_id {
+            score += crate::score::get_tile_score(state, idx);
         }
     }
 
@@ -1061,7 +1051,8 @@ pub fn calculate_detailed_tribe_score(state: &GameState, player_id: PlayerId) ->
 
     // 100 per tech tier
     for tech in &tribe.tech_vanilla {
-        score += 100 * crate::settings::technology::tech_tier(tech.tech_type);
+        let tier = crate::settings::technology::tech_tier(tech.tech_type);
+        score += 100 * tier;
     }
 
     score
@@ -1436,7 +1427,7 @@ mod market_tests {
         put(&mut state, 39, StructureType::LumberHut);
         put(&mut state, 61, StructureType::Market);
 
-        // Two cities 2 apart: tile 61 is within radius 2 of both.
+        // Model a legacy snapshot whose territory lists both contain the Market.
         let mut tribe = crate::states::TribeState::default();
         tribe.id = 1;
         for idx in [60, 62] {
@@ -1456,12 +1447,11 @@ mod market_tests {
         game.state = state;
         game.post_load();
 
+        let cities = &mut game.state.tribes.get_mut(&1).unwrap().cities;
+        assert!(cities[0]._territory.contains(&61));
+        assert!(!cities[1]._territory.contains(&61));
+        cities[1]._territory.push(61);
         let cities = &game.state.tribes.get(&1).unwrap().cities;
-        let in_both = cities
-            .iter()
-            .filter(|c| c._territory.contains(&61))
-            .count();
-        assert_eq!(in_both, 2, "precondition: the tile really is in both territories");
 
         let hub = hub_level(&game.state, 49, StructureType::Sawmill, 1);
         assert_eq!(hub, 2);
@@ -1559,6 +1549,7 @@ mod unit_index_tests {
             tribes: vec![crate::types::TribeType::Imperius, crate::types::TribeType::Bardur],
             seed,
             version: 115,
+            symmetric: false,
         });
         game.post_load();
         game

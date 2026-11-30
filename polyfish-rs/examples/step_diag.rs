@@ -121,6 +121,7 @@ fn main() {
                                 ],
                                 stance: Stance::Arm,
                                 save_target: None,
+                                prepare: None,
                             };
                             let phi_pre = polyfish::ai::reward::goal_potential(&game.state, pov, &goal, None);
                             for (rt, name) in [(8i64, "PopGrowth"), (5i64, "BorderGrowth")] {
@@ -231,6 +232,7 @@ fn main() {
                         ],
                         stance: Stance::Save,
                         save_target: None,
+                        prepare: None,
                     };
                     let phi_pre = polyfish::ai::reward::goal_potential(&game.state, pov, &goal, None);
                     println!("      [phi_pre @ idx179] = {phi_pre:.4}");

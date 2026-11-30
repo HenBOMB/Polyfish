@@ -21,6 +21,7 @@ fn a_generated_drylands_game_masks_the_water_lane() {
             tribes: vec![crate::types::TribeType::Imperius, crate::types::TribeType::Bardur],
             seed,
             version: 115,
+            symmetric: false,
         });
         game.post_load();
         let goal = MacroGoal::default();

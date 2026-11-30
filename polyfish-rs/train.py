@@ -5,18 +5,10 @@ from safetensors.torch import load_file, save_file
 import glob
 import hashlib
 import json
-import math
 import os
 import random
 import gc
 import time
-import argparse
-
-# Disable advanced SDP backends that may lack kernel images on older Kaggle GPUs (e.g. P100/T4)
-if hasattr(torch.backends.cuda, 'enable_flash_sdp'):
-    torch.backends.cuda.enable_flash_sdp(False)
-if hasattr(torch.backends.cuda, 'enable_mem_efficient_sdp'):
-    torch.backends.cuda.enable_mem_efficient_sdp(False)
 
 OPTIMIZER_STATE_PATH = "optimizer_state.pt"
 
@@ -31,18 +23,9 @@ BATCH_SIZE = int(os.environ.get("TRAIN_BATCH_SIZE", "256"))
 EPOCHS = int(os.environ.get("TRAIN_EPOCHS", "2"))
 # sqrt-scaled with the 64->256 batch bump (Adam responds closer to sqrt than
 # linear scaling; 0.004 linear would risk instability on a small net).
-# This is the peak of a cosine decay that spans the whole RUN (see
-# TRAIN_TOTAL_ITERS), not a per-invocation restart.
+# TRAIN_LR override: use a lower value (e.g. 0.0005) when re-running on the
+# same data — the cosine scheduler restarts at this LR every invocation.
 LEARNING_RATE = float(os.environ.get("TRAIN_LR", "0.002"))
-# Run identity and length, used to span the LR schedule and the Adam moments
-# across the loop's per-iteration invocations. Exported by run_training_loop.sh;
-# absent (a bare `python train.py`) the schedule falls back to these defaults
-# and the sidecar is still honoured.
-RUN_ID = os.environ.get("TRAIN_RUN_ID", "")
-TOTAL_ITERS = max(1, int(os.environ.get("TRAIN_TOTAL_ITERS", "500")))
-# Fraction of training FILES permanently held out from fitting so value_r2 can
-# be read out-of-sample. 0 disables the holdout entirely.
-HOLDOUT_FRAC = float(os.environ.get("TRAIN_HOLDOUT_FRAC", "0.15"))
 # Weight on the value loss's contribution to the shared trunk's gradient.
 # Default 3.0: with TD labels (Jul 2026) the value target carries real per-move
 # signal, and at 1.0 its gradient (~0.02) is invisible next to policy (~2.0) —
@@ -197,50 +180,42 @@ AUX_WEIGHTS = {
 KL_REF_MODEL = os.environ.get("KL_REF_MODEL", "")
 KL_REF_WEIGHT = float(os.environ.get("KL_REF_WEIGHT", "0.0"))
 
-# Device selection: CUDA (NVIDIA) > MPS (Apple Silicon) > CPU
-# Each backend gets its own try/except so a probe failure in one
-# doesn't skip the other (e.g. MPS raising on Linux kills the CUDA path).
-DEVICE = "cpu"
+# Device selection: MPS (Apple Silicon) > CUDA (NVIDIA) > CPU
 try:
-    if torch.cuda.is_available():
+    if torch.backends.mps.is_available():
+        # Apple Silicon Metal Performance Shaders
+        t = torch.tensor([1.0], device="mps")
+        DEVICE = "mps"
+    elif torch.cuda.is_available():
+        # NVIDIA CUDA
         t = torch.tensor([1.0], device="cuda")
         DEVICE = "cuda"
+    else:
+        DEVICE = "cpu"
 except Exception as e:
-    print(f"Warning: CUDA available but failed to initialize ({e}).")
+    print(f"Warning: GPU available but failed to initialize ({e}). Fallback to CPU.")
+    DEVICE = "cpu"
 
-if DEVICE == "cpu":
-    try:
-        if hasattr(torch.backends, "mps") and torch.backends.mps.is_available():
-            t = torch.tensor([1.0], device="mps")
-            DEVICE = "mps"
-    except Exception as e:
-        print(f"Warning: MPS available but failed to initialize ({e}).")
-
-print(f"Device: {DEVICE}  |  torch {torch.__version__}  |  CUDA build: {torch.version.cuda}  |  cuda.is_available(): {torch.cuda.is_available()}")
-if DEVICE == "cuda":
-    print(f"GPU: {torch.cuda.get_device_name(0)}")
-elif DEVICE == "cpu":
-    print("WARNING: Running on CPU! Training will be extremely slow.")
-    
 # Architecture matching Rust `network.rs` (decomposed policy + auxiliary values)
-# Width of the action_type head. Mirrors NUM_ACTION_TYPES in src/ai/network.rs:
-# MoveType has 12 variants (Resign = 11) and both sides read the same
-# model.safetensors, so a drift here is a silent load failure or garbage.
-NUM_ACTION_TYPES = 12
+# GroupNorm everywhere (no BatchNorm): per-sample statistics mean the exact
+# same function runs in train and eval mode — no running stats, no train/serve
+# gap (the BN calibration gap measured Jul 2026 was eval R² -0.75..-2.0 vs
+# train +0.50). Must stay mirrored with the Rust backends (GN_GROUPS there).
+GN_GROUPS = 8
 
 class ResBlock(nn.Module):
     def __init__(self, channels):
         super().__init__()
         self.c1 = nn.Conv2d(channels, channels, 3, padding=1)
-        self.gn1 = nn.GroupNorm(8, channels)
+        self.bn1 = nn.GroupNorm(GN_GROUPS, channels)
         self.c2 = nn.Conv2d(channels, channels, 3, padding=1)
-        self.gn2 = nn.GroupNorm(8, channels)
+        self.bn2 = nn.GroupNorm(GN_GROUPS, channels)
         self.relu = nn.ReLU()
 
     def forward(self, x):
         residual = x
-        out = self.relu(self.gn1(self.c1(x)))
-        out = self.gn2(self.c2(out))
+        out = self.relu(self.bn1(self.c1(x)))
+        out = self.bn2(self.c2(out))
         out += residual
         out = self.relu(out)
         return out
@@ -257,6 +232,8 @@ class CrossAttention(nn.Module):
         # kv: (B, Nkv, D) - player state tokens
         attn_out, _ = self.attn(q, kv, kv)
         return self.norm(q + attn_out)
+
+NUM_ACTION_TYPES = 11
 
 class PolyZeroNet(nn.Module):
     """
@@ -275,13 +252,12 @@ class PolyZeroNet(nn.Module):
         # Player state tokens: Project each of the 10 features into 64-dim embeddings
         # We learn a base embedding for each feature index and scale it by the value
         self.player_feature_embeddings = nn.Parameter(torch.randn(player_state_dim, self.filters))
-        self.player_pos_embeddings = nn.Parameter(torch.randn(player_state_dim, self.filters))
         self.player_fc = nn.Linear(self.filters, self.filters)
         self.player_relu = nn.ReLU()
         
         # Initial conv on spatial features
         self.conv1 = nn.Conv2d(spatial_channels, self.filters, 3, padding=1)
-        self.gn1 = nn.GroupNorm(8, self.filters)
+        self.bn1 = nn.GroupNorm(GN_GROUPS, self.filters)
         self.relu = nn.ReLU()
         
         # ResBlocks (Match Rust config)
@@ -292,7 +268,10 @@ class PolyZeroNet(nn.Module):
         self.cross_attention = CrossAttention(self.filters, nhead=4)
         
         # --- Decomposed Policy Heads ---
-        # 1. Action Type (Attack, Step, Build, etc.)
+        # 1. Action Type (11 categories: Attack, Step, Build, etc.)
+        # No norm and no activation on the 1-channel pools: a per-sample norm
+        # would erase the map's overall level, and an unnormed ReLU here goes
+        # irreversibly dead (killed the value/action heads, Jul 2026).
         self.p_pool_conv = nn.Conv2d(self.filters, 1, 1)
         self.p_fc_shared = nn.Linear(map_height * map_width, self.filters)
         self.pi_action = nn.Linear(self.filters, NUM_ACTION_TYPES)
@@ -376,14 +355,13 @@ class PolyZeroNet(nn.Module):
         batch_size = spatial_map.size(0)
         
         # 1. Spatial Backbone
-        x = self.relu(self.gn1(self.conv1(spatial_map)))
+        x = self.relu(self.bn1(self.conv1(spatial_map)))
         for res_block in self.res_blocks:
             x = res_block(x)
         
         # 2. Prepare Cross-Attention Inputs
         spatial_tokens = x.flatten(2).transpose(1, 2)
         player_tokens = player_state.unsqueeze(-1) * self.player_feature_embeddings.unsqueeze(0)
-        player_tokens = player_tokens + self.player_pos_embeddings.unsqueeze(0)
         player_tokens = self.player_relu(self.player_fc(player_tokens))
         
         # 3. Apply Cross-Attention
@@ -391,8 +369,7 @@ class PolyZeroNet(nn.Module):
         x = x_attended.transpose(1, 2).view(batch_size, self.filters, self.map_height, self.map_width)
         
         # --- Policy Heads ---
-        p_pooled = self.p_pool_conv(x)
-        p_pooled = p_pooled.flatten(1)
+        p_pooled = self.p_pool_conv(x).flatten(1)
         p_latent = self.relu(self.p_fc_shared(p_pooled))
         
         policy = {}
@@ -418,15 +395,12 @@ class PolyZeroNet(nn.Module):
 
         # --- Value Heads ---
         v_input = x.detach() if DETACH_VALUE_TRUNK else x
-        v_mean = v_input.mean(dim=(2, 3))          # [B, filters]
-        v_max = v_input.amax(dim=(2, 3))           # [B, filters]
-        v_feat = torch.cat([v_mean, v_max], dim=1)  # [B, 2*filters]
-        v_latent = self.relu(self.v_fc2(self.relu(self.v_fc1(v_feat))))
-        
+        v_pooled = self.v_pool_conv(v_input).flatten(1)
+        v_latent = self.relu(self.v_fc_shared(v_pooled))
+
         values = {}
-        values['win'] = self.v_win(v_latent)
+        values['win'] = torch.tanh(self.v_win(v_latent))
         values['progress'] = self.v_progress(v_latent)
-        values['ownership'] = self.v_ownership(x).flatten(1)
 
         # EXP_ELO_061: reads v_latent (stance) / x (order) -- the SAME
         # trunk tensors network.rs's mirror reads (v_latent there too,
@@ -503,11 +477,6 @@ def compute_loss(policy_pred, values_pred, policy_targets, value_target,
 
     for head_name, target in policy_targets.items():
         if head_name in policy_pred:
-            # self_play normalizes action/source/target by total visits but
-            # leaves move_option as raw visit COUNTS, which scales that head's
-            # loss by N. Rows already summing to <=1 (and all-zero rows, which
-            # correctly contribute nothing) pass through untouched.
-            target = target / target.sum(dim=1, keepdim=True).clamp(min=1.0)
             pred = policy_pred[head_name]
             head_loss = soft_cross_entropy(pred, target)
             total_policy_loss += head_loss * weights.get(head_name, 1.0)
@@ -541,19 +510,8 @@ def compute_loss(policy_pred, values_pred, policy_targets, value_target,
     # Prioritize winning/losing.
     value_loss = VALUE_LOSS_WEIGHT * loss_win + loss_progress
 
-    # Aux ownership loss, masked per sample so pre-ownership game files
-    # (mask=0) contribute nothing. Reported separately from value_loss to
-    # keep the value_loss series and value_r2 comparable across runs.
-    ownership_loss = torch.tensor(0.0, device=values_pred['win'].device)
-    if OWNERSHIP_LOSS_WEIGHT > 0 and 'ownership' in value_target and 'ownership' in values_pred:
-        mask = value_target['ownership_mask']  # [B, 1]
-        n_valid = mask.sum()
-        if n_valid > 0:
-            per_sample = ((values_pred['ownership'] - value_target['ownership']) ** 2).mean(dim=1, keepdim=True)
-            ownership_loss = OWNERSHIP_LOSS_WEIGHT * (per_sample * mask).sum() / n_valid
-
     # Total loss
-    total_loss = total_policy_loss + value_loss + ownership_loss
+    total_loss = total_policy_loss + value_loss
 
     for head_name, l in kl_losses.items():
         total_loss = total_loss + kl_ref_weight * l * weights.get(head_name, 1.0)
@@ -680,298 +638,10 @@ def batch_report_indices(total_batches, max_reports=10):
         indices.add(batch_num)
     return indices
 
-def _migrate_checkpoint(state_dict, model, player_state_dim):
-    """Transform a legacy state_dict to match the current model architecture.
-
-    Returns (state_dict, migrations) where *migrations* is a list of
-    human-readable strings describing what was changed.  An empty list means
-    the checkpoint was already up-to-date.
-    """
-    migrations = []
-    filters = state_dict['v_win.weight'].shape[1]  # always 64
-
-    # ------------------------------------------------------------------
-    # 1. Value-head swap: v_pool_conv / v_fc_shared  →  v_fc1 / v_fc2
-    #    The old head collapsed the trunk to 1 channel then ran a single
-    #    linear; the new head uses global mean+max pool → 2-layer MLP.
-    #    Weights are not transferable, so we initialise from the model's
-    #    freshly-created parameters and delete the stale keys.
-    # ------------------------------------------------------------------
-    stale_value_prefixes = ("v_pool_conv.", "v_fc_shared.")
-    stale_keys = [k for k in state_dict if k.startswith(stale_value_prefixes)]
-    new_value_prefixes = ("v_fc1.", "v_fc2.")
-    new_keys_missing = any(
-        k.startswith(new_value_prefixes)
-        for k in model.state_dict()
-    ) and not any(
-        k.startswith(new_value_prefixes)
-        for k in state_dict
-    )
-    if stale_keys or new_keys_missing:
-        for k in stale_keys:
-            del state_dict[k]
-        # Seed v_fc1/v_fc2 from model's random init so load_state_dict
-        # won't report them as missing.
-        for k, v in model.state_dict().items():
-            if k.startswith(new_value_prefixes):
-                state_dict[k] = v.clone()
-        dropped = ", ".join(sorted(stale_keys)) if stale_keys else "(none)"
-        migrations.append(
-            f"value-head: dropped [{dropped}], initialised v_fc1/v_fc2 fresh"
-        )
-
-    # ------------------------------------------------------------------
-    # 2. Player embeddings: resize (old_dim, filters) → (player_state_dim, filters)
-    #    Preserve existing rows and pad new rows with the model's fresh init.
-    # ------------------------------------------------------------------
-    for name in ("player_pos_embeddings", "player_feature_embeddings"):
-        if name not in state_dict:
-            # Very old checkpoint; take the model's full init.
-            state_dict[name] = model.state_dict()[name].clone()
-            migrations.append(f"{name}: created ({player_state_dim}, {filters})")
-            continue
-        old = state_dict[name]
-        if old.shape[0] != player_state_dim:
-            new = model.state_dict()[name].clone()  # (player_state_dim, filters)
-            keep = min(old.shape[0], player_state_dim)
-            new[:keep] = old[:keep]
-            state_dict[name] = new
-            migrations.append(
-                f"{name}: resized ({old.shape[0]}, {filters}) → ({player_state_dim}, {filters})"
-            )
-
-    # ------------------------------------------------------------------
-    # 3. v_progress head (added after initial arch)
-    # ------------------------------------------------------------------
-    if "v_progress.weight" not in state_dict:
-        state_dict["v_progress.weight"] = torch.randn(1, filters) * 0.01
-        state_dict["v_progress.bias"] = torch.zeros(1)
-        migrations.append("v_progress: initialised fresh")
-
-    # ------------------------------------------------------------------
-    # 4. Fog-memory: zero-pad conv1 input channels 136 → 142
-    # ------------------------------------------------------------------
-    conv1 = state_dict.get("conv1.weight")
-    if conv1 is not None and conv1.shape[1] < 142:
-        old_ch = conv1.shape[1]
-        pad = torch.zeros(conv1.shape[0], 142 - old_ch, conv1.shape[2], conv1.shape[3])
-        state_dict["conv1.weight"] = torch.cat([conv1, pad], dim=1)
-        migrations.append(f"conv1.weight: padded input channels {old_ch} → 142")
-
-    # ------------------------------------------------------------------
-    # 5. action_type head widened to NUM_ACTION_TYPES (Resign = 11 was one
-    #    past the old 11-wide head). Pad with a zero row/bias so the existing
-    #    11 categories keep their learned weights.
-    # ------------------------------------------------------------------
-    pi_w = state_dict.get("pi_action.weight")
-    if pi_w is not None and pi_w.shape[0] < NUM_ACTION_TYPES:
-        old_n = pi_w.shape[0]
-        state_dict["pi_action.weight"] = torch.cat(
-            [pi_w, torch.zeros(NUM_ACTION_TYPES - old_n, pi_w.shape[1], dtype=pi_w.dtype)], dim=0
-        )
-        pi_b = state_dict.get("pi_action.bias")
-        if pi_b is not None:
-            state_dict["pi_action.bias"] = torch.cat(
-                [pi_b, torch.zeros(NUM_ACTION_TYPES - old_n, dtype=pi_b.dtype)], dim=0
-            )
-        migrations.append(f"pi_action: padded {old_n} → {NUM_ACTION_TYPES} action types")
-
-    return state_dict, migrations
-
-
-MODEL_PATH = "model.safetensors"
-# Overridable so diagnostic arms (bisect_arm.sh) neither resume nor overwrite
-# the production sidecar.
-OPTIMIZER_STATE_PATH = os.environ.get("TRAIN_OPTIMIZER_STATE", "optimizer_state.pt")
-METRICS_PATH = ".last_train_metrics.json"
-
-
-def atomic_write(path, write_fn):
-    """Write through `path`.tmp + os.replace so a crash can't leave a torn file."""
-    tmp = path + ".tmp"
-    write_fn(tmp)
-    os.replace(tmp, path)
-
-
-def load_optimizer_state(optimizer, model, run_id):
-    """Restore Adam moments and the schedule position from the sidecar.
-
-    Returns the schedule step to resume at (0 when nothing usable was found).
-    Every failure path degrades to a fresh optimizer with a loud warning.
-    """
-    if not os.path.exists(OPTIMIZER_STATE_PATH):
-        return 0
-    try:
-        blob = torch.load(OPTIMIZER_STATE_PATH, map_location="cpu", weights_only=True)
-    except Exception as e:
-        print(f"WARNING: {OPTIMIZER_STATE_PATH} unreadable ({e}); Adam moments reset.")
-        return 0
-
-    saved_run = blob.get("run_id", "")
-    if run_id and saved_run and saved_run != run_id:
-        print(f"WARNING: optimizer state is from run {saved_run}, not {run_id}; Adam moments reset.")
-        return 0
-
-    shapes = [list(p.shape) for p in model.parameters()]
-    if blob.get("param_shapes") != shapes:
-        print("WARNING: model architecture changed since the optimizer state was written; "
-              "Adam moments reset (this is expected on the iteration a head is resized).")
-        return 0
-
-    try:
-        optimizer.load_state_dict(blob["optimizer"])
-    except Exception as e:
-        print(f"WARNING: optimizer state incompatible ({e}); Adam moments reset.")
-        return 0
-
-    step = int(blob.get("sched_step", 0))
-    print(f"Resumed optimizer state at schedule step {step}.")
-    return step
-
-
-def save_optimizer_state(optimizer, model, run_id, sched_step):
-    blob = {
-        "optimizer": optimizer.state_dict(),
-        "param_shapes": [list(p.shape) for p in model.parameters()],
-        "run_id": run_id,
-        "sched_step": sched_step,
-    }
-    atomic_write(OPTIMIZER_STATE_PATH, lambda p: torch.save(blob, p))
-
-
-def cosine_lr(base_lr, step, total, eta_min=1e-5):
-    """Closed-form cosine decay spanning the whole run, not one invocation."""
-    t = min(max(step, 0), total) / float(total)
-    return eta_min + 0.5 * (base_lr - eta_min) * (1.0 + math.cos(math.pi * t))
-
-
-def is_holdout_file(path, frac):
-    """Membership is a function of the basename alone, so a file stays on the
-    same side for its whole life in the buffer (a per-iteration reshuffle would
-    train on last iteration's holdout and inflate the reading)."""
-    if frac <= 0:
-        return False
-    h = int(hashlib.sha1(os.path.basename(path).encode()).hexdigest()[:8], 16)
-    return (h % 10000) < frac * 10000
-
-
-def split_holdout(files, frac):
-    """Split the buffer into (train, holdout) by FILE, returning both lists.
-
-    Not by position: games_*.safetensors records no game boundaries, so a
-    position-level split would put positions from the same game on both sides
-    and report a falsely good holdout. Files never split a game, so this leaks
-    nothing — it is just coarser than a per-game split, and with a stable
-    per-file rule the holdout can come out empty on a small buffer.
-    """
-    held = [f for f in files if is_holdout_file(f, frac)]
-    kept = [f for f in files if not is_holdout_file(f, frac)]
-    if not kept:
-        return list(files), []
-    return kept, held
-
-
-def partition_buffer(self_play_files, teacher_files, frac):
-    """(train, holdout) for one iteration's buffer. Teachers always train.
-
-    They are kept out of the split entirely, not just off the holdout side:
-    membership is a stable function of the basename and teachers never rotate
-    out of the buffer, so a teacher that hashed in would be withheld from
-    fitting for the whole campaign — and its static known-good positions would
-    contaminate a reading whose only job is to say how the net generalizes on
-    fresh self-play (#36). An out-of-sample teacher number, if ever wanted, is
-    its own series, not this one.
-    """
-    kept, held = split_holdout(self_play_files, frac)
-    return kept + list(teacher_files), held
-
-
-def pad_spatial(smaps, channels, map_size):
-    """Zero-pad legacy spatial maps up to `channels` (channels were appended)."""
-    if smaps.dim() == 4:
-        if smaps.shape[1] >= channels:
-            return smaps
-        b, c, h, w = smaps.shape
-        return torch.cat([smaps, torch.zeros(b, channels - c, h, w, dtype=smaps.dtype)], dim=1)
-    area = map_size * map_size
-    old_c = smaps.shape[1] // area
-    if old_c >= channels:
-        return smaps
-    pad = torch.zeros(smaps.shape[0], (channels - old_c) * area, dtype=smaps.dtype)
-    return torch.cat([smaps, pad], dim=1)
-
-
-def evaluate_value_holdout(model, files, batch_size, spatial_channels, map_size):
-    """Win-head MSE / target variance on files the trainer never fit.
-
-    Returns (r2, n_samples); r2 is None when the holdout has no usable data.
-    """
-    sq_err = 0.0
-    tgt_sum = 0.0
-    tgt_sumsq = 0.0
-    n = 0
-    was_training = model.training
-    model.eval()
-    with torch.no_grad():
-        for f in files:
-            try:
-                data = load_file(f)
-                smaps = pad_spatial(data["spatial_maps"], spatial_channels, map_size)
-                players = data["player_states"]
-                wins = data["values"]
-            except Exception as e:
-                print(f"Holdout: skipping {f} ({e})")
-                continue
-            for j in range(0, wins.shape[0], batch_size):
-                bs = smaps[j : j + batch_size].to(DEVICE).view(-1, spatial_channels, map_size, map_size)
-                bp = players[j : j + batch_size].to(DEVICE)
-                bw = wins[j : j + batch_size].to(DEVICE)
-                _, values_pred = model(bs, bp)
-                sq_err += ((values_pred["win"] - bw) ** 2).sum().item()
-                tgt_sum += bw.sum().item()
-                tgt_sumsq += (bw * bw).sum().item()
-                n += bw.numel()
-    if was_training:
-        model.train()
-    if n == 0:
-        return None, 0
-    mean = tgt_sum / n
-    var = tgt_sumsq / n - mean * mean
-    if var <= 1e-8:
-        return None, n
-    return 1.0 - (sq_err / n) / var, n
-
-
-def train(batch_size=BATCH_SIZE, epochs=EPOCHS, lr=LEARNING_RATE, chunk_size=None, benchmark_mode=False):
-    if chunk_size is None:
-        chunk_size = int(os.environ.get("TRAIN_CHUNK_FILES", "10"))
-
-    # The sidecar is this invocation's output and nothing else's. Every path
-    # that exits without writing one -- no data (exit 0), a crash -- would
-    # otherwise leave the previous iteration's losses for the loop to read back
-    # and log as this iteration's (#37). Benchmarks never write it, so they
-    # must not clear a production one either.
-    if not benchmark_mode and os.path.exists(METRICS_PATH):
-        os.remove(METRICS_PATH)
-
+def train():
     # 1. Load Data
-    # `games_*` also matches the two non-self-play writers, which must NOT be
-    # trained on as self-play: games_human_* (recorder.rs hardcodes win = 0.0,
-    # so it drags the value head toward 0 on strong human positions) and
-    # games_pro_* (behaviour-cloning exports — real labels, but they belong in
-    # teachers/, not in the archive/prune rotation).
-    def self_play_only(paths):
-        kept, skipped = [], []
-        for p in paths:
-            (skipped if os.path.basename(p).startswith(("games_human_", "games_pro_")) else kept).append(p)
-        for p in skipped:
-            print(f"Skipping non-self-play file {p} (bogus or imitation value labels).")
-        return kept
-
-    fresh_files = self_play_only(glob.glob("games_*.safetensors"))
-    archive_files = self_play_only(
-        sorted(glob.glob("archive/games_*.safetensors"), key=os.path.getmtime, reverse=True)
-    )
+    fresh_files = glob.glob("games_*.safetensors")
+    archive_files = sorted(glob.glob("archive/games_*.safetensors"), key=os.path.getmtime, reverse=True)
     # Replay window in FILES; run_training_loop.sh exports REPLAY_BUFFER_FILES
     # scaled by its -g so the buffer stays ~constant in GAMES (default 10
     # files ≈ 700 games at 64 games/file). Each sample is trained ~20 times
@@ -1007,8 +677,6 @@ def train(batch_size=BATCH_SIZE, epochs=EPOCHS, lr=LEARNING_RATE, chunk_size=Non
 
     if not game_files:
         print("No training data found (checked ./, ./archive/, and ./teachers/)!")
-        if benchmark_mode:
-            return 0, 0
         return
 
     print(f"Training on {len(game_files)} files ({len(fresh_files)} fresh, "
@@ -1041,18 +709,10 @@ def train(batch_size=BATCH_SIZE, epochs=EPOCHS, lr=LEARNING_RATE, chunk_size=Non
             loaded_state = None
     model.train()
 
-    optimizer = optim.Adam(model.parameters(), lr=lr)
-    # Adam moments and the cosine position live in a sidecar so they survive the
-    # loop's per-iteration re-invocation; rebuilding them every call threw the
-    # moment estimates away and restarted the LR at its peak (a sawtooth).
-    sched_step = load_optimizer_state(optimizer, model, RUN_ID)
-    total_sched_steps = max(1, TOTAL_ITERS * max(1, epochs))
-
-    # In benchmark mode, limit to 1 epoch and max 2 chunks to save time
-    if benchmark_mode:
-        epochs = 1
-        num_benchmark_samples = 0
-        benchmark_start_time = 0
+    optimizer = optim.Adam(model.parameters(), lr=LEARNING_RATE)
+    # Use CosineAnnealing with Warm Restarts for better convergence on short cycles
+    # T_0=5 means it resets every 5 epochs (which is exactly our run length)
+    scheduler = optim.lr_scheduler.CosineAnnealingWarmRestarts(optimizer, T_0=EPOCHS, T_mult=1, eta_min=1e-5)
 
     # Resume Adam/scheduler state from the last call, but only if it was saved
     # against the exact weights we just loaded — a fresh Adam is safer than a
@@ -1478,15 +1138,7 @@ def train(batch_size=BATCH_SIZE, epochs=EPOCHS, lr=LEARNING_RATE, chunk_size=Non
         total_macro_t = {'macro_stance': torch.zeros((), device=DEVICE), 'macro_order': torch.zeros((), device=DEVICE), 'rollout_value': torch.zeros((), device=DEVICE), 'pov_consistency': torch.zeros((), device=DEVICE)}
         total_macro_n_t = {'macro_stance': torch.zeros((), device=DEVICE), 'macro_order': torch.zeros((), device=DEVICE), 'rollout_value': torch.zeros((), device=DEVICE), 'pov_consistency': torch.zeros((), device=DEVICE)}
 
-        # In benchmark mode, only process the first chunk to get throughput
-        if benchmark_mode:
-            num_chunks = 1
-
-        epoch_lr = cosine_lr(lr, sched_step, total_sched_steps)
-        for group in optimizer.param_groups:
-            group["lr"] = epoch_lr
-
-        print(f"\n=== Epoch {epoch+1}/{epochs} === (schedule step {sched_step}/{total_sched_steps}, lr {epoch_lr:.2e})")
+        print(f"\n=== Epoch {epoch+1}/{EPOCHS} ===")
 
         for chunk in iter_epoch_chunks():
             spatial_maps = chunk["spatial_maps"]
@@ -1508,11 +1160,8 @@ def train(batch_size=BATCH_SIZE, epochs=EPOCHS, lr=LEARNING_RATE, chunk_size=Non
             chunk_idx = chunk["chunk_idx"]
 
             indices = torch.randperm(dataset_size)
-            num_batches_in_chunk = (dataset_size + batch_size - 1) // batch_size
+            num_batches_in_chunk = (dataset_size + BATCH_SIZE - 1) // BATCH_SIZE
             chunk_start_time = time.time()
-            if benchmark_mode and benchmark_start_time == 0:
-                benchmark_start_time = chunk_start_time
-                num_benchmark_samples = dataset_size
 
             for batch_num, j in enumerate(range(0, dataset_size, BATCH_SIZE), start=1):
                 batch_idx = indices[j : j + BATCH_SIZE]
@@ -1529,9 +1178,6 @@ def train(batch_size=BATCH_SIZE, epochs=EPOCHS, lr=LEARNING_RATE, chunk_size=Non
 
                 if targets_progress is not None:
                     batch_values['progress'] = targets_progress[batch_idx].to(DEVICE)
-                if targets_ownership is not None:
-                    batch_values['ownership'] = targets_ownership[batch_idx].to(DEVICE)
-                    batch_values['ownership_mask'] = targets_ownership_mask[batch_idx].to(DEVICE)
                 batch_targets = {}
                 for head, tensor in target_heads.items():
                     batch_targets[head] = tensor[batch_idx].to(DEVICE)
@@ -1557,14 +1203,17 @@ def train(batch_size=BATCH_SIZE, epochs=EPOCHS, lr=LEARNING_RATE, chunk_size=Non
                 # Reshape spatial to (B, C, H, W)
                 batch_spatial = batch_spatial.view(-1, SPATIAL_CHANNELS, MAP_SIZE, MAP_SIZE)
 
-                # --- DATA AUGMENTATION (Dihedral Group D4) ---
-                # One random transform per batch; global heads (action_type,
-                # move_option), player state, and value targets are invariant.
+                # D4 dihedral augmentation: one random board symmetry per batch.
+                # Only the two spatial policy heads live in tile space and must
+                # co-transform; action/option/value/progress are orientation-free.
                 if AUGMENT_D4:
-                    k = random.randrange(4)
-                    flip = random.random() < 0.5
-                    if k or flip:
-                        batch_spatial = apply_d4(batch_spatial, k, flip)
+                    k = random.randint(0, 3)
+                    do_flip = random.random() < 0.5
+                    if k > 0 or do_flip:
+                        if k > 0:
+                            batch_spatial = torch.rot90(batch_spatial, k, [2, 3])
+                        if do_flip:
+                            batch_spatial = torch.flip(batch_spatial, [3])
                         for head in ('source_spatial', 'target_spatial'):
                             if head in batch_targets:
                                 t = batch_targets[head].view(-1, 1, MAP_SIZE, MAP_SIZE)
@@ -1709,9 +1358,9 @@ def train(batch_size=BATCH_SIZE, epochs=EPOCHS, lr=LEARNING_RATE, chunk_size=Non
             avg_v_loss = (total_v_loss_t / total_batches).item()
             print(f"Epoch {epoch+1}/{EPOCHS} - Loss: {avg_loss:.4f} (Policy: {avg_p_loss:.4f}, Value: {avg_v_loss:.4f})")
         else:
-            print(f"Epoch {epoch+1}/{epochs} - No data processed")
+            print(f"Epoch {epoch+1}/{EPOCHS} - No data processed")
 
-        sched_step += 1
+        scheduler.step()
 
     del cached_chunks
     if DEVICE == "cuda":
@@ -1768,45 +1417,28 @@ def train(batch_size=BATCH_SIZE, epochs=EPOCHS, lr=LEARNING_RATE, chunk_size=Non
             f"(supervised rows: {int(total_macro_n['pov_consistency'])}/{target_n})"
         )
 
-    # R^2 of the value head against the LAST epoch's own target distribution:
+    # R^2 of the win head against the LAST epoch's own target distribution:
     # 1 - MSE/Var. Small MSE alone is meaningless if the targets barely vary
     # (a constant-mean predictor would also score low MSE) — this is the
-    # number that actually says whether the head explains anything.
+    # number that actually says whether the head explains anything. Uses the
+    # raw win MSE tracked separately in compute_loss, so neither
+    # VALUE_LOSS_WEIGHT nor the aux progress loss bundled into value_loss
+    # can skew it.
     if target_n > 0:
         target_sum = target_sum_t.item()
         target_sumsq = target_sumsq_t.item()
         target_mean = target_sum / target_n
         target_var = target_sumsq / target_n - target_mean * target_mean
-        value_r2 = 1.0 - final_w_loss / target_var if target_var > 1e-8 else 0.0
+        value_r2 = 1.0 - final_v_win / target_var if target_var > 1e-8 else 0.0
     else:
         value_r2 = 0.0
 
-    if benchmark_mode:
-        if num_benchmark_samples > 0 and benchmark_start_time > 0:
-            total_time = time.time() - benchmark_start_time
-            samples_per_sec = num_benchmark_samples / total_time
-            max_memory_mb = 0
-            if DEVICE == "cuda":
-                max_memory_mb = torch.cuda.max_memory_allocated() / (1024 * 1024)
-            return samples_per_sec, max_memory_mb
-        return 0, 0
-
-    # `value_r2` above is IN-SAMPLE — the buffer the net just fit. Compare it
-    # against the holdout number: in-sample high / holdout low is overfitting,
-    # both low is underfitting. That contrast is the diagnostic, so report both.
-    holdout_r2, holdout_n = evaluate_value_holdout(
-        model, holdout_files, batch_size, SPATIAL_CHANNELS, MAP_SIZE
-    )
-    if holdout_r2 is None:
-        print(f"value_r2: {value_r2:.4f} in-sample | holdout unavailable ({holdout_n} samples)")
-    else:
-        print(f"value_r2: {value_r2:.4f} in-sample | {holdout_r2:.4f} holdout "
-              f"({holdout_n} samples, {len(holdout_files)} file(s))")
+    # (BatchNorm recalibration used to live here; GroupNorm has no running
+    # stats and no train/eval duality, so there is nothing to calibrate.)
 
     # 4. Save Model in f16 for blazing fast CPU inference
     half_state = {k: v.half() for k, v in model.state_dict().items()}
-    atomic_write(MODEL_PATH, lambda p: save_file(half_state, p))
-    save_optimizer_state(optimizer, model, RUN_ID, sched_step)
+    save_file(half_state, "model.safetensors")
 
     # Persist Adam/scheduler state alongside the weights it was computed
     # against (fingerprinted via hash_state_dict) so the next train() call can
@@ -1862,12 +1494,5 @@ def train(batch_size=BATCH_SIZE, epochs=EPOCHS, lr=LEARNING_RATE, chunk_size=Non
         )
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description="Train PolyZero Net")
-    parser.add_argument("-b", "--benchmark", action="store_true", help="Run a benchmark to find optimal training parameters")
-    args = parser.parse_args()
-
-    if args.benchmark:
-        run_benchmark()
-    else:
-        train()
+    train()
 

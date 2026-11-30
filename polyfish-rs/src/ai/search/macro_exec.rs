@@ -436,7 +436,7 @@ pub fn rank_plies(
                 } else {
                     None
                 };
-                if let Some(undo) = game.simulate_move(m.as_ref()) {
+                if let Some(undo) = game.simulate_generated(m.as_ref()) {
                     let phi_post = reward::goal_potential_with_belief(
                         &game.state,
                         player,
@@ -683,7 +683,7 @@ pub fn execute_turn_recorded(
                 mv: key,
             });
         }
-        if game.simulate_move(best.as_ref()).is_none() {
+        if game.simulate_generated(best.as_ref()).is_none() {
             return false;
         }
         counters.count(best.as_ref());
@@ -708,14 +708,14 @@ pub fn ghost_until(game: &mut Game, pov: PlayerId) -> bool {
                 let _ = game.simulate_single_end_turn();
                 break;
             }
-            match crate::ai::heuristic_mcts::GreedyHeuristicAgent.select_move(game) {
+            match crate::ai::heuristic_mcts::GreedyHeuristicAgent::new().select_move(game) {
                 None => return false,
                 Some(mv) if mv.move_type() == MoveType::EndTurn => {
                     let _ = game.simulate_single_end_turn();
                     break;
                 }
                 Some(mv) => {
-                    if game.simulate_move(mv.as_ref()).is_none() {
+                    if game.simulate_generated(mv.as_ref()).is_none() {
                         return false;
                     }
                 }
@@ -740,6 +740,7 @@ mod tests {
             tribes: vec![crate::types::TribeType::Imperius, crate::types::TribeType::Bardur],
             seed,
             version: 115,
+            symmetric: false,
         });
         game.post_load();
         game

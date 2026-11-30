@@ -44,8 +44,8 @@ fn expected_shapes() -> Vec<(String, Vec<usize>)> {
     let mut want: Vec<(String, Vec<usize>)> = vec![
         ("conv1.weight".into(), vec![FILTERS, NUM_CHANNELS, 3, 3]),
         ("conv1.bias".into(), vec![FILTERS]),
-        ("gn1.weight".into(), vec![FILTERS]),
-        ("gn1.bias".into(), vec![FILTERS]),
+        ("bn1.weight".into(), vec![FILTERS]),
+        ("bn1.bias".into(), vec![FILTERS]),
         (
             "cross_attention.attn.in_proj_weight".into(),
             vec![3 * FILTERS, FILTERS],
@@ -59,7 +59,6 @@ fn expected_shapes() -> Vec<(String, Vec<usize>)> {
         ("cross_attention.norm.weight".into(), vec![FILTERS]),
         ("cross_attention.norm.bias".into(), vec![FILTERS]),
         ("player_feature_embeddings".into(), vec![p, FILTERS]),
-        ("player_pos_embeddings".into(), vec![p, FILTERS]),
         ("player_fc.weight".into(), vec![FILTERS, FILTERS]),
         ("player_fc.bias".into(), vec![FILTERS]),
         ("p_pool_conv.weight".into(), vec![1, FILTERS, 1, 1]),
@@ -74,10 +73,10 @@ fn expected_shapes() -> Vec<(String, Vec<usize>)> {
         ("pi_source.bias".into(), vec![1]),
         ("pi_target.weight".into(), vec![1, FILTERS, 1, 1]),
         ("pi_target.bias".into(), vec![1]),
-        ("v_fc1.weight".into(), vec![FILTERS, 2 * FILTERS]),
-        ("v_fc1.bias".into(), vec![FILTERS]),
-        ("v_fc2.weight".into(), vec![FILTERS, FILTERS]),
-        ("v_fc2.bias".into(), vec![FILTERS]),
+        ("v_pool_conv.weight".into(), vec![8, FILTERS, 1, 1]),
+        ("v_pool_conv.bias".into(), vec![8]),
+        ("v_fc_shared.weight".into(), vec![FILTERS, 8 * hw]),
+        ("v_fc_shared.bias".into(), vec![FILTERS]),
         ("v_win.weight".into(), vec![1, FILTERS]),
         ("v_win.bias".into(), vec![1]),
     ];
@@ -87,10 +86,10 @@ fn expected_shapes() -> Vec<(String, Vec<usize>)> {
             ("c1.bias", vec![FILTERS]),
             ("c2.weight", vec![FILTERS, FILTERS, 3, 3]),
             ("c2.bias", vec![FILTERS]),
-            ("gn1.weight", vec![FILTERS]),
-            ("gn1.bias", vec![FILTERS]),
-            ("gn2.weight", vec![FILTERS]),
-            ("gn2.bias", vec![FILTERS]),
+            ("bn1.weight", vec![FILTERS]),
+            ("bn1.bias", vec![FILTERS]),
+            ("bn2.weight", vec![FILTERS]),
+            ("bn2.bias", vec![FILTERS]),
         ] {
             want.push((format!("res_blocks.{i}.{leaf}"), shape));
         }

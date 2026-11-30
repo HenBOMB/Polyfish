@@ -65,7 +65,12 @@ fn main() -> anyhow::Result<()> {
         // to_vec1 is the sync point that waits for the GPU.
         let values = value_out.win_value.flatten_all()?.to_vec1::<f32>()?;
         let t_sync = t0.elapsed();
-        let rows = policy_out.to_raw_rows()?;
+        let rows = policy_out.to_raw_rows(
+            value_out.fog_probs.as_ref(),
+            value_out.macro_stance_probs.as_ref(),
+            value_out.macro_order_maps.as_ref(),
+            value_out.rollout_value.as_ref(),
+        )?;
         let dt = t0.elapsed().as_secs_f64() * 1e3;
 
         assert_eq!(values.len(), batch);

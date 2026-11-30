@@ -536,3 +536,9 @@ impl IntoResponse for ApiError {
         (self.0, Json(json!({ "error": self.1 }))).into_response()
     }
 }
+
+pub async fn api_elo_ladder() -> Json<Value> {
+    let content = std::fs::read_to_string("ladder.json").unwrap_or_else(|_| "{}".to_string());
+    let all: Value = serde_json::from_str(&content).unwrap_or_else(|_| json!({ "anchors": [], "readings": [] }));
+    Json(all)
+}

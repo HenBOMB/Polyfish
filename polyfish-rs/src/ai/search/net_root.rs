@@ -253,7 +253,7 @@ pub fn execute_turn_net_greedy(
         if best.move_type() == MoveType::EndTurn {
             break;
         }
-        if game.simulate_move(best.as_ref()).is_none() {
+        if game.simulate_generated(best.as_ref()).is_none() {
             return false;
         }
         counters.count(best.as_ref());

@@ -297,6 +297,12 @@ impl<'a> GumbelMctsAgent<'a> {
             rng: None,
         }
     }
+    pub fn with_search_seed(mut self, seed: u64) -> Self {
+        use rand::SeedableRng;
+        self.rng = Some(RefCell::new(rand::rngs::StdRng::seed_from_u64(seed)));
+        self
+    }
+
     /// Run `f` against this agent's RNG: the seeded one when `--seed-search`
     /// supplied a seed, otherwise a fresh `thread_rng()`.
     pub(super) fn with_rng<T>(&self, f: impl FnOnce(&mut dyn rand::RngCore) -> T) -> T {
@@ -493,7 +499,7 @@ mod tests {
         let undo_helper = GumbelMctsAgent::cross_end_turn(&mut via_helper, false)
             .expect("legacy path should always succeed from a fresh game");
         let undo_direct = via_direct
-            .simulate_move(&EndTurnMove)
+            .simulate_generated(&EndTurnMove)
             .expect("direct auto-skip should succeed");
 
         assert_eq!(

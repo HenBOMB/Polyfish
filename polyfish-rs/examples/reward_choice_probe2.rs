@@ -127,15 +127,15 @@ fn main() {
             continue;
         };
 
-        let heuristic = polyfish::ai::scoring::score_move_with_unit_goals(&true_game, mv.as_ref(), None);
+        let heuristic = polyfish::ai::scoring::score_move_with_unit_goals(&true_game, mv.as_ref(), None, None);
 
         let mut probe = Game { state: view.state.clone() };
         let (phi_pre, bd_pre) = polyfish::ai::reward::goal_potential_breakdown(
-            &probe.state, pov, &goal, None, None, None, Some(&belief),
+            &probe.state, pov, &goal, None, None, None, Some(&belief), None,
         );
         probe.play_move(mv.as_ref());
         let (phi_post, bd_post) = polyfish::ai::reward::goal_potential_breakdown(
-            &probe.state, pov, &goal, None, None, None, Some(&belief),
+            &probe.state, pov, &goal, None, None, None, Some(&belief), None,
         );
         println!(
             "\n--- {label}: heuristic={heuristic:.2} dphi={:.3} (phi {phi_pre:.3} -> {phi_post:.3}) ---",

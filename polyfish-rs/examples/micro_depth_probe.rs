@@ -120,7 +120,7 @@ fn probe_depth_at(full: &ModReplay, target_idx: usize, target_turn: i32, evaluat
         return;
     }
 
-    let (pick, _carry) = micro_search_pick(&view, POV, &goal, &ranked, &aux, gate, evaluator, params, None);
+    let (pick, ..) = micro_search_pick(&view, POV, &goal, &ranked, &aux, gate, evaluator, params, None, false);
     let after_calls = MICRO_MCTS_DEPTH_CALLS.load(Ordering::Relaxed);
     let sum = MICRO_MCTS_DEPTH_SUM.load(Ordering::Relaxed);
     let max_seen = MICRO_MCTS_MAX_DEPTH_SEEN.load(Ordering::Relaxed);
@@ -139,7 +139,7 @@ fn main() {
     let evaluator = Evaluator::Dummy(DummyEvalHandle::new());
 
     println!("\n#### production params: sims=64, k=4 ####");
-    let params = MicroParams { sims: 64, depth: 64, k: 4, c_puct: 1.5 };
+    let params = MicroParams { sims: 64, depth: 64, k: 4, c_puct: 1.5, ..MicroParams::default() };
     probe_depth_at(&full, 177, 11, &evaluator, &params);
     probe_depth_at(&full, 178, 11, &evaluator, &params);
     probe_depth_at(&full, 179, 11, &evaluator, &params);
@@ -149,7 +149,7 @@ fn main() {
         MICRO_MCTS_DEPTH_SUM.store(0, Ordering::Relaxed);
         MICRO_MCTS_MAX_DEPTH_SEEN.store(0, Ordering::Relaxed);
         println!("\n#### sweep: sims={sims}, k={k} (idx177 only) ####");
-        let params = MicroParams { sims, depth: 64, k, c_puct: 1.5 };
+        let params = MicroParams { sims, depth: 64, k, c_puct: 1.5, ..MicroParams::default() };
         probe_depth_at(&full, 177, 11, &evaluator, &params);
     }
 }

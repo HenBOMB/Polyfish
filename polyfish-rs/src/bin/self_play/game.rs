@@ -611,7 +611,7 @@ pub(crate) fn play_single_game(
         // without needing the value head; unlike BC (EXP_ELO_007) it labels the
         // learner's states, not the expert's, which is the erosion fix.
         if dagger_alpha > 0.0 && is_net_seat(seat_roles, pov) {
-            let greedy_visits = polyfish::ai::heuristic_mcts::GreedyHeuristicAgent
+            let greedy_visits = polyfish::ai::heuristic_mcts::GreedyHeuristicAgent::new()
                 .select_move_with_decomposed_visits(&mut game, move_count)
                 .1;
             let (ga, gs, gt, go) = decompose_visits(&greedy_visits, map_size);

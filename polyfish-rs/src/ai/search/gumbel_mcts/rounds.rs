@@ -183,7 +183,7 @@ impl<'a> GumbelMctsAgent<'a> {
         }
     }
     /// Cross an `EndTurn` edge. With `unfreeze_opponent` off (default), this
-    /// is exactly `game.simulate_move(&EndTurnMove)` — the engine's built-in
+    /// is exactly `game.simulate_generated(&EndTurnMove)` — the engine's built-in
     /// auto-skip past every opponent back to the searching player, bit-exact
     /// with all prior behavior. With it on (EXP_ELO_017), the searcher's own
     /// turn ends once, then each intervening opponent plays a REAL turn via
@@ -213,7 +213,7 @@ impl<'a> GumbelMctsAgent<'a> {
     }
     pub(super) fn cross_end_turn(game: &mut Game, unfreeze_opponent: bool) -> Option<crate::actions::UndoCallback> {
         if !unfreeze_opponent {
-            return game.simulate_move(&EndTurnMove);
+            return game.simulate_generated(&EndTurnMove);
         }
         // Snapshot the whole state and restore it wholesale on undo, rather
         // than composing per-move undo callbacks across the ghost turn. A ghost
@@ -238,13 +238,13 @@ impl<'a> GumbelMctsAgent<'a> {
             // runaway loop) degrades gracefully to a stale-node signal instead
             // of panicking mid-search and discarding the whole game's data.
             let bail = n >= MAX_GHOST_MOVES
-                || match crate::ai::heuristic_mcts::GreedyHeuristicAgent.select_move(game) {
+                || match crate::ai::heuristic_mcts::GreedyHeuristicAgent::new().select_move(game) {
                     None => true,
                     Some(mv) if mv.move_type() == MoveType::EndTurn => {
                         game.simulate_single_end_turn();
                         false
                     }
-                    Some(mv) => game.simulate_move(mv.as_ref()).is_none(),
+                    Some(mv) => game.simulate_generated(mv.as_ref()).is_none(),
                 };
             if bail {
                 game.state = snapshot.clone();

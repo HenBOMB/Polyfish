@@ -364,7 +364,7 @@ pub(super) fn generate_build_moves_with_occupancy(
         }
 
         // 4. Roads in neutral territory
-        for (idx, tile) in state.tiles.iter() {
+        for (&idx, tile) in state.tiles.iter() {
             if tile.owner == 0 && crate::functions::is_tile_explored(state, idx, pov_id) && !tile.has_road {
                 // Cannot build if an enemy unit is on the tile
                 if crate::functions::get_enemy_at(state, idx, pov_id).is_some() {
@@ -389,7 +389,7 @@ pub fn is_structure_unlocked(
     struct_type: StructureType,
 ) -> bool {
     use crate::settings::structures::get_structure_setting;
-    use crate::settings::technology::technology_setting;
+    use crate::settings::technology::get_technology_setting;
     use crate::types::TribeType;
 
     // Check if the structure itself is tribe-restricted
@@ -414,7 +414,7 @@ pub fn is_structure_unlocked(
         if !tech.discovered {
             continue;
         }
-        let settings = technology_setting(tech.tech_type);
+        let settings = get_technology_setting(tech.tech_type);
         if settings.unlocks_structure == Some(target) {
             return true;
         }

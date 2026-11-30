@@ -161,33 +161,8 @@ pub fn destroy_structure(state: &mut GameState, idx: i32) -> UndoCallback {
         s.structures.insert(idx, Some(undo_structure.clone()));
     }));
 
-    // Handle population reduction for city structures
     if structure.structure_type != StructureType::Ruin {
-        if let Some(city) = get_city_owning_tile(state, idx) {
-            let city_tile_idx = city.idx;
-            let settings = get_structure_setting(structure.structure_type);
-
-            if settings.reward_pop > 0 {
-                // Refund what the structure actually paid, not its base yield:
-                // an adjacency hub was paid `reward_pop x partners` on build, so
-                // removing a level-4 Sawmill must remove 4 pop, not 1.
-                let pop = if settings.adjacent_types.is_empty() {
-                    settings.reward_pop
-                } else {
-                    let owner = state.tiles.get(&idx).map_or(0, |t| t.owner);
-                    settings.reward_pop
-                        * crate::rules::economy::partner_count_with(
-                            state,
-                            idx,
-                            &settings.adjacent_types,
-                            owner,
-                        )
-                };
-                if pop > 0 {
-                    undos.push(add_population(state, city_tile_idx, -pop));
-                }
-            }
-        }
+        adjust_structure_population(state, idx, structure.structure_type, -1, &mut undos);
     }
 
     // Valid stats for undo
@@ -378,6 +353,15 @@ fn adjust_structure_population(
                     nearby_city.idx,
                     change * nearby_settings.reward_pop,
                 ));
+            }
+            if let Some(Some(hub)) = state.structures.get_mut(&nearby_idx) {
+                let old_level = hub.level;
+                hub.level = (old_level + change).max(0);
+                undos.push(Box::new(move |state| {
+                    if let Some(Some(hub)) = state.structures.get_mut(&nearby_idx) {
+                        hub.level = old_level;
+                    }
+                }));
             }
         }
     }

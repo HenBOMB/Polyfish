@@ -13,7 +13,8 @@ pub mod lane;
 pub mod macro_agent;
 pub mod macro_exec;
 pub mod macro_mcts;
-pub mod macro_search;
+#[path = "macro_search/belief.rs"]
+mod macro_belief;
 pub mod mcts;
 pub mod mcts_common;
 pub mod mcts_types;

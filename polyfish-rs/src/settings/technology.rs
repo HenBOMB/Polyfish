@@ -651,7 +651,7 @@ pub fn get_tech_unlocking_structure(struct_type: StructureType) -> Option<Techno
 pub fn get_tech_unlocking_unit(unit_type: UnitType) -> Option<TechnologyType> {
     use strum::IntoEnumIterator;
     for tech in TechnologyType::iter() {
-        let settings = technology_setting(tech);
+        let settings = get_technology_setting(tech);
         if settings.unlocks_unit == Some(unit_type)
             || settings.unlocks_special_units.contains(&unit_type)
         {
@@ -722,7 +722,7 @@ pub fn tech_chain_for(target: Unlockable) -> Vec<TechnologyType> {
 pub fn resolve_tech_for_tribe(tech: TechnologyType, tribe: TribeType) -> TechnologyType {
     use strum::IntoEnumIterator;
     for candidate_tech in TechnologyType::iter() {
-        let settings = technology_setting(candidate_tech);
+        let settings = get_technology_setting(candidate_tech);
         if settings.replaces_tech == Some(tech) && settings.tribe_type == Some(tribe) {
             return candidate_tech;
         }
@@ -749,7 +749,7 @@ pub fn get_researchable_techs(
         let resolved = resolve_tech_for_tribe(tech, tribe_type);
 
         if !has_technology(tech_list, resolved) {
-            let settings = technology_setting(resolved);
+            let settings = get_technology_setting(resolved);
             if let Some(req) = settings.requires {
                 // To be researchable, prerequisite must be RESEARCHED
                 if has_technology(tech_list, req) {
@@ -766,7 +766,7 @@ pub fn get_researchable_techs(
 
 /// Get all units unlocked by a technology for a specific tribe
 pub fn get_unlocked_units(tech_type: TechnologyType, tribe: TribeType) -> Vec<UnitType> {
-    let settings = technology_setting(tech_type);
+    let settings = get_technology_setting(tech_type);
     let mut units = Vec::new();
 
     // 1. Filter out techs that belong to other special tribes

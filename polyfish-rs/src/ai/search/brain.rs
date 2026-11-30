@@ -294,14 +294,7 @@ impl<'a> SearchAgent<'a> {
         }
     }
 
-    /// KL(visits ‖ prior) of the most recent search (Gumbel only) — see
-    /// `GumbelMctsAgent::last_search_kl`.
-    fn last_search_kl(&self) -> Option<f32> {
-        match self {
-            SearchAgent::Gumbel(a) => a.last_search_kl(),
-            _ => None,
-        }
-    }
+
 }
 
 /// Construct the concrete search agent for a backend, borrowing `evaluator`.
@@ -589,7 +582,7 @@ impl<'a> Brain<'a> {
             a.star_gate = self.macro_star_gate;
             a.goal_aux = self.goal_aux.clone();
         }
-        (self.agent.as_mut(), moves)
+        self.agent.as_mut()
     }
 
     pub fn think_decomposed(
@@ -760,13 +753,9 @@ impl<'a> Brain<'a> {
 /// Returns the maximum number of game turns the MCTS tree should look ahead
 /// from the current turn. This prevents the search from going absurdly deep
 /// and getting stuck in long rollouts during mid-game when branching is high.
+pub const MIN_TURNS_AHEAD: i32 = 2;
+pub const MAX_TURNS_AHEAD: i32 = 20;
+
 pub fn max_turns_ahead(current_turn: i32, max_turns: i32) -> i32 {
-    if current_turn < 8 {
-        5
-    } else {
-        // Turns actually remaining, not a hardcoded 20 — games run to
-        // max_turns=30, so the old literal pinned the horizon to its 2-turn
-        // floor from turn 18 on. Still capped at 20 to bound rollout length.
-        (max_turns - current_turn).max(2).min(20)
-    }
+    (max_turns - current_turn).clamp(MIN_TURNS_AHEAD, MAX_TURNS_AHEAD)
 }

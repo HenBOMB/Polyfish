@@ -9,7 +9,7 @@ use super::reuse::{clone_child_move, move_or_end_turn, next_root_hash_for};
 use crate::ai::gumbel_qtransform::{self, softmax};
 use crate::game::Game;
 use crate::moves::{EndTurnMove, Move};
-use rand::distributions::Distribution;
+use rand_distr::Distribution;
 
 use super::{GumbelMctsAgent, GumbelNode};
 
@@ -155,7 +155,7 @@ impl<'a> GumbelMctsAgent<'a> {
             < crate::ai::mcts_zero::ZeroMctsAgent::TEMPERATURE_MOVE_THRESHOLD
             && root.children.len() > 1
         {
-            use rand::distributions::WeightedIndex;
+            use rand::distr::weighted::WeightedIndex;
             let weights: Vec<f32> = root.children.iter().map(|c| c.visits.max(0.0)).collect();
             match WeightedIndex::new(&weights) {
                 Ok(dist) => self.with_rng(|rng| dist.sample(rng)),

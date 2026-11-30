@@ -105,11 +105,21 @@ fn rust_and_python_network_widths_agree() {
         "ResBlock count",
         r"self\.res_blocks\s*=\s*nn\.ModuleList\(\s*\[\s*ResBlock\([^)]*\)\s+for\s+_\s+in\s+range\(\s*(\d+)\s*\)",
     );
-    let py_gn_groups = unanimous_usize(
+    let py_group_const = unanimous_usize(
         &py,
         TRAIN_PY,
+        "GN_GROUPS",
+        r"(?m)^GN_GROUPS\s*=\s*(\d+)\s*$",
+    );
+    let py_gn_groups = resolve(
+        &[("GN_GROUPS", py_group_const)].into(),
         "GroupNorm groups",
-        r"nn\.GroupNorm\(\s*(\d+)\s*,",
+        &unanimous(
+            &py,
+            TRAIN_PY,
+            "GroupNorm groups",
+            r"nn\.GroupNorm\(\s*([A-Za-z_0-9]+)\s*,",
+        ),
     );
 
     let rs_filters = unanimous_usize(

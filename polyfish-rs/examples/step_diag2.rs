@@ -140,7 +140,7 @@ fn faithful_rank(full: &ModReplay, target_idx: usize, target_turn: i32, goal: &M
     }
 
     for lambda in [0.0f32, 1.0f32] {
-        let ranked = rank_plies(&mut view, POV, goal, &aux, gate, lambda, None);
+        let ranked = rank_plies(&mut view, POV, goal, &aux, gate, lambda, None, None);
         println!("  --- lambda={lambda} top 12 of {} ---", ranked.len());
         for (s, m) in ranked.iter().take(12) {
             println!("    {s:9.3}  {:?} {}", m.move_type(), m.serialize());
@@ -180,6 +180,7 @@ fn main() {
         ],
         stance: Stance::Arm,
         save_target: None,
+        prepare: None,
     };
     faithful_rank(&full, 122, 9, &goal9);
 
@@ -194,6 +195,7 @@ fn main() {
         ],
         stance: Stance::Arm,
         save_target: None,
+        prepare: None,
     };
     faithful_rank(&full, 147, 10, &goal10);
 
@@ -207,6 +209,7 @@ fn main() {
         ],
         stance: Stance::Save,
         save_target: None,
+        prepare: None,
     };
     faithful_rank(&full, 179, 11, &goal11);
 }

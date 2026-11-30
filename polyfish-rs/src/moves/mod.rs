@@ -30,7 +30,7 @@ pub use upgrade::UpgradeMove;
 
 use crate::actions::UndoCallback;
 use crate::functions::{
-    get_adjacent_indices, get_enemy_at, get_structure_at, get_structure_type_at, get_unit_at,
+    adjacent_indices, get_adjacent_indices, get_enemy_at, get_structure_at, get_structure_type_at, get_unit_at,
     UnitIndex,
 };
 use crate::settings::resources::get_resource_setting;
@@ -246,8 +246,8 @@ pub fn generate_legal_moves(state: &GameState) -> Vec<Box<dyn Move>> {
 
     let occupied = OccupiedTiles::new(state);
     // 2. Army Moves (Units, Summons, Upgrades)
-    generate_unit_moves(state, &mut moves);
-    generate_non_army_moves(state, &mut moves);
+    generate_unit_moves(state, &occupied, &mut moves);
+    generate_non_army_with_occupancy(state, &occupied, &mut moves);
 
     moves
 }
@@ -258,17 +258,55 @@ pub fn generate_legal_moves(state: &GameState) -> Vec<Box<dyn Move>> {
 /// the legal-move list through this one shared path, instead of a second
 /// hand-maintained copy that could drift from this function.
 pub(crate) fn generate_non_army_moves(state: &GameState, moves: &mut Vec<Box<dyn Move>>) {
+    let occupied = OccupiedTiles::new(state);
+    generate_non_army_with_occupancy(state, &occupied, moves);
+}
+
+fn generate_non_army_with_occupancy(
+    state: &GameState,
+    occupied: &OccupiedTiles,
+    moves: &mut Vec<Box<dyn Move>>,
+) {
     crate::moves::summon::generate_summon_moves(state, moves);
     crate::moves::upgrade::generate_upgrade_moves(state, moves);
-    crate::moves::abilities::unit_actions::generate_unit_action_moves(state, moves);
 
     // 3. Econ Moves (Research, Build, Harvest, Econ Abilities)
-    generate_econ_moves(state, moves);
+    generate_econ_moves(state, occupied, moves);
     crate::moves::abilities::unit_actions::generate_economic_ability_moves(state, moves);
     crate::moves::abilities::diplomacy::generate_diplomacy_moves(state, moves);
 }
 
-fn generate_unit_moves(state: &GameState, moves: &mut Vec<Box<dyn Move>>) {
+// Built from the units once per legal enumeration. Custom indexes outside the
+// inline range still use the existing lookup, including its owner ordering.
+struct OccupiedTiles([u64; 16]);
+
+impl OccupiedTiles {
+    fn new(state: &GameState) -> Self {
+        let mut occupied = Self([0; 16]);
+        for unit in state.tribes.values().flat_map(|tribe| &tribe.units) {
+            let index = unit.coords.idx as usize;
+            if let Some(word) = occupied.0.get_mut(index / 64) {
+                *word |= 1 << (index % 64);
+            }
+        }
+        occupied
+    }
+
+    fn may_contain(&self, index: i32) -> bool {
+        let index = index as usize;
+        self.0.get(index / 64).is_none_or(|word| word & (1 << (index % 64)) != 0)
+    }
+
+    fn enemy_at<'a>(&self, state: &'a GameState, index: i32, pov: PlayerId) -> Option<&'a UnitState> {
+        if self.may_contain(index) {
+            get_enemy_at(state, index, pov)
+        } else {
+            None
+        }
+    }
+}
+
+fn generate_unit_moves(state: &GameState, occupied: &OccupiedTiles, moves: &mut Vec<Box<dyn Move>>) {
     let pov_id = state.settings.current_player_turn_id;
 
     // Get current player's tribe
@@ -278,7 +316,7 @@ fn generate_unit_moves(state: &GameState, moves: &mut Vec<Box<dyn Move>>) {
     };
 
     for unit in &tribe.units {
-        generate_army_moves_for_unit(state, tribe, unit, moves);
+        generate_army_with_occupancy(state, tribe, unit, occupied, moves);
     }
 }
 
@@ -290,6 +328,17 @@ pub(crate) fn generate_army_moves_for_unit(
     state: &GameState,
     tribe: &crate::states::TribeState,
     unit: &UnitState,
+    moves: &mut Vec<Box<dyn Move>>,
+) {
+    let occupied = OccupiedTiles::new(state);
+    generate_army_with_occupancy(state, tribe, unit, &occupied, moves);
+}
+
+fn generate_army_with_occupancy(
+    state: &GameState,
+    tribe: &TribeState,
+    unit: &UnitState,
+    occupied: &OccupiedTiles,
     moves: &mut Vec<Box<dyn Move>>,
 ) {
     // PER UNIT ORDER: captures, actions, attacks, steps
@@ -306,12 +355,12 @@ pub(crate) fn generate_army_moves_for_unit(
 
     // 3. Attack (Requires positive health)
     if !unit.attacked && unit.health > 0.0 {
-        generate_attack_moves(state, unit, unit.coords.idx, moves);
+        generate_attack_moves(state, unit, unit.coords.idx, occupied, moves);
     }
 
     // 4. Steps (Escape units will have moved=false after attacking, so this covers them)
     if !unit.moved {
-        generate_step_moves(state, unit, moves);
+        generate_step_moves(state, unit, occupied, moves);
     }
 }
 
@@ -573,7 +622,7 @@ pub(crate) fn reach_search_turns(
                 reachable.insert(n_idx, new_cost);
                 // Keep endpoints in the result without queuing tiles from
                 // which the unit cannot start another step.
-                if new_cost < effective_movement && !is_terminal(state, unit, n_idx, Some(occupied)) {
+                if new_cost < effective_movement && !terminal {
                     open_list.push(ReachableNode {
                         index: n_idx,
                         cost: new_cost,
@@ -935,16 +984,12 @@ fn is_steppable(
     strict: bool,
     unit_index: Option<&UnitIndex>,
 ) -> bool {
-    // Can only step on explored tiles, regardless F
-    let is_explored = state
-        .tiles
-        .get(&idx)
-        .map(|t| t.explorers.contains(&unit.owner))
-        .unwrap_or(false);
-
-    if !is_explored {
+    let Some(tile) = state.tiles.get(&idx) else {
         return false;
     };
+    if !tile.explorers.contains(&unit.owner) {
+        return false;
+    }
 
     let settings = get_unit_setting(unit.unit_type);
 
@@ -1052,15 +1097,15 @@ fn is_navigationable_terrain(
 
     match terrain {
         TerrainType::Water => tribe.tech_vanilla.iter().any(|t| {
-            let s = crate::settings::technology::technology_setting(t.tech_type);
+            let s = crate::settings::technology::get_technology_setting(t.tech_type);
             s.unlocks_terrain == Some(TerrainType::Water)
         }),
         TerrainType::Ocean => tribe.tech_vanilla.iter().any(|t| {
-            let s = crate::settings::technology::technology_setting(t.tech_type);
+            let s = crate::settings::technology::get_technology_setting(t.tech_type);
             s.unlocks_terrain == Some(TerrainType::Ocean)
         }),
         TerrainType::Mountain => tribe.tech_vanilla.iter().any(|t| {
-            let s = crate::settings::technology::technology_setting(t.tech_type);
+            let s = crate::settings::technology::get_technology_setting(t.tech_type);
             s.unlocks_terrain == Some(TerrainType::Mountain)
         }),
         _ => {
@@ -1068,7 +1113,7 @@ fn is_navigationable_terrain(
             // Flooded land is treated like water.
             if tile.is_flooded() {
                 return tribe.tech_vanilla.iter().any(|t| {
-                    let s = crate::settings::technology::technology_setting(t.tech_type);
+                    let s = crate::settings::technology::get_technology_setting(t.tech_type);
                     s.unlocks_terrain == Some(TerrainType::Water)
                 });
             }

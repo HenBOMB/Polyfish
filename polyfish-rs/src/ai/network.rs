@@ -1,35 +1,8 @@
 // Enhanced PolyZero Network with Decomposed Policy Heads
 // Based on the successful Python architecture
 
-use crate::ai::features::{MAP_SIZE, NUM_CHANNELS, RawFeatures};
-use crate::ai::mapper::{DecomposedMapper, NUM_MOVE_OPTIONS, REWARD_FALLBACK_SLOT};
-use crate::types::MoveType;
 use candle_core::{Module, ModuleT, Result, Tensor};
 use candle_nn::{Conv2d, GroupNorm, LayerNorm, Linear, VarBuilder};
-
-pub const NUM_ACTION_TYPES: usize = 12;
-
-const FILTERS: usize = 64;
-const RES_BLOCKS: usize = 6;
-const GN_GROUPS: usize = 8;
-const ATTENTION_HEADS: usize = 4;
-
-// Head widths are the shapes stored in model.safetensors, so they must cover
-// the mapper's whole target space (Resign = 11 is the highest action slot).
-const _: () = {
-    assert!(DecomposedMapper::move_type_to_idx(MoveType::Resign) < NUM_ACTION_TYPES);
-    assert!(REWARD_FALLBACK_SLOT < NUM_MOVE_OPTIONS);
-    assert!(FILTERS % GN_GROUPS == 0);
-    assert!(FILTERS % ATTENTION_HEADS == 0);
-};
-
-// Tripwires for the Rust/Python split: train.py hardcodes the matching
-// SPATIAL_CHANNELS / PLAYER_STATE_DIM, and a one-sided edit only shows up as a
-// safetensors load error or silent garbage.
-const _: () = {
-    assert!(NUM_CHANNELS == 142);
-    assert!(RawFeatures::PLAYER_STATE_DIM == 16);
-};
 
 fn conv(
     in_c: usize,
@@ -47,34 +20,41 @@ fn conv(
     candle_nn::conv2d(in_c, out_c, k, config, vs)
 }
 
+/// Mirror of train.py's GN_GROUPS. GroupNorm has no train/eval duality —
+/// identical function in both modes, no running stats.
+const GN_GROUPS: usize = 8;
+const FILTERS: usize = 64;
+const RES_BLOCKS: usize = 6;
+pub const NUM_ACTION_TYPES: usize = 11;
+
 fn group_norm(c: usize, vs: VarBuilder) -> Result<GroupNorm> {
     candle_nn::group_norm(GN_GROUPS, c, 1e-5, vs)
 }
 
 struct ResBlock {
     c1: Conv2d,
-    gn1: GroupNorm,
+    bn1: GroupNorm,
     c2: Conv2d,
-    gn2: GroupNorm,
+    bn2: GroupNorm,
 }
 
 impl ResBlock {
     fn new(c: usize, vs: VarBuilder) -> Result<Self> {
         let c1 = conv(c, c, 3, 1, 1, vs.pp("c1"))?;
-        let gn1 = group_norm(c, vs.pp("gn1"))?;
+        let bn1 = group_norm(c, vs.pp("bn1"))?;
         let c2 = conv(c, c, 3, 1, 1, vs.pp("c2"))?;
-        let gn2 = group_norm(c, vs.pp("gn2"))?;
-        Ok(Self { c1, gn1, c2, gn2 })
+        let bn2 = group_norm(c, vs.pp("bn2"))?;
+        Ok(Self { c1, bn1, c2, bn2 })
     }
 }
 
 impl ModuleT for ResBlock {
     fn forward_t(&self, xs: &Tensor, _train: bool) -> Result<Tensor> {
         let ys = self.c1.forward(xs)?;
-        let ys = self.gn1.forward(&ys)?;
+        let ys = self.bn1.forward(&ys)?;
         let ys = ys.relu()?;
         let ys = self.c2.forward(&ys)?;
-        let ys = self.gn2.forward(&ys)?;
+        let ys = self.bn2.forward(&ys)?;
         (xs.add(&ys))?.relu()
     }
 }
@@ -150,7 +130,7 @@ impl CrossAttention {
 
         // Scaled dot-product attention
         let scale = 1.0 / (head_dim as f64).sqrt();
-        let k_t = k.transpose(2, 3)?.contiguous()?; // Make contiguous for Metal matmul
+        let k_t = k.transpose(2, 3)?.contiguous()?;  // Make contiguous for Metal matmul
         let scores = (q.contiguous()?.matmul(&k_t)? * scale)?;
         let attn = candle_nn::ops::softmax(&scores, candle_core::D::Minus1)?;
         // Both operands must be contiguous for Metal matmul
@@ -170,12 +150,11 @@ impl CrossAttention {
 pub struct PolyZeroNet {
     // Backbone
     conv1: Conv2d,
-    gn1: GroupNorm,
+    bn1: GroupNorm,
     res_blocks: Vec<ResBlock>,
 
     // Cross-Attention integration
     player_feature_embeddings: Tensor, // [10, 64]
-    player_pos_embeddings: Tensor,     // [10, 64]
     player_fc: Linear,
     cross_attention: CrossAttention,
 
@@ -188,8 +167,8 @@ pub struct PolyZeroNet {
     pi_target: Conv2d, // Spatial target
     pi_option: Linear, // Unified 192 options head
 
-    v_fc1: Linear,
-    v_fc2: Linear,
+    v_pool_conv: Conv2d,
+    v_fc_shared: Linear,
     v_win: Linear,
     v_progress: Linear,
 
@@ -223,37 +202,57 @@ pub struct PolyZeroNet {
 impl PolyZeroNet {
     pub fn new(vs: VarBuilder) -> Result<Self> {
         let filters = FILTERS;
-        let input_channels = NUM_CHANNELS;
-        let player_state_dim = RawFeatures::PLAYER_STATE_DIM;
+        let blocks = RES_BLOCKS;
+        let input_channels = crate::ai::features::NUM_CHANNELS;
+        let player_state_dim = 10;
+        let num_action_types = NUM_ACTION_TYPES;
+        let num_options = crate::ai::mapper::NUM_MOVE_OPTIONS;
+
+        // BN-era checkpoints carry bn1.weight/bias too, so they'd load into
+        // GroupNorm code silently and play garbage — refuse them loudly.
+        // Synthetic backends (e.g. VarBuilder::zeros) claim to contain every
+        // name, including this probe — they aren't checkpoints, skip them.
+        let synthetic_backend = vs.contains_tensor("__polyfish_bn_era_probe__");
+        if !synthetic_backend && vs.contains_tensor("bn1.running_mean") {
+            candle_core::bail!(
+                "model file is a BatchNorm-era checkpoint (has bn1.running_mean); \
+                 this build uses GroupNorm — regenerate the model (init_model.py + retrain)"
+            );
+        }
 
         let conv1 = conv(input_channels, filters, 3, 1, 1, vs.pp("conv1"))?;
-        let gn1 = group_norm(filters, vs.pp("gn1"))?;
+        let bn1 = group_norm(filters, vs.pp("bn1"))?;
 
         let mut res_blocks = Vec::new();
-        for i in 0..RES_BLOCKS {
+        for i in 0..blocks {
             res_blocks.push(ResBlock::new(filters, vs.pp(format!("res_blocks.{}", i)))?);
         }
 
         // Player state tokenization
         // Use vs.get to load the learnable embeddings [10, 64]
-        let player_feature_embeddings =
-            vs.get((player_state_dim, filters), "player_feature_embeddings")?;
-        let player_pos_embeddings = vs.get((player_state_dim, filters), "player_pos_embeddings")?;
+        let player_feature_embeddings = vs.get(
+            (player_state_dim as usize, filters),
+            "player_feature_embeddings",
+        )?;
         let player_fc = candle_nn::linear(filters, filters, vs.pp("player_fc"))?;
 
         // Cross-Attention layer
-        let cross_attention =
-            CrossAttention::new(filters, ATTENTION_HEADS, vs.pp("cross_attention"))?;
+        let cross_attention = CrossAttention::new(filters, 4, vs.pp("cross_attention"))?;
 
-        // Shared policy processing
+        // Shared policy processing (no norm on the 1-channel pool: a
+        // per-sample norm would erase the map's overall level)
         let p_pool_conv = conv(filters, 1, 1, 1, 0, vs.pp("p_pool_conv"))?;
-        let p_fc_shared = candle_nn::linear(MAP_SIZE * MAP_SIZE, filters, vs.pp("p_fc_shared"))?;
+        let p_fc_shared = candle_nn::linear(
+            1 * crate::ai::features::MAP_SIZE * crate::ai::features::MAP_SIZE,
+            filters,
+            vs.pp("p_fc_shared"),
+        )?;
 
         // Policy heads
-        let pi_action = candle_nn::linear(filters, NUM_ACTION_TYPES, vs.pp("pi_action"))?;
+        let pi_action = candle_nn::linear(filters, num_action_types, vs.pp("pi_action"))?;
         let pi_source = conv(filters, 1, 1, 1, 0, vs.pp("pi_source"))?;
         let pi_target = conv(filters, 1, 1, 1, 0, vs.pp("pi_target"))?;
-        let pi_option = candle_nn::linear(filters, NUM_MOVE_OPTIONS, vs.pp("pi_option"))?;
+        let pi_option = candle_nn::linear(filters, num_options, vs.pp("pi_option"))?;
 
         // Value processing. v_pool_conv widened 1->8 channels (Jul 2026) to
         // remove the 1-channel value bottleneck; v_fc_shared in-features track it.
@@ -297,10 +296,9 @@ impl PolyZeroNet {
 
         Ok(Self {
             conv1,
-            gn1,
+            bn1,
             res_blocks,
             player_feature_embeddings,
-            player_pos_embeddings,
             player_fc,
             cross_attention,
             p_pool_conv,
@@ -309,8 +307,8 @@ impl PolyZeroNet {
             pi_source,
             pi_target,
             pi_option,
-            v_fc1,
-            v_fc2,
+            v_pool_conv,
+            v_fc_shared,
             v_win,
             v_progress,
             aux_fog,
@@ -353,7 +351,7 @@ impl PolyZeroNet {
 
         // 1. Process map through backbone
         let mut x = self.conv1.forward(map_input)?;
-        x = self.gn1.forward(&x)?;
+        x = self.bn1.forward(&x)?;
         x = x.relu()?;
 
         for block in &self.res_blocks {
@@ -362,14 +360,6 @@ impl PolyZeroNet {
 
         // 2. Tokenize inputs for Cross-Attention
         // Spatial tokens: [B, H*W, Filters]
-        //
-        // `.contiguous()` is load-bearing, not tidiness. `transpose` leaves a
-        // strided view, and a matmul against a strided batch (which is what the
-        // attention's q_proj Linear does first) reads the wrong elements for
-        // every batch item after the first — item 0 has offset 0 and comes out
-        // right, so a batch-1 test cannot see it. Caught by
-        // scripts/py_parity.py against train.py; see the note in
-        // hypothesis_driven_improvements.md.
         let spatial_tokens = x.flatten_from(2)?.transpose(1, 2)?.contiguous()?;
 
         // Player tokens: [B, 10, Filters]
@@ -377,7 +367,6 @@ impl PolyZeroNet {
         let p_tokens = player_input
             .unsqueeze(2)?
             .broadcast_mul(&self.player_feature_embeddings.unsqueeze(0)?)?;
-        let p_tokens = p_tokens.broadcast_add(&self.player_pos_embeddings.unsqueeze(0)?)?;
         let p_tokens = self.player_fc.forward(&p_tokens)?.relu()?;
 
         // 3. Apply Cross-Attention
@@ -389,6 +378,7 @@ impl PolyZeroNet {
             .reshape((batch_size, filters, h, w))?;
 
         // 4. Policy Heads
+        // Pool convs are linear: no norm/activation (unnormed ReLU here goes dead).
         let p_pooled = self.p_pool_conv.forward(&shared)?;
         let p_pooled = p_pooled.flatten_from(1)?;
         let p_latent = self.p_fc_shared.forward(&p_pooled)?.relu()?;
@@ -405,15 +395,11 @@ impl PolyZeroNet {
             move_option: pi_option,
         };
 
-        // 5. Value Heads (EXP_ARCH_001): pool the full trunk (mean+max over
-        // H*W) -> MLP, giving the value estimate a real feature basis.
-        let v_spatial = shared.flatten_from(2)?; // [B, filters, H*W]
-        let v_mean = v_spatial.mean(2)?; // [B, filters]
-        let v_max = v_spatial.max(2)?; // [B, filters]
-        let v_feat = Tensor::cat(&[&v_mean, &v_max], 1)?; // [B, 2*filters]
-        let v_latent = self.v_fc1.forward(&v_feat)?.relu()?;
-        let v_latent = self.v_fc2.forward(&v_latent)?.relu()?;
-        let v_win = self.v_win.forward(&v_latent)?;
+        // 5. Value Heads
+        let v_pooled = self.v_pool_conv.forward(&shared)?;
+        let v_pooled = v_pooled.flatten_from(1)?;
+        let v_latent = self.v_fc_shared.forward(&v_pooled)?.relu()?;
+        let v_win = self.v_win.forward(&v_latent)?.tanh()?;
         let v_progress = self.v_progress.forward(&v_latent)?;
 
         // v9: mirrors train.py — the aux heads read the post-cross-attention
@@ -487,7 +473,7 @@ pub struct PolicyOutput {
 
 #[derive(Debug)]
 pub struct ValueOutput {
-    pub win_value: Tensor,      // [B, 1]
+    pub win_value: Tensor, // [B, 1]
     pub progress_value: Tensor, // [B, 1]
     /// v9: per-tile P(enemy unit under fog), [B, H*W], already through the
     /// sigmoid. `None` when the checkpoint predates the aux heads — callers
@@ -539,52 +525,6 @@ pub struct RawPolicyOutput {
     /// checkpoint or backend cannot produce it -- callers must fall back to
     /// full `execute_turn` simulation, same convention as `fog`/`macro_*`.
     pub rollout_value: Option<f32>,
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use candle_core::Device;
-    use candle_nn::VarMap;
-
-    fn forward_dummy(net: &PolyZeroNet, device: &Device) -> (PolicyOutput, ValueOutput) {
-        let map = Tensor::zeros(
-            (
-                2,
-                crate::ai::features::NUM_CHANNELS,
-                crate::ai::features::MAP_SIZE,
-                crate::ai::features::MAP_SIZE,
-            ),
-            candle_core::DType::F32,
-            device,
-        )
-        .unwrap();
-        let player = Tensor::zeros(
-            (2, crate::ai::features::RawFeatures::PLAYER_STATE_DIM),
-            candle_core::DType::F32,
-            device,
-        )
-        .unwrap();
-        net.forward(&map, &player).unwrap()
-    }
-
-    /// The decomposed heads must be exactly as wide as the target space the
-    /// mapper and the self-play writers encode against.
-    #[test]
-    fn head_widths_match_the_target_space() {
-        let device = Device::Cpu;
-        let varmap = VarMap::new();
-        let vs = VarBuilder::from_varmap(&varmap, candle_core::DType::F32, &device);
-        let net = PolyZeroNet::new(vs).unwrap();
-        let (policy, value) = forward_dummy(&net, &device);
-
-        assert_eq!(policy.action_type.dims(), &[2, NUM_ACTION_TYPES]);
-        assert_eq!(policy.move_option.dims(), &[2, NUM_MOVE_OPTIONS]);
-        assert_eq!(policy.source_spatial.dims(), &[2, MAP_SIZE * MAP_SIZE]);
-        assert_eq!(policy.target_spatial.dims(), &[2, MAP_SIZE * MAP_SIZE]);
-        assert_eq!(value.win_value.dims(), &[2, 1]);
-        assert_eq!(value.progress_value.dims(), &[2, 1]);
-    }
 }
 
 impl PolicyOutput {

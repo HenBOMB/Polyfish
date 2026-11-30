@@ -45,14 +45,13 @@ enum ProgressMode {
 
 impl ProgressMode {
     fn from_num_games(num_games: usize) -> Self {
-        Self::SampledFinish
-        // if num_games >= 64 {
-        //     Self::SampledFinish
-        // } else if num_games > 32 {
-        //     Self::Periodic
-        // } else {
-        //     Self::Full
-        // }
+        if num_games >= 64 {
+            Self::SampledFinish
+        } else if num_games > 32 {
+            Self::Periodic
+        } else {
+            Self::Full
+        }
     }
 }
 
@@ -112,14 +111,6 @@ fn main() -> anyhow::Result<()> {
     }
     if !(0.0..=1.0).contains(&args.anchor_frac) {
         anyhow::bail!("--anchor-frac must be in [0, 1]");
-    }
-    if args.anchor_frac > 0.0 {
-        if !(args.anchor_graduate_winrate > 0.5 && args.anchor_graduate_winrate <= 1.0) {
-            anyhow::bail!("--anchor-graduate-winrate must be in (0.5, 1]");
-        }
-        if !(0.0..=1.0).contains(&args.anchor_probe_frac) {
-            anyhow::bail!("--anchor-probe-frac must be in [0, 1]");
-        }
     }
     if let Some(t) = args.value_trust {
         if !(0.0..=1.0).contains(&t) {
@@ -195,18 +186,17 @@ fn main() -> anyhow::Result<()> {
         }
     };
 
-    // Select device: CUDA (NVIDIA) > Metal (macOS) > CPU, unless overridden via POLYFISH_DEVICE
-    let device = match std::env::var("POLYFISH_DEVICE").as_deref() {
-        Ok("cpu") => Device::Cpu,
-        Ok("metal") => Device::metal_if_available(0)?,
-        Ok("cuda") => Device::cuda_if_available(0)?,
-        _ => match Device::cuda_if_available(0) {
-            Ok(Device::Cpu) | Err(_) => Device::metal_if_available(0).unwrap_or(Device::Cpu),
-            Ok(d) => d,
-        },
-    };
+    let device = eval_backend::select_device()?;
+
+    // Resolve the eval backend up front (explicit --eval-backend, else auto:
+    // metal when compiled in, else tch when compiled in, else candle) — the
+    // network load below needs it to decide whether player 2 gets an
+    // isolated device (see `load_networks`'s doc comment).
+    let eval_backend_kind = eval_backend::resolve_eval_backend_kind(&args.eval_backend)?;
+    let eval_servers = eval_backend::resolve_eval_servers(eval_backend_kind, args.eval_servers)?;
+
     // Load models (P1, and P2 defaulting to P1 when no opponent is given)
-    let (network1, network2) = load_networks(&device, args.opponent.as_deref())?;
+    let (network1, network2) = load_networks(&device, args.opponent.as_deref(), eval_backend_kind)?;
 
     let base_seed = if args.base_seed != 0 {
         args.base_seed
@@ -239,55 +229,19 @@ fn main() -> anyhow::Result<()> {
     // for the Metal cross-thread-tensor invariant this design preserves).
     let games_start = Instant::now();
 
-    use polyfish::ai::eval_backend::{resolve_eval_backend_kind, EvalBackendKind};
-
-    // Resolve the eval backend: explicit --eval-backend, else auto (metal
-    // when compiled in, else tch when compiled in, else candle).
-    let eval_backend_kind = resolve_eval_backend_kind(args.eval_backend.as_str())?;
-    // Resolve shard count. We default to the best measured throughput
-    let eval_servers = match args.eval_servers {
-        0 => {
-            if eval_backend_kind == EvalBackendKind::Metal {
-                3
-            } else {
-                1
-            }
-        }
-        n => {
-            if n > 1 && eval_backend_kind == EvalBackendKind::Candle {
-                anyhow::bail!(
-                    "--eval-servers > 1 requires --eval-backend tch or metal \
-                     (candle Metal corrupts when >1 thread encodes on the same device)"
-                );
-            }
-            n
-        }
-    };
     // Each shard sees ~1/N of the working set (hash-routed), so dividing the
     // per-shard cache by N keeps total resident cache ~constant while
     // preserving the hit rate (cache / working-set ratio is unchanged).
-    let per_shard_cache = if args.cache_cap == 0 {
-        None
-    } else {
-        Some(args.cache_cap / eval_servers)
-    };
+    let per_shard_cache = eval_backend::split_cache_capacity(args.cache_cap, eval_servers);
     let eval_config = EvalServerConfig {
         max_batch: args.max_batch,
         coalesce_timeout: std::time::Duration::from_micros(args.coalesce_timeout_us),
         cache_capacity: per_shard_cache,
         pipeline_workers: args.eval_workers,
     };
-    use polyfish::ai::eval_backend::build_backend_specs;
-
     let p1_path = "model.safetensors";
     let p2_path = args.opponent.as_deref().unwrap_or("model.safetensors");
-    let p1_specs = build_backend_specs(eval_backend_kind, eval_servers, p1_path, &network1);
     let has_opponent = args.opponent.is_some();
-    let p2_specs = if has_opponent {
-        build_backend_specs(eval_backend_kind, eval_servers, p2_path, &network2)
-    } else {
-        Vec::new()
-    };
 
     // Spawn the shards. Each EvalServer owns its inference thread + device
     // context; the handles are collected into a ShardedEvalHandle that
@@ -323,77 +277,6 @@ fn main() -> anyhow::Result<()> {
         (None, Some(t2)) => format!("random vs {t2}"),
         (None, None) => "random".to_string(),
     };
-    // Greedy-anchor gate: hold the full --anchor-frac for the first
-    // --anchor-hold-iters, then scale by the measured rolling win rate vs
-    // greedy (.anchor_state.json, written by previous runs). Full frac while
-    // the model still loses (<= 50%), annealing linearly down to
-    // --anchor-probe-frac at --anchor-graduate-winrate; probe games keep the
-    // win rate measured so the anchor comes back on regression. Iteration is
-    // EFF_ITER, the same clock as the other curriculum gates.
-    let anchor_winrate = rolling_anchor_winrate(args.iteration);
-    let anchor_frac = if args.anchor_frac <= 0.0
-        || args.opponent.is_some()
-        || args.iteration <= args.anchor_hold_iters
-    {
-        args.anchor_frac
-    } else {
-        match anchor_winrate {
-            None => args.anchor_frac,
-            Some(wr) => {
-                let t = ((wr - 0.5) / (args.anchor_graduate_winrate - 0.5)).clamp(0.0, 1.0);
-                let probe = args.anchor_probe_frac.min(args.anchor_frac);
-                args.anchor_frac + t * (probe - args.anchor_frac)
-            }
-        }
-    };
-    // EXP_ELO_002 decay clock, independent of the win-rate gate above: the
-    // rate holds at its starting value until --anchor-decay-start (the loop
-    // pins the iteration at which a gauge reading first crossed 50% vs
-    // greedy), then decays to the crutch floor and hard-cuts at
-    // --decay-last-iter. Two phase-out gates on one quantity — tightest wins.
-    let decay_last_iter = args.decay_last_iter as usize;
-    let anchor_decay_iter = args
-        .iteration
-        .saturating_sub(args.anchor_decay_start as usize);
-    let anchor_frac = anchor_frac.min(decay_crutch(
-        args.anchor_frac,
-        ANCHOR_FRAC_DECAY,
-        anchor_decay_iter,
-        decay_last_iter,
-    ));
-    // Floor a nonzero gate output to >= 1 mirror pair this run, else small
-    // probe fractions round to zero games and the win rate silently goes stale.
-    let anchor_frac = if anchor_frac > 0.0 {
-        anchor_frac.max(1.0 / args.num_games.div_ceil(2).max(1) as f32)
-    } else {
-        anchor_frac
-    };
-    if args.anchor_frac > 0.0 && args.opponent.is_none() {
-        let cut = if args.decay_last_iter == u32::MAX {
-            "never".to_string()
-        } else {
-            args.decay_last_iter.to_string()
-        };
-        println!(
-            "[Self-Play] crutch decay: anchor decay iter {anchor_decay_iter} (clock starts at {}), hard cut at {cut}",
-            args.anchor_decay_start,
-        );
-        match anchor_winrate {
-            Some(wr) => println!(
-                "[Self-Play] anchor gate: rolling winrate vs greedy {:.0}% -> effective anchor_frac {:.3} (hold <= iter {}, graduate at {:.0}%, probe {:.3})",
-                wr * 100.0,
-                anchor_frac,
-                args.anchor_hold_iters,
-                args.anchor_graduate_winrate * 100.0,
-                args.anchor_probe_frac,
-            ),
-            None => println!(
-                "[Self-Play] anchor gate: no measurements yet -> effective anchor_frac {:.3}",
-                anchor_frac
-            ),
-        }
-    }
-
     let match_label = match &args.opponent {
         Some(opp) => format!("league vs {opp}"),
         None if args.anchor_frac > 0.0 => {
@@ -419,7 +302,7 @@ fn main() -> anyhow::Result<()> {
         SearchBackend::MacroMcts => "Macro MCTS (EXP_ELO_033)".to_string(),
     };
     println!(
-        "[Self-Play] {match_label}: {} games, {} mcts-iters, {search_label}, tribes {tribe_label} | eval {backend_label} | {eval_servers} shard(s) cache={per_shard_cache:?} workers={} | {num_actors} actors max_batch={} coalesce_us={} leaf_batch={:?} | device {:?} (CANDLE_METAL_COMPUTE_PER_BUFFER={metal_compute_per_buffer})",
+        "[selfplay] {match_label}: {} games, {} mcts-iters, {search_label}, tribes {tribe_label} | eval {backend_label} | {eval_servers} shard(s) cache={per_shard_cache:?} workers={} | {num_actors} actors max_batch={} coalesce_us={} leaf_batch={:?} | device {:?} (CANDLE_METAL_COMPUTE_PER_BUFFER={metal_compute_per_buffer})",
         args.num_games,
         args.mcts_iters,
         args.eval_workers,
@@ -458,6 +341,7 @@ fn main() -> anyhow::Result<()> {
     let mut total_builds = 0;
     let mut total_research = 0;
     let mut total_attacks = 0;
+    let mut total_abilities = 0;
     let mut total_revealed_tiles: i64 = 0;
     let mut total_captured_tiles: i64 = 0;
     let mut hub_totals: HashMap<polyfish::types::StructureType, (u32, i64, u32, u32)> =
@@ -632,6 +516,11 @@ fn main() -> anyhow::Result<()> {
         total_attacks += result
             .action_counts
             .get(&polyfish::types::MoveType::Attack)
+            .copied()
+            .unwrap_or(0);
+        total_abilities += result
+            .action_counts
+            .get(&polyfish::types::MoveType::Ability)
             .copied()
             .unwrap_or(0);
 
@@ -955,8 +844,6 @@ fn main() -> anyhow::Result<()> {
         "avg_score": avg_score,
         "max_score": max_score,
         "avg_moves": avr_moves,
-        "max_turns": curriculum(args.iteration).1,
-        "policy_kl": if kl_game_n > 0 { kl_game_sum / kl_game_n as f64 } else { -1.0 },
         "p1_avg": p1_avg,
         "p2_avg": p2_avg,
         "avg_captures": avg_captures,
@@ -1039,13 +926,6 @@ fn main() -> anyhow::Result<()> {
         "tempo_by_turn": tempo_by_turn,
         "gate_blocks": polyfish::ai::gumbel_mcts::gate_stats::snapshot(),
     });
-    if let Some(preset) = args.opponent_preset {
-        metrics["opponent_preset"] = json!({
-            "name": preset,
-            "version": polyfish::research::PRESET_VERSION,
-            "base_seed": base_seed,
-        });
-    }
     std::fs::write(
         ".last_self_play_metrics.json",
         serde_json::to_string(&metrics)?,

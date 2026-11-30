@@ -36,9 +36,7 @@ import train  # noqa: E402
 # numerical-stability one, so it should be tight.
 TOL = 1e-3
 
-MAP_SIZE = 11
-SPATIAL_CHANNELS = 142
-PLAYER_STATE_DIM = 16
+from init_model import MAP_SIZE, PLAYER_STATE_DIM, SPATIAL_CHANNELS  # noqa: E402
 
 # Mirrors examples/py_parity.rs. Keep the two in step: if they drift apart the
 # comparison stops meaning anything rather than failing loudly.
@@ -89,7 +87,6 @@ def main():
     model = train.PolyZeroNet(SPATIAL_CHANNELS, PLAYER_STATE_DIM, MAP_SIZE, MAP_SIZE)
     ckpt = load_file(model_path)
     ckpt = {k: v.float() for k, v in ckpt.items()}  # checkpoints are stored f16
-    ckpt, migrations = train._migrate_checkpoint(ckpt, model, PLAYER_STATE_DIM)
     missing, unexpected = model.load_state_dict(ckpt, strict=False)
 
     # The aux_* heads are training-only and deliberately absent from every Rust
@@ -100,17 +97,13 @@ def main():
         sys.exit(f"FAIL: checkpoint is missing non-aux tensors the model needs: {unexplained}")
     if unexpected:
         print(f"note: checkpoint carries {len(unexpected)} tensor(s) the model does not use")
-    if migrations:
-        print(f"note: migrated checkpoint ({len(migrations)} change(s))")
 
     model.eval()
     with torch.no_grad():
         out = model(spatial, player)
 
-    # train.py's forward returns (policy_dict, values_dict); accept either that
-    # or a flat tuple so this keeps working if the signature is tidied.
-    if isinstance(out, tuple) and len(out) == 2 and isinstance(out[0], dict):
-        policy, values = out
+    if isinstance(out, tuple) and len(out) == 3 and isinstance(out[0], dict):
+        policy, values, _ = out
     else:
         sys.exit(f"FAIL: unrecognised forward() return shape: {type(out)}")
 

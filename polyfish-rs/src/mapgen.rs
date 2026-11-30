@@ -15,6 +15,8 @@ use std::collections::HashSet;
 
 use crate::types::classic_climate_id;
 
+mod water;
+
 #[derive(Debug, Clone)]
 pub struct MapGenSettings {
     pub size: MapSize,
@@ -513,21 +515,6 @@ pub fn generate(settings: MapGenSettings) -> GameState {
             }
             noise = smoothed;
         }
-    } else if is_fully_dry(settings.map_type) {
-        // Fully-dry map: every tile is land, so no water can survive the
-        // shallowing pass below (Aug 2026 — stray puddles made the water tech
-        // lane nominally legal on a map where it buys nothing).
-        is_land.iter_mut().for_each(|l| *l = true);
-    } else {
-        // Generic random scatter for other map types
-        while current_land < target_land {
-            let idx = rng.gen_range(0..tile_count) as usize;
-            if !is_land[idx] {
-                is_land[idx] = true;
-                current_land += 1;
-            }
-        }
-    }
 
         if shape_water {
             is_land = water::layout(
@@ -1062,7 +1049,7 @@ pub fn generate(settings: MapGenSettings) -> GameState {
                 } else {
                     (get_resource_prob("crop", tribe, inner), "crop")
                 };
-                let r: f32 = rng.r#gen();
+                let r: f32 = rng.next_float();
                 if r < fp {
                     map[i as usize].above = Some("fruit".to_string());
                 } else if r < fp + cp {
@@ -1070,17 +1057,17 @@ pub fn generate(settings: MapGenSettings) -> GameState {
                 }
             }
             TerrainType::Forest => {
-                if rng.r#gen::<f32>() < get_resource_prob("game", tribe, inner) {
+                if rng.next_float() < get_resource_prob("game", tribe, inner) {
                     map[i as usize].above = Some("game".to_string());
                 }
             }
             TerrainType::Mountain => {
-                if rng.r#gen::<f32>() < get_resource_prob("metal", tribe, inner) {
+                if rng.next_float() < get_resource_prob("metal", tribe, inner) {
                     map[i as usize].above = Some("metal".to_string());
                 }
             }
             TerrainType::Water => {
-                if rng.r#gen::<f32>() < get_resource_prob("fish", tribe, inner) {
+                if rng.next_float() < get_resource_prob("fish", tribe, inner) {
                     map[i as usize].above = Some("fish".to_string());
                 }
             }
@@ -1129,11 +1116,9 @@ pub fn generate(settings: MapGenSettings) -> GameState {
         }
 
         let eligible_terrain = |n: i32| {
-            map[n as usize].terrain_type == target_terrain
-                || map[n as usize].terrain_type == TerrainType::Field
-                || map[n as usize].terrain_type == TerrainType::Forest
-                || map[n as usize].terrain_type == TerrainType::Mountain
-                || map[n as usize].terrain_type == TerrainType::Water
+            let terrain = map[n as usize].terrain_type;
+            (!shape_water || (terrain == TerrainType::Water) == (target_terrain == TerrainType::Water))
+                && matches!(terrain, TerrainType::Field | TerrainType::Forest | TerrainType::Mountain | TerrainType::Water)
         };
         // Prefer untouched tiles; if natural spawning saturated the ring,
         // overwrite other resources (never villages/capitals) so the
@@ -1639,7 +1624,7 @@ mod tests {
             .tiles
             .iter()
             .filter(|(_, t)| matches!(t.terrain_type, TerrainType::Water | TerrainType::Ocean))
-            .map(|(idx, _)| idx)
+            .map(|(&idx, _)| idx)
             .collect()
     }
 
@@ -1661,6 +1646,7 @@ mod tests {
                         tribes: tribes.clone(),
                         seed,
                         version: 115,
+                        symmetric: false,
                     });
                     let wet = wet_tiles(&state);
                     assert!(
@@ -1685,6 +1671,7 @@ mod tests {
                     tribes: vec![TribeType::Kickoo, TribeType::Bardur],
                     seed,
                     version: 115,
+                    symmetric: false,
                 });
                 let wet = wet_tiles(&state);
                 assert_eq!(
@@ -1737,7 +1724,7 @@ mod tests {
                 let state = generate(settings);
                 let side_size = size.get_size();
 
-                for (idx, tile) in &state.tiles {
+                for (&idx, tile) in &state.tiles {
                     let (x, y) = (tile.coords.x, tile.coords.y);
 
                     if let Some(Some(structure)) = state.structures.get(&idx) {
@@ -1908,7 +1895,7 @@ mod tests {
                     );
 
                     let mut seen = std::collections::HashSet::new();
-                    for (idx, tile) in &state.tiles {
+                    for (&idx, tile) in &state.tiles {
                         let (x, y) = (tile.coords.x, tile.coords.y);
                         assert!(
                             x >= 0 && x < side && y >= 0 && y < side,
@@ -1967,6 +1954,7 @@ mod tests {
                 tribes: vec![TribeType::Luxidoor, TribeType::Luxidoor],
                 seed,
                 version: 115,
+                symmetric: false,
             });
             let size = state.settings.size;
             let sites: Vec<i32> = state
@@ -1978,7 +1966,7 @@ mod tests {
                 .map(|(idx, _)| *idx)
                 .collect();
 
-            for (idx, tile) in &state.tiles {
+            for (&idx, tile) in &state.tiles {
                 let d = sites
                     .iter()
                     .map(|&v| get_chebyshev_distance(idx, v, size))
@@ -2058,6 +2046,7 @@ mod tests {
                 tribes: vec![TribeType::XinXi, TribeType::Bardur],
                 seed,
                 version: 115,
+                symmetric: false,
             });
             let cap = state
                 .tiles
@@ -2118,7 +2107,7 @@ mod tests {
             })
             .map(|(&i, _)| i)
             .collect();
-        for (i, t) in &state.tiles {
+        for (&i, t) in &state.tiles {
             if t.capital_of > 0 && !sites.contains(&i) {
                 sites.push(i);
             }
@@ -2153,6 +2142,7 @@ mod tests {
                     tribes: vec![t1, t2],
                     seed,
                     version: 115,
+                    symmetric: false,
                 });
                 let size = state.settings.size;
                 let sites = probe_village_sites(&state);
@@ -2211,6 +2201,7 @@ mod tests {
                 tribes: vec![TribeType::Imperius, TribeType::Bardur],
                 seed,
                 version: 115,
+                symmetric: false,
             });
             let size = state.settings.size;
             let sites = probe_village_sites(&state);
@@ -2293,6 +2284,7 @@ mod tests {
                     tribes: vec![t1, t2],
                     seed,
                     version: 115,
+                    symmetric: false,
                 });
                 let size = state.settings.size;
                 let cap1 = state.tiles.values().find(|t| t.capital_of == 1).map(|t| t.coords.idx);
@@ -2300,7 +2292,7 @@ mod tests {
                 let (Some(cap1), Some(cap2)) = (cap1, cap2) else { continue };
                 let c1 = classic_climate_id(t1);
                 let c2 = classic_climate_id(t2);
-                for (idx, tile) in &state.tiles {
+                for (&idx, tile) in &state.tiles {
                     if tile.climate != c1 && tile.climate != c2 {
                         continue;
                     }

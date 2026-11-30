@@ -1640,6 +1640,7 @@ pub fn spawn_unit(
     let settings = get_unit_setting(unit_type);
     let independent = force_independent || settings.skills.contains(&SkillType::Independent);
     let map_size = state.settings.size;
+    let next_unit_id_before = state._next_unit_id;
     let unit_id = state.next_unit_id();
 
     let new_unit = UnitState {
@@ -1673,6 +1674,10 @@ pub fn spawn_unit(
     let old_unit_owner: Option<PlayerId> =
         state.tiles.get(&tile_idx).and_then(|t| t._unit_owner_id);
     let mut undos: Vec<UndoCallback> = Vec::new();
+
+    undos.push(Box::new(move |state| {
+        state._next_unit_id = next_unit_id_before;
+    }));
 
     // 1. Add to tribe units and update score
     if let Some(tribe) = state.tribes.get_mut(&owner) {

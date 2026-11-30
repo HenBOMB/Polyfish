@@ -31,6 +31,7 @@ fn measures_own_emergent_depth_at_production_params() {
             tribes: vec![crate::types::TribeType::Imperius, crate::types::TribeType::Bardur],
             seed,
             version: 115,
+            symmetric: false,
         });
         game.post_load();
         let pov = game.state.settings.current_player_turn_id;
@@ -87,27 +88,33 @@ fn goal_prior_w_shifts_priors_toward_the_closer_expand_candidate() {
         }
         let Some(cands) = by_source.values().find(|v| v.len() >= 2) else { continue };
 
-        let far_target = size * size - 1;
-        let far_coords = Coords::from_index(far_target, size);
-        let mut dists: Vec<(i32, usize)> = cands
-            .iter()
-            .enumerate()
-            .map(|(i, m)| {
-                let t = m.target_idx().unwrap() as i32;
-                (Coords::from_index(t, size).chebyshev_distance_to(&far_coords), i)
-            })
-            .collect();
-        dists.sort_by_key(|&(d, _)| d);
-        let (closer_d, closer_i) = dists[0];
-        let (farther_d, farther_i) = *dists.last().unwrap();
-        if farther_d - closer_d < 2 {
-            continue; // not enough spread on this seed's map -- try another
-        }
+        let scenario = game.state.tiles.iter().find_map(|(&target, tile)| {
+            if tile.owner != 0 {
+                return None;
+            }
+            let target_coords = Coords::from_index(target, size);
+            let mut distances: Vec<_> = cands
+                .iter()
+                .enumerate()
+                .map(|(i, m)| {
+                    let dest = m.target_idx().unwrap() as i32;
+                    let distance = Coords::from_index(dest, size).chebyshev_distance_to(&target_coords);
+                    (distance, i)
+                })
+                .collect();
+            distances.sort_by_key(|&(distance, _)| distance);
+            let closest = distances[0];
+            let farthest = *distances.last().unwrap();
+            (closest.0 <= 2 && farthest.0 - closest.0 >= 2).then_some((target, closest, farthest))
+        });
+        let Some((target, (closer_d, closer_i), (farther_d, farther_i))) = scenario else {
+            continue;
+        };
 
         let ranked: Vec<(f32, Box<dyn Move>)> =
             cands.iter().map(|m| (0.0f32, dyn_clone::clone_box(m.as_ref()))).collect();
         let goal = MacroGoal {
-            orders: vec![(OrderKind::Expand, far_target)],
+            orders: vec![(OrderKind::Expand, target)],
             stance: Stance::Grow,
             save_target: None,
             prepare: None,
@@ -146,6 +153,7 @@ fn tiny_game_at_seed(seed: i64) -> Game {
         tribes: vec![crate::types::TribeType::Imperius, crate::types::TribeType::Bardur],
         seed,
         version: 115,
+        symmetric: false,
     });
     game.post_load();
     game

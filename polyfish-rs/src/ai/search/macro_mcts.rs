@@ -127,13 +127,13 @@ fn dump_ply_decision(
 /// is enough to reconstruct any node's full ancestry (and therefore which
 /// root edge it descends from) by walking the chain back to node 0 in
 /// post-processing — no need to track that redundantly here.
-fn macro_rollout_trace_path() -> Option<&'static str> {
+pub(crate) fn macro_rollout_trace_path() -> Option<&'static str> {
     static PATH: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
     PATH.get_or_init(|| std::env::var("POLYFISH_MACRO_ROLLOUT_TRACE").ok())
         .as_deref()
 }
 
-fn dump_rollout_node(
+pub(crate) fn dump_rollout_node(
     path: &str,
     node_idx: usize,
     parent: usize,
@@ -247,7 +247,7 @@ fn run_micro_probe(
             continue;
         }
         let mut probe_game = view.clone();
-        if probe_game.simulate_move(forced).is_none() {
+        if probe_game.simulate_generated(forced).is_none() {
             MICRO_PROBE_SIM_FAILURES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
             continue;
         }
@@ -283,7 +283,7 @@ fn run_micro_probe(
             if matches!(mv.move_type(), crate::types::MoveType::EndTurn) {
                 break;
             }
-            if probe_game.simulate_move(mv.as_ref()).is_none() {
+            if probe_game.simulate_generated(mv.as_ref()).is_none() {
                 ok = false;
                 break;
             }
@@ -467,33 +467,18 @@ impl Node {
             let s = seat(player);
             crate::ai::oracle_macro::observe_lane_state(&game.state, player, &mut lane_states[s]);
             crate::ai::oracle_macro::select_lane(&game.state, player, &mut lane_states[s], None);
-            let mut cands = if let Some(belief) = branch_belief
-                .as_ref()
-                .and_then(|branch| branch.candidate_belief_for(player))
-            {
-                let mut tagged = enumerate_candidates_with_belief(
-                    &game.state,
-                    player,
-                    base.clone(),
-                    counters[seat(player)],
-                    usize::MAX,
-                    Some(belief),
-                );
-                tagged.sort_by_key(|(_, class)| match class {
-                    CandidateClass::Base => 0,
-                    CandidateClass::ClaimSafe => 1,
-                    CandidateClass::Contest => 2,
-                    CandidateClass::AttackCapital | CandidateClass::AttackWeakest => 3,
-                    CandidateClass::DefendUrgent => 4,
-                    CandidateClass::RealFilter => 5,
-                    CandidateClass::Stance => 6,
-                    CandidateClass::Continuation => 7,
-                });
-                tagged.truncate(k.max(1));
-                tagged.into_iter().map(|(goal, _)| goal).collect()
-            } else {
-                enumerate_candidates(&game.state, player, base, counters[seat(player)], k)
-            };
+            let belief = branch_belief.as_ref().and_then(|b| b.candidate_belief_for(player));
+            let mut cands: Vec<MacroGoal> = enumerate_candidates_with_belief(
+                &game.state,
+                player,
+                base,
+                counters[seat(player)],
+                k,
+                belief,
+            )
+            .into_iter()
+            .map(|(g, _)| g)
+            .collect();
             // EXP_ELO_170/171: re-offer the player's own last in-tree
             // commitment (mirrors `select_move`'s real-ply Continuation
             // block, macro_mcts.rs ~1679) so a sustained multi-turn plan is
@@ -2472,6 +2457,7 @@ mod tests {
             ],
             seed,
             version: 115,
+            symmetric: false,
         });
         game.post_load();
         game
@@ -2699,8 +2685,7 @@ mod tests {
     /// strictly grows that node's total edge count).
     #[test]
     fn tree_continuation_default_off_is_byte_identical() {
-        let game = generated_game(11);
-        let root_turn = game.state.settings.turn;
+        let game = generated_game(27);
         let pov = game.state.settings.current_player_turn_id;
         let view = game.clone_for_mcts(pov);
         let base = compute_macro_goal(&view.state, pov, 0);
@@ -2864,7 +2849,7 @@ mod tests {
             .tiles
             .iter()
             .find(|(_, tile)| !tile.explorers.contains(&pov))
-            .map(|(idx, _)| idx)
+            .map(|(&idx, _)| idx)
             .unwrap();
         let tile = view.state.tiles.get_mut(&fog).unwrap();
         tile.capital_of = other(pov);
@@ -2922,6 +2907,138 @@ mod tests {
         );
     }
 
+    /// With belief, `enumerate_candidates_with_belief` returns candidates
+    /// sorted by `CandidateClass::priority` (claims/attacks over stances) so a
+    /// tight `k` keeps actionable directives. Pins the ordering formerly
+    /// inlined at the `Node::new` call site, now centralized in the function.
+    #[test]
+    fn enumerate_with_belief_orders_candidates_by_class_priority() {
+        let game = generated_game(12_003);
+        let pov = game.state.settings.current_player_turn_id;
+        let own = game.state.tribes.get(&pov).unwrap().cities[0].idx;
+        let mut view = game.clone_for_mcts(pov);
+        macro_belief::BranchBelief::sanitize_fog_view(&mut view.state, pov);
+        let branch = macro_belief::BranchBelief::new(
+            crate::ai::belief::BeliefState::new(11, 2, own, pov, other(pov)),
+            &view.state,
+        );
+        let base = compute_macro_goal(&view.state, pov, 0);
+        let belief = branch.candidate_belief_for(pov);
+        let tagged = enumerate_candidates_with_belief(
+            &view.state,
+            pov,
+            base,
+            TurnCounters::default(),
+            usize::MAX,
+            belief,
+        );
+        assert!(tagged.len() > 1, "belief must expand the candidate set");
+        let prios: Vec<u8> = tagged.iter().map(|(_, c)| c.priority()).collect();
+        assert!(
+            prios.windows(2).all(|w| w[0] <= w[1]),
+            "belief output must be priority-sorted: {prios:?}"
+        );
+        // The edge that motivated the bespoke table: a claim/contest
+        // (priority 1/2) outranks a stance (priority 6) when both exist.
+        let has_claim = tagged
+            .iter()
+            .any(|(_, c)| matches!(c, CandidateClass::ClaimSafe | CandidateClass::Contest));
+        let has_stance = tagged.iter().any(|(_, c)| *c == CandidateClass::Stance);
+        if has_claim && has_stance {
+            let claim_pos = tagged
+                .iter()
+                .position(|(_, c)| matches!(c, CandidateClass::ClaimSafe | CandidateClass::Contest))
+                .unwrap();
+            let stance_pos = tagged
+                .iter()
+                .rposition(|(_, c)| *c == CandidateClass::Stance)
+                .unwrap();
+            assert!(
+                claim_pos < stance_pos,
+                "claim/contest must outrank stance under belief: {prios:?}"
+            );
+        }
+    }
+
+    /// `Node::new` with belief delegates to `enumerate_candidates_with_belief`
+    /// (no bespoke re-sort, no `usize::MAX`-then-truncate divergence). Pins
+    /// the consolidation: in-tree and root share one ordering via the function.
+    #[test]
+    fn node_new_with_belief_matches_enumerate_ordering() {
+        let game = generated_game(12_003);
+        let pov = game.state.settings.current_player_turn_id;
+        let own = game.state.tribes.get(&pov).unwrap().cities[0].idx;
+        let mut view = game.clone_for_mcts(pov);
+        macro_belief::BranchBelief::sanitize_fog_view(&mut view.state, pov);
+        let branch = macro_belief::BranchBelief::new(
+            crate::ai::belief::BeliefState::new(11, 2, own, pov, other(pov)),
+            &view.state,
+        );
+        let root_turn = view.state.settings.turn;
+        let heur =
+            |s: &crate::states::GameState, p: PlayerId, _t3: u32| crate::ai::evaluate_state(s, p);
+        let base = compute_macro_goal(&view.state, pov, 0);
+        let belief = branch.candidate_belief_for(pov);
+        let expected: Vec<MacroGoal> = enumerate_candidates_with_belief(
+            &view.state,
+            pov,
+            base,
+            TurnCounters::default(),
+            4,
+            belief,
+        )
+        .into_iter()
+        .map(|(g, _)| g)
+        .collect();
+        let node = Node::new(
+            view.clone(),
+            pov,
+            [TurnCounters::default(); 2],
+            Default::default(),
+            root_turn,
+            4,
+            None,
+            &heur,
+            None,
+            Some(branch),
+        );
+        assert_eq!(
+            node.candidates, expected,
+            "Node::new must delegate ordering to enumerate_candidates_with_belief"
+        );
+    }
+
+    /// Without belief, enumeration keeps natural insertion order (stances
+    /// first), NOT priority order. Guards the conditional sort: the unconditioned
+    /// path must not be reordered by `priority()`. Conditional on both a stance
+    /// and an attack-class being present, to avoid false failures.
+    #[test]
+    fn enumerate_without_belief_keeps_insertion_order_over_priority() {
+        let game = generated_game(12_003);
+        let pov = game.state.settings.current_player_turn_id;
+        let mut view = game.clone_for_mcts(pov);
+        macro_belief::BranchBelief::sanitize_fog_view(&mut view.state, pov);
+        let base = compute_macro_goal(&view.state, pov, 0);
+        let tagged = enumerate_candidates_with_belief(
+            &view.state,
+            pov,
+            base,
+            TurnCounters::default(),
+            usize::MAX,
+            None,
+        );
+        let stance_pos = tagged.iter().position(|(_, c)| *c == CandidateClass::Stance);
+        let attack_pos = tagged
+            .iter()
+            .position(|(_, c)| matches!(c, CandidateClass::AttackCapital | CandidateClass::AttackWeakest));
+        if let (Some(s), Some(a)) = (stance_pos, attack_pos) {
+            assert!(
+                s < a,
+                "no-belief keeps insertion order: stance@{s} must precede attack@{a}"
+            );
+        }
+    }
+
     /// EXP_ELO_036b w-dial (q-gap method): root q spread vs shaped-edge
     /// magnitudes at candidate w values, on mid-window scripted states with
     /// belief-conditioned candidates. Run manually:
@@ -2960,7 +3077,7 @@ mod tests {
                 .tiles
                 .iter()
                 .find(|(_, t)| t.capital_of == pov)
-                .map(|(i, _)| i)
+                .map(|(&i, _)| i)
                 .unwrap_or(24);
             let b = BeliefState::new(11, 2, own, pov, opp);
             let view = game.clone_for_mcts(pov);

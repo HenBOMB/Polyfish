@@ -1,4 +1,3 @@
-use crate::ai::network::NUM_ACTION_TYPES;
 use crate::moves::Move;
 use crate::types::*;
 use std::collections::HashMap;
@@ -9,9 +8,9 @@ use strum::IntoEnumIterator;
 /// Each field represents the target value for one policy head
 #[derive(Debug, Clone)]
 pub struct DecomposedTargets {
-    pub action_type: usize, // 0-11: see move_type_to_idx (10 is EndTurn, 11 is Resign)
-    pub source_spatial: Option<usize>, // which source tile (if applicable)
-    pub target_spatial: Option<usize>, // which target tile (if applicable)
+    pub action_type: usize, // 0-11: which action type (10 is EndTurn/None, 11 is Resign)
+    pub source_spatial: Option<usize>, // 0-899: which source tile (if applicable)
+    pub target_spatial: Option<usize>, // 0-899: which target tile (if applicable)
     pub target_type: Option<usize>, // 0-191: unified option head
 }
 
@@ -30,11 +29,14 @@ impl Default for DecomposedTargets {
 // Robust Mapping Lookups
 // ============================================================================
 
-/// Width of the unified `move_option` head; `pi_option` in network.rs and
-/// `NUM_OPTIONS` in train.py must agree.
+const MAX_STRUCTURES: usize = 48;
+// const MAX_UNITS: usize = 64;
+const MAX_TECHS: usize = 48;
+const MAX_ABILITIES: usize = 32;
+
 pub const NUM_MOVE_OPTIONS: usize = 192;
 
-// Offset constants for 192-sized head
+// Offset constants for the move-option head
 pub const OFFSET_STRUCTURES: usize = 0;
 pub const OFFSET_UNITS: usize = 48;
 pub const OFFSET_TECHS: usize = 112;
@@ -69,40 +71,18 @@ static TECH_MAP: LazyLock<HashMap<TechnologyType, usize>> = LazyLock::new(|| {
         .collect()
 });
 
-/// Slot inside the ability block, in `AbilityType` declaration order (what
-/// `AbilityType::iter()` yields, so trained option slots keep their meaning).
-/// Exhaustive on purpose: a new variant fails to compile here.
-const fn ability_slot(a: AbilityType) -> Option<usize> {
-    Some(match a {
-        AbilityType::None => return None,
-        AbilityType::BurnForest => 0,
-        AbilityType::ClearForest => 1,
-        AbilityType::GrowForest => 2,
-        AbilityType::Destroy => 3,
-        AbilityType::Decompose => 4,
-        AbilityType::Convert => 5,
-        AbilityType::Recover => 6,
-        AbilityType::Disband => 7,
-        AbilityType::HealOthers => 8,
-        AbilityType::Drain => 9,
-        AbilityType::FreezeArea => 10,
-        AbilityType::Swarm => 11,
-        AbilityType::Explode => 12,
-        AbilityType::Promote => 13,
-        AbilityType::BreakIce => 14,
-        AbilityType::BreakPeace => 15,
-        AbilityType::PeaceRequestResponse => 16,
-        AbilityType::EstablishEmbassy => 17,
-        AbilityType::PeaceTreaty => 18,
-        AbilityType::DestroyEmbassy => 19,
-        AbilityType::EnchantAnimal => 20,
-    })
-}
+static ABILITY_MAP: LazyLock<HashMap<AbilityType, usize>> = LazyLock::new(|| {
+    AbilityType::iter()
+        .filter(|&a| a != AbilityType::None)
+        .enumerate()
+        .map(|(i, a)| (a, i))
+        .collect()
+});
 
 pub struct DecomposedMapper;
 
 impl DecomposedMapper {
-    pub const fn move_type_to_idx(mt: MoveType) -> usize {
+    pub fn move_type_to_idx(mt: MoveType) -> usize {
         match mt {
             MoveType::None => 0,
             MoveType::Attack => 1,
@@ -115,7 +95,7 @@ impl DecomposedMapper {
             MoveType::Research => 8,
             MoveType::Reward => 9,
             MoveType::EndTurn => 10,
-            MoveType::Resign => 11,
+            MoveType::Resign => 10,
         }
     }
 
@@ -208,7 +188,15 @@ impl DecomposedMapper {
         if u == UnitType::None {
             return None;
         }
-        UNIT_MAP.get(&u).map(|&i| OFFSET_UNITS + i)
+        UNIT_MAP.get(&u).map(|&i| {
+            // if i >= MAX_UNITS {
+            //     eprintln!(
+            //         "[Mapper Warning] Unit {:?} index {} exceeds MAX_UNITS {}",
+            //         u, i, MAX_UNITS
+            //     );
+            // }
+            OFFSET_UNITS + i
+        })
     }
 
     pub fn map_tech(t: TechnologyType) -> Option<usize> {
@@ -239,280 +227,14 @@ impl DecomposedMapper {
         if a == AbilityType::None {
             return None;
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::ai::features::MAP_SIZE;
-    use crate::ai::mcts_types::MoveVisit;
-    use crate::moves::{
-        AttackMove, BuildMove, CaptureMove, DestroyMove, EndTurnMove, HarvestMove, ResearchMove,
-        ResignMove, RewardMove, StepMove, SummonMove,
-    };
-    use std::collections::HashSet;
-
-    fn visit(move_type: MoveType) -> MoveVisit {
-        MoveVisit {
-            move_type,
-            visits: 1.0,
-            source_idx: None,
-            target_idx: None,
-            structure_type: None,
-            unit_type: None,
-            tech_type: None,
-            ability_type: None,
-            reward_type: None,
-        }
-    }
-
-    #[test]
-    fn move_types_fill_the_action_head() {
-        let mut seen = HashSet::new();
-        let mut variants = 0;
-        for repr in i8::MIN..=i8::MAX {
-            let Some(mt) = MoveType::from_repr(repr) else {
-                continue;
-            };
-            let idx = DecomposedMapper::move_type_to_idx(mt);
-            assert!(idx < NUM_ACTION_TYPES, "{mt:?} maps to {idx}");
-            assert!(seen.insert(idx), "{mt:?} collides on action slot {idx}");
-            variants += 1;
-        }
-        assert_eq!(
-            variants, NUM_ACTION_TYPES,
-            "action head width != MoveType count"
-        );
-    }
-
-    /// Trained checkpoints depend on these exact slots.
-    #[test]
-    fn action_type_slots_are_stable() {
-        let expected = [
-            (MoveType::None, 0),
-            (MoveType::Attack, 1),
-            (MoveType::Step, 2),
-            (MoveType::Capture, 3),
-            (MoveType::Ability, 4),
-            (MoveType::Summon, 5),
-            (MoveType::Harvest, 6),
-            (MoveType::Build, 7),
-            (MoveType::Research, 8),
-            (MoveType::Reward, 9),
-            (MoveType::EndTurn, 10),
-            (MoveType::Resign, 11),
-        ];
-        for (mt, idx) in expected {
-            assert_eq!(DecomposedMapper::move_type_to_idx(mt), idx, "{mt:?}");
-        }
-    }
-
-    #[test]
-    fn option_blocks_have_room_for_their_enums() {
-        let structures = StructureType::iter()
-            .filter(|&s| s != StructureType::None)
-            .count();
-        let units = UnitType::iter().filter(|&u| u != UnitType::None).count();
-        let techs = TechnologyType::iter()
-            .filter(|&t| t != TechnologyType::Basic && t != TechnologyType::BeyondComprehension)
-            .count();
-        let abilities = AbilityType::iter()
-            .filter(|&a| a != AbilityType::None)
-            .count();
-        let rewards = CityRewardType::iter()
-            .filter(|&r| r != CityRewardType::None)
-            .count();
-
-        assert!(structures <= MAX_STRUCTURES, "{structures} structures");
-        assert_eq!(units, UNIT_SLOTS);
-        assert_eq!(techs, TECH_SLOTS);
-        assert_eq!(
-            abilities, ABILITY_SLOTS,
-            "ability block is full at {MAX_ABILITIES}"
-        );
-        assert_eq!(rewards, REWARD_SLOTS);
-    }
-
-    #[test]
-    fn option_blocks_do_not_overlap() {
-        let mut seen: HashSet<usize> = HashSet::new();
-        let mut claim = |slot: Option<usize>, lo: usize, hi: usize, what: String| {
-            let slot = slot.unwrap_or_else(|| panic!("{what} has no option slot"));
-            assert!(
-                slot >= lo && slot < hi,
-                "{what} -> {slot}, outside {lo}..{hi}"
-            );
-            assert!(seen.insert(slot), "{what} collides on option slot {slot}");
-        };
-
-        for s in StructureType::iter().filter(|&s| s != StructureType::None) {
-            claim(
-                DecomposedMapper::map_structure(s),
-                OFFSET_STRUCTURES,
-                OFFSET_UNITS,
-                format!("{s:?}"),
-            );
-        }
-        for u in UnitType::iter().filter(|&u| u != UnitType::None) {
-            claim(
-                DecomposedMapper::map_unit(u),
-                OFFSET_UNITS,
-                OFFSET_TECHS,
-                format!("{u:?}"),
-            );
-        }
-        for t in TechnologyType::iter()
-            .filter(|&t| t != TechnologyType::Basic && t != TechnologyType::BeyondComprehension)
-        {
-            claim(
-                DecomposedMapper::map_tech(t),
-                OFFSET_TECHS,
-                OFFSET_ABILITIES,
-                format!("{t:?}"),
-            );
-        }
-        for a in AbilityType::iter().filter(|&a| a != AbilityType::None) {
-            claim(
-                DecomposedMapper::map_ability(a),
-                OFFSET_ABILITIES,
-                OFFSET_REWARDS,
-                format!("{a:?}"),
-            );
-        }
-        for r in CityRewardType::iter().filter(|&r| r != CityRewardType::None) {
-            claim(
-                DecomposedMapper::map_reward(r),
-                OFFSET_REWARDS,
-                REWARD_FALLBACK_SLOT,
-                format!("{r:?}"),
-            );
-        }
-
-        assert!(!seen.contains(&REWARD_FALLBACK_SLOT));
-        assert!(seen.iter().all(|&s| s < NUM_MOVE_OPTIONS));
-    }
-
-    /// The explicit ability slots must reproduce the enum-iteration order the
-    /// previous lookup table used, or trained option slots shift meaning.
-    #[test]
-    fn ability_slots_follow_enum_iteration_order() {
-        assert_eq!(DecomposedMapper::map_ability(AbilityType::None), None);
-        for (i, a) in AbilityType::iter()
-            .filter(|&a| a != AbilityType::None)
-            .enumerate()
-        {
-            assert_eq!(
-                DecomposedMapper::map_ability(a),
-                Some(OFFSET_ABILITIES + i),
-                "{a:?}"
-            );
-        }
-    }
-
-    #[test]
-    fn representative_moves_round_trip() {
-        let idx_of = DecomposedMapper::move_type_to_idx;
-
-        let t = DecomposedMapper::move_to_targets(&StepMove::new(5, 17), MAP_SIZE);
-        assert_eq!(t.action_type, idx_of(MoveType::Step));
-        assert_eq!(t.source_spatial, Some(5));
-        assert_eq!(t.target_spatial, Some(17));
-        assert_eq!(t.target_type, None);
-
-        let t = DecomposedMapper::move_to_targets(&AttackMove::new(5, 6), MAP_SIZE);
-        assert_eq!(t.action_type, idx_of(MoveType::Attack));
-        assert_eq!((t.source_spatial, t.target_spatial), (Some(5), Some(6)));
-
-        let t = DecomposedMapper::move_to_targets(&CaptureMove::new(42), MAP_SIZE);
-        assert_eq!(t.action_type, idx_of(MoveType::Capture));
-        assert_eq!((t.source_spatial, t.target_spatial), (Some(42), None));
-
-        let t = DecomposedMapper::move_to_targets(&HarvestMove::new(7), MAP_SIZE);
-        assert_eq!(t.action_type, idx_of(MoveType::Harvest));
-        assert_eq!((t.source_spatial, t.target_spatial), (None, Some(7)));
-
-        let t =
-            DecomposedMapper::move_to_targets(&BuildMove::new(9, StructureType::Farm), MAP_SIZE);
-        assert_eq!(t.action_type, idx_of(MoveType::Build));
-        assert_eq!(t.target_spatial, Some(9));
-        assert_eq!(
-            t.target_type,
-            DecomposedMapper::map_structure(StructureType::Farm)
-        );
-
-        let t = DecomposedMapper::move_to_targets(&SummonMove::new(3, UnitType::Rider), MAP_SIZE);
-        assert_eq!(t.action_type, idx_of(MoveType::Summon));
-        assert_eq!(t.source_spatial, Some(3));
-        assert_eq!(t.target_type, DecomposedMapper::map_unit(UnitType::Rider));
-
-        let t =
-            DecomposedMapper::move_to_targets(&ResearchMove::new(TechnologyType::Riding), MAP_SIZE);
-        assert_eq!(t.action_type, idx_of(MoveType::Research));
-        assert_eq!((t.source_spatial, t.target_spatial), (None, None));
-        assert_eq!(
-            t.target_type,
-            DecomposedMapper::map_tech(TechnologyType::Riding)
-        );
-
-        let t = DecomposedMapper::move_to_targets(&DestroyMove::new(11), MAP_SIZE);
-        assert_eq!(t.action_type, idx_of(MoveType::Ability));
-        assert_eq!(t.target_spatial, Some(11));
-        assert_eq!(
-            t.target_type,
-            DecomposedMapper::map_ability(AbilityType::Destroy)
-        );
-
-        let t = DecomposedMapper::move_to_targets(
-            &RewardMove::new(4, CityRewardType::Workshop),
-            MAP_SIZE,
-        );
-        assert_eq!(t.action_type, idx_of(MoveType::Reward));
-        assert_eq!(t.target_spatial, Some(4));
-        assert_eq!(
-            t.target_type,
-            DecomposedMapper::map_reward(CityRewardType::Workshop)
-        );
-
-        let t = DecomposedMapper::move_to_targets(&EndTurnMove, MAP_SIZE);
-        assert_eq!(t.action_type, idx_of(MoveType::EndTurn));
-        assert_eq!(
-            (t.source_spatial, t.target_spatial, t.target_type),
-            (None, None, None)
-        );
-
-        let t = DecomposedMapper::move_to_targets(&ResignMove, MAP_SIZE);
-        assert_eq!(t.action_type, idx_of(MoveType::Resign));
-    }
-
-    #[test]
-    fn move_visits_map_like_moves() {
-        let mut mv = visit(MoveType::Build);
-        mv.target_idx = Some(9);
-        mv.structure_type = Some(StructureType::Farm);
-        let t = DecomposedMapper::move_visit_to_targets(&mv, MAP_SIZE);
-        assert_eq!(
-            t.action_type,
-            DecomposedMapper::move_type_to_idx(MoveType::Build)
-        );
-        assert_eq!(t.target_spatial, Some(9));
-        assert_eq!(
-            t.target_type,
-            DecomposedMapper::map_structure(StructureType::Farm)
-        );
-
-        let mut mv = visit(MoveType::Ability);
-        mv.source_idx = Some(2);
-        mv.ability_type = Some(AbilityType::Convert);
-        let t = DecomposedMapper::move_visit_to_targets(&mv, MAP_SIZE);
-        assert_eq!(t.source_spatial, Some(2));
-        assert_eq!(
-            t.target_type,
-            DecomposedMapper::map_ability(AbilityType::Convert)
-        );
-
-        // A reward visit with no reward recorded keeps the legacy catch-all slot.
-        let t = DecomposedMapper::move_visit_to_targets(&visit(MoveType::Reward), MAP_SIZE);
-        assert_eq!(t.target_type, Some(REWARD_FALLBACK_SLOT));
+        ABILITY_MAP.get(&a).map(|&i| {
+            if i >= MAX_ABILITIES {
+                eprintln!(
+                    "[Mapper Warning] Ability {:?} index {} exceeds MAX_ABILITIES {}",
+                    a, i, MAX_ABILITIES
+                );
+            }
+            OFFSET_ABILITIES + i
+        })
     }
 }

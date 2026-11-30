@@ -37,6 +37,17 @@ macro_rules! adjacent {
     }};
 }
 
+pub fn unimplemented_reason(struct_type: StructureType) -> Option<&'static str> {
+    match struct_type {
+        StructureType::Outpost => Some(
+            "Polaris Outpost is unimplemented: nothing consumes it. A real implementation \
+             needs the 5x5 ice connection network in actions/connection.rs plus the \
+             per-outpost ice spread; building one today would only burn 5 stars.",
+        ),
+        _ => None,
+    }
+}
+
 /// Get structure settings by type — cached, returns a shared `'static` reference
 /// built once per type. Previously this allocated two `HashSet`s on every call,
 /// and `moves/build.rs` calls it inside the per-tile x per-structure loop of

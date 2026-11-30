@@ -401,7 +401,7 @@ pub fn enumerate_candidates_with_belief(
             .tiles
             .iter()
             .find(|(_, t)| t.capital_of == pov)
-            .map(|(i, _)| i);
+            .map(|(&i, _)| i);
         // Confirmed sighting beats the posterior peak when available.
         let enemy_cap = b
             .capital_confirmed
@@ -764,6 +764,7 @@ mod tests {
             tribes: vec![crate::types::TribeType::Imperius, crate::types::TribeType::Bardur],
             seed,
             version: 115,
+            symmetric: false,
         });
         game.post_load();
         game

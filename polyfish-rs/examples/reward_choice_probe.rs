@@ -90,15 +90,15 @@ fn main() {
             .find(|m| m.move_type() == MoveType::Reward && m.reward_type().ok() == Some(want_type))
             .unwrap_or_else(|| panic!("{label} reward not legal here"));
 
-        let heuristic = polyfish::ai::scoring::score_move_with_unit_goals(&true_game, mv.as_ref(), None);
+        let heuristic = polyfish::ai::scoring::score_move_with_unit_goals(&true_game, mv.as_ref(), None, None);
 
         let mut probe = Game { state: view.state.clone() };
         let (phi_pre, _) = polyfish::ai::reward::goal_potential_breakdown(
-            &probe.state, POV, &goal, None, None, None, Some(&belief),
+            &probe.state, POV, &goal, None, None, None, Some(&belief), None,
         );
         probe.play_move(mv.as_ref());
         let (phi_post, bd_post) = polyfish::ai::reward::goal_potential_breakdown(
-            &probe.state, POV, &goal, None, None, None, Some(&belief),
+            &probe.state, POV, &goal, None, None, None, Some(&belief), None,
         );
         println!("\n--- {label}: heuristic={heuristic:.2} dphi={:.3} (phi {phi_pre:.3} -> {phi_post:.3}) ---", phi_post - phi_pre);
         let mut terms: Vec<_> = bd_post.iter().filter(|(k, _)| *k == "explorer").collect();

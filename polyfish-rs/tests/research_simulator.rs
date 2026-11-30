@@ -653,7 +653,7 @@ fn standard_tech_branches_agree_on_prerequisites_and_tiers() {
     let mut pending = vec![Basic];
     while let Some(parent) = pending.pop() {
         let setting = get_technology_setting(parent);
-        for child in setting.next {
+        for &child in &setting.next {
             let child_setting = get_technology_setting(child);
             assert_eq!(child_setting.requires, (parent != Basic).then_some(parent));
             assert_eq!(child_setting.tier.unwrap(), setting.tier.unwrap() + 1);
@@ -671,16 +671,15 @@ fn drylands_uses_the_selected_climates_without_open_water() {
     for size in [MapSize::Tiny, MapSize::Small, MapSize::Normal] {
         let game = fixture(size);
         for tile in game.state.tiles.values() {
-            assert!(matches!(
-                tile.climate,
-                TribeType::Imperius | TribeType::Bardur
-            ));
+            assert!([TribeType::Imperius, TribeType::Bardur]
+                .map(polyfish::types::classic_climate_id)
+                .contains(&tile.climate));
             assert!(!matches!(
                 tile.terrain_type,
                 TerrainType::Water | TerrainType::Ocean
             ));
             if tile.owner > 0 {
-                assert_eq!(tile.climate, game.state.tribes[&tile.owner].tribe_type);
+                assert_eq!(tile.climate, polyfish::types::classic_climate_id(game.state.tribes[&tile.owner].tribe_type));
             }
         }
     }
@@ -753,7 +752,13 @@ fn workshop_adds_one_star_per_turn_and_is_paid_after_loading() {
 fn lumber_huts_feed_a_friendly_sawmill_across_city_borders() {
     let mut game = fixture(MapSize::Tiny);
     let home = game.state.tribes[&1].cities[0].idx;
-    let (neighbor_city, mill, hut, enemy_hut) = (60, 59, 58, 48);
+    let home_coords = Coords::from_index(home, 11);
+    let dx = if home_coords.x < 5 { 1 } else { -1 };
+    let dy = if home_coords.y < 5 { 1 } else { -1 };
+    let hut = home + dx;
+    let mill = hut + 11 * dy;
+    let neighbor_city = mill + dx;
+    let enemy_hut = mill + 11 * dy;
     game.state
         .tribes
         .get_mut(&1)
@@ -1111,6 +1116,12 @@ fn loading_a_save_preserves_market_income_across_a_city_border() {
     }
     let _ = create_structure(&mut game.state, market, StructureType::Market, 1);
     let _ = create_structure(&mut game.state, sawmill, StructureType::Sawmill, 1);
+    let hut = polyfish::functions::get_adjacent_indices(&game.state, sawmill, 1)
+        .into_iter()
+        .find(|idx| ![home, market, sawmill, neighbor].contains(idx))
+        .unwrap();
+    game.state.tiles[&hut].owner = 1;
+    let _ = create_structure(&mut game.state, hut, StructureType::LumberHut, 1);
     let income =
         |state: &GameState, idx| get_city_production(state, get_city_at(state, idx).unwrap());
     let home_income = income(&game.state, home);

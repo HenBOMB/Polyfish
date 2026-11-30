@@ -671,8 +671,8 @@ function updateSelectionInfo(clickX = null, clickY = null) {
 
     // 1. UPDATE BOTTOM CONSOLE (Rich Info)
     const isUnitMode = selectedUnitIdx === idx;
-    // Consistently use the human's POV for selection info / Tech visibility
-    const povId = HUMAN_SEAT;
+    // Consistently use Current Player's POV for selection info / Tech visibility
+    const povId = GAME_STATE.settings.currentPlayerTurnId;
     const povTribe = GAME_STATE.tribes[povId.toString()] || GAME_STATE.tribes[povId];
     const terrainName = TerrainType[tile.type] || `ID=${tile.type}`;
     const rawResourceName = resource ? ResourceTypes[resource.type] : "";
@@ -712,14 +712,8 @@ function updateSelectionInfo(clickX = null, clickY = null) {
         </div>
     `;
 
-    // 2. UPDATE FLOATING ACTIONS (Polytopia Style)
-    // Harvest/build stay visible even with your own unit on the tile (e.g. a
-    // warrior standing on a metal mountain must not hide "Build Mine").
-    const harvestMove = currentLegalMoves.find(m => m.moveType === 5 && (m.target === idx || m.target_index === idx));
-    const buildMovesCheck = currentLegalMoves.filter(m => m.moveType === 6 && (m.target === idx || m.target_index === idx));
-    const summonMoves = !isUnitMode ? currentLegalMoves.filter(m => m.moveType === 4 && (m.src === idx || m.src_index === idx)) : [];
-    const abilityMoves = currentLegalMoves.filter(m =>
-        m.moveType === 3 && (m.target === idx || m.target_index === idx || m.src === idx || m.src_index === idx)
+    const harvestMove = !isUnitMode && currentLegalMoves.find(move =>
+        move.moveType === 5 && (move.target ?? move.target_index) === idx
     );
     const buildMoves = isUnitMode ? [] : currentLegalMoves.filter(move =>
         move.moveType === 6 && (move.target ?? move.target_index) === idx
@@ -746,18 +740,17 @@ function updateSelectionInfo(clickX = null, clickY = null) {
         floatingPopup.style.left = `${clickX}px`;
         floatingPopup.style.top = `${clickY - 20}px`; // Slightly above the click point
 
-        let actionsHtml = '';
-
-        const currentStars = GAME_STATE.tribes[HUMAN_SEAT].stars;
-
-        // Harvest
-        if (harvestMove) {
-            const cost = harvestMove.cost ?? 0;
-            const resEmoji = ResourceEmojis[resource.type] || "🥝";
-            const resName = ResourceTypes[resource.type] || `ID=${resource.type}`;
-            const isDisabled = currentStars < cost;
-
-            actionsHtml += `
+        const actions = [];
+        const addAction = (move, label, image, cost = 0, iconClass = '') => {
+            const icon = iconClass === 'poly-action-heal'
+                ? '<span class="poly-action-icon poly-action-heal" aria-hidden="true"></span>'
+                : `<img class="poly-action-icon ${iconClass}" src="textures/${image || 'misc/infoSymbol'}.png" alt="">`;
+            const costBadge = cost === 0 ? '' : `
+                <span class="cost-badge ${cost < 0 ? 'reward-badge' : ''}">
+                    <img src="textures/misc/star.png" alt="">
+                    ${cost < 0 ? '+' : ''}${Math.abs(cost)}
+                </span>`;
+            actions.push(`
                 <div class="poly-action-container">
                     <button type="button" class="poly-action-btn" aria-label="${label}"
                         data-move-id="${currentLegalMoves.indexOf(move)}" ${povTribe.stars < cost ? 'disabled' : ''}>
@@ -779,31 +772,16 @@ function updateSelectionInfo(clickX = null, clickY = null) {
             addAction(move, `Build ${name}`, getStructureFile(move.type, tile.climate, 'misc/infoSymbol'), StructureCosts[move.type] ?? 5);
         }
 
-        buildMoves.forEach(bm => {
-            const structType = bm.type;
-            const emoji = StructureEmojis[structType] || "🏗️";
-            const name = StructureTypes[structType] || `ID=${structType}`;
-            const cost = bm.cost ?? 0;
-            const isDisabled = currentStars < cost;
-
-            actionsHtml += `
-                <div class="poly-action-container">
-                    <button class="poly-action-btn ${isDisabled ? 'disabled' : ''}" data-move-id="${currentLegalMoves.indexOf(bm)}">
-                        <span class="icon">${emoji}</span>
-                        <div class="cost-badge">⭐ ${cost}</div>
-                    </button>
-                    <div class="poly-action-label">Build ${name}</div>
-                </div>
-            `;
-        });
-
-        // Summons
-        summonMoves.forEach(m => {
-            const unitType = m.type || m.unitType;
-            const emoji = UnitEmojis[unitType] || "🪖";
-            const name = UnitTypes[unitType] || "Unknown";
-            const cost = m.cost ?? 0;
-            const isDisabled = currentStars < cost;
+        const unitCosts = {
+            2: 2, 3: 3, 4: 8, 5: 3, 8: 8, 9: 3, 10: 5, 11: 5, 12: 10, 28: 3, 31: 3, 32: 8,
+            41: 15, 42: 5, 44: 5,
+        };
+        for (const move of summonMoves) {
+            const unitType = move.type || move.unitType;
+            const name = UnitTypes[unitType] || 'Unit';
+            const label = isUnitMode ? `Upgrade to ${name}` : `Train ${name}`;
+            addAction(move, label, getUnitFile(povTribe.type, unitType), unitCosts[unitType] || 3, 'poly-action-unit');
+        }
 
         for (const move of abilityMoves) {
             const type = typeof move.type === 'object' ? move.type?.Ok : move.type;
@@ -816,34 +794,6 @@ function updateSelectionInfo(clickX = null, clickY = null) {
         floatingPopup.querySelectorAll('img.poly-action-icon').forEach(icon => {
             icon.addEventListener('error', () => { icon.src = 'textures/misc/infoSymbol.png'; }, { once: true });
         });
-
-        // Abilities (Clear Forest, Grow Forest, Recover, etc.)
-        abilityMoves.forEach(am => {
-            const abilityType = (am.type && typeof am.type === 'object') ? am.type.Ok : am.type;
-            const emoji = AbilityEmojis[abilityType] || "🪄";
-            const name = AbilityNames[abilityType] || `ID=${abilityType}`;
-            const costValue = am.cost ?? 0;
-            const isDisabled = costValue > 0 && currentStars < costValue;
-
-            let costHtml = `<div class="cost-badge">⭐ ${costValue}</div>`;
-            if (costValue < 0) {
-                costHtml = `<div class="cost-badge reward-badge">⭐ +${Math.abs(costValue)}</div>`;
-            } else if (costValue === 0) {
-                costHtml = ''; // No badge for free actions
-            }
-
-            actionsHtml += `
-                <div class="poly-action-container">
-                    <button class="poly-action-btn ${isDisabled ? 'disabled' : ''}" data-move-id="${currentLegalMoves.indexOf(am)}">
-                        <span class="icon">${emoji}</span>
-                        ${costHtml}
-                    </button>
-                    <div class="poly-action-label">${name}</div>
-                </div>
-            `;
-        });
-
-        floatingPopup.innerHTML = `<div style="display: flex; gap: 15px; flex-wrap: wrap; justify-content: center;">${actionsHtml}</div>`;
 
         // Bind clicks
         floatingPopup.querySelectorAll('.poly-action-btn').forEach(btn => {

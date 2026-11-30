@@ -1,8 +1,10 @@
+#![recursion_limit = "256"]
+
 use axum::{
     Json, Router,
     extract::State,
     handler::HandlerWithoutStateExt,
-    http::{HeaderValue, header},
+    http::{HeaderValue, StatusCode, header},
     routing::{get, post},
 };
 use polyfish::mapgen::{MapGenSettings, generate};
@@ -34,7 +36,7 @@ struct AppState {
     goal_script: Mutex<std::collections::HashMap<i32, GoalSeat>>,
     /// Leaked once at startup so the search agents below can be `'static` and
     /// outlive a single request.
-    evaluator: &'static Evaluator,
+    evaluator: Option<&'static Evaluator>,
     backend: SearchBackend,
     /// The playing agent per seat, kept across plies (see `new_play_brain`).
     agents: Mutex<std::collections::HashMap<i32, Brain<'static>>>,
@@ -236,10 +238,12 @@ async fn main() {
 
     let recorder = Arc::new(GameRecorder::new());
 
-    let network = Arc::new(network);
-    let evaluator: &'static Evaluator = Box::leak(Box::new(Evaluator::Inline(
-        InlineEvalHandle::new(network.clone()),
-    )));
+    let evaluator = network.as_ref().map(|network| {
+        let eval: &'static Evaluator = Box::leak(Box::new(Evaluator::Inline(
+            InlineEvalHandle::new(network.clone()),
+        )));
+        eval
+    });
     let backend = backend_from_env();
     println!("🧠 AI Play backend: {:?}", backend);
 
@@ -247,7 +251,7 @@ async fn main() {
         game: Mutex::new(game),
         replay: Mutex::new(None),
         training_status: Mutex::new(None),
-        network: Some(network),
+        network,
         recorder,
         goal_script: Mutex::new(std::collections::HashMap::new()),
         evaluator,
@@ -553,7 +557,8 @@ async fn auto_step(
     let mut gumbel_trace_json = None;
 
     // 1. Try to get AI move from trained model if available
-    if state.network.is_some() {
+    let evaluator = state.evaluator.filter(|_| game.map_size() == 11);
+    if let Some(evaluator) = evaluator {
         let pov = game.state.settings.current_player_turn_id;
         game.state._messages.clear();
 
@@ -562,14 +567,16 @@ async fn auto_step(
             // persistent one below mutates on every `select_move` — booking
             // techs, advancing the micro-mcts carry — so letting a hint touch
             // it would drift state for a move that never gets played.
-            let mut brain = new_gumbel_brain(state.evaluator, params.iterations);
+            let mut brain = new_gumbel_brain(evaluator, params.iterations);
             apply_goal_script(&state, &game, pov, &mut brain);
-            brain.think_with_stats(&game)
+            let out = brain.think_with_stats(&game);
+            gumbel_trace_json = brain.take_trace().and_then(|trace| serde_json::to_value(trace).ok());
+            out
         } else {
             let mut agents = state.agents.lock().unwrap();
             let brain = agents
                 .entry(pov)
-                .or_insert_with(|| new_play_brain(state.evaluator, params.iterations));
+                .or_insert_with(|| new_play_brain(evaluator, params.iterations));
             // The macro backend is its own goal-setter: it commits a directive
             // per turn inside the tree and carries the counters itself. Only
             // the Gumbel path needs the scripted goal painted from outside.
@@ -581,15 +588,12 @@ async fn auto_step(
             // `None` on every other backend, which makes it the honest
             // tell-tale for which brain is playing.
             committed_goal = brain.macro_committed_goal();
+            gumbel_trace_json = brain.take_trace().and_then(|trace| serde_json::to_value(trace).ok());
             out
         };
 
         policy = brain_policy.into();
         best_move_json = chosen_move.as_ref().map(|m| m.serialize());
-        if let Some(trace) = brain.take_trace() {
-            gumbel_trace_json =
-                Some(serde_json::to_value(&trace).unwrap_or(serde_json::Value::Null));
-        }
 
         if !params.dry_run {
             if let Some(m) = chosen_move {
@@ -617,7 +621,7 @@ async fn auto_step(
     }
 
     // 2. Fallback to heuristic analysis if no network is available
-    let (h_best_move, mcts_analysis_json) = if network.is_some() {
+    let (h_best_move, mcts_analysis_json) = if evaluator.is_some() {
         let mut trace_val = gumbel_trace_json.unwrap_or(serde_json::Value::Null);
         if let serde_json::Value::Object(ref mut map) = trace_val {
             map.insert("type".to_string(), serde_json::json!("gumbel"));
@@ -635,14 +639,14 @@ async fn auto_step(
     };
 
     // If we don't have a network but we ARE supposed to move, use the heuristic best move
-    if network.is_none() && !params.dry_run {
+    if evaluator.is_none() && !params.dry_run {
         if let Some(m) = h_best_move.as_ref() {
             move_name = format!("{:?}", m.move_type());
             best_move_json = Some(m.serialize());
             let action = Action::from_move(m.as_ref()).map_err(step_error)?;
             let _undo = game.play(&action).map_err(step_error)?;
         }
-    } else if network.is_none() {
+    } else if evaluator.is_none() {
         // Just for dry_run analysis when network is missing
         best_move_json = h_best_move.as_ref().map(|m| m.serialize());
     }
@@ -673,7 +677,7 @@ async fn auto_step(
         "legalMoves": legal_moves,
         "policyDistribution": policy,
         "evaluation": evaluation,
-        "mctsAnalysis": mcts_analysis,
+        "mctsAnalysis": mcts_analysis_json,
         "backend": format!("{:?}", state.backend),
         "macroGoal": committed_goal.map(|g| serde_json::json!({
             "stance": format!("{:?}", g.stance),
@@ -687,7 +691,7 @@ async fn auto_step(
             "overrides": polyfish::ai::search::micro_mcts::MICRO_MCTS_OVERRIDES
                 .load(std::sync::atomic::Ordering::Relaxed),
         }
-    }))
+    })))
 }
 
 async fn rng_step(State(state): State<Arc<AppState>>) -> StepResponse {
@@ -828,31 +832,49 @@ async fn save_training_data(State(state): State<Arc<AppState>>) -> Json<Value> {
     }
 }
 
+#[derive(serde::Deserialize)]
+struct ResetRequest {
+    max_turns: Option<i32>,
+    #[serde(rename = "mapSize")]
+    map_size: Option<u16>,
+    #[serde(rename = "mapType")]
+    map_type: Option<String>,
+    #[serde(rename = "opponentPreset")]
+    opponent_preset: Option<polyfish::research::Opponent>,
+    seed: Option<i64>,
+    tribe1: Option<String>,
+    tribe2: Option<String>,
+}
+
 async fn reset_game(
     State(state): State<Arc<AppState>>,
-    params: Option<Json<ResetParams>>,
-) -> Json<Value> {
-    let params = params.map(|Json(p)| p).unwrap_or_default();
+    body_bytes: axum::body::Bytes,
+) -> Result<Json<Value>, (axum::http::StatusCode, String)> {
+    let payload: Option<ResetRequest> = if body_bytes.is_empty() {
+        None
+    } else {
+        match serde_json::from_slice(&body_bytes) {
+            Ok(p) => Some(p),
+            Err(e) => return Err((axum::http::StatusCode::BAD_REQUEST, format!("Invalid JSON: {}", e))),
+        }
+    };
+
+    if let Some(req) = &payload {
+        if req.map_size.is_some() || req.map_type.is_some() || req.opponent_preset.is_some() || req.seed.is_some()
+            || req.tribe1.is_some() || req.tribe2.is_some()
+        {
+            let response = research_web::reset(&state, req)?;
+            state.goal_script.lock().unwrap().clear();
+            state.agents.lock().unwrap().clear();
+            return Ok(response);
+        }
+    }
     let mut game = state.game.lock().unwrap();
 
     let mut settings = MapGenSettings::default();
     settings.size = DEFAULT_SIZE;
-    // Seat 1 is the human, so tribe1 is the seat the caller plays.
-    settings.tribes = vec![
-        params
-            .tribe1
-            .as_deref()
-            .map_or(DEFAULT_TRIBES[0], |s| {
-                polyfish::eval_seeds::parse_tribe(s, DEFAULT_TRIBES[0])
-            }),
-        params
-            .tribe2
-            .as_deref()
-            .map_or(DEFAULT_TRIBES[1], |s| {
-                polyfish::eval_seeds::parse_tribe(s, DEFAULT_TRIBES[1])
-            }),
-    ];
-    settings.seed = params.seed.unwrap_or_else(rand::random);
+    settings.tribes = DEFAULT_TRIBES.to_vec();
+    settings.seed = rand::random();
     settings.map_type = MapType::Drylands;
 
     let initial_state = generate(settings);
@@ -860,21 +882,20 @@ async fn reset_game(
     state.goal_script.lock().unwrap().clear();
     state.agents.lock().unwrap().clear();
     game.state.settings._verbose = true;
-    // GameSettings::default_max_turns() is 10 -- fine as the network-feature
-    // normalization baseline (features.rs), wrong as a game length for an
-    // interactive session. self_play.rs already overrides this the same way
-    // for training games; this path never did.
     game.state.settings.max_turns = 50;
+
+    if let Some(req) = payload {
+        if let Some(mt) = req.max_turns {
+            game.state.settings.max_turns = mt;
+        }
+    }
+
     game.post_load();
 
     let mut tiles: Vec<_> = game.state.tiles.values().collect();
     tiles.sort_by_key(|t| t.coords.idx);
 
-    let legal_moves: Vec<_> = game
-        .legal_moves()
-        .iter()
-        .map(|m| serialize_move_for_ui(&game.state, m.as_ref()))
-        .collect();
+    let legal_moves: Vec<_> = game.legal_moves().iter().map(|m| m.serialize()).collect();
 
     let evaluation = build_evaluation_json(&game.state);
 
@@ -885,7 +906,6 @@ async fn reset_game(
             "structures": game.state.structures,
             "resources": game.state.resources,
             "tribes": tribes_json_with_max_health(&game.state),
-            "leveledStructureTypes": leveled_structure_types_json(),
             "_prediction": game.state._prediction,
             "_messages": game.state._messages,
         },
@@ -1760,12 +1780,18 @@ async fn load_replay_endpoint(
     State(state): State<Arc<AppState>>,
     Json(params): Json<LoadReplayParams>,
 ) -> Json<Value> {
-    let mut game = state.game.lock().unwrap();
-
-    // Security check: block path traversal, including a `..` component
-    // buried inside a nested subfolder path (e.g. "sub/../../etc/passwd").
-    if params.filename.contains("..") {
-        return Json(serde_json::json!({ "status": "error", "message": "Invalid filename" }));
+    let requested = params
+        .filename
+        .strip_prefix("replays/")
+        .unwrap_or(&params.filename);
+    if requested.is_empty()
+        || requested.contains("..")
+        || requested.contains('/')
+        || requested.contains('\\')
+    {
+        return Json(
+            serde_json::json!({ "status": "error", "message": "Replay filename must name one file inside replays/" }),
+        );
     }
     let path = std::path::PathBuf::from("replays").join(requested);
     let replay = match load_replay(&path) {
@@ -1775,17 +1801,12 @@ async fn load_replay_endpoint(
     install_replay(&state, replay, path.display().to_string())
 }
 
-    match std::fs::read_to_string(&path) {
-        Ok(json) => match parse_replay_playback(&json) {
-            Ok((mut loaded_state, history)) => {
-                loaded_state._history = history;
-                // A bare-GameState save (parse_replay_playback's non-gameState branch)
-                // can carry _messages from whatever move was last applied before it was
-                // saved — stale here, since no move has been (re-)applied yet on load.
-                // Without this the replay viewer's toast would fire on initial load.
-                loaded_state._messages.clear();
-                game.state = loaded_state;
-                game.post_load();
+async fn open_replay_endpoint(
+    State(state): State<Arc<AppState>>,
+    Json(replay): Json<Replay>,
+) -> Json<Value> {
+    install_replay(&state, replay, "browser upload".to_string())
+}
 
 #[derive(serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -1793,40 +1814,19 @@ struct ReplayStateParams {
     command_index: usize,
 }
 
-                let legal_moves: Vec<_> =
-                    game
-                        .legal_moves()
-                        .iter()
-                        .map(|m| serialize_move_for_ui(&game.state, m.as_ref()))
-                        .collect();
-
-                let evaluation = build_evaluation_json(&game.state);
-
-                Json(serde_json::json!({
-                    "status": "success",
-                    "filename": path,
-                    "state": {
-                        "settings": game.state.settings,
-                        "tiles": tiles,
-                        "structures": game.state.structures,
-                        "resources": game.state.resources,
-                        "tribes": tribes_json_with_max_health(&game.state),
-                        "leveledStructureTypes": leveled_structure_types_json(),
-                        "_prediction": game.state._prediction,
-                        "_messages": game.state._messages,
-                        "history": game.state._history,
-                    },
-                    "legalMoves": legal_moves,
-                    "evaluation": evaluation
-                }))
-            }
-            Err(e) => Json(
-                serde_json::json!({ "status": "error", "message": format!("Failed to parse replay: {}", e) }),
-            ),
-        },
-        Err(e) => Json(
-            serde_json::json!({ "status": "error", "message": format!("Failed to read replay file: {}", e) }),
-        ),
+async fn replay_state_endpoint(
+    State(state): State<Arc<AppState>>,
+    Json(params): Json<ReplayStateParams>,
+) -> Json<Value> {
+    let mut guard = state.replay.lock().unwrap();
+    let Some(playback) = guard.as_mut() else {
+        return Json(serde_json::json!({
+            "status": "error",
+            "message": "No replay playback session is loaded"
+        }));
+    };
+    if let Err(error) = playback.seek(params.command_index) {
+        return replay_error_json(error);
     }
     Json(replay_playback_json(playback, None))
 }

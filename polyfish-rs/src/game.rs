@@ -9,10 +9,10 @@ use crate::actions::{
 };
 use crate::coords::Coords;
 use crate::functions::{
-    get_pov_tribe, get_total_production, is_game_over, sync_scores,
+    get_chebyshev_distance, get_pov_tribe, get_total_production, is_game_over, sync_scores,
 };
 use crate::illegal_move_log::verbose_sim_failures;
-use crate::moves::{Move, generate_legal_moves};
+use crate::moves::{Move, MoveExecution, generate_legal_moves};
 use crate::settings::has_technology;
 use crate::states::*;
 use crate::types::*;
@@ -38,6 +38,37 @@ pub static SIM_END_TURN_EDGES: std::sync::atomic::AtomicU64 = std::sync::atomic:
 /// event, not a crash or corrupted game.
 pub static SIM_MOVE_FAILURES: std::sync::atomic::AtomicU64 =
     std::sync::atomic::AtomicU64::new(0);
+
+/// Tri-state (0 = not yet resolved, 1 = off, 2 = on) so the environment
+/// default is read lazily and an explicit `set_adversarial_search` always wins.
+static ADVERSARIAL_SEARCH: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+
+/// Whether in-tree `EndTurn` hands control to the next player instead of
+/// cycling straight back to the mover. Off by default; enable with
+/// `POLYFISH_ADVERSARIAL_SEARCH=1` or `set_adversarial_search(true)`.
+pub fn adversarial_search() -> bool {
+    use std::sync::atomic::Ordering;
+    match ADVERSARIAL_SEARCH.load(Ordering::Relaxed) {
+        2 => true,
+        1 => false,
+        _ => {
+            let on = std::env::var("POLYFISH_ADVERSARIAL_SEARCH")
+                .map(|v| matches!(v.trim(), "1" | "true" | "TRUE" | "yes" | "on"))
+                .unwrap_or(false);
+            ADVERSARIAL_SEARCH.store(if on { 2 } else { 1 }, Ordering::Relaxed);
+            on
+        }
+    }
+}
+
+/// Override the adversarial-search switch for this process. Set it before any
+/// search starts; every backend reads it on each in-tree `EndTurn`.
+pub fn set_adversarial_search(on: bool) {
+    ADVERSARIAL_SEARCH.store(
+        if on { 2 } else { 1 },
+        std::sync::atomic::Ordering::Relaxed,
+    );
+}
 
 /// The main game controller
 ///
@@ -346,6 +377,19 @@ impl Game {
         }
 
         undos
+    }
+
+    pub fn play_move(&mut self, game_move: &dyn Move) -> Option<UndoCallback> {
+        self.play(&Action::from_move(game_move).ok()?).ok()
+    }
+
+    pub fn simulate_move(&mut self, game_move: &dyn Move) -> Option<UndoCallback> {
+        let rotation = if adversarial_search() {
+            TurnRotation::NextPlayer
+        } else {
+            TurnRotation::SamePlayer
+        };
+        self.simulate(&Action::from_move(game_move).ok()?, rotation).ok()
     }
 
     pub(crate) fn play_generated(&mut self, game_move: &dyn Move) -> Option<UndoCallback> {

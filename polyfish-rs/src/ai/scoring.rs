@@ -4,8 +4,58 @@ use crate::game::Game;
 use crate::moves::Move;
 use crate::settings::get_structure_setting;
 use crate::types::{
-    AbilityType, CityRewardType, ModeType, MoveType, StructureType, TerrainType,
+    AbilityType, CityRewardType, ModeType, MoveType, StructureType, TechnologyType, TerrainType, UnitType,
 };
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum UnitRole {
+    Frontline,
+    Ranged,
+    Mobile,
+    Other,
+}
+
+fn unit_role(unit_type: UnitType) -> UnitRole {
+    match unit_type {
+        UnitType::Warrior
+        | UnitType::Defender
+        | UnitType::Swordsman
+        | UnitType::Giant
+        | UnitType::Juggernaut
+        | UnitType::Crab
+        | UnitType::Kiton
+        | UnitType::Polytaur
+        | UnitType::Mantis
+        | UnitType::Doomux
+        | UnitType::Segment => UnitRole::Frontline,
+
+        UnitType::Archer
+        | UnitType::Catapult
+        | UnitType::Tridention
+        | UnitType::Exida
+        | UnitType::Bomber
+        | UnitType::Scoutship
+        | UnitType::FireDragon => UnitRole::Ranged,
+
+        UnitType::Rider
+        | UnitType::Knight
+        | UnitType::Amphibian
+        | UnitType::Hexapod
+        | UnitType::Rammership
+        | UnitType::BabyDragon
+        | UnitType::Raychi
+        | UnitType::Moth => UnitRole::Mobile,
+
+        _ => UnitRole::Other,
+    }
+}
+
+/// Summon: weight on the unit's meta value, plus the composition bonuses that
+/// pair a screen with ranged damage and reward mobility once roads exist.
+const SUMMON_QUALITY_W: f32 = 10.0;
+const SUMMON_SCREEN_BONUS: f32 = 8.0;
+const SUMMON_RANGED_BONUS: f32 = 6.0;
+const SUMMON_MOBILITY_BONUS: f32 = 5.0;
 
 /// EXP_ELO_100: bonus for a Mine candidate that partners a committed Forge
 /// hub in the current `EcoPlanCommit` plan, replacing the reactive
@@ -759,18 +809,36 @@ fn score_move_inner(
                             src_idx as i32,
                             target_idx as i32,
                         );
-                        score += newly_revealed as f32 * 4.0;
+                        score += newly_revealed as f32 * reveal_w;
 
                         // Bonus for moving closer to the nearest explored, uncaptured village/ruin.
-                        // Flat bonus if closing distance; additional urgency as target is approached.
-                        if let Some((nearest_coords, src_dist)) =
-                            nearest_visible_capturable(state, player_id, src_coords)
-                        {
-                            let dest_dist = nearest_coords.distance_to(&target_coords);
+                        // Flat bonus if closing distance; urgency steep enough near the
+                        // target that no curiosity term can outbid the final approach.
+                        if let Some((nearest_coords, src_dist)) = capturable {
+                            let dest_dist = nearest_coords.chebyshev_distance_to(&target_coords);
                             if dest_dist < src_dist {
                                 score += 20.0;
                             }
-                            score += (12.0 - 2.0 * dest_dist as f32).max(0.0);
+                            score += (18.0 - 4.0 * dest_dist as f32).max(0.0);
+                        } else if let Some((res_coords, res_src_dist)) =
+                            nearest_frontier_resource(state, player_id, src_coords)
+                        {
+                            // No capturable in sight: close on the nearest explored
+                            // resource with fog still around it — the spawn-time
+                            // "border fruit" hint that a village ring is spilling
+                            // into vision. Scaled by the fog left around the
+                            // resource, else a unit whose sight can't reach the
+                            // village parks on the resource forever; once its area
+                            // is swept the pull dies and fog/center take back over.
+                            let res_openness =
+                                regional_openness(state, res_coords.idx, player_id, 2);
+                            let dest_dist = res_coords.chebyshev_distance_to(&target_coords);
+                            let mut pull = 0.0;
+                            if dest_dist < res_src_dist {
+                                pull += 14.0;
+                            }
+                            pull += (8.0 - 1.5 * dest_dist as f32).max(0.0);
+                            score += pull * res_openness;
                         }
 
                         // Lighthouse pull: additive, not exclusive with the
@@ -1089,6 +1157,51 @@ pub(crate) fn nearest_visible_capturable_excluding(
         }
         let coords = Coords::from_index(idx, map_size);
         let dist = coords.distance_to(&from);
+        if best.map_or(true, |(_, b)| dist < b) {
+            best = Some((coords, dist));
+        }
+    }
+    best
+}
+
+/// Nearest explored, unowned resource that still has unexplored tiles within
+/// Chebyshev 2 — mapgen spawns resources only inside a village/capital ring,
+/// so a resource at the fog frontier marks where a hidden village may sit
+/// (the "border fruit" a human steers toward at spawn). A fully-swept
+/// resource carries no information. Starfish excluded (open-water spawns,
+/// unrelated to villages). Dist is Chebyshev.
+pub(crate) fn nearest_frontier_resource(
+    state: &crate::states::GameState,
+    tribe_id: i32,
+    from: Coords,
+) -> Option<(Coords, i32)> {
+    let map_size = state.map_size();
+    let mut best: Option<(Coords, i32)> = None;
+    for (&idx, resource) in state.resources.iter() {
+        let Some(r) = resource else { continue };
+        if r.resource_type == crate::types::ResourceType::Starfish {
+            continue;
+        }
+        let Some(tile) = state.tiles.get(&idx) else {
+            continue;
+        };
+        if tile.owner != 0 || !tile.explorers.contains(&tribe_id) {
+            continue;
+        }
+        // A hidden generator village must sit on an unexplored tile within 2.
+        let has_fog_within_2 = crate::functions::get_square_indices(idx, 2, map_size)
+            .into_iter()
+            .any(|n| {
+                state
+                    .tiles
+                    .get(&n)
+                    .map_or(false, |t| !t.explorers.contains(&tribe_id))
+            });
+        if !has_fog_within_2 {
+            continue;
+        }
+        let coords = Coords::from_index(idx, map_size);
+        let dist = coords.chebyshev_distance_to(&from);
         if best.map_or(true, |(_, b)| dist < b) {
             best = Some((coords, dist));
         }

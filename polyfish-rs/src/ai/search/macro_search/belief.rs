@@ -32,7 +32,7 @@ impl MapParticle {
 
     fn observation_seed(state: &GameState, pov: PlayerId, salt: i32) -> i64 {
         let mut facts = vec![pov, state.settings.turn, salt];
-        for (idx, tile) in &state.tiles {
+        for (&idx, tile) in &state.tiles {
             if !tile.explorers.contains(&pov) {
                 continue;
             }
@@ -478,6 +478,7 @@ mod tests {
             tribes: vec![TribeType::Imperius, TribeType::Bardur],
             seed,
             version: 115,
+            symmetric: false,
         });
         game.post_load();
         game
@@ -521,7 +522,7 @@ mod tests {
             .tiles
             .iter()
             .filter(|(_, tile)| !tile.explorers.contains(&pov))
-            .map(|(idx, _)| idx)
+            .map(|(&idx, _)| idx)
             .collect();
         let before = crate::ai::belief::map::MapBelief::observe(&view.state, pov);
         let known = crate::ai::belief::map::known_sites(&view.state, pov);
@@ -609,7 +610,7 @@ mod tests {
                 (!tile.explorers.contains(&pov)
                     && tile._unit_owner_id.is_none()
                     && matches!(tile.terrain_type, TerrainType::Field | TerrainType::Forest))
-                .then_some(idx)
+                .then_some(*idx)
             })
             .expect("a fogged land tile without a unit");
         let opponent = if pov == 1 { 2 } else { 1 };
@@ -653,7 +654,7 @@ mod tests {
             .state
             .tiles
             .iter()
-            .find_map(|(idx, tile)| (!tile.explorers.contains(&pov)).then_some(idx))
+            .find_map(|(idx, tile)| (!tile.explorers.contains(&pov)).then_some(*idx))
             .expect("a fogged tile");
         let mut branch = BranchBelief::new_with_salt(root_belief(&view, pov), &view.state, 7);
         branch.force_particle_unit(target);

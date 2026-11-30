@@ -6,6 +6,7 @@
 pub mod actions;
 pub mod ai;
 pub mod coords;
+mod dotnet_rng;
 pub mod eval_seeds;
 pub mod fow;
 pub mod functions;
@@ -19,7 +20,9 @@ pub mod moves;
 // existing `crate::prediction::X` / `polyfish::prediction::X` path still resolves.
 pub use ai::belief::prediction;
 pub mod recorder;
+pub mod replay;
 pub mod replayer;
+pub mod research;
 pub mod rules;
 pub mod score;
 pub mod settings;

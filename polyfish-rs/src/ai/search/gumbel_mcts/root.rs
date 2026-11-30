@@ -9,7 +9,7 @@ use super::reuse::{blend_goal_prior, blend_heuristic_prior, reset_stats_recursiv
 use crate::ai::features::{self, RawFeatures};
 use crate::ai::policy_composer;
 use crate::game::Game;
-use rand::distributions::Distribution;
+use rand_distr::Distribution;
 use rand_distr::Gumbel;
 
 use super::{GumbelMctsAgent, GumbelNode};

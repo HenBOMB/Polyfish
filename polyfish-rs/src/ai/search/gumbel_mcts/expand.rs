@@ -56,7 +56,7 @@ impl<'a> GumbelMctsAgent<'a> {
         let undo = if m.move_type() == MoveType::EndTurn {
             Self::cross_end_turn(game, self.unfreeze_opponent)?
         } else {
-            game.simulate_move(m.as_ref())?
+            game.simulate_generated(m.as_ref())?
         };
         undos.push(undo);
         indices_stack.push(cand_child_idx);
@@ -104,7 +104,7 @@ impl<'a> GumbelMctsAgent<'a> {
             let sim_result = if m.move_type() == MoveType::EndTurn {
                 Self::cross_end_turn(game, self.unfreeze_opponent)
             } else {
-                game.simulate_move(m.as_ref())
+                game.simulate_generated(m.as_ref())
             };
             let undo = match sim_result {
                 Some(u) => u,

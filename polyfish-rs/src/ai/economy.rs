@@ -479,7 +479,7 @@ pub fn recommended_techs(state: &GameState, player: PlayerId) -> Vec<TechnologyT
         // instead of every lane clearing the `> 0.0` cut by default.
         let (mut forest, mut mountain, mut metal, mut crop, mut fruit, mut water, mut fish) =
             (0i32, 0i32, 0i32, 0i32, 0i32, 0i32, 0i32);
-        for (idx, tile) in state.tiles.iter() {
+        for (&idx, tile) in state.tiles.iter() {
             if !tile.explorers.contains(&player) {
                 continue;
             }

@@ -23,7 +23,7 @@ fn move_class(state: &GameState, player: PlayerId, idx: i32, climbing: bool) -> 
         return Some(false);
     }
     match tile.terrain_type {
-        T::Field | T::None => Some(false),
+        T::Field | T::None | T::Fog => Some(false),
         T::Forest | T::Wetland | T::Mangrove => Some(true),
         T::Mountain => climbing.then_some(true),
         T::Water | T::Ocean | T::Ice => None,

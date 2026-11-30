@@ -17,18 +17,17 @@
 //! device) is preserved exactly as with the candle path.
 
 use crate::ai::features::{MAP_SIZE, NUM_CHANNELS};
-use crate::ai::mapper::NUM_MOVE_OPTIONS;
-use crate::ai::network::{RawPolicyOutput, NUM_ACTION_TYPES};
+use crate::ai::network::RawPolicyOutput;
 use std::collections::HashMap;
 use tch::{Device, Kind, Tensor};
 
 const FILTERS: i64 = 64;
 const NHEAD: i64 = 4;
-const HEAD_DIM: i64 = FILTERS / NHEAD; // 16
-const PLAYER_DIM: i64 = 16;
-const SPATIAL: i64 = (MAP_SIZE * MAP_SIZE) as i64; // 121
-const GN_EPS: f64 = 1e-5;
 const GN_GROUPS: i64 = 8;
+const HEAD_DIM: i64 = FILTERS / NHEAD; // 16
+const PLAYER_DIM: i64 = 10;
+const SPATIAL: i64 = (MAP_SIZE * MAP_SIZE) as i64; // 121
+const BN_EPS: f64 = 1e-5;
 const LN_EPS: f64 = 1e-5;
 const NUM_RES_BLOCKS: usize = 6;
 
@@ -47,30 +46,17 @@ impl TchPolyZeroNet {
             anyhow::bail!("Model file {path} not found (run init_model.py first)");
         }
         let named = Tensor::read_safetensors(path)?;
-        
-        // Reject older checkpoints that used BatchNorm to avoid subtle eval bugs
-        if named.iter().any(|(k, _)| k.contains("running_mean")) {
-            anyhow::bail!("Rejecting BatchNorm-era checkpoint (found running_mean)");
-        }
-
         let mut w = HashMap::with_capacity(named.len());
         for (name, tensor) in named {
             // Move each parameter onto the inference device once, up front.
             w.insert(name, tensor.to_device(device).to_kind(Kind::Float));
         }
-
-        // The readback row is sliced by NUM_ACTION_TYPES, so a narrower stored
-        // head would silently misalign every row after it.
-        let action_rows = w
-            .get("pi_action.weight")
-            .and_then(|t| t.size().first().copied())
-            .ok_or_else(|| anyhow::anyhow!("model file has no usable pi_action.weight"))?;
-        anyhow::ensure!(
-            action_rows == NUM_ACTION_TYPES as i64,
-            "checkpoint pi_action head is {action_rows} wide, expected {NUM_ACTION_TYPES} \
-             (load it once through train.py to migrate the head)"
-        );
-
+        if w.contains_key("bn1.running_mean") {
+            anyhow::bail!(
+                "{path} is a BatchNorm-era checkpoint (has bn1.running_mean); \
+                 this build uses GroupNorm — regenerate the model (init_model.py + retrain)"
+            );
+        }
         Ok(Self { w, device })
     }
 
@@ -98,19 +84,21 @@ impl TchPolyZeroNet {
         x.conv2d(w, Some(b), [1, 1], [padding, padding], [1, 1], 1)
     }
 
+    /// GroupNorm (mirror of train.py's `nn.GroupNorm(GN_GROUPS, C)`): identical
+    /// function in train and eval — no running stats, no train/serve gap.
     fn group_norm(&self, x: &Tensor, prefix: &str) -> Tensor {
         let weight = self.get(&format!("{prefix}.weight"));
         let bias = self.get(&format!("{prefix}.bias"));
-        x.group_norm(GN_GROUPS, Some(weight), Some(bias), GN_EPS, true)
+        x.group_norm(GN_GROUPS, Some(weight), Some(bias), BN_EPS, false)
     }
 
     fn res_block(&self, x: &Tensor, i: usize) -> Tensor {
         let p = format!("res_blocks.{i}");
         let residual = x.shallow_clone();
         let out = self.conv2d(x, &format!("{p}.c1"), 1);
-        let out = self.group_norm(&out, &format!("{p}.gn1")).relu();
+        let out = self.group_norm(&out, &format!("{p}.bn1")).relu();
         let out = self.conv2d(&out, &format!("{p}.c2"), 1);
-        let out = self.group_norm(&out, &format!("{p}.gn2"));
+        let out = self.group_norm(&out, &format!("{p}.bn2"));
         (out + residual).relu()
     }
 
@@ -182,7 +170,7 @@ impl TchPolyZeroNet {
 
         // 1. Spatial backbone
         let mut x = self.conv2d(&spatial, "conv1", 1);
-        x = self.group_norm(&x, "gn1").relu();
+        x = self.group_norm(&x, "bn1").relu();
         for i in 0..NUM_RES_BLOCKS {
             x = self.res_block(&x, i);
         }
@@ -190,27 +178,25 @@ impl TchPolyZeroNet {
         // 2. Cross-attention inputs
         // spatial tokens: [B, D, H, W] -> [B, H*W, D]
         let spatial_tokens = x.flatten(2, 3).transpose(1, 2);
-        // player tokens: player[B,PLAYER_DIM,1] * embeddings[1,PLAYER_DIM,D]
+        // player tokens: player[B,10,1] * embeddings[1,10,D] -> [B,10,D]
         let emb = self.get("player_feature_embeddings").unsqueeze(0);
-        let pos_emb = self.get("player_pos_embeddings").unsqueeze(0);
-        let player_tokens = player.unsqueeze(-1) * emb + pos_emb;
+        let player_tokens = player.unsqueeze(-1) * emb;
         let player_tokens = self.linear(&player_tokens, "player_fc").relu();
 
         // 3. Cross-attention, back to [B, D, H, W]
         let attended = self.cross_attention(&spatial_tokens, &player_tokens);
-        let x = attended.transpose(1, 2).contiguous().view([
-            b,
-            FILTERS,
-            MAP_SIZE as i64,
-            MAP_SIZE as i64,
-        ]);
+        let x = attended
+            .transpose(1, 2)
+            .contiguous()
+            .view([b, FILTERS, MAP_SIZE as i64, MAP_SIZE as i64]);
 
         // Policy heads
+        // Pool convs are linear: no norm/activation (unnormed ReLU here goes dead).
         let p_pooled = self.conv2d(&x, "p_pool_conv", 0);
         let p_pooled = p_pooled.flatten(1, 3);
         let p_latent = self.linear(&p_pooled, "p_fc_shared").relu();
-        let action_type = self.linear(&p_latent, "pi_action"); // [B, NUM_ACTION_TYPES]
-        let move_option = self.linear(&p_latent, "pi_option"); // [B, NUM_MOVE_OPTIONS]
+        let action_type = self.linear(&p_latent, "pi_action"); // [B, 11]
+        let move_option = self.linear(&p_latent, "pi_option"); // [B, 192]
         let source_spatial = self.conv2d(&x, "pi_source", 0).flatten(1, 3); // [B, 121]
         let target_spatial = self.conv2d(&x, "pi_target", 0).flatten(1, 3); // [B, 121]
         // v9: mirrored aux head — per-tile P(enemy under fog), off the SAME
@@ -219,14 +205,11 @@ impl TchPolyZeroNet {
         let has_fog = self.w.contains_key("aux_fog.weight");
         let fog = has_fog.then(|| self.conv2d(&x, "aux_fog", 0).flatten(1, 3).sigmoid());
 
-        // Value head (EXP_ARCH_001): global mean+max pool over the full trunk
-        // -> MLP. Mirrors network.rs / train.py.
-        let v_mean = x.mean_dim([2i64, 3].as_slice(), false, Kind::Float); // [B, FILTERS]
-        let v_max = x.amax([2i64, 3].as_slice(), false); // [B, FILTERS]
-        let v_feat = Tensor::cat(&[&v_mean, &v_max], 1); // [B, 2*FILTERS]
-        let v_latent = self.linear(&v_feat, "v_fc1").relu();
-        let v_latent = self.linear(&v_latent, "v_fc2").relu();
-        let win = self.linear(&v_latent, "v_win"); // [B, 1]
+        // Value head
+        let v_pooled = self.conv2d(&x, "v_pool_conv", 0);
+        let v_pooled = v_pooled.flatten(1, 3);
+        let v_latent = self.linear(&v_pooled, "v_fc_shared").relu();
+        let win = self.linear(&v_latent, "v_win").tanh(); // [B, 1]
 
         // EXP_ELO_061: macro-mcts root prior, mirrored on tch same as fog —
         // CLAUDE.md's own rule ("plumb into both tch and metal") since this
@@ -248,11 +231,11 @@ impl TchPolyZeroNet {
         // Read value + 4 policy heads back to CPU in a SINGLE device->CPU
         // copy. Each .to_device(Cpu) on MPS forces a commit +
         // waitUntilCompleted, so per-head readbacks stall the stream ~5x per
-        // forward. Concat on-device into one [B, ROW] row, one readback, then
+        // forward. Concat on-device into one [B, 446] row, one readback, then
         // split by static offset on the CPU. Bit-identical to the per-head
         // path (cat/slice copy bytes, no op changes).
         const V: usize = 1;
-        const AT: usize = NUM_ACTION_TYPES;
+        const AT: usize = 11;
         const SS: usize = SPATIAL as usize; // 121
         const TS: usize = SPATIAL as usize; // 121
         const MO: usize = 192;

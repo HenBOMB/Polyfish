@@ -3,7 +3,7 @@
 //! and Greedy's economy evaluator reads the derived production.
 
 use polyfish::functions::get_city_production;
-use polyfish::moves::Move;
+use polyfish::game::Game;
 use polyfish::moves::reward::RewardMove;
 use polyfish::states::{CityState, GameState, StructureState, TileState, TribeState};
 use polyfish::types::{CityRewardType, StructureType};
@@ -14,6 +14,7 @@ fn state_with_city(level: i32) -> GameState {
     state.settings.current_player_turn_id = 1;
     let mut tribe = TribeState::default();
     tribe.id = 1;
+    tribe.tribe_type = polyfish::TribeType::Imperius;
     tribe.stars = 20;
     let mut city = CityState::default();
     city.idx = 60;
@@ -28,13 +29,15 @@ fn state_with_city(level: i32) -> GameState {
 
 #[test]
 fn workshop_counts_once_in_city_production() {
-    let mut state = state_with_city(2);
+    let state = state_with_city(2);
     let before = {
         let c = &state.tribes.get(&1).unwrap().cities[0];
         get_city_production(&state, c)
     };
     let mv = RewardMove::new(60, CityRewardType::Workshop);
-    mv.execute(&mut state).unwrap();
+    let mut game = Game { state };
+    drop(game.play_move(&mv).expect("reward should be legal"));
+    let state = game.state;
     let after = {
         let c = &state.tribes.get(&1).unwrap().cities[0];
         get_city_production(&state, c)
@@ -45,12 +48,19 @@ fn workshop_counts_once_in_city_production() {
 #[test]
 fn park_gives_score_and_single_spt() {
     let mut state = state_with_city(5);
+    state.tribes.get_mut(&1).unwrap().cities[0].rewards = vec![
+        CityRewardType::Workshop,
+        CityRewardType::Resources,
+        CityRewardType::PopGrowth,
+    ];
     let (spt_before, score_before) = {
         let t = state.tribes.get(&1).unwrap();
         (get_city_production(&state, &t.cities[0]), t.score)
     };
     let mv = RewardMove::new(60, CityRewardType::Park);
-    mv.execute(&mut state).unwrap();
+    let mut game = Game { state };
+    drop(game.play_move(&mv).expect("reward should be legal"));
+    let state = game.state;
     let (spt_after, score_after) = {
         let t = state.tribes.get(&1).unwrap();
         (get_city_production(&state, &t.cities[0]), t.score)

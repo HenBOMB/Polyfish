@@ -16,7 +16,29 @@ enum Storage {
     Ordered(IndexMap<i32, TileState>),
 }
 
+pub struct BoardTileEntry<'a> {
+    tiles: &'a mut BoardTiles,
+    key: i32,
+}
+
+impl<'a> BoardTileEntry<'a> {
+    pub fn or_default(self) -> &'a mut TileState {
+        self.or_insert_with(TileState::default)
+    }
+
+    pub fn or_insert_with(self, make: impl FnOnce() -> TileState) -> &'a mut TileState {
+        if !self.tiles.contains_key(&self.key) {
+            self.tiles.insert(self.key, make());
+        }
+        self.tiles.get_mut(&self.key).expect("entry exists")
+    }
+}
+
 impl BoardTiles {
+    pub fn entry(&mut self, key: i32) -> BoardTileEntry<'_> {
+        BoardTileEntry { tiles: self, key }
+    }
+
     pub fn get(&self, key: &i32) -> Option<&TileState> {
         match &self.0 {
             Storage::Indexed(tiles) => tiles.get(*key as usize).map(|(_, tile)| tile),

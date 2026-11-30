@@ -99,7 +99,7 @@ fn main() -> Result<()> {
         let action = polyfish::Action::from_move(move_.as_ref())?;
         let _undo = decision
             .play(&action)
-            .context("Bot move rejected by the engine")?;
+            .with_context(|| format!("Bot move {action:?} rejected on turn {turn} by the engine"))?;
         if let Some(recorder) = &mut recorder {
             recorder.record_command(turn, seat, action)?;
         }

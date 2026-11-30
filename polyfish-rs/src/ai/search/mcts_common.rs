@@ -11,6 +11,7 @@
 use crate::ai::features::{RawFeatures, state_to_cpu_features_goal};
 use crate::game::Game;
 use crate::moves::Move;
+use crate::types::MoveType;
 use std::cell::RefCell;
 
 /// Default virtual-loss amount applied during parallel leaf collection.

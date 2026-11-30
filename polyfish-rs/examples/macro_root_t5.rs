@@ -223,6 +223,7 @@ fn main() -> anyhow::Result<()> {
         belief_mode: polyfish::ai::macro_agent::BeliefMode::Off,
         shape_w: 0.0,
         root_prior_w: 0.0,
+        ..MacroParams::default()
     };
     println!("[params] {params:?}");
 

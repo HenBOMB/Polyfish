@@ -233,7 +233,7 @@ pub fn update_exploration(state: &mut GameState, player_id: PlayerId) -> UndoCal
 
     // Check Internal FOW Toggle (God Mode for AI Training)
     if !state.settings._fow {
-        for (idx, tile) in state.tiles.iter_mut() {
+        for (&idx, tile) in state.tiles.iter_mut() {
             if !tile.explorers.contains(&player_id) {
                 tile.explorers.insert(player_id);
                 modified_tiles.push(idx);
@@ -358,16 +358,16 @@ pub fn try_discover_other_tribes(state: &mut GameState) -> UndoCallback {
     let mut undos: Vec<UndoCallback> = Vec::new();
 
     // Check explored tiles for enemy units
-    let explored_tiles: Vec<i32> = state
+    let mut explored_tiles: Vec<i32> = state
         .tiles
         .iter()
         .filter(|(_, t)| t.explorers.contains(&pov_id))
-        .map(|(idx, _)| idx)
+        .map(|(&idx, _)| idx)
         .collect();
     explored_tiles.sort_unstable();
     explored_tiles.dedup();
 
-    for (_, idx) in explored_tiles {
+    for idx in explored_tiles {
         if let Some(enemy) = get_enemy_at(state, idx, pov_id) {
             let enemy_owner = enemy.owner;
 

@@ -532,7 +532,7 @@ fn micro_descend_once(
         path.push(best_idx);
         if cursor.children[best_idx].node.is_none() {
             let mut child_game = cursor.game.clone();
-            let ok = child_game.simulate_move(cursor.children[best_idx].mv.as_ref()).is_some();
+            let ok = child_game.simulate_generated(cursor.children[best_idx].mv.as_ref()).is_some();
             let terminal = !ok || child_game.state.settings.current_player_turn_id != pov;
             return (path, Some((child_game, terminal)));
         }
@@ -788,7 +788,7 @@ pub fn micro_search_pick(
         let phi_pre = crate::ai::reward::goal_potential(&view.state, pov, goal, Some(aux));
         for (score, &i) in scores.iter_mut().zip(idxs.iter()) {
             let mut probe = view.clone();
-            if probe.simulate_move(ranked[i].1.as_ref()).is_some() {
+            if probe.simulate_generated(ranked[i].1.as_ref()).is_some() {
                 let phi_post = crate::ai::reward::goal_potential(&probe.state, pov, goal, Some(aux));
                 *score += params.goal_prior_w * (phi_post - phi_pre);
             }
@@ -862,7 +862,7 @@ pub fn micro_search_pick(
                 continue; // already visited this ply, or carried over from last ply
             }
             let mut child_game = root.game.clone();
-            let ok = child_game.simulate_move(root.children[i].mv.as_ref()).is_some();
+            let ok = child_game.simulate_generated(root.children[i].mv.as_ref()).is_some();
             let terminal = !ok || child_game.state.settings.current_player_turn_id != pov;
             match crate::ai::features::state_to_cpu_features_goal(&child_game.state, pov, None, Some(goal)).ok() {
                 Some(f) => {

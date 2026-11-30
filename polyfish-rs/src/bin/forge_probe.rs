@@ -25,6 +25,7 @@ fn main() {
             tribes: vec![TribeType::XinXi, TribeType::Imperius],
             seed: 950_000 + seed as i64,
             version: 115,
+            symmetric: false,
         });
         let size = state.settings.size;
         let is_metal = |idx: &i32| {
@@ -50,7 +51,7 @@ fn main() {
         // capital/village tile, within Cheb<=r; mines = metal within Cheb<=r.
         let best_at = |r: i32| -> usize {
             let mut best = 0usize;
-            for (idx, tile) in &state.tiles {
+            for (&idx, tile) in &state.tiles {
                 if idx == cap
                     || get_chebyshev_distance(idx, cap, size) > r
                     || !matches!(

@@ -57,7 +57,7 @@ fn goal_from_json(v: &serde_json::Value) -> MacroGoal {
             (parse_order_kind(arr[0].as_str().unwrap()), arr[1].as_i64().unwrap() as i32)
         })
         .collect();
-    MacroGoal { orders, stance, save_target: None }
+    MacroGoal { orders, stance, save_target: None, prepare: None }
 }
 
 fn unit_goals_from_json(v: &serde_json::Value) -> UnitGoalStore {

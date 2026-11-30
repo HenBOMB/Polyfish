@@ -226,9 +226,9 @@ fn main() {
             MICRO_MCTS_DEPTH_CALLS.store(0, Ordering::Relaxed);
             MICRO_MCTS_DEPTH_SUM.store(0, Ordering::Relaxed);
             MICRO_MCTS_MAX_DEPTH_SEEN.store(0, Ordering::Relaxed);
-            let params = MicroParams { sims, depth: 64, k, c_puct: 1.5 };
-            let (pick, _carry) =
-                micro_search_pick(&view, POV, &goal, &ranked, &aux, gate, evaluator, &params, None);
+            let params = MicroParams { sims, depth: 64, k, c_puct: 1.5, ..MicroParams::default() };
+            let (pick, ..) =
+                micro_search_pick(&view, POV, &goal, &ranked, &aux, gate, evaluator, &params, None, false);
             let calls = MICRO_MCTS_DEPTH_CALLS.load(Ordering::Relaxed);
             let sum = MICRO_MCTS_DEPTH_SUM.load(Ordering::Relaxed);
             let max_seen = MICRO_MCTS_MAX_DEPTH_SEEN.load(Ordering::Relaxed);
