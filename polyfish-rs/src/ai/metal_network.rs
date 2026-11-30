@@ -12,8 +12,7 @@
 //! its own compiled `Executable`. Because the cache never evicts, a compile
 //! is a one-time cost per distinct size per worker: measured 69 distinct
 //! sizes (smeared 5–61, not clustered) at ~1.5s total warmup across 4
-//! workers, then 100% hits. See `expert_boost_throughput.md` (recompile
-//! investigation) for why bucketing/padding those sizes is net-negative.
+//! workers, then 100% hits. Bucketing and padding reduced throughput.
 
 use crate::ai::features::{RawFeatures, MAP_SIZE, NUM_CHANNELS};
 use crate::ai::mapper::NUM_MOVE_OPTIONS;

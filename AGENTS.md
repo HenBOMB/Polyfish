@@ -6,7 +6,7 @@ Polyfish is a Rust game engine for *The Battle of Polytopia*, with a browser sim
 
 - `polyfish-rs/` contains the engine, web server, Rust agents, and training pipeline. The public simulator entry points are in `src/game/decision.rs` and `src/research.rs`. [Simulator API](research/simulator-api.md)
 - `src/public/` is the primary graphical simulator served at `/simulator/`. `polyfish-ui/public/research/` is the plain board at `/simulator/plain/`. `polyfish-ui/public/simulator/` is a separate copy. Check the served path before editing UI files.
-- `research/` contains headless examples, parity fixtures, and benchmarks. [Simulator and benchmark guide](research/README.md)
+- `research/` contains headless examples, parity fixtures, and benchmarks. [Run a match](README.md#run-a-match)
 - `polyfish-mod/` is the Steam replay capture mod, `polyfish-scraper/` contains data utilities, and `scripts/` contains launcher and reporting tools.
 
 ## Build and verify
