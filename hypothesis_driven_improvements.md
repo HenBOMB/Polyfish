@@ -1905,3 +1905,15 @@ The first reading of that dose needs no new games. J1 of EXP_VALUE_003 is J0's r
 **The judge was hungry for data up to about 24,000 games and is close to full after that, with either kind of game.** No step past J0 reaches the bar, though both lean the same way. For this network and this recipe, more games are not what stands between the bot and a stronger bot, and nothing here is a job for a pod.
 
 By the rule, what is left is the judge itself: how long it trains and how large it is.
+
+### Rung 4, registered Nov 30 before running: the same games, twice the training
+J120's held-out error was still falling when its six epochs ended, so "the judge is full" could also mean "its schedule was too short". J120b is J120 trained for six more epochs on the same 120,000 games: a second pass of the same schedule, starting from J120's weights. It plays J120, not J0, because the question is whether more training on the same data makes a stronger judge, and J120 has already had its reading against J0. 8 candidates, margin 0.05, 800 games (seed 161616 × 400 pairs), 430 to pass. Cost: about five hours of training and two of play; no new games.
+
+| | Side 1 | Side 2 | Prediction | Falsifier |
+|---|---|---|---|---|
+| L4 | J120b: 12 epochs on the 120,000 games | J120: 6 epochs on them | under 430; point forecast 410 | 430 or more |
+
+My prior that it passes is 20%.
+
+- **430 or more:** training length is a lever, and what limits the judge is computation spent on training. That is work a GPU does; the next entry would register a longer and larger training run as the first candidate for a pod.
+- **Under 430:** for this network, games and training are both spent. What is left is the network's size, which the engine and the trainer fix together (64 filters, 6 blocks), so it is a code change before it is an experiment.
