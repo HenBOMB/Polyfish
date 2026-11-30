@@ -1877,3 +1877,13 @@ Rung 2 started on this result, as registered.
 **More games make a stronger judge, up to a point, and with Greedy's games that point is near 24,000.** From 6,000 to 24,000 the judge gains 21 points; from 24,000 to 120,000 it gains under 4. There is no pod-sized job in generating more Greedy games.
 
 By the registered rule the dose to test next is the bot's own games. Greedy's games show the judge only the positions Greedy reaches; the bot's games are the positions the bot is actually asked about. EXP_VALUE_003 added 5,000 of them and read 107 of 200 on the short ruler, which is unresolved.
+
+### Rung 3, registered Nov 30 before running: the bot's own games, on the long ruler
+The first reading of that dose needs no new games. J1 of EXP_VALUE_003 is J0's recipe on the same 24,000 Greedy games plus 5,000 games the bot played against itself (sampled more densely, so they nearly double the positions: 637,000 against 344,000). J1 against J0 was played once, at 4 candidates over 200 games. Here it is played as the ladder is: 8 candidates, margin 0.05, 800 games (seed 151515 × 400 pairs), 430 to pass.
+
+| | Side 1 | Side 2 | Prediction | Falsifier |
+|---|---|---|---|---|
+| L3 | J1: 24,000 Greedy games + 5,000 bot games | J0: the 24,000 Greedy games | about 428; my prior that it reaches 430 is 45% | 430 or more |
+
+- **430 or more:** 5,000 of the bot's own games do what 96,000 more of Greedy's did not. The loop's own data is the valuable kind, and the next step is a second, larger round of it (the bot with J1 playing itself, sparse format), read the same way. That round is the first candidate for more compute.
+- **Under 430:** neither kind of game moves this judge measurably past J0 at these doses. What is left is the judge itself: its size and its training schedule (J120 was still improving when its schedule ended).
