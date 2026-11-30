@@ -762,10 +762,13 @@ FIXED: move-selection temperature is back, as opening-move sampling —
 `self_play --opening-temp-moves` (default 8 plies, `src/bin/self_play.rs:1349`)
 plays a draw from the search's improved policy π′ instead of its argmax
 (`sample_opening_move`, `:580`; applied at `:866-873`), while the policy target
-stays π′. Registered as **EXP_DATA_002**, unmeasured. The training glob no longer
-swallows `games_human_*` / `games_pro_*` (`train.py:575`, `:589`), and
-`GameRecorder` now refuses to write steps that have no outcome at all rather than
-labelling them `0.0` (`src/recorder.rs:79-108`).
+stays π′. Registered as **EXP_DATA_002**, unmeasured.
+
+FIXED: `self_play_only` in `polyfish-rs/train.py` filters both `games_human_*`
+and `games_pro_*` out of the fresh and archived self-play sets after the raw
+`games_*.safetensors` glob matches them. The teacher set excludes `games_human_*`
+and keeps `games_pro_*` files in `teachers/` as anchors. `GameRecorder` now
+requires an outcome before writing steps (`src/recorder.rs:79-108`).
 
 FIXED: the `move_option` target, on both sides. The consumer normalizes each
 policy target row by its own sum (`train.py:264-270`), and the producer now
@@ -787,9 +790,8 @@ round-trip through f16 every iteration (`train.py:942`).
   is spent evenly on decided and undecided positions.
 - The `move_option` policy target is never normalized (a literal
   `// ... (others)` placeholder) — benign for Gumbel/Greedy, N×-scaled otherwise.
-- The training glob still swallows `games_human_*` (whose win label is hardcoded
-  `0.0` at `recorder.rs:53`) and `games_pro_*`. The fix landed in the Rust
-  trainer. The active training pipeline uses the Python trainer.
+- At the original audit revision (`2bc3160`), the Python trainer loaded
+  `games_human_*` and `games_pro_*` into the self-play buffer through the glob.
 - The `progress` head trains on a per-game-constant label at full weight and is
   added into the search's Q, while two of three inference backends stub it to 0.
 - Weights round-trip through f16 every iteration.
