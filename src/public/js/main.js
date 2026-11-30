@@ -455,7 +455,10 @@ function updateSelectionInfo(clickX = null, clickY = null) {
             const tribeType = city.tribe?.type || GAME_STATE.tribes[city.owner]?.type;
             const tribeName = TRIBE_ID_2_NAME[tribeType];
             title = city.name || (tile.capitalOf > 0 ? "Capital" : "City");
-            subtitle = `${tribeName} · Level ${city.level} · ${city.progress}/${city.level + 1} population toward next level`;
+            subtitle = `${tribeName} · Level ${city.level}`;
+            if (Number(city.owner) === Number(povId)) {
+                subtitle += ` · ${city.progress}/${city.level + 1} population toward next level`;
+            }
             thumbFile = getCityFile(cityArtTribe(tile, tribeType), tile.capitalOf > 0 ? 7 : 1);
         } else {
             title = resourceName ? `${terrainName}, ${resourceName}` : terrainName;

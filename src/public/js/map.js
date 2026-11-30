@@ -283,15 +283,16 @@ class MapRenderer {
             this.renderCityBuildings(idx, pos, city, tile, isCapital);
             const statsEl = this.updateLayer(idx, 'city-stats', '', pos, 4100, ['city-stats-layer']);
 
-            // Calculate segments (Polytopia style: dots for units, fill for population)
-            const totalSegments = city.level + 1;
-            const filledSegments = city.progress;
-            const unitCount = unitsByCityId[idx] || 0;
-            let segmentsHtml = '';
-            for (let i = 0; i < totalSegments; i++) {
-                const isFilled = i < filledSegments;
-                const hasUnit = i < unitCount;
-                segmentsHtml += `<div class="growth-segment ${isFilled ? 'filled' : 'empty'} ${hasUnit ? 'has-unit' : ''}"></div>`;
+            let growthBar = '';
+            if (Number(city.owner) === Number(currentTribeId)) {
+                const unitCount = unitsByCityId[idx] || 0;
+                let segmentsHtml = '';
+                for (let i = 0; i < city.level + 1; i++) {
+                    const isFilled = i < city.progress;
+                    const hasUnit = i < unitCount;
+                    segmentsHtml += `<div class="growth-segment ${isFilled ? 'filled' : 'empty'} ${hasUnit ? 'has-unit' : ''}"></div>`;
+                }
+                growthBar = `<div class="city-growth-bar">${segmentsHtml}</div>`;
             }
 
             const income = getCityProduction(state, city);
@@ -308,9 +309,7 @@ class MapRenderer {
                             <span class="val">${income}</span>
                         </div>
                     </div>
-                    <div class="city-growth-bar">
-                        ${segmentsHtml}
-                    </div>
+                    ${growthBar}
                 </div>
             `;
         } else {
