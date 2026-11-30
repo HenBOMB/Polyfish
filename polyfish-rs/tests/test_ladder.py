@@ -532,6 +532,8 @@ SHELL_FLAG_VALUES = {
     "--stats-dir": "",
     "--path": "checkpoints/anchor_iter7_20260822_010203.safetensors",
     "--kind": "gauge",
+    "--actual-opponent": None,
+    "--model-path": "checkpoints/gauge_smoke_iter7.safetensors",
     "--opponent": None,
 }
 

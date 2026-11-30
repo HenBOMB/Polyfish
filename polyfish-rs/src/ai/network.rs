@@ -27,6 +27,12 @@ const FILTERS: usize = 64;
 const RES_BLOCKS: usize = 6;
 pub const NUM_ACTION_TYPES: usize = 11;
 
+const _: () = {
+    use crate::ai::features::{NUM_CHANNELS, RawFeatures};
+    assert!(NUM_CHANNELS == 169);
+    assert!(RawFeatures::PLAYER_STATE_DIM == 10);
+};
+
 fn group_norm(c: usize, vs: VarBuilder) -> Result<GroupNorm> {
     candle_nn::group_norm(GN_GROUPS, c, 1e-5, vs)
 }

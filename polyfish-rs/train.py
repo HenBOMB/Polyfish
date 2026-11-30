@@ -1,9 +1,10 @@
+import hashlib
+import math
 import torch
 import torch.nn as nn
 import torch.optim as optim
 from safetensors.torch import load_file, save_file
 import glob
-import hashlib
 import json
 import os
 import random
@@ -23,8 +24,7 @@ BATCH_SIZE = int(os.environ.get("TRAIN_BATCH_SIZE", "256"))
 EPOCHS = int(os.environ.get("TRAIN_EPOCHS", "2"))
 # sqrt-scaled with the 64->256 batch bump (Adam responds closer to sqrt than
 # linear scaling; 0.004 linear would risk instability on a small net).
-# TRAIN_LR override: use a lower value (e.g. 0.0005) when re-running on the
-# same data — the cosine scheduler restarts at this LR every invocation.
+# TRAIN_LR sets the starting rate for the cosine schedule.
 LEARNING_RATE = float(os.environ.get("TRAIN_LR", "0.002"))
 # Weight on the value loss's contribution to the shared trunk's gradient.
 # Default 3.0: with TD labels (Jul 2026) the value target carries real per-move
@@ -638,6 +638,76 @@ def batch_report_indices(total_batches, max_reports=10):
         indices.add(batch_num)
     return indices
 
+def apply_d4(x, k, flip):
+    """Rotate 90°·k then optionally mirror, over the trailing (H, W) dims."""
+    if k:
+        x = torch.rot90(x, k, dims=(-2, -1))
+    if flip:
+        x = torch.flip(x, dims=(-1,))
+    return x
+
+def cosine_lr(base_lr, step, total, eta_min=1e-5):
+    """Closed-form cosine decay spanning the whole run, not one invocation."""
+    t = min(max(step, 0), total) / float(total)
+    return eta_min + 0.5 * (base_lr - eta_min) * (1.0 + math.cos(math.pi * t))
+
+
+def is_holdout_file(path, frac):
+    """Membership is a function of the basename alone, so a file stays on the
+    same side for its whole life in the buffer (a per-iteration reshuffle would
+    train on last iteration's holdout and inflate the reading)."""
+    if frac <= 0:
+        return False
+    h = int(hashlib.sha1(os.path.basename(path).encode()).hexdigest()[:8], 16)
+    return (h % 10000) < frac * 10000
+
+
+def split_holdout(files, frac):
+    """Split the buffer into (train, holdout) by FILE, returning both lists.
+
+    Not by position: games_*.safetensors records no game boundaries, so a
+    position-level split would put positions from the same game on both sides
+    and report a falsely good holdout. Files never split a game, so this leaks
+    nothing — it is just coarser than a per-game split, and with a stable
+    per-file rule the holdout can come out empty on a small buffer.
+    """
+    held = [f for f in files if is_holdout_file(f, frac)]
+    kept = [f for f in files if not is_holdout_file(f, frac)]
+    if not kept:
+        return list(files), []
+    return kept, held
+
+
+def partition_buffer(self_play_files, teacher_files, frac):
+    """(train, holdout) for one iteration's buffer. Teachers always train.
+
+    They are kept out of the split entirely, not just off the holdout side:
+    membership is a stable function of the basename and teachers never rotate
+    out of the buffer, so a teacher that hashed in would be withheld from
+    fitting for the whole campaign — and its static known-good positions would
+    contaminate a reading whose only job is to say how the net generalizes on
+    fresh self-play (#36). An out-of-sample teacher number, if ever wanted, is
+    its own series, not this one.
+    """
+    kept, held = split_holdout(self_play_files, frac)
+    return kept + list(teacher_files), held
+
+
+def pad_spatial(smaps, channels, map_size):
+    """Zero-pad legacy spatial maps up to `channels` (channels were appended)."""
+    if smaps.dim() == 4:
+        if smaps.shape[1] >= channels:
+            return smaps
+        b, c, h, w = smaps.shape
+        return torch.cat([smaps, smaps.new_zeros(b, channels - c, h, w)], dim=1)
+    area = map_size * map_size
+    old_c = smaps.shape[1] // area
+    if old_c >= channels:
+        return smaps
+    pad = smaps.new_zeros(smaps.shape[0], (channels - old_c) * area)
+    return torch.cat([smaps, pad], dim=1)
+
+
 def train():
     # 1. Load Data
     fresh_files = glob.glob("games_*.safetensors")
@@ -652,35 +722,19 @@ def train():
     # anchor). Never archived or pruned. USE_TEACHERS_DS=0 opts out entirely.
     teacher_files = sorted(glob.glob("teachers/games_*.safetensors")) if USE_TEACHERS_DS else []
 
-    # Held-out validation split, by FILE not by row: rows within one shard
-    # come from the same handful of games and are heavily correlated (same
-    # map, same trajectory), so a row-level split would leak — entire files
-    # go to one side or the other. Sorted (not `random.shuffle`'d, which
-    # runs on `game_files` below) so the SAME held-out set is reproducible
-    # across separate `train()` invocations trained from the same data —
-    # required for comparing configs against each other, which a
-    # differently-randomized split every run would silently break.
-    # Teacher files are never held out: they're a fixed reference anchor,
-    # not a sample of self-play performance to validate against.
     val_holdout_frac = float(os.environ.get("VAL_HOLDOUT_FRAC", "0.0"))
-    val_files = []
-    splittable_files = fresh_files + archive_files[:replay_buffer_size]
-    if val_holdout_frac > 0.0 and splittable_files:
-        splittable_sorted = sorted(splittable_files)
-        n_val = max(1, int(len(splittable_sorted) * val_holdout_frac))
-        val_files = splittable_sorted[-n_val:]
-        val_set = set(val_files)
-        fresh_files = [f for f in fresh_files if f not in val_set]
-        archive_files = [f for f in archive_files if f not in val_set]
-
-    game_files = fresh_files + archive_files[:replay_buffer_size] + teacher_files
+    replay_files = archive_files[:replay_buffer_size]
+    game_files, val_files = partition_buffer(fresh_files + replay_files, teacher_files, val_holdout_frac)
+    held_out = set(val_files)
+    fresh_files = [f for f in fresh_files if f not in held_out]
+    replay_files = [f for f in replay_files if f not in held_out]
 
     if not game_files:
         print("No training data found (checked ./, ./archive/, and ./teachers/)!")
         return
 
     print(f"Training on {len(game_files)} files ({len(fresh_files)} fresh, "
-          f"{len(archive_files[:replay_buffer_size])} archived, {len(teacher_files)} teacher"
+          f"{len(replay_files)} archived, {len(teacher_files)} teacher"
           f"{'' if USE_TEACHERS_DS else ', USE_TEACHERS_DS=0'}).")
     if val_files:
         print(f"Held out {len(val_files)} files ({val_holdout_frac:.0%}) for validation, "
@@ -710,9 +764,10 @@ def train():
     model.train()
 
     optimizer = optim.Adam(model.parameters(), lr=LEARNING_RATE)
-    # Use CosineAnnealing with Warm Restarts for better convergence on short cycles
-    # T_0=5 means it resets every 5 epochs (which is exactly our run length)
-    scheduler = optim.lr_scheduler.CosineAnnealingWarmRestarts(optimizer, T_0=EPOCHS, T_mult=1, eta_min=1e-5)
+    run_id = os.environ.get("TRAIN_RUN_ID", "")
+    planned_iterations = int(os.environ.get("TRAIN_TOTAL_ITERS", "0"))
+    scheduled_epochs = max(1, planned_iterations * EPOCHS)
+    schedule_epoch = 0
 
     # Resume Adam/scheduler state from the last call, but only if it was saved
     # against the exact weights we just loaded — a fresh Adam is safer than a
@@ -723,15 +778,12 @@ def train():
         try:
             current_hash = hash_state_dict(loaded_state)
             saved = torch.load(OPTIMIZER_STATE_PATH, map_location=DEVICE)
-            if saved.get("model_hash") == current_hash:
+            if saved.get("model_hash") == current_hash and saved.get("run_id", run_id) == run_id:
                 optimizer.load_state_dict(saved["optimizer"])
-                scheduler.load_state_dict(saved["scheduler"])
-                print("Resumed Adam/scheduler state (model hash matched).")
+                schedule_epoch = saved.get("schedule_epoch", 0)
+                print("Resumed Adam state for the current checkpoint and run.")
             else:
-                print(
-                    f"{OPTIMIZER_STATE_PATH} model hash mismatch (weights changed "
-                    "since last save) — starting fresh Adam."
-                )
+                print(f"{OPTIMIZER_STATE_PATH} belongs to a different checkpoint or run; starting fresh Adam.")
         except Exception as e:
             print(f"Could not load {OPTIMIZER_STATE_PATH} ({e}) — starting fresh Adam.")
     elif loaded_state is not None:
@@ -815,7 +867,7 @@ def train():
                     # trailing planes (covers 154 pre-obs-memory, 161 pre-pursuit,
                     # and any future append). Wider-than-expected is a real bug.
                     if sp.shape[1] < expected_flat and sp.shape[1] % (MAP_SIZE * MAP_SIZE) == 0:
-                        sp = torch.nn.functional.pad(sp, (0, expected_flat - sp.shape[1]))
+                        sp = pad_spatial(sp, SPATIAL_CHANNELS, MAP_SIZE)
                     else:
                         raise ValueError(
                             f"{f}: spatial width {sp.shape[1]} is not a zero-pad of "
@@ -1116,6 +1168,12 @@ def train():
 
     # 4. Training Loop
     for epoch in range(EPOCHS):
+        if run_id and planned_iterations > 0:
+            lr = cosine_lr(LEARNING_RATE, schedule_epoch + epoch, scheduled_epochs)
+        else:
+            lr = cosine_lr(LEARNING_RATE, epoch, EPOCHS)
+        for group in optimizer.param_groups:
+            group["lr"] = lr
         # Loss accumulators live on-device and are only pulled to Python at
         # report points / epoch end (below). A per-batch .item() forces an
         # MPS/CUDA sync that serializes the queue and stalls the pipeline —
@@ -1360,7 +1418,6 @@ def train():
         else:
             print(f"Epoch {epoch+1}/{EPOCHS} - No data processed")
 
-        scheduler.step()
 
     del cached_chunks
     if DEVICE == "cuda":
@@ -1446,7 +1503,8 @@ def train():
     torch.save(
         {
             "optimizer": optimizer.state_dict(),
-            "scheduler": scheduler.state_dict(),
+            "run_id": run_id,
+            "schedule_epoch": schedule_epoch + EPOCHS,
             "model_hash": hash_state_dict(half_state),
         },
         OPTIMIZER_STATE_PATH,

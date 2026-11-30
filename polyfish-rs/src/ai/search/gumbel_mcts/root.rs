@@ -135,7 +135,7 @@ impl<'a> GumbelMctsAgent<'a> {
     /// fresh Gumbel draws, build `in_cut`, and run Sequential Halving.
     pub(super) fn build_fresh_root(&self, game: &mut Game, features: RawFeatures, start_turn: i32) -> GumbelNode {
         let results = self.evaluator.evaluate(vec![features]);
-        let (root_value, root_progress, ref policy_row) = results[0];
+        let (root_value, _, ref policy_row) = results[0];
 
         let mut legal_moves = game.legal_moves();
         if self.star_gate || self.goal_aux.is_some() {
@@ -156,7 +156,6 @@ impl<'a> GumbelMctsAgent<'a> {
 
         let mut root = GumbelNode::new(0.0, 0.0, None);
         root.own_value = root_value;
-        root.own_progress = root_progress;
         root.is_expanded = true;
 
         if legal_moves.is_empty() {

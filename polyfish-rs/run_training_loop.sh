@@ -931,177 +931,6 @@ do
         done
     fi
 
-    # 5. Strength gauge (EXP 10/11): paired arena reading vs eval_seeds.json.
-    # Verdi, Sep 7 2026: deliberately NOT reading the ladder's active anchor
-    # for the time being (ladder.py still owns ladder.json's readings/verdict
-    # history via the `record` call below, just not anchor SELECTION) --
-    # always gauge against plain Greedy instead, unconditionally. This also
-    # means the ANCHOR_NAME = "greedy" check below (anchor-frac decay clock)
-    # now actually fires, where it silently never did while the ladder's
-    # tracked anchor was a stale non-greedy checkpoint.
-    GAUGE_EVERY=$([ "$GAUGE_INTERVAL" -gt 0 ] && echo "$GAUGE_INTERVAL" || echo "$LEAGUE_INTERVAL")
-    if [ "$GAUGE_EVERY" -gt 0 ] && [ $((i % GAUGE_EVERY)) -eq 0 ]; then
-        ANCHOR_PATH=""
-        ANCHOR_NAME="greedy"
-        GAUGE_LOG=$(mktemp)
-
-        # Readings are only comparable at a FIXED budget — sigma(Q)'s scale grows
-        # with visits, so a reading at a new --mcts-iters moves for free (the
-        # EXP_ELO_023 ladder spans 44.3% at n=64 to 58.0% at n=2048). Pin
-        # GAUGE_MCTS to keep the ladder on one rung while training budget varies.
-        GAUGE_MCTS_EFF="${GAUGE_MCTS:-$MCTS_ITERS}"
-
-        # EXP_ELO_127 (Verdi, 2026-09-06): the gauge used to run on the Gumbel
-        # backend regardless of what self_play/the live server actually
-        # deploy (macro-mcts, net-asym leaf, by default since the net-driven-
-        # search push) — it was measuring a search process nobody ships
-        # anymore. It also used random/incrementing seeds, whose map-
-        # generation variance swamps small behavioral effects (EXP_GATE_001).
-        # Both fixed at once: mirror self_play's exact production recipe for
-        # config 1, and read from eval_seeds.json (deterministic, no Gumbel
-        # RNG, ~1-2pp resolution) instead of random seeds.
-        # ⚠️ Readings before this date used a different backend AND a
-        # different seed source — do not compare across this boundary.
-        # $1 = opponent model path ("" = greedy backend), $2 = seeds (games x2),
-        # $3 = per-turn stats dump dir (optional; summarized into the reading)
-        GAUGE_MACRO_FLAGS="--macro-leaf1 net-asym --macro-sims1 ${GAUGE_MCTS_EFF} --macro-k1 6 \
-                --macro-root-prior-w1 0.05 --macro-rollout-nn-w1 1.0 --macro-rollout-nn-min-depth1 1"
-
-        run_gauge_match () {
-            GAUGE_STATS_DIR="$3"
-            DUMP_FLAG=""
-            if [ -n "$GAUGE_STATS_DIR" ]; then
-                DUMP_FLAG="--dump-stats-dir $GAUGE_STATS_DIR"
-            fi
-            if [ -z "$1" ]; then
-                "$ARENA_BIN" --model1 model.safetensors --model2 model.safetensors \
-                    --backend1 macro-mcts $GAUGE_MACRO_FLAGS --backend2 greedy \
-                    --mcts "$GAUGE_MCTS_EFF" --seed-file eval_seeds.json $DUMP_FLAG \
-                    --games "$2" --gamemode "$GAMEMODE" | tee "$GAUGE_LOG"
-            else
-                "$ARENA_BIN" --model1 model.safetensors --model2 "$1" \
-                    --backend1 macro-mcts $GAUGE_MACRO_FLAGS \
-                    --backend2 macro-mcts --macro-leaf2 net-asym --macro-sims2 "${GAUGE_MCTS_EFF}" \
-                    --macro-k2 6 --macro-root-prior-w2 0.05 --macro-rollout-nn-w2 1.0 \
-                    --macro-rollout-nn-min-depth2 1 \
-                    --mcts "$GAUGE_MCTS_EFF" --seed-file eval_seeds.json $DUMP_FLAG \
-                    --games "$2" --gamemode "$GAMEMODE" | tee "$GAUGE_LOG"
-            fi
-            GAUGE_W=$(sed -n 's/^Config 1 Wins: \([0-9][0-9]*\).*/\1/p' "$GAUGE_LOG")
-            GAUGE_L=$(sed -n 's/^Config 2 Wins: \([0-9][0-9]*\).*/\1/p' "$GAUGE_LOG")
-            GAUGE_D=$(sed -n 's/^Draws: *\([0-9][0-9]*\).*/\1/p' "$GAUGE_LOG")
-            GAUGE_S1=$(sed -n 's/^Avg Score Config 1: \([0-9.][0-9.]*\).*/\1/p' "$GAUGE_LOG")
-            GAUGE_S2=$(sed -n 's/^Avg Score Config 2: \([0-9.][0-9.]*\).*/\1/p' "$GAUGE_LOG")
-            GAUGE_WP1=$(sed -n 's/^Config 1 Wins as P1: \([0-9][0-9]*\).*/\1/p' "$GAUGE_LOG")
-            GAUGE_WP2=$(sed -n 's/^Config 1 Wins as P2: \([0-9][0-9]*\).*/\1/p' "$GAUGE_LOG")
-            GAUGE_BACKEND=$(sed -n 's/.*| eval \([a-z]*\).*/\1/p' "$GAUGE_LOG" | head -1)
-        }
-
-        # Snapshot the exact model each reading measures — without this, peaks
-        # between run-start snapshots are unrecoverable (EXP_ELO_007 lost its
-        # 45.3% iter-25 clone to a 28% iter-30 overwrite).
-        GAUGE_SNAPSHOT="checkpoints/gauge_${RUN_ID}_iter${i}.safetensors"
-        cp model.safetensors "$GAUGE_SNAPSHOT"
-
-        # Sep 9 2026 (post-EXP_ELO_139 confirmatory gauge): default bumped
-        # 32->100 (the full eval_seeds.json set, 200 games swapped). The
-        # n=64 in-training reads this default used to produce resolve
-        # ~10pp+ and drove a false "promising" EXP_ELO_139 call that a
-        # full-set n=200 re-read (~1-2pp resolution) reversed. Override
-        # with GAUGE_GAMES for a cheaper/faster read when precision isn't
-        # the point (e.g. a quick sanity check mid-development).
-        run_gauge_match "$ANCHOR_PATH" "${GAUGE_GAMES:-100}" "replays/gauge_stats/${RUN_ID}_iter${i}"
-        if [ -n "$GAUGE_W" ] && [ -n "$GAUGE_L" ]; then
-            VERDICT=$(.venv/bin/python3 ladder.py record --kind gauge \
-                --run-id "$RUN_ID" --iteration "$i" \
-                --wins "$GAUGE_W" --losses "$GAUGE_L" --draws "${GAUGE_D:-0}" \
-                --avg-score-model "${GAUGE_S1:-0}" --avg-score-opponent "${GAUGE_S2:-0}" \
-                --mcts "$GAUGE_MCTS_EFF" --gumbel-k "$GUMBEL_K" --eval-backend "${GAUGE_BACKEND:-}" \
-                --wins-p1 "${GAUGE_WP1:-0}" --wins-p2 "${GAUGE_WP2:-0}" \
-                --model-path "$GAUGE_SNAPSHOT" \
-                --actual-opponent "$ANCHOR_NAME" \
-                --stats-dir "$GAUGE_STATS_DIR")
-            echo "GAUGE: $VERDICT"
-            GAUGE_ACTION=$(echo "$VERDICT" | jq -r '.action')
-
-            # EXP_ELO_002: first >=50% reading vs the greedy anchor starts
-            # the anchor-frac decay clock (EFF_ITER units, matching
-            # --anchor-decay-start above). Not during BOOTSTRAP (EXP_ELO_007):
-            # crossing 50% while cloning doesn't graduate the RL model — the
-            # decay clock belongs to the released phase-2 run.
-            # NO_ANCHOR_DECAY=1 gates the write entirely (EXP_ELO_009): runs
-            # that must hold anchor at 1.0 even while scoring >=50%.
-            if [ -z "${BOOTSTRAP:-}" ] && [ -z "${NO_ANCHOR_DECAY:-}" ] && [ ! -f .anchor_decay_start ] && [ "$ANCHOR_NAME" = "greedy" ]; then
-                CROSSED=$(awk -v w="$GAUGE_W" -v l="$GAUGE_L" -v d="${GAUGE_D:-0}" \
-                    'BEGIN { n = w + l + d; if (n > 0 && (w + d / 2) / n >= 0.5) print 1; else print 0 }')
-                if [ "$CROSSED" = "1" ]; then
-                    echo "$EFF_ITER" > .anchor_decay_start
-                    echo "GAUGE: crossed 50% vs greedy at EFF_ITER $EFF_ITER — anchor-frac decay clock started (EXP_ELO_002)"
-                fi
-            fi
-
-            if [ "$GAUGE_ACTION" = "freeze" ]; then
-                TS=$(date +%Y%m%d_%H%M%S)
-                NEW_ANCHOR="checkpoints/anchor_iter${i}_${TS}.safetensors"
-                cp model.safetensors "$NEW_ANCHOR"
-                echo "GAUGE: >=80% vs active anchor — freezing $NEW_ANCHOR, link match (n=64)..."
-                run_gauge_match "$ANCHOR_PATH" 64 "replays/gauge_stats/${RUN_ID}_iter${i}_link"
-                .venv/bin/python3 ladder.py freeze --run-id "$RUN_ID" --iteration "$i" \
-                    --path "$NEW_ANCHOR" --model-path "$NEW_ANCHOR" \
-                    --wins "${GAUGE_W:-0}" --losses "${GAUGE_L:-0}" --draws "${GAUGE_D:-0}" \
-                    --avg-score-model "${GAUGE_S1:-0}" --avg-score-opponent "${GAUGE_S2:-0}"
-            elif [ "$GAUGE_ACTION" = "stop" ]; then
-                rm -f "$GAUGE_LOG"
-                if [ -n "${IGNORE_PLATEAU:-}" ]; then
-                    echo "=================================================="
-                    echo "PLATEAU flagged at iteration $i (two consecutive"
-                    echo "8-reading/40-iteration windows with no gain vs the"
-                    echo "active anchor) -- IGNORE_PLATEAU=1 set, continuing"
-                    echo "anyway. Since EXP_ELO_127 this gauge always runs"
-                    echo "backend1=macro-mcts vs backend2=greedy (ANCHOR_PATH"
-                    echo "is hardcoded empty), so it DOES measure the same"
-                    echo "macro policy/value heads MACRO_GEN trains -- this is"
-                    echo "not an orthogonal-proxy false positive, it's a real"
-                    echo "no-further-gain-vs-greedy signal being overridden"
-                    echo "deliberately. ladder.json still records the reading"
-                    echo "normally either way."
-                    echo "=================================================="
-                else
-                    echo "=================================================="
-                    echo "PLATEAU STOP at iteration $i: two consecutive"
-                    echo "8-reading/40-iteration windows with no gain vs the"
-                    echo "active anchor (see ladder.json)."
-                    echo "Set IGNORE_PLATEAU=1 to keep going anyway."
-                    echo "=================================================="
-                    break
-                fi
-            fi
-
-            # Audit block every 5th gauge: greedy + one retired anchor,
-            # rotating — observed vs chain-predicted win rate flags cycles.
-            if [ $((i % (LEAGUE_INTERVAL * 5))) -eq 0 ]; then
-                .venv/bin/python3 ladder.py audit-opponents | jq -c '.[]' | while read -r AUD; do
-                    AUD_NAME=$(echo "$AUD" | jq -r '.name')
-                    AUD_PATH=$(echo "$AUD" | jq -r '.path')
-                    run_gauge_match "$AUD_PATH" "${GAUGE_GAMES:-100}" "replays/gauge_stats/${RUN_ID}_iter${i}_audit_${AUD_NAME}"
-                    if [ -n "$GAUGE_W" ] && [ -n "$GAUGE_L" ]; then
-                        .venv/bin/python3 ladder.py record --kind audit --opponent "$AUD_NAME" \
-                            --run-id "$RUN_ID" --iteration "$i" \
-                            --wins "$GAUGE_W" --losses "$GAUGE_L" --draws "${GAUGE_D:-0}" \
-                            --avg-score-model "${GAUGE_S1:-0}" --avg-score-opponent "${GAUGE_S2:-0}" \
-                            --mcts "$GAUGE_MCTS_EFF" --gumbel-k "$GUMBEL_K" --eval-backend "${GAUGE_BACKEND:-}" \
-                            --wins-p1 "${GAUGE_WP1:-0}" --wins-p2 "${GAUGE_WP2:-0}" \
-                            --model-path "$GAUGE_SNAPSHOT" \
-                            --stats-dir "$GAUGE_STATS_DIR"
-                    fi
-                done
-            fi
-        else
-            echo "GAUGE: arena reading failed to parse — skipping this reading" >&2
-        fi
-        rm -f "$GAUGE_LOG"
-    fi
-
     # 6. Cleanup (Fresh Games Only)
     # Move played games to archive so train.py only sees new ones next time
     mkdir -p archive
@@ -1113,36 +942,26 @@ do
     # REPLAY_BUFFER_FILES)
     ls -t archive/games_*.safetensors 2>/dev/null | tail -n +$((ARCHIVE_KEEP + 1)) | xargs -r rm
 
-    # 6. Strength gauge (EXP 10/11): paired arena reading vs the ladder's
-    # active anchor. ladder.py owns ladder.json (anchors, readings, verdicts):
-    # >=80% freezes the model as the next anchor (n=64 link match); two
-    # consecutive 8-reading windows that are flat-or-down with slope <= 0 stop
-    # the run (plateau, EXP 11's registered rule).
-    if [ "$LEAGUE_INTERVAL" -gt 0 ] && [ $((i % LEAGUE_INTERVAL)) -eq 0 ]; then
-        ACTIVE_JSON=$(.venv/bin/python3 ladder.py active)
-        ANCHOR_PATH=$(json_get path "" <<< "$ACTIVE_JSON")
-        ANCHOR_NAME=$(json_get name "" <<< "$ACTIVE_JSON")
+    # Strength gauge uses the experimental macro search and fixed seed suite.
+    GAUGE_EVERY=${GAUGE_INTERVAL:-$LEAGUE_INTERVAL}
+    if [ "$GAUGE_EVERY" -gt 0 ] && [ $((i % GAUGE_EVERY)) -eq 0 ]; then
+        ANCHOR_PATH=""
+        ANCHOR_NAME="greedy"
+        if [ "$LADDER_FREEZE_DISABLED" != "1" ]; then
+            ACTIVE_JSON=$(.venv/bin/python3 ladder.py active)
+            ANCHOR_PATH=$(json_get path "" <<< "$ACTIVE_JSON")
+            ANCHOR_NAME=$(json_get name "greedy" <<< "$ACTIVE_JSON")
+        fi
         GAUGE_LOG=$(mktemp)
-
-        # M4/#32: match what self-play is currently generating AND the searcher
-        # it is generating it with. self_play's schedules are the source of
-        # truth; ask it rather than mirroring them here. --decay-last-iter and
-        # --value-trust are the same flags the generation call above passes, so
-        # the reported knobs are the ones self-play actually searched with.
-        GAUGE_CURRICULUM=$("$SELF_PLAY_BIN" --print-curriculum --iteration "$EFF_ITER" \
-            $DECAY_LAST_ITER_FLAG --value-trust "$VALUE_TRUST")
-        GAUGE_MAX_TURNS=$(json_get max_turns 30 <<< "$GAUGE_CURRICULUM")
-        GAUGE_PRIOR_W=$(json_get prior_heuristic_w 0.1 <<< "$GAUGE_CURRICULUM")
-        GAUGE_Q_W=$(json_get policy_target_q_w 1.0 <<< "$GAUGE_CURRICULUM")
-
-        # The gauge's tribe pair is pinned, unlike self-play's: the tribe block
-        # effect rivals a whole campaign's measured improvement, so a reshuffled
-        # pair would move readings for a reason that is not strength. That fixes
-        # the instrument's scope to an Imperius mirror while training optimizes
-        # the 5-tribe pool -- recorded on every reading and in ladder.json's
-        # `scope` note, not assumed (#34).
-        GAUGE_TRIBE1="${GAUGE_TRIBE1:-Imperius}"
-        GAUGE_TRIBE2="${GAUGE_TRIBE2:-Imperius}"
+        GAUGE_SNAPSHOT="checkpoints/gauge_${RUN_ID}_iter${i}.safetensors"
+        cp model.safetensors "$GAUGE_SNAPSHOT"
+        GAUGE_MCTS_EFF="${GAUGE_MCTS:-$MCTS_ITERS}"
+        GAUGE_GAMES="${GAUGE_GAMES:-100}"
+        GAUGE_LINK_GAMES="${GAUGE_LINK_GAMES:-64}"
+        GAUGE_AUDIT_EVERY="${GAUGE_AUDIT_EVERY:-5}"
+        GAUGE_MAX_TURNS="${GAUGE_MAX_TURNS:-30}"
+        GAUGE_TRIBE1="${GAUGE_TRIBE1:-}"
+        GAUGE_TRIBE2="${GAUGE_TRIBE2:-}"
 
         # $1 = opponent model path ("" = greedy backend), $2 = seeds (games x2),
         # $3 = per-turn stats dump dir (optional; summarized into the reading),
@@ -1156,19 +975,24 @@ do
             # Fixed seed set: arena otherwise seeds from the wall clock, so
             # readings would not share a map set and could not be compared
             # across iterations.
-            local -a cmd=("$ARENA_BIN" --model1 model.safetensors
-                --mcts "$MCTS_ITERS" --gumbel-k "$GUMBEL_K"
+            local -a cmd=("$ARENA_BIN" --model1 "$GAUGE_SNAPSHOT"
+                --mcts "$GAUGE_MCTS_EFF" --gumbel-k "$GUMBEL_K"
                 --games "$2" --gamemode "$GAMEMODE"
-                --max-turns "$GAUGE_MAX_TURNS" --seed "${GAUGE_SEED:-20260811}"
-                --symmetric "${GAUGE_SYMMETRIC:-true}"
-                --tribe1 "$tribe1" --tribe2 "$tribe2"
-                --prior-heuristic-weight "$GAUGE_PRIOR_W"
-                --policy-target-q-weight "$GAUGE_Q_W"
-                --tree-q-weight "$GAUGE_Q_W")
+                --max-turns "$GAUGE_MAX_TURNS" --seed-file eval_seeds.json
+                --backend1 macro-mcts --macro-leaf1 net-asym --macro-sims1 "$GAUGE_MCTS_EFF"
+                --macro-k1 6 --macro-root-prior-w1 0.05 --macro-rollout-nn-w1 1.0
+                --macro-rollout-nn-min-depth1 1)
             if [ -z "$1" ]; then
-                cmd+=(--model2 model.safetensors --backend1 gumbel --backend2 greedy)
+                cmd+=(--model2 "$GAUGE_SNAPSHOT" --backend2 greedy)
             else
-                cmd+=(--model2 "$1" --backend1 gumbel --backend2 gumbel)
+                cmd+=(--model2 "$1" --backend2 macro-mcts --macro-leaf2 net-asym
+                      --macro-sims2 "$GAUGE_MCTS_EFF" --macro-k2 6 --macro-root-prior-w2 0.05
+                      --macro-rollout-nn-w2 1.0 --macro-rollout-nn-min-depth2 1)
+            fi
+            GAUGE_TRIBES="eval_seeds.json"
+            if [ -n "$tribe1" ] && [ -n "$tribe2" ]; then
+                cmd+=(--tribe1 "$tribe1" --tribe2 "$tribe2")
+                GAUGE_TRIBES="$tribe1,$tribe2"
             fi
             if [ -n "$GAUGE_STATS_DIR" ]; then
                 cmd+=(--dump-stats-dir "$GAUGE_STATS_DIR")
@@ -1191,7 +1015,6 @@ do
             # ladder used to be handed the training tribes for a match arena had
             # hardcoded to an Imperius mirror, so the permanent record carried
             # metadata about a variable the gauge never varied (#34).
-            GAUGE_TRIBES=$(sed -n 's/^Tribes: \(.*\)$/\1/p' "$GAUGE_LOG" | head -1)
             # A panicked game is dropped by arena, which silently shrinks n and
             # unbalances the side-swap pairing the seeded design depends on.
             # Carry both into the reading instead of recording a clean-looking
@@ -1217,13 +1040,13 @@ do
             --run-id "$RUN_ID" --iteration "$i" \
             --wins "$GAUGE_W" --losses "$GAUGE_L" --draws "${GAUGE_D:-0}" \
             --avg-score-model "${GAUGE_S1:-0}" --avg-score-opponent "${GAUGE_S2:-0}" \
-            --mcts "$MCTS_ITERS" --gumbel-k "$GUMBEL_K" --eval-backend "${GAUGE_BACKEND:-}" \
+            --mcts "$GAUGE_MCTS_EFF" --gumbel-k "$GUMBEL_K" --eval-backend "${GAUGE_BACKEND:-}" \
             --wins-p1 "${GAUGE_WP1:-0}" --wins-p2 "${GAUGE_WP2:-0}" \
             --games-attempted "${GAUGE_ATTEMPTED:-0}" --games-dropped "${GAUGE_DROPPED:-0}" \
             --unpaired-seeds "${GAUGE_UNPAIRED:-0}" \
             --tribes "$GAUGE_TRIBES" \
             --max-turns "$GAUGE_MAX_TURNS" \
-            --prior-heuristic-w "$GAUGE_PRIOR_W" --q-weight "$GAUGE_Q_W" \
+            --actual-opponent "$ANCHOR_NAME" --model-path "$GAUGE_SNAPSHOT" \
             --stats-dir "$GAUGE_STATS_DIR")
         echo "GAUGE: $VERDICT"
         GAUGE_ACTION=$(json_get action "" <<< "$VERDICT")
@@ -1242,7 +1065,7 @@ do
         # EXP_ELO_002: first >=50% reading vs the greedy anchor starts
         # the anchor-frac decay clock (EFF_ITER units, matching
         # --anchor-decay-start above).
-        if [ ! -f .anchor_decay_start ] && [ "$ANCHOR_NAME" = "greedy" ]; then
+        if [ -z "${BOOTSTRAP:-}" ] && [ -z "${NO_ANCHOR_DECAY:-}" ] && [ ! -f .anchor_decay_start ] && [ "$ANCHOR_NAME" = "greedy" ]; then
             CROSSED=$(awk -v w="$GAUGE_W" -v l="$GAUGE_L" -v d="${GAUGE_D:-0}" \
                 'BEGIN { n = w + l + d; if (n > 0 && (w + d / 2) / n >= 0.5) print 1; else print 0 }')
             if [ "$CROSSED" = "1" ]; then
@@ -1282,7 +1105,7 @@ do
 
         # Audit block every GAUGE_AUDIT_EVERY-th gauge: greedy + one retired
         # anchor, rotating — observed vs chain-predicted win rate flags cycles.
-        if [ "$GAUGE_AUDIT_EVERY" -gt 0 ] && [ $((i % (LEAGUE_INTERVAL * GAUGE_AUDIT_EVERY))) -eq 0 ]; then
+        if [ "$GAUGE_AUDIT_EVERY" -gt 0 ] && [ $((i % (GAUGE_EVERY * GAUGE_AUDIT_EVERY))) -eq 0 ]; then
             while read -r AUD; do
                 AUD_NAME=$(json_get name "" <<< "$AUD")
                 AUD_PATH=$(json_get path "" <<< "$AUD")
@@ -1296,10 +1119,9 @@ do
                     --run-id "$RUN_ID" --iteration "$i" \
                     --wins "$GAUGE_W" --losses "$GAUGE_L" --draws "${GAUGE_D:-0}" \
                     --avg-score-model "${GAUGE_S1:-0}" --avg-score-opponent "${GAUGE_S2:-0}" \
-                    --mcts "$MCTS_ITERS" --gumbel-k "$GUMBEL_K" --eval-backend "${GAUGE_BACKEND:-}" \
+                    --mcts "$GAUGE_MCTS_EFF" --gumbel-k "$GUMBEL_K" --eval-backend "${GAUGE_BACKEND:-}" \
                     --wins-p1 "${GAUGE_WP1:-0}" --wins-p2 "${GAUGE_WP2:-0}" \
                     --tribes "$GAUGE_TRIBES" \
-                    --prior-heuristic-w "$GAUGE_PRIOR_W" --q-weight "$GAUGE_Q_W" \
                     --stats-dir "$GAUGE_STATS_DIR"
             done < <(.venv/bin/python3 ladder.py audit-opponents | json_array_items)
 
@@ -1318,10 +1140,9 @@ do
                         --run-id "$RUN_ID" --iteration "$i" \
                         --wins "$GAUGE_W" --losses "$GAUGE_L" --draws "${GAUGE_D:-0}" \
                         --avg-score-model "${GAUGE_S1:-0}" --avg-score-opponent "${GAUGE_S2:-0}" \
-                        --mcts "$MCTS_ITERS" --gumbel-k "$GUMBEL_K" --eval-backend "${GAUGE_BACKEND:-}" \
+                        --mcts "$GAUGE_MCTS_EFF" --gumbel-k "$GUMBEL_K" --eval-backend "${GAUGE_BACKEND:-}" \
                         --wins-p1 "${GAUGE_WP1:-0}" --wins-p2 "${GAUGE_WP2:-0}" \
                         --tribes "$GAUGE_TRIBES" --max-turns "$GAUGE_MAX_TURNS" \
-                        --prior-heuristic-w "$GAUGE_PRIOR_W" --q-weight "$GAUGE_Q_W" \
                         --stats-dir "$GAUGE_STATS_DIR"
                 else
                     echo "GAUGE: per-tribe audit ($TRIBE1,$TRIBE2) failed — row skipped (non-fatal)" >&2

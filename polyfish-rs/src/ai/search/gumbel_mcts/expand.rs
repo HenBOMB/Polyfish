@@ -241,7 +241,7 @@ impl<'a> GumbelMctsAgent<'a> {
             let results = self.evaluator.evaluate(eval_batch);
 
             for (local_idx, &global_idx) in indices_needing_eval.iter().enumerate() {
-                let (value, progress, ref policy_row) = results[local_idx];
+                let (value, _, ref policy_row) = results[local_idx];
                 values[global_idx] = (value, progress);
 
                 let leaf = &leaves[global_idx];
@@ -255,7 +255,6 @@ impl<'a> GumbelMctsAgent<'a> {
                     leaf.data.map_size,
                     policy_row,
                     value,
-                    progress,
                     leaf.data.heuristic_scores.as_deref(),
                 );
             }
@@ -276,14 +275,12 @@ impl<'a> GumbelMctsAgent<'a> {
         map_size: usize,
         policy: &RawPolicyOutput,
         own_value: f32,
-        own_progress: f32,
         heuristic_scores: Option<&[f32]>,
     ) {
         if node.is_expanded {
             return;
         }
         node.own_value = own_value;
-        node.own_progress = own_progress;
 
         if legal_moves.is_empty() {
             node.is_expanded = true;

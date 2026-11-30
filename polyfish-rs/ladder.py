@@ -1,8 +1,7 @@
 #!/usr/bin/env python3
 """Strength-ladder store (ladder.json) and gauge verdicts — EXP 10/11.
 
-Anchors are frozen model files (greedy = Elo 300; the implicit ~0 floor is a
-random player — matching greedy is already well above it); the last anchor is
+Anchors are frozen model files (greedy = Elo 300); the last anchor is
 "active". `record --kind gauge` appends an arena reading and answers:
 continue / freeze (>=80% vs active) / stop (plateau, see _plateau).
 Win/loss counts are always from the current model's side. Every reading
@@ -25,15 +24,22 @@ import os
 from datetime import datetime, timezone
 
 LADDER_FILE = os.environ.get("LADDER_FILE", "ladder.json")
-FREEZE_WR = 0.80
-# EXP_ELO_127 (Verdi, 2026-09-06): "for the time being" the ladder should
-# stay pinned on greedy rather than graduating to a frozen net anchor once
-# beaten 80%+ -- our win rate vs greedy is still low, so a fixed, permanent
-# reference makes "are we generally improving" and the plateau-stop signal
-# both more legible. NOT a removal: unset (or set to "0") to restore the
-# original graduate-past-greedy behavior once greedy is saturated (~99%).
+# Recorded into ladder.json itself: a reader of the experiment record should not
+# have to find this file to learn what the numbers in it are a measurement of.
+# Rewritten from here on every save, so the stored note cannot drift from the code.
+SCOPE_NOTE = (
+    "Each reading records its tribe pair or the eval_seeds.json suite in the "
+    "tribes field. Fixed pairs such as an Imperius mirror measure that matchup. "
+    "Tribe audit readings are cross-checks and take no part in gauge verdicts."
+)
+DEFAULT_FREEZE_WR = 0.80
+# The bar a reading's Wilson lower bound must clear to freeze a new anchor.
+# Overridable only so the branch can be exercised: at 0.80 no cheap reading can
+# reach it, which is why the freeze path had never run anywhere (#35). A reading
+# judged against a non-default bar records the bar it was judged against.
+FREEZE_WR = float(os.environ.get("GAUGE_FREEZE_WR", DEFAULT_FREEZE_WR))
 FREEZE_DISABLED = os.environ.get("LADDER_FREEZE_DISABLED", "0") == "1"
-PLATEAU_WINDOW = 8  # gauge readings vs the same anchor (= 40 iters at GAUGE_INTERVAL=5)
+PLATEAU_WINDOW = 8  # gauge readings vs the same anchor (= 80 iters at interval 10)
 PLATEAU_STRIKES = 2  # consecutive flagged readings before the loop stops
 CI_Z = 1.96  # 95%
 # The effect size the registered experiment bars are written against (EXP_ELO_002
@@ -179,16 +185,57 @@ def _anchor_by_name(data, name):
     raise SystemExit(f"unknown anchor: {name}")
 
 
-def _gauge_series(data, run_id):
-    """Gauge readings vs the active anchor from THIS run only. Scoping to the
-    run keeps the plateau window from mixing budgets/configs across experiment
-    arms (a cross-run window false-stopped a run at its iteration 5, Jul 12)."""
+def _budget_key(reading):
+    """What a reading was taken at. Ladder Elo is a function of (weights x sims
+    x turn cap); chaining readings across budgets attributes a search or
+    curriculum change to the weights (audit M5). EXP_ELO_002 had to
+    hand-quarantine a 16-sim stint for exactly this, and the loop varies
+    `max_turns` with the curriculum, so a 10-turn and a 45-turn reading are not
+    the same instrument either."""
+    b = reading.get("budget")
+    if not b:
+        return None
+    return (b.get("mcts"), b.get("gumbel_k"), b.get("max_turns"))
+
+
+def _gauge_series(data):
+    """Gauge readings vs the active anchor, restricted to the run and the search
+    budget the most recent one used. A previous campaign's readings are a
+    different model's, so pooling them into this run's window judged a trend
+    that never happened. Readings from before `run_id`/`budget` were recorded
+    carry no key, so those ladders keep the old pool-everything behaviour rather
+    than silently emptying the window."""
     active = data["anchors"][-1]["name"]
-    return [
-        r
-        for r in data["readings"]
-        if r["kind"] == "gauge" and r["opponent"] == active and r["run_id"] == run_id
-    ]
+    gauges = [r for r in data["readings"] if r["kind"] == "gauge"]
+    opponent = gauges[-1].get("opponent_played", active) if gauges else active
+    series = [r for r in gauges if r["opponent"] == opponent]
+    if not series:
+        return series
+    latest_run = series[-1].get("run_id")
+    if latest_run:
+        series = [r for r in series if r.get("run_id") == latest_run]
+    latest = _budget_key(series[-1])
+    if latest is None:
+        return series
+    return [r for r in series if _budget_key(r) == latest]
+
+
+def _slope(readings):
+    """Least-squares slope of win rate over reading index, in win-rate units per
+    reading. The trend half of the EXP 11 plateau rule."""
+    n = len(readings)
+    if n < 2:
+        return 0.0
+    ys = []
+    for r in readings:
+        score, games = _counts(r)
+        ys.append(score / games if games else 0.0)
+    x_mean = (n - 1) / 2.0
+    y_mean = sum(ys) / n
+    denom = sum((i - x_mean) ** 2 for i in range(n))
+    if denom == 0:
+        return 0.0
+    return sum((i - x_mean) * (y - y_mean) for i, y in enumerate(ys)) / denom
 
 
 def _plateau(series):
@@ -305,17 +352,7 @@ def _append_reading(data, args, kind, opponent):
         "kind": kind,
         "model": _model_label(args),
         "opponent": opponent["name"],
-        # Sep 14 2026: who was ACTUALLY played, distinct from `opponent` above
-        # (which stays the tracked anchor used for elo scaling / plateau
-        # grouping in `_gauge_series` -- do not repurpose it, changing it
-        # would silently break that filter for every future gauge reading).
-        # Gauge mode has unconditionally played greedy since EXP_ELO_127
-        # (2026-09-06) regardless of which anchor is "active", so the two can
-        # legitimately differ -- falls back to `opponent["name"]` for callers
-        # that don't pass it (e.g. `--kind audit`, where the anchor IS who
-        # was played).
-        "opponent_played": getattr(args, "actual_opponent", "") or opponent["name"],
-        "games": args.wins + args.losses + args.draws,
+        "games": games,
         "wins": args.wins,
         "losses": args.losses,
         "draws": args.draws,
@@ -382,14 +419,30 @@ def cmd_record(args):
         opponent = data["anchors"][-1]
     else:
         opponent = _anchor_by_name(data, args.opponent)
+    if args.kind == "gauge" and getattr(args, "actual_opponent", ""):
+        opponent = _anchor_by_name(data, args.actual_opponent)
     reading = _append_reading(data, args, args.kind, opponent)
+    if getattr(args, "actual_opponent", ""):
+        reading["opponent_played"] = opponent["name"]
 
     action = "continue"
     if args.kind == "gauge":
-        if not FREEZE_DISABLED and reading["win_rate"] >= FREEZE_WR:
+        # A strike is evidence about one campaign. Strikes persisted in
+        # ladder.json across runs, so a fresh run could inherit one and stop
+        # two readings into its own series.
+        if data.get("plateau_run_id") != args.run_id:
+            data["plateau_strikes"] = 0
+            data["plateau_run_id"] = args.run_id
+        if FREEZE_WR != DEFAULT_FREEZE_WR:
+            # The bar was moved for this reading, so the record has to say so:
+            # a forced freeze must not be indistinguishable from an earned one.
+            reading["freeze_wr"] = FREEZE_WR
+        # The freeze bar is on the lower bound: a point estimate at 0.80 with a
+        # +/-0.12 interval is not evidence the model beats the anchor 4:1.
+        if not FREEZE_DISABLED and reading["win_rate_ci"][0] >= FREEZE_WR:
             action = "freeze"
             data["plateau_strikes"] = 0
-        elif _plateau(_gauge_series(data, args.run_id)):
+        elif _plateau(_gauge_series(data)):
             data["plateau_strikes"] += 1
             if data["plateau_strikes"] >= PLATEAU_STRIKES:
                 action = "stop"
@@ -398,14 +451,7 @@ def cmd_record(args):
     _save(data)
     verdict = {
         "action": action,
-        # The reading's own `opponent_played` (see `_append_reading`'s doc),
-        # not `opponent["name"]` -- that's the elo/plateau-grouping anchor,
-        # which for gauge readings has been stale since EXP_ELO_127 (pinned
-        # on whatever last froze, Sep 5 in this ladder.json) while the actual
-        # match has unconditionally been vs greedy since the very next day.
-        # Verdi, Sep 14 2026: fixing this after a misreported gauge caused
-        # real confusion -- see hypothesis_driven_improvements.md.
-        "opponent": reading["opponent_played"],
+        "opponent": opponent["name"],
         "win_rate": reading["win_rate"],
         "win_rate_ci": reading["win_rate_ci"],
         "resolves_pp": reading["resolves_pp"],
@@ -506,18 +552,37 @@ def build_parser():
         p.add_argument("--wins-p1", type=int, help="model wins seated as P1")
         p.add_argument("--wins-p2", type=int, help="model wins seated as P2")
         p.add_argument("--stats-dir", help="arena --dump-stats-dir to summarize into the reading")
-        p.add_argument("--model-path", default="",
-                       help="snapshot holding the measured weights, recorded verbatim")
+        p.add_argument("--model-path", default="", help="checkpoint measured by this reading")
+        p.add_argument("--games-attempted", type=int, default=0,
+                       help="games arena started, before panicked ones were dropped")
+        p.add_argument("--games-dropped", type=int, default=0,
+                       help="seeds arena dropped after an in-game panic")
+        p.add_argument("--unpaired-seeds", type=int, default=0,
+                       help="seeds that lost one half of their side swap")
+        p.add_argument("--tribes", default="",
+                       help="tribe pair the match was played on, from arena's `Tribes:` "
+                            "line -- not the pair self-play trained on this iteration")
+        p.add_argument("--max-turns", type=int,
+                       help="turn cap this reading was played at (the loop varies it "
+                            "with the curriculum, so it is part of the budget key)")
+        p.add_argument("--prior-heuristic-w", type=float,
+                       help="heuristic/net prior blend the gauge searched with; ramps "
+                            "with the iteration to match self-play")
+        p.add_argument("--q-weight", type=float,
+                       help="sigma(Q) weight in-tree and in the root policy target, "
+                            "matching self-play's value-trust ramp")
 
     rec = sub.add_parser("record")
     match_args(rec)
-    rec.add_argument("--kind", choices=["gauge", "audit"], default="gauge")
-    rec.add_argument("--opponent", help="anchor name (required for --kind audit)")
-    rec.add_argument("--actual-opponent", default="",
-                      help="who this reading's arena match actually played (e.g. "
-                           "\"greedy\") -- distinct from the tracked anchor used "
-                           "for elo scaling, which for gauge readings can be stale. "
-                           "Reported verbatim in the verdict/reading when given.")
+    rec.add_argument("--kind", choices=["gauge", "audit", "tribe_audit"], default="gauge",
+                     help="gauge steers the run; audit cross-checks the anchor chain; "
+                          "tribe_audit re-reads the gauge's anchor on another tribe pair. "
+                          "Only gauge carries a verdict or enters the plateau window.")
+    rec.add_argument("--opponent",
+                     help="anchor name; required for --kind audit, and for a "
+                          "tribe_audit whose match was played against an anchor "
+                          "a freeze in the same iteration has since retired")
+    rec.add_argument("--actual-opponent", help="explicit gauge opponent, when overriding the active anchor")
     rec.set_defaults(func=cmd_record)
 
     frz = sub.add_parser("freeze")

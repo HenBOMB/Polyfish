@@ -157,7 +157,6 @@ pub struct GumbelMctsAgent<'a> {
 struct GumbelNode {
     visits: f32,
     value_sum: f32,
-    progress_sum: f32,
     logit: f32,
     /// Gumbel(0,1) noise sampled at the root. `0.0` for non-root nodes.
     gumbel: f32,
@@ -170,7 +169,6 @@ struct GumbelNode {
     /// visited by this or a prior search. Survives re-root (kept out of
     /// `reset_stats_recursive`) like `own_value`/`logit`.
     edge_reward: Cell<Option<f32>>,
-    own_progress: f32,
     children: Vec<GumbelNode>,
     move_to_here: Option<Box<dyn Move>>,
     is_expanded: bool,
@@ -186,12 +184,10 @@ impl GumbelNode {
         Self {
             visits: 0.0,
             value_sum: 0.0,
-            progress_sum: 0.0,
             logit,
             gumbel,
             own_value: 0.0,
             edge_reward: Cell::new(None),
-            own_progress: 0.0,
             children: Vec::new(),
             move_to_here,
             is_expanded: false,
@@ -201,12 +197,11 @@ impl GumbelNode {
     }
 
     fn q_value(&self) -> f32 {
-        let q = if self.visits == 0.0 {
+        if self.visits == 0.0 {
             0.0
         } else {
             self.value_sum / self.visits
-        };
-        q + self.own_progress
+        }
     }
 
     fn effective_visits(&self) -> f32 {
