@@ -241,7 +241,7 @@ impl<'a> GumbelMctsAgent<'a> {
             let results = self.evaluator.evaluate(eval_batch);
 
             for (local_idx, &global_idx) in indices_needing_eval.iter().enumerate() {
-                let (value, _, ref policy_row) = results[local_idx];
+                let (value, progress, ref policy_row) = results[local_idx];
                 values[global_idx] = (value, progress);
 
                 let leaf = &leaves[global_idx];

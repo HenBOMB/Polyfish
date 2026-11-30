@@ -21,6 +21,14 @@ pub(crate) struct Args {
     #[arg(long)]
     pub(crate) model2: String,
 
+    /// Override the first tribe from each seed entry.
+    #[arg(long)]
+    pub(crate) tribe1: Option<String>,
+
+    /// Override the second tribe from each seed entry.
+    #[arg(long)]
+    pub(crate) tribe2: Option<String>,
+
     /// Number of seeds (each played twice with swapped sides = 2 * games).
     #[arg(long, default_value_t = 10)]
     pub(crate) games: usize,

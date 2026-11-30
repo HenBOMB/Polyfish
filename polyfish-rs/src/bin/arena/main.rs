@@ -294,6 +294,9 @@ fn main() -> anyhow::Result<()> {
         .as_ref()
         .map(|entries| entries.iter().map(|e| e.seed).collect());
 
+    let tribe1_override = args.tribe1.as_deref().map(|name| parse_core_tribe(name, TribeType::Imperius));
+    let tribe2_override = args.tribe2.as_deref().map(|name| parse_core_tribe(name, TribeType::Imperius));
+
     let total_games = args.games * 2;
 
     // EXP_ELO_061: the 4x-oversubscription default assumes workers park
@@ -413,9 +416,11 @@ fn main() -> anyhow::Result<()> {
                     // idx=2i+1 -- seat_tribes/play_match's swap-invariance
                     // (see there) is what gives both configs both tribes
                     // across the pair, not any flip here.
-                    let (tribe1, tribe2) = tribes_for_game(pair_idx, seed_entries.as_deref())
-                        .unwrap_or((parse_core_tribe(tribe_name, TribeType::Imperius),
-                                    parse_core_tribe(tribe_name, TribeType::Imperius)));
+                    let fallback = parse_core_tribe(tribe_name, TribeType::Imperius);
+                    let (seed_tribe1, seed_tribe2) = tribes_for_game(pair_idx, seed_entries.as_deref())
+                        .unwrap_or((fallback, fallback));
+                    let tribe1 = tribe1_override.unwrap_or(seed_tribe1);
+                    let tribe2 = tribe2_override.unwrap_or(seed_tribe2);
                     let swap = idx % 2 == 1;
 
                     // Catches ordinary game-logic panics on this thread. A

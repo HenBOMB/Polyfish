@@ -72,6 +72,8 @@ def known_binaries():
     for entry in os.listdir(bin_dir):
         if entry.endswith(".rs"):
             bins.add(entry[:-3])
+        elif os.path.isfile(os.path.join(bin_dir, entry, "main.rs")):
+            bins.add(entry)
     return bins
 
 
