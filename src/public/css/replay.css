@@ -74,6 +74,16 @@
     opacity: 0.5;
 }
 
+#replay-step-input {
+    width: 4.5em;
+    background: #191f32;
+    color: #e9f1fb;
+    border: 1px solid #43516c;
+    border-radius: 4px;
+    font: inherit;
+    text-align: center;
+}
+
 .replay-nav {
     display: flex;
     justify-content: center;
