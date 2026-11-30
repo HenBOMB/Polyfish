@@ -1859,3 +1859,21 @@ Jq's best epoch was 7 of 24: its held-out error fell to 0.299 and then rose, so 
 4. EXP_VALUE_003's loop round (5,000 games added to 24,000, read 107 of 200) was a 20% dose read with a short ruler. It is not evidence that the loop is dead.
 
 Rung 2 started on this result, as registered.
+
+### Actual Results: rung 2
+96,000 fresh Greedy games took 2 h 07 min to generate (4.9 GB). J120 trained on 119,559 games (1.72 million positions) in 4 h 53 min; its held-out error was still falling at the sixth and last epoch. Test R²: Jq 0.588, J0 0.615, J120 0.635.
+
+| | Match | Wins of 800 | By part of 200 | Eliminations for / against | At the cap | Maps won from both seats / lost from both | Overrides, side 1 / side 2 | Verdict |
+|---|---|---|---|---|---|---|---|---|
+| L2 | J120 (120,000 games) against J0 (24,000) | 429 (53.6% [50.2, 57.1]) | 111 / 107 / 109 / 102 | 292 / 291 | 137–80 | 107 / 78 | 6.1% / 7.4% of decisions | HELD: under 430, by one game |
+
+**Reading.**
+1. The rule is a line and 429 is under it: rung 2 does not pass. Five times the Greedy games bought 3.6 points where the four-fold step before it bought 21.
+2. It is a lean, and probably a real one: every part is above 100 and the pairs split 107 to 78 (p = 0.04). But a real edge of this size is not a case for scale. At this rate each further fivefold of Greedy games would cost a day of training for a few points.
+3. All of the lean is in the long games (137–80 at the cap; eliminations are level at 292 to 291). More Greedy games teach the judge who is ahead in a slow game, not how to win a fight.
+4. One confound left open: J120 had not finished learning at its last epoch, so the same data with a longer schedule may be worth a little more. Not tested.
+
+### Verdict after the ladder
+**More games make a stronger judge, up to a point, and with Greedy's games that point is near 24,000.** From 6,000 to 24,000 the judge gains 21 points; from 24,000 to 120,000 it gains under 4. There is no pod-sized job in generating more Greedy games.
+
+By the registered rule the dose to test next is the bot's own games. Greedy's games show the judge only the positions Greedy reaches; the bot's games are the positions the bot is actually asked about. EXP_VALUE_003 added 5,000 of them and read 107 of 200 on the short ruler, which is unresolved.
