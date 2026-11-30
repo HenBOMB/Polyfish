@@ -17,7 +17,7 @@ polyfish = { path = "../Polyfish/polyfish-rs" }
 
 Create a seeded match, give your policy the acting player's observation and legal actions, and pass its choice back to the engine for validation and application. The API also supports simulation and undo for search, as well as saves and replays for reproducing matches. [Rust simulator API and agent example](research/simulator-api.md)
 
-The model-free simulator supports **1v1 Might with fog of war**, all **12 regular tribes**, and boards of **121, 196, 256, 324, 400, and 900 tiles**. The supported map types are Drylands, Lakes, Continents, Pangea, Archipelago, and Water World. [Simulator guide](research/README.md)
+The model-free simulator supports **1v1 Might with fog of war**, all **12 regular tribes**, and boards of **121, 196, 256, 324, 400, and 900 tiles**. The supported map types are Drylands, Lakes, Continents, Pangea, Archipelago, and Water World.
 
 ## Run a match
 
@@ -31,7 +31,7 @@ cargo run --manifest-path polyfish-rs/Cargo.toml --locked --release --bin resear
   --preset1 easy --preset2 normal --max-turns 20
 ```
 
-Add `--replay polyfish-match.json` to save a replay you can open in the browser simulator. [Headless match options](research/README.md#play-locally)
+Add `--replay polyfish-match.json` to save a replay you can open in the browser simulator. Pass `--help` to `research_match` to list all options.
 
 ### Browser
 
@@ -46,7 +46,7 @@ Easy, Normal, and Expert are available without a checkpoint. To use the learned 
 
 ## AI and training toolkits
 
-- **Model-free opponents.** Easy, Normal, and Expert are built-in baselines for browser and headless matches. The crate also includes a heuristic MCTS agent. [Opponent presets](research/README.md#play-locally) · [Heuristic MCTS](polyfish-rs/src/ai/heuristic_mcts.rs)
+- **Model-free opponents.** Easy, Normal, and Expert are built-in baselines for browser and headless matches. The crate also includes a heuristic MCTS agent. [Heuristic MCTS](polyfish-rs/src/ai/heuristic_mcts.rs)
 - **Neural self-play and training.** The bundled AlphaZero-style pipeline uses Rust Gumbel MCTS to generate self-play data and PyTorch to train `model.safetensors`. Its current features and checkpoints use 11×11 boards. The self-play CLI supports preset, checkpoint, and anchor opponents. [Self-play binary](polyfish-rs/src/bin/self_play.rs) · [Training driver](polyfish-rs/run_training_loop.sh) · [PyTorch trainer](polyfish-rs/train.py)
 - **Evaluation and monitoring.** Run checkpoint matches with `arena`, track strength against frozen Elo anchors with `ladder.py` and `elo.py`, and view loss, move mix, and value distribution in the training dashboard. [Arena](polyfish-rs/src/bin/arena.rs) · [Strength ladder](polyfish-rs/ladder.py) · [Local training dashboard](http://127.0.0.1:3000/simulator/training.html)
 
@@ -64,13 +64,12 @@ For GPU setup, see the remote and Vast.ai scripts. The launch and reporting tool
 
 - [`polyfish-rs/`](polyfish-rs/) contains the game engine, web server, agents, and training binaries. The contributor guide covers engine invariants, checkpoint compatibility, and verification commands. [Contributor guide](AGENTS.md)
 - [`src/public/`](src/public/) contains the primary graphical simulator. [`polyfish-ui/`](polyfish-ui/) contains the Vite frontend and the plain research board.
-- [`research/`](research/) contains the simulator quickstart, benchmark fixtures and reproduction commands, and paper draft. [Paper draft](research/PAPER.md)
+- [`research/`](research/) contains the simulator API guide, benchmark scripts, and fixtures.
 - [`polyfish-mod/`](polyfish-mod/) contains the Steam replay capture mod. [`polyfish-scraper/`](polyfish-scraper/) contains game data utilities.
 
 ## Research and training records
 
 - Training pipeline work and experiments. [Pipeline audit](docs/experiments/expert_pipeline_audit.md) · [Registered experiments and results](docs/experiments/hypothesis_driven_improvements.md)
-- Search, learning signals, and throughput. [Expert review](docs/experiments/expert_review.md) · [Throughput investigation](docs/experiments/expert_boost_throughput.md)
 - Engine architecture, branching factor, and observation memory. [Engine notes](docs/notes/notes.md) · [Heuristics](docs/notes/notes-heuristics.md) · [Memory](docs/notes/notes-memory.md)
 
 [Open an issue](https://github.com/HenBOMB/Polyfish/issues)

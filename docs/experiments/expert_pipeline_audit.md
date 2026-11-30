@@ -1,8 +1,7 @@
 # Pipeline Audit — Aug 2026
 
 Twelve-dimension audit of the training pipeline, engine, and measurement layer,
-run at commit `2bc3160` (branch `main`). Companion to `expert_review.md` (search
-and learning-signal review) and `expert_boost_throughput.md` (throughput).
+run at commit `2bc3160` (branch `main`).
 Rendered report: https://claude.ai/code/artifact/fdc8836d-b4ac-4ff0-bef3-642c3e88c588
 
 **Headline (as written, at `2bc3160`):** the training loop cannot execute at
@@ -738,7 +737,7 @@ grep -n 'OPTIMIZER_STATE_PATH\|load_optimizer_state\|save_optimizer_state' polyf
 `train.py:426` constructs a fresh `Adam` per invocation and `:429` a
 `CosineAnnealingWarmRestarts` that restarts at the top LR on every call — a
 sawtooth, not a schedule, and Adam's moments are discarded each time.
-`expert_review.md` listed "persistent optimizer" as a cleanup; not landed.
+A persistent optimizer was proposed as a cleanup and had yet to land.
 
 ### A4 · The measured rationale for `AUGMENT_D4` was deleted from its comment
 **Status:** FIXED (`73dafb9`) · **CONFIRMED** · Effort: minutes
@@ -789,8 +788,8 @@ round-trip through f16 every iteration (`train.py:942`).
 - The `move_option` policy target is never normalized (a literal
   `// ... (others)` placeholder) — benign for Gumbel/Greedy, N×-scaled otherwise.
 - The training glob still swallows `games_human_*` (whose win label is hardcoded
-  `0.0` at `recorder.rs:53`) and `games_pro_*`. `expert_review.md` flagged this;
-  it was fixed only in the Rust trainer, which is not the one in use.
+  `0.0` at `recorder.rs:53`) and `games_pro_*`. The fix landed in the Rust
+  trainer. The active training pipeline uses the Python trainer.
 - The `progress` head trains on a per-game-constant label at full weight and is
   added into the search's Q, while two of three inference backends stub it to 0.
 - Weights round-trip through f16 every iteration.
@@ -929,9 +928,8 @@ deliberately Python-only `aux_*` heads.
    `graph.concatenate(...)`, which apple-mpsgraph does not have — that one sits
    on the value head's mean+max pool, so **`metal-eval` had not compiled since
    EXP_ARCH_001 landed**. Fixed in `ce35b31`; all four backends now build.
-   Consequence for `expert_boost_throughput.md`: its ~610–650 moves/s was
-   measured on a backend the tree could not build, so those numbers need
-   re-taking before they are quoted again.
+   The earlier Metal throughput measurement of ~610–650 moves/s predates the
+   build fix and needs to be repeated before reuse.
 2. **The key contract is checked without Apple hardware.**
    `tests/test_backend_weight_keys.py` reads the weight keys each backend looks
    up straight out of the Rust source and diffs them against the state_dict
@@ -957,10 +955,9 @@ let (wshape, _) = self.get(&format!("{prefix}.weight"));   // → "bn1.weight"
 ```
 
 Checkpoints store `gn1.weight`. The op itself is a correct GroupNorm (`:360–382`);
-only the key names were missed in the migration. This is the backend the entire
-`expert_boost_throughput.md` campaign was built around — confirm whether
-`metal-eval` can load a post-migration model at all. `examples/metal_parity.rs`
-exists for exactly this.
+only the key names were missed in the migration. The throughput campaign used
+this backend. Use `examples/metal_parity.rs` to check whether `metal-eval` can
+load a post-migration model.
 
 ### E2 · Engine correctness items
 **Status:** VERIFIED (was FLAGGED) — 6 of 7 fixed, 1 documented as deliberate
@@ -1046,8 +1043,7 @@ per-claim outcome is below; the original list follows unchanged.
 ### E3 · Hot-path allocation
 **Status:** OPEN — unchanged · **FLAGGED** · Effort: days
 
-Audit estimates, not profiles — measure before changing, per
-`expert_boost_throughput.md`'s own rule:
+These estimates need profiling before any changes:
 
 - `settings/units.rs` and `settings/structures.rs` rebuild a `HashSet` per lookup
   inside movegen and Dijkstra (~15% of actor instructions).
@@ -1291,9 +1287,7 @@ tests pin.
 | "D4 aug is off by oversight; just enable it" | Off deliberately; mid-run enable measured to collapse play for ~8 iterations (run 1783556259). See A4. |
 | "A chunk OOM is silently swallowed, dropping the chunk" | `train.py:554–558` only continues on a genuine OOM signature; the finding's own evidence contradicts its headline. |
 
-Also note `expert_boost_throughput.md` has a "What NOT to do" section, and the
-arena-tree / O(D²) path-walk refactor from `expert_review.md` was re-examined and
-judged not worth doing.
+The proposed arena-tree / O(D²) path-walk refactor was re-examined and dropped.
 
 ---
 

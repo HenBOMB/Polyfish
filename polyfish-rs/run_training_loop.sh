@@ -9,7 +9,7 @@ echo $$ > .training.pid
 # checkpoint cadence, milestone spacing, replay-buffer retention) are tuned
 # in GAMES at BASELINE_GAMES games/iteration and derived from -g below —
 # changing -g keeps the training regime per game identical.
-# See self_play --help and expert_boost_throughput.md for details.
+# See self_play --help for available options.
 BASELINE_GAMES=64
 ITERATIONS=500
 NUM_GAMES=64
@@ -23,7 +23,6 @@ export MCTS_ITERS=64
 export DETACH_VALUE_TRUNK="${DETACH_VALUE_TRUNK:-1}"
 # 128 actors measured best on an M3 Max with metal (~578 moves/s @ 128 games+).
 # Throughput scales with concurrent games; small NUM_GAMES (-g) is a real limiter, not this knob.
-# See expert_boost_throughput.md for details.
 ACTORS=128
 # Seeds per gauge reading; each is played twice with sides swapped, so the
 # reading's n is 2x this. Deliberately a declared number rather than an inline
