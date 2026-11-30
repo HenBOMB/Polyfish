@@ -1887,3 +1887,21 @@ The first reading of that dose needs no new games. J1 of EXP_VALUE_003 is J0's r
 
 - **430 or more:** 5,000 of the bot's own games do what 96,000 more of Greedy's did not. The loop's own data is the valuable kind, and the next step is a second, larger round of it (the bot with J1 playing itself, sparse format), read the same way. That round is the first candidate for more compute.
 - **Under 430:** neither kind of game moves this judge measurably past J0 at these doses. What is left is the judge itself: its size and its training schedule (J120 was still improving when its schedule ended).
+
+### Actual Results: rung 3
+| | Match | Wins of 800 | By part of 200 | Eliminations for / against | At the cap | Maps won from both seats / lost from both | Overrides, side 1 / side 2 | Verdict |
+|---|---|---|---|---|---|---|---|---|
+| L3 | J1 (24,000 Greedy + 5,000 bot games) against J0 | 421 (52.6% [49.2, 56.1]) | 113 / 107 / 100 / 101 | 296 / 283 | 125–96 | 107 / 86 | 7.1% / 7.5% of decisions | HELD: under 430 |
+
+**Reading.** The long ruler gives the same answer the short one did (107 of 200): a lean of two or three points that an 800-game match cannot tell from none. Five thousand of the bot's own games are not worth more than Greedy's.
+
+### The ladder as a whole
+| Step | What was added to the judge's data | Wins of 800 against the judge before it |
+|---|---|---|
+| 6,000 → 24,000 Greedy games | 18,000 Greedy games | 570 (71.2%) |
+| 24,000 → 120,000 Greedy games | 96,000 Greedy games | 429 (53.6%) |
+| 24,000 Greedy → + 5,000 bot games | 5,000 bot games | 421 (52.6%) |
+
+**The judge was hungry for data up to about 24,000 games and is close to full after that, with either kind of game.** No step past J0 reaches the bar, though both lean the same way. For this network and this recipe, more games are not what stands between the bot and a stronger bot, and nothing here is a job for a pod.
+
+By the rule, what is left is the judge itself: how long it trains and how large it is.
