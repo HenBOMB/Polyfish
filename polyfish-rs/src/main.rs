@@ -17,6 +17,7 @@ use tower_http::services::ServeDir;
 use polyfish::recorder::GameRecorder;
 
 mod research_web;
+mod replay_villages;
 
 struct AppState {
     game: Mutex<Game>,
@@ -1437,6 +1438,7 @@ fn replay_playback_json(playback: &ReplayPlayback, filename: Option<&str>) -> Va
         "currentCommand": playback.current_command(),
         "metadata": playback.replay().metadata,
         "result": playback.replay().result,
+        "villageBelief": replay_villages::observe(playback),
         "state": {
             "settings": game.state.settings,
             "tiles": tiles,

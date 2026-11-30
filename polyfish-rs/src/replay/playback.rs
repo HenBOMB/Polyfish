@@ -1,4 +1,6 @@
-use crate::game::Game;
+use std::collections::{BTreeMap, BTreeSet};
+
+use crate::{PlayerId, StructureType, game::Game};
 
 use super::{
     NoopReplayObserver, Replay, ReplayCommand, ReplayError, ReplayExecutor, ReplayMoveContext,
@@ -10,16 +12,30 @@ pub struct ReplayPlayback {
     replay: Replay,
     game: Game,
     cursor: usize,
+    ruin_sites: Vec<i32>,
+    observed_ruins: BTreeMap<PlayerId, BTreeSet<i32>>,
 }
 
 impl ReplayPlayback {
     pub fn new(replay: Replay) -> Result<Self, ReplayError> {
         let game = ReplayExecutor::initialize(&replay)?;
-        Ok(Self {
+        let ruin_sites = game
+            .state
+            .structures
+            .iter()
+            .filter_map(|(&index, structure)| {
+                (structure.as_ref()?.structure_type == StructureType::Ruin).then_some(index)
+            })
+            .collect();
+        let mut playback = Self {
             replay,
             game,
             cursor: 0,
-        })
+            ruin_sites,
+            observed_ruins: BTreeMap::new(),
+        };
+        playback.observe_ruins();
+        Ok(playback)
     }
 
     pub fn replay(&self) -> &Replay {
@@ -33,6 +49,31 @@ impl ReplayPlayback {
     }
     pub fn total_commands(&self) -> usize {
         self.replay.command_count()
+    }
+
+    pub fn observed_ruins(&self, player: PlayerId) -> impl Iterator<Item = i32> + '_ {
+        self.observed_ruins
+            .get(&player)
+            .into_iter()
+            .flatten()
+            .copied()
+    }
+
+    fn observe_ruins(&mut self) {
+        for &index in &self.ruin_sites {
+            if crate::functions::get_structure_type_at(&self.game.state, index)
+                != Some(StructureType::Ruin)
+            {
+                continue;
+            }
+            if let Some(tile) = self.game.state.tiles.get(&index) {
+                for &player in self.game.state.tribes.keys() {
+                    if tile.explorers.contains(&player) {
+                        self.observed_ruins.entry(player).or_default().insert(index);
+                    }
+                }
+            }
+        }
     }
 
     pub fn current_command(&self) -> Option<&ReplayCommand> {
@@ -53,6 +94,7 @@ impl ReplayPlayback {
             &mut NoopReplayObserver,
         )?;
         self.cursor += 1;
+        self.observe_ruins();
         Ok(true)
     }
 
@@ -66,6 +108,8 @@ impl ReplayPlayback {
         if target < self.cursor {
             self.game = ReplayExecutor::initialize(&self.replay)?;
             self.cursor = 0;
+            self.observed_ruins.clear();
+            self.observe_ruins();
         }
         while self.cursor < target {
             self.advance()?;

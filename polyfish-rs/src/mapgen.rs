@@ -221,6 +221,7 @@ fn primary_resource(tribe: TribeType) -> &'static str {
 }
 
 const PRIMARY_RESOURCE_CAP: usize = 3;
+pub const RUIN_SETTLEMENT_CLEARANCE: i32 = 1;
 
 /// The main generation function
 pub fn generate(settings: MapGenSettings) -> GameState {
@@ -1337,7 +1338,7 @@ pub fn generate(settings: MapGenSettings) -> GameState {
 
         // Adjacency check
         let mut neighbors_ok = true;
-        for n in get_square(idx, 1, size) {
+        for n in get_square(idx, RUIN_SETTLEMENT_CLEARANCE, size) {
             if map[n as usize].above.as_deref() == Some("ruin") || village_map[n as usize] > 0 {
                 neighbors_ok = false;
                 break;
