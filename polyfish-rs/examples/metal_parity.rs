@@ -1,30 +1,14 @@
-//! Parity check: the MPSGraph (metal-eval) PolyZeroNet forward must match
-//! the tch/libtorch-CPU forward (already validated against train.py) on
-//! identical weights + input. This is the Stage 0 gate from the
-//! bypass-libtorch plan — nothing else starts until parity holds.
+//! Compare MPSGraph and Candle CPU win values and policy logits using the
+//! same checkpoint and leaf states at several batch sizes.
 //!
-//! Exits non-zero on any mismatch, so it can gate an architecture change.
-//!
-//! Run (with the tch build env, since ground truth is tch-CPU):
-//!   export PATH="$PWD/.venv/bin:$PATH"
-//!   export LIBTORCH_USE_PYTORCH=1
-//!   export LIBTORCH_BYPASS_VERSION_CHECK=1
-//!   export DYLD_LIBRARY_PATH="$PWD/.venv/lib/python3.13/site-packages/torch/lib"
-//!   cargo run --release --features "tch-eval metal-eval" --example metal_parity
-//!
-//! Checks:
-//!   1. model.safetensors carries every tensor the Rust backends load, at the
-//!      shapes the current constants imply (train.py's extra training-only
-//!      `aux_*` heads are ignored by design)
-//!   2. every backend returns the head widths the mapper expects, all finite
-//!   3. tch-CPU vs metal-MPSGraph at several batch sizes — each size compiles
-//!      its own executable, so they are separately fallible
+//!   cargo run --release --features metal-eval --example metal_parity
 
+use candle_core::{DType, Device, Tensor};
+use candle_nn::VarBuilder;
 use polyfish::ai::features::{state_to_cpu_features, RawFeatures, MAP_SIZE, NUM_CHANNELS};
 use polyfish::ai::mapper::NUM_MOVE_OPTIONS;
 use polyfish::ai::metal_network::MetalPolyZeroNet;
-use polyfish::ai::network::{RawPolicyOutput, NUM_ACTION_TYPES};
-use polyfish::ai::tch_network::TchPolyZeroNet;
+use polyfish::ai::network::{PolyZeroNet, RawPolicyOutput, NUM_ACTION_TYPES};
 use polyfish::game::Game;
 use safetensors::SafeTensors;
 
@@ -267,14 +251,28 @@ fn main() {
     check_weights(&mut failures);
 
     let feats = sample_features();
-    let tch_net = TchPolyZeroNet::load(MODEL, tch::Device::Cpu).unwrap();
+    let weights = unsafe {
+        VarBuilder::from_mmaped_safetensors(&[MODEL], DType::F32, &Device::Cpu)
+            .expect("open checkpoint for Candle")
+    };
+    let candle = PolyZeroNet::new(weights).unwrap();
     let metal_net = MetalPolyZeroNet::load(MODEL).unwrap();
 
     for batch in [1usize, 3, feats.len()] {
         let (spatial, player) = flatten(&feats[..batch]);
-        let tch_out = tch_net.forward_batch(&spatial, &player, batch);
+        let spatial_tensor =
+            Tensor::from_slice(&spatial, (batch, NUM_CHANNELS, MAP_SIZE, MAP_SIZE), &Device::Cpu)
+                .unwrap();
+        let player_tensor =
+            Tensor::from_slice(&player, (batch, RawFeatures::PLAYER_STATE_DIM), &Device::Cpu)
+                .unwrap();
+        let (policy, value) = candle.forward_t(&spatial_tensor, &player_tensor, false).unwrap();
+        let candle_out = (
+            value.win_value.flatten_all().unwrap().to_vec1().unwrap(),
+            policy.to_raw_rows().unwrap(),
+        );
         let metal_out = metal_net.forward_batch(&spatial, &player, batch);
-        check_outputs(&format!("batch {batch} tch-CPU"), batch, &tch_out, &mut failures);
+        check_outputs(&format!("batch {batch} Candle CPU"), batch, &candle_out, &mut failures);
         check_outputs(
             &format!("batch {batch} metal-MPSGraph"),
             batch,
@@ -282,8 +280,8 @@ fn main() {
             &mut failures,
         );
         compare(
-            &format!("batch {batch}: tch-CPU vs metal-MPSGraph"),
-            &tch_out,
+            &format!("batch {batch}: Candle CPU vs MPSGraph"),
+            &candle_out,
             &metal_out,
             TOL_DEVICE,
             &mut failures,

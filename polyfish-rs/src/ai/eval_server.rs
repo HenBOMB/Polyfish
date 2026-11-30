@@ -158,7 +158,7 @@ pub struct EvalServerConfig {
     /// disables caching. Every hit skips the GPU entirely. The cache lives on
     /// the eval-server thread, so it needs no locks.
     pub cache_capacity: Option<usize>,
-    /// Metal (MPSGraph) backend only; ignored by candle/tch. Number of
+    /// Metal (MPSGraph) backend only; ignored by Candle. Number of
     /// pipelined GPU worker threads behind the coalescer. 
     pub pipeline_workers: usize,
 }
@@ -186,16 +186,7 @@ impl Default for EvalServerConfig {
 pub enum BackendSpec {
     /// candle network (Metal/CUDA/CPU), already loaded by the caller.
     Candle(Arc<PolyZeroNet>),
-    /// libtorch/MPS network, loaded from a state_dict on the eval thread.
-    /// ~19x faster than candle Metal for PolyZeroNet (see `tch_network.rs`).
-    #[cfg(feature = "tch-eval")]
-    Tch {
-        model_path: String,
-        device: tch::Device,
-    },
-    /// MPSGraph network, bypassing libtorch's serial MPS dispatch queue
-    /// entirely (see `metal_network.rs`). Loaded from a state_dict on the
-    /// eval thread, same as `Tch`.
+    /// MPSGraph network, loaded from the checkpoint on the eval thread.
     #[cfg(feature = "metal-eval")]
     MetalMps { model_path: String },
 }
@@ -207,12 +198,6 @@ impl BackendSpec {
             BackendSpec::Candle(network) => {
                 let device = network.device();
                 InferenceBackend::Candle { network, device }
-            }
-            #[cfg(feature = "tch-eval")]
-            BackendSpec::Tch { model_path, device } => {
-                let net = crate::ai::tch_network::TchPolyZeroNet::load(&model_path, device)
-                    .expect("BUG: failed to load tch model for eval server");
-                InferenceBackend::Tch(net)
             }
             #[cfg(feature = "metal-eval")]
             BackendSpec::MetalMps { model_path } => {
@@ -231,8 +216,6 @@ enum InferenceBackend {
         network: Arc<PolyZeroNet>,
         device: Device,
     },
-    #[cfg(feature = "tch-eval")]
-    Tch(crate::ai::tch_network::TchPolyZeroNet),
     #[cfg(feature = "metal-eval")]
     Metal(crate::ai::metal_network::MetalPolyZeroNet),
 }
@@ -287,18 +270,6 @@ impl InferenceBackend {
                     .expect("BUG: failed to read policy batch to CPU");
                 (values, progress, policy_rows)
             }
-            #[cfg(feature = "tch-eval")]
-            InferenceBackend::Tch(net) => {
-                let batch_size = feats.len();
-                let mut spatial_flat = Vec::with_capacity(batch_size * RawFeatures::spatial_len());
-                let mut player_flat = Vec::with_capacity(batch_size * RawFeatures::player_len());
-                for feat in feats {
-                    spatial_flat.extend_from_slice(&feat.spatial);
-                    player_flat.extend_from_slice(&feat.player);
-                }
-                let (vals, pols) = net.forward_batch(&spatial_flat, &player_flat, batch_size);
-                (vals, vec![0.0; batch_size], pols)
-            }
             #[cfg(feature = "metal-eval")]
             InferenceBackend::Metal(net) => {
                 let batch_size = feats.len();
@@ -348,11 +319,6 @@ impl EvalServer {
     /// here guarantees the inference backend — and any device tensors it owns
     /// — is fully dropped while the runtime is still healthy, *before* the
     /// process begins static/atexit teardown.
-    ///
-    /// This matters for the libtorch/MPS backend: libtorch destroys its global
-    /// mutexes during atexit, and if this thread is still freeing MPS tensors
-    /// at that moment it locks an already-destroyed `recursive_mutex` and the
-    /// process aborts (`recursive_mutex lock failed: Invalid argument`).
     pub fn shutdown(self) {
         let _ = self._thread.join();
     }
@@ -654,8 +620,7 @@ fn run_metal_pipelined_loop(
 
                         let t1 = Instant::now();
                         let (values, policy_rows) = fwd.readback();
-                        // MPSGraph doesn't compute the progress head; stub
-                        // zeros exactly like the sync Metal and Tch paths.
+                        // MPSGraph omits the progress head in both execution paths.
                         let progress = vec![0.0f32; values.len()];
                         debug_assert_eq!(values.len(), miss_slots.len());
 

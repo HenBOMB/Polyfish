@@ -105,21 +105,12 @@ fn select_metal() -> Result<Device> {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum EvalBackendKind {
     Candle,
-    Tch,
     Metal,
 }
 
-/// Resolve `--eval-backend` (`"candle"`/`"tch"`/`"metal"`/`""` for auto).
-/// Auto picks metal if `metal-eval` is compiled in, else tch if `tch-eval`
-/// is, else candle.
+/// Resolve an explicit backend or prefer MPSGraph when compiled in.
 pub fn resolve_eval_backend_kind(arg: &str) -> anyhow::Result<EvalBackendKind> {
     match arg {
-        "tch" => {
-            if !cfg!(feature = "tch-eval") {
-                anyhow::bail!("--eval-backend tch requires building with --features tch-eval");
-            }
-            Ok(EvalBackendKind::Tch)
-        }
         "metal" => {
             if !cfg!(feature = "metal-eval") {
                 anyhow::bail!("--eval-backend metal requires building with --features metal-eval");
@@ -130,13 +121,11 @@ pub fn resolve_eval_backend_kind(arg: &str) -> anyhow::Result<EvalBackendKind> {
         "" => {
             if cfg!(feature = "metal-eval") {
                 Ok(EvalBackendKind::Metal)
-            } else if cfg!(feature = "tch-eval") {
-                Ok(EvalBackendKind::Tch)
             } else {
                 Ok(EvalBackendKind::Candle)
             }
         }
-        other => anyhow::bail!("unknown --eval-backend {other:?} (want candle|tch|metal)"),
+        other => anyhow::bail!("unknown --eval-backend {other:?} (want candle|metal)"),
     }
 }
 
@@ -149,13 +138,9 @@ pub fn resolve_eval_servers(kind: EvalBackendKind, requested: usize) -> anyhow::
         n => {
             if n > 1 && kind == EvalBackendKind::Candle {
                 anyhow::bail!(
-                    "--eval-servers > 1 requires --eval-backend tch or metal \
+                    "--eval-servers > 1 requires --eval-backend metal \
                      (candle Metal corrupts when >1 thread encodes on the same device). \
-                     Resolved backend: candle; compiled features: metal-eval={}, tch-eval={}. \
-                     If both are false, this binary was built without the required features \
-                     (e.g. replaced by a concurrent `cargo build`/`cargo test`) — rebuild it.",
-                    cfg!(feature = "metal-eval"),
-                    cfg!(feature = "tch-eval")
+                     Select `--eval-backend metal` in a build with `--features metal-eval`."
                 );
             }
             Ok(n)
@@ -173,41 +158,16 @@ pub fn split_cache_capacity(total_cache: usize, shard_count: usize) -> Option<us
     }
 }
 
-/// Build `n` [`BackendSpec`]s for one player. For tch: every shard gets its
-/// own `BackendSpec::Tch` on the shared MPS device; each shard's thread
-/// loads its own `TchPolyZeroNet` (duplicated weights, a few MB). For metal:
-/// every shard gets its own `BackendSpec::MetalMps`, each shard's thread
-/// loads its own `MetalPolyZeroNet` and owns its own `MTLCommandQueue`. For
-/// candle: `n` clones of `candle_net` — see the module doc for the device-
-/// isolation contract this relies on.
+/// Build one backend specification per eval shard for a player.
 pub fn build_backend_specs(
     kind: EvalBackendKind,
     n: usize,
     model_path: &str,
     candle_net: &Arc<PolyZeroNet>,
 ) -> Vec<BackendSpec> {
-    // Only read by the tch/metal branches below; in builds with neither
-    // feature it's unused. Touch it so the fn compiles cleanly either way.
+    #[cfg(not(feature = "metal-eval"))]
     let _ = model_path;
     match kind {
-        EvalBackendKind::Tch => {
-            #[cfg(feature = "tch-eval")]
-            {
-                let dev = if tch::utils::has_mps() {
-                    tch::Device::Mps
-                } else {
-                    tch::Device::Cpu
-                };
-                return (0..n)
-                    .map(|_| BackendSpec::Tch {
-                        model_path: model_path.to_string(),
-                        device: dev,
-                    })
-                    .collect();
-            }
-            #[cfg(not(feature = "tch-eval"))]
-            unreachable!("EvalBackendKind::Tch guarded by cfg above");
-        }
         EvalBackendKind::Metal => {
             #[cfg(feature = "metal-eval")]
             {
@@ -239,9 +199,7 @@ pub fn spawn_eval_shards(specs: Vec<BackendSpec>, config: EvalServerConfig) -> (
 }
 
 /// One player's backend inputs: the model file to load shards from, plus an
-/// already-loaded candle net (only read when `kind == Candle`; ignored by
-/// tch/metal, which load their own weights from `model_path` on the eval-
-/// server thread).
+/// Candle model. MPSGraph workers load their weights from the model file.
 pub struct PlayerBackend<'a> {
     pub model_path: &'a str,
     pub candle_net: &'a Arc<PolyZeroNet>,
@@ -255,9 +213,7 @@ pub struct PlayerBackend<'a> {
 ///
 /// Returns `(p1_servers, p2_servers_or_none, eval1, eval2)` — the caller
 /// owns shutdown ordering: drop `eval1`/`eval2` (and any clones/borrows of
-/// them) first, then call `.shutdown()` on every server. See
-/// `eval_server.rs`'s `EvalServer::shutdown` doc for why order matters on
-/// the tch/libtorch backend.
+/// them) first, then call `.shutdown()` on every server.
 pub fn build_two_player_evaluators(
     kind: EvalBackendKind,
     shard_count: usize,

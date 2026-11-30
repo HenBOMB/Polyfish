@@ -6,9 +6,6 @@
 set -e
 cd "$(dirname "$0")"
 
-export LIBTORCH_USE_PYTORCH=1 LIBTORCH_BYPASS_VERSION_CHECK=1
-export DYLD_LIBRARY_PATH="$(.venv/bin/python3 -c "import torch, os; print(os.path.join(os.path.dirname(torch.__file__), 'lib'))")${DYLD_LIBRARY_PATH:+:$DYLD_LIBRARY_PATH}"
-
 GAMES=${GAMES:-128}
 ACTORS=${ACTORS:-128}
 MCTS_ITERS=${MCTS_ITERS:-64}
@@ -24,7 +21,7 @@ printf "%-8s %-9s %-10s %-22s %s\n" "config" "moves/s" "avg_batch" "prep/wait/po
 for cfg in "${CONFIGS[@]}"; do
   read -r S W <<< "$cfg"
   out=$(./target/release/self_play --num-games "$GAMES" --actors "$ACTORS" --mcts-iters "$MCTS_ITERS" \
-        --eval-servers "$S" --eval-workers "$W" --iteration "$ITERATION" 2>/dev/null \
+        --eval-backend metal --eval-servers "$S" --eval-workers "$W" --iteration "$ITERATION" 2>/dev/null \
         | grep -E "Throughput|EVAL_SERVER_STATS_AGG")
   mps=$(sed -n 's/.*Throughput: \([0-9.]*\) moves\/sec.*/\1/p' <<< "$out" | head -1)
   agg=$(grep EVAL_SERVER_STATS_AGG <<< "$out" | head -1)

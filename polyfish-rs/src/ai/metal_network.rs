@@ -1,17 +1,6 @@
 //! MPSGraph inference path for PolyZeroNet (behind the `metal-eval` feature).
 //!
-//! libtorch's MPS backend funnels every op through one serial C++
-//! `dispatch_queue`, so two eval-server shards on `tch-eval` HALVE
-//! throughput instead of doubling it (measured: 156.6 moves/s @ 1 shard vs
-//! 83.3 moves/s @ 2 shards). This module bypasses libtorch for inference
-//! entirely by composing the forward pass directly as an `MPSGraph` — the
-//! same tuned, MLIR-fused graph executor libtorch-MPS itself lowers onto —
-//! driven straight from Rust so we own the command queue instead of going
-//! through libtorch's serial dispatch.
-//!
-//! This is a byte-for-byte op mirror of `tch_network.rs`'s
-//! `TchPolyZeroNet::forward_batch` (same op order, same `nn.MultiheadAttention`
-//! semantics), so weights stay compatible with `model.safetensors`.
+//! Each worker owns its Metal command queue and loads the shared checkpoint format.
 //!
 //! `forward_batch` compiles the graph once per distinct batch size and
 //! caches the resulting `Executable`, replaying it on every subsequent call
@@ -216,13 +205,7 @@ pub struct MetalPolyZeroNet {
 }
 
 impl MetalPolyZeroNet {
-    /// Load `model.safetensors` (a PyTorch state_dict) into host memory.
-    ///
-    /// The checkpoint stores every tensor as F16 (`model.half()` at save
-    /// time; even `num_batches_tracked`, which is unused here). Decode to
-    /// f32 on load — mirrors `TchPolyZeroNet::load`'s
-    /// `.to_kind(Kind::Float)`, just done on the CPU host side instead of by
-    /// libtorch.
+    /// Load checkpoint weights into host memory, decoding float tensors to f32.
     pub fn load(path: &str) -> anyhow::Result<Self> {
         if !std::path::Path::new(path).exists() {
             anyhow::bail!("Model file {path} not found (run init_model.py first)");
@@ -416,7 +399,7 @@ impl MetalPolyZeroNet {
         graph.relu(&summed, None).expect("res_block: relu2")
     }
 
-    /// Mirrors `tch_network.rs::cross_attention`: `nn.MultiheadAttention`
+    /// Mirrors `train.py`: `nn.MultiheadAttention`
     /// (batch_first=True) — q attends to kv, then `LayerNorm(q + attn_out)`.
     /// `q`: [B, Lq, D], `kv`: [B, Lkv, D].
     fn cross_attention(
@@ -639,7 +622,7 @@ impl MetalPolyZeroNet {
             .expect("forward: flatten pi_target"); // [B, 121]
 
         // Value head (EXP_ARCH_001): global mean+max pool over the full trunk
-        // → 2-layer MLP. Mirrors tch_network.rs / train.py.
+        // → 2-layer MLP, matching train.py.
         //
         // v_mean = x2.mean(dim=(2,3))  → [B, FILTERS]
         // v_max  = x2.amax(dim=(2,3))  → [B, FILTERS]
