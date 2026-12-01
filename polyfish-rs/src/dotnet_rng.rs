@@ -114,8 +114,17 @@ impl DotNetRandom {
 }
 
 impl RngCore for DotNetRandom {
+    /// Compose a full, uniform 32-bit word from two 31-bit `.NET` samples.
+    ///
+    /// `internal_sample()` lies in `[0, 2^31 - 2]` (bit 31 is always 0).
+    /// Returning it directly violates `RngCore`'s uniform-bit contract, which
+    /// traps `rand::Rng::random::<f32>()` in `[0.0, 0.5)` and
+    /// `rng.random_range(0..N)` in `0..(N/2)`. Taking the top 16 bits of two
+    /// consecutive samples yields all 32 bits uniformly.
     fn next_u32(&mut self) -> u32 {
-        self.internal_sample() as u32
+        let hi = ((self.internal_sample() as u32) >> 15) << 16;
+        let lo = (self.internal_sample() as u32) >> 15;
+        hi | lo
     }
 
     fn next_u64(&mut self) -> u64 {
@@ -200,9 +209,59 @@ mod tests {
     #[test]
     fn test_dotnet_random_rng_trait() {
         let mut rng = DotNetRandom::seed_from_u64(999);
-        let val: u32 = rng.random();
-        assert!(val <= MBIG as u32);
-        let f: f32 = rng.random();
-        assert!((0.0..=1.0).contains(&f));
+        const N: usize = 10_000;
+
+        // 1. next_u32() must populate bit 31 roughly half the time.
+        let mut high_bit = 0usize;
+        for _ in 0..N {
+            let val: u32 = rng.random();
+            if val >= 0x8000_0000 {
+                high_bit += 1;
+            }
+        }
+        assert!(
+            (4600..=5400).contains(&high_bit),
+            "u32 top bit skew: {high_bit}/{N}"
+        );
+
+        // 2. random::<f32>() must span [0.0, 1.0) uniformly, not [0.0, 0.5).
+        let mut above_half = 0usize;
+        let mut sum = 0.0f64;
+        for _ in 0..N {
+            let f: f32 = rng.random();
+            assert!((0.0..1.0).contains(&f), "f32 out of [0, 1): {f}");
+            if f >= 0.5 {
+                above_half += 1;
+            }
+            sum += f as f64;
+        }
+        let mean = sum / N as f64;
+        assert!(
+            (4600..=5400).contains(&above_half) && (0.47..=0.53).contains(&mean),
+            "f32 uniformity broken: above_half={above_half}/{N}, mean={mean:.4}"
+        );
+
+        // 3. random_range(0..121) must hit both halves uniformly (0..60 and 61..120).
+        let mut upper_half = 0usize;
+        let mut hit_zero = false;
+        let mut hit_max = false;
+        for _ in 0..N {
+            let idx = rng.random_range(0..121i32);
+            assert!((0..121).contains(&idx));
+            if idx == 0 {
+                hit_zero = true;
+            }
+            if idx == 120 {
+                hit_max = true;
+            }
+            if idx >= 61 {
+                upper_half += 1;
+            }
+        }
+        assert!(hit_zero && hit_max, "range missed endpoints");
+        assert!(
+            (4600..=5400).contains(&upper_half),
+            "random_range(0..121) skewed: upper_half={upper_half}/{N}"
+        );
     }
 }

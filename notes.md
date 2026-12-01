@@ -472,3 +472,29 @@ When monitoring training on an RTX 5090 pod:
 - Check process CPU accumulation (`top`, `ps`) to confirm worker activity.
 - Verify `git show -s --format="%ci" HEAD` against `ps -o lstart` before interrupting builds.
 
+---
+
+## Mapgen & `DotNetRandom` Post-Mortem (Dec 1, 2026)
+
+Inspecting a live Tiny Drylands game in the web UI uncovered a 3.5-month-old RNG/mapgen defect introduced in commit `88dcb24c` (Aug 14, 2026) that silently distorted every map generated across RunPod training, `value_corpus`, and arena matches (`EXP_ARCH_001`–`003`, `EXP_VALUE_001`–`005`, `EXP_TEACH_002`–`003`).
+
+### Root Causes
+1. **`DotNetRandom::next_u32` violated `rand::RngCore` (`src/dotnet_rng.rs`)**: `internal_sample()` returns a 31-bit integer in `[0, 2^31 - 2]` (bit 31 always `0`). Casting it directly to `u32` trapped `rand::Rng::random::<f32>()` in `[0.0, 0.5)` and `rng.random_range(0..N)` in `0..(N/2)`.
+   - On Imperius (`mountain=0.14`, `forest=0.38`, `field=0.48`), `r < 0.5` fired Mountain 28% (2×), Forest 72% (2×), and **Field 0%** (live map measured: 43 Mountains, 70 Forests, 8 Fields—only capitals/villages/guaranteed fruits).
+   - Drylands land-fill (`random_range(0..121)`) could only write indices `0..60`, causing the old infinite loop (`05066553`) and stranding Seat 2 on an island in `166/500` asymmetric games (`report_drylands_seat_imbalance`).
+   - All 4 ruins spawned in `0..60`, then `symmetric: true` doubled them into **8 ruins** on every Tiny map.
+2. **Village edge filter (`src/mapgen.rs`)**: `edge_dist >= 2 && edge_dist != 3` (from `bf193213`) excluded 88 of 121 tiles on Tiny, capping maps to ~0–2 neutral villages instead of real Polytopia's `edge_dist >= 1`.
+3. **Post-hoc `symmetric: true` mirroring (`src/mapgen.rs`)**: Blindly mirroring `0..60` over `61..120` created illegal distance-2 villages across the center seam, doubled ruins, and overwrote P2's biome/guaranteed resources with P1's in non-mirror matchups.
+4. **Unconditional vs. conditional resource rates (`src/mapgen.rs`)**: Polytopia's wiki land-tile rates (`0.18` fruit/crop, `0.19` game, `0.11` metal) were rolled directly inside terrain-matched branches instead of divided by base terrain fractions (`0.48`, `0.38`, `0.14`), and overlapping city radius-1/radius-2 passes double-rolled shared tiles.
+5. **Drylands water & UI lighthouse**: Drylands used `land_ratio = 0.95` instead of `1.0` (real Polytopia Drylands is 100% land aside from Kickoo/Aquarion's 2 capital fish tiles), and `getStructureFile` lacked `47: 'misc/lighthouse'`.
+
+### Fixes & Before/After Verification
+- Fixed `DotNetRandom::next_u32` to pack top 16 bits of two consecutive `.NET` samples (`test_dotnet_random_rng_trait` now pins `u32`, `f32`, and `random_range(0..121)` uniformity).
+- Fixed Drylands to 100% land, village placement to `edge_dist >= 1` (`distance >= 3`), true symmetric-by-construction generation (respecting non-mirror tribes, seam spacing, and ruin count `<= 4`), two-pass non-overlapping conditional resource rolls, and UI lighthouse sprite mapping.
+- `report_drylands_seat_imbalance` (500 Tiny Drylands seeds):
+  - **Before (`symmetric=false`)**: `land_r2 P1 24.00 P2 18.36 | resources_r2 P1 5.14 P2 6.27 | island starts P1 0/500 P2 166/500`
+  - **After (`symmetric=false`)**: `land_r2 P1 24.00 P2 24.00 | resources_r2 P1 10.64 P2 10.62 | island starts P1 0/500 P2 0/500`
+  - **After (`symmetric=true`)**: `land_r2 P1 24.00 P2 24.00 | resources_r2 P1 10.88 P2 10.88 | island starts P1 0/500 P2 0/500 | seeds differing 0/500`
+- **Training/benchmark note**: All pre-fix checkpoints (`exp4_j1`, `model_dagger_foundation`, etc.) and pre-fix win rates were measured on the broken 0%-field / 2-village / 8-ruin map distribution and must be regenerated/re-baselined on the fixed generator.
+
+

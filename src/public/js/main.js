@@ -1325,6 +1325,7 @@ function getStructureFile(type, climate) {
         28: `buildings/${CLIMATE_IDS[climate]}/Default/Monuments/Monument6_${climate - 1}`,
         29: `buildings/${CLIMATE_IDS[climate]}/Default/Monuments/Monument7_${climate - 1}`,
         37: `buildings/Cymanti/Default/Unique/spores_4`,
+        47: `misc/lighthouse`,
     };
     !map[type] && console.log(`MISSING STRUCTURE: ${type}`);
 
