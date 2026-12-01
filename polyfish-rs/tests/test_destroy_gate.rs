@@ -7,7 +7,7 @@ use polyfish::mapgen::{MapGenSettings, generate};
 use polyfish::settings::technology::get_tech_unlocking_ability;
 use polyfish::states::TechnologyState;
 use polyfish::types::{
-    AbilityType, MapSize, MapType, ModeType, StructureType, TechnologyType, TribeType,
+    AbilityType, MapSize, MapType, ModeType, MoveType, StructureType, TechnologyType, TribeType,
 };
 
 fn make_game(seed: i64) -> Game {
@@ -25,8 +25,16 @@ fn make_game(seed: i64) -> Game {
     game
 }
 
-/// Whether the player to move owns a structure Destroy could target.
+/// Whether the player to move owns a structure Destroy could target, and is not
+/// blocked by a pending city level-up reward (which suppresses all other moves).
 fn mover_has_a_structure(game: &Game) -> bool {
+    if game
+        .legal_moves()
+        .iter()
+        .any(|m| m.move_type() == MoveType::Reward)
+    {
+        return false;
+    }
     let pid = game.state.settings.current_player_turn_id;
     game.state.tribes.get(&pid).is_some_and(|tribe| {
         tribe.cities.iter().any(|city| {

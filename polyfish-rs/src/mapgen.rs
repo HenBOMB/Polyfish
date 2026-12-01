@@ -123,7 +123,7 @@ pub fn get_tribe_biome_rates(tribe: TribeType) -> BiomeRates {
 
     let f_mult = match tribe {
         TribeType::Hoodrick => 1.5,
-        TribeType::Bardur => 1.5,
+        TribeType::Bardur => 0.8,
         TribeType::Oumaji => 0.2,
         TribeType::Zebasi | TribeType::Yadakk | TribeType::Aquarion => 0.5,
         _ => 1.0,
@@ -197,6 +197,7 @@ pub fn get_resource_prob(key: &str, tribe: TribeType, inner: bool) -> f32 {
         ("metal", TribeType::Vengir) => 2.0,
         // Fruit modifiers
         ("fruit", TribeType::Imperius) => 2.0,
+        ("fruit", TribeType::Bardur) => 1.5,
         ("fruit", TribeType::Vengir) => 0.1,
         ("fruit", TribeType::Zebasi) => 0.5,
         ("fruit", TribeType::Quetzali) => 2.0,
@@ -208,6 +209,7 @@ pub fn get_resource_prob(key: &str, tribe: TribeType, inner: bool) -> f32 {
         ("game", TribeType::Vengir) => 0.1,
         // Crop modifiers
         ("crop", TribeType::Zebasi) => 2.0,
+        ("crop", TribeType::Vengir) => 2.0,
         ("crop", TribeType::Bardur) => 0.0,
         ("crop", TribeType::AiMo) => 0.1,
         ("crop", TribeType::Quetzali) => 0.1,
@@ -345,13 +347,20 @@ pub fn generate(settings: MapGenSettings) -> GameState {
     );
 
     if use_quadrants && is_sym {
-        // Symmetric 1v1 capital placement by construction: pick cap0 in the
-        // first half with edge_dist >= 2 and mirrored distance >= max(4, size/3).
-        let min_cap_dist = (size / 3).max(4);
+        // Symmetric 1v1 capital placement in opposite corner quadrants:
+        // cap0 spawns in either top-left or top-right quadrant (edge_dist >= 2)
+        // far enough from the center that mirrored capitals sit in opposite
+        // quadrants (Chebyshev distance >= 6 on Tiny, >= size/2 + 1 on larger).
+        let q_half = size / 2;
+        let min_cap_dist = (q_half + 1).max(6).min(size - 5);
         let cap_candidates: Vec<i32> = (0..half)
             .filter(|&idx| {
+                let (x, y) = get_coords(idx, size);
+                let in_top_corner_quad = y < q_half && (x < q_half || x >= size - q_half);
                 let sym = tile_count - 1 - idx;
-                edge_distance(idx, size) >= 2 && distance(idx, sym, size) >= min_cap_dist
+                in_top_corner_quad
+                    && edge_distance(idx, size) >= 2
+                    && distance(idx, sym, size) >= min_cap_dist
             })
             .collect();
         let cap0 = cap_candidates[rng.random_range(0..cap_candidates.len())];
@@ -431,14 +440,14 @@ pub fn generate(settings: MapGenSettings) -> GameState {
             let qy = quad / quads_per_side;
 
             let margin = 2;
-            let start_x = (qx * quad_size + margin).min(size - 3);
-            let end_x = ((qx + 1) * quad_size - margin)
-                .max(start_x + 1)
-                .min(size - 2);
-            let start_y = (qy * quad_size + margin).min(size - 3);
-            let end_y = ((qy + 1) * quad_size - margin)
-                .max(start_y + 1)
-                .min(size - 2);
+            let q_start_x = qx * size / quads_per_side;
+            let q_end_x = (qx + 1) * size / quads_per_side;
+            let q_start_y = qy * size / quads_per_side;
+            let q_end_y = (qy + 1) * size / quads_per_side;
+            let start_x = (q_start_x + margin).min(size - 3);
+            let end_x = (q_end_x - margin).max(start_x + 1).min(size - 2);
+            let start_y = (q_start_y + margin).min(size - 3);
+            let end_y = (q_end_y - margin).max(start_y + 1).min(size - 2);
 
             let cx = rng.random_range(start_x..end_x);
             let cy = rng.random_range(start_y..end_y);
@@ -817,14 +826,24 @@ pub fn generate(settings: MapGenSettings) -> GameState {
                 }
             }
 
-            // Pick a symmetric capital pair, preferring edge_dist >= 2 and distance >= 4.
+            // Pick a symmetric capital pair, strongly preferring opposite-quadrant spacing.
+            let min_cap_dist = (size / 2 + 1).max(6).min(size - 5);
             let mut cap_pairs: Vec<i32> = (0..half)
                 .filter(|&v| {
                     village_map[v as usize] == 1
                         && edge_distance(v, size) >= 2
-                        && distance(v, tile_count - 1 - v, size) >= 4
+                        && distance(v, tile_count - 1 - v, size) >= min_cap_dist
                 })
                 .collect();
+            if cap_pairs.is_empty() {
+                cap_pairs = (0..half)
+                    .filter(|&v| {
+                        village_map[v as usize] == 1
+                            && edge_distance(v, size) >= 2
+                            && distance(v, tile_count - 1 - v, size) >= 4
+                    })
+                    .collect();
+            }
             if cap_pairs.is_empty() {
                 cap_pairs = (0..half)
                     .filter(|&v| village_map[v as usize] == 1 && edge_distance(v, size) >= 2)
@@ -1741,7 +1760,8 @@ pub fn generate(settings: MapGenSettings) -> GameState {
         }
     }
 
-    // Drylands: Kickoo/Aquarion capitals get 2 water tiles with fish
+    // Drylands: ensure Kickoo/Aquarion capitals have at least 2 water+fish tiles in radius 1
+    // (counting any already placed during Guaranteed Starting Resources so we don't double to 4).
     if settings.map_type == MapType::Drylands {
         if is_mirror_tribes && capital_cells.len() == 2 {
             let cap0 = capital_cells[0];
@@ -1749,9 +1769,15 @@ pub fn generate(settings: MapGenSettings) -> GameState {
                 .tribe_affinity
                 .unwrap_or(TribeType::Imperius);
             if tribe == TribeType::Kickoo || tribe == TribeType::Aquarion {
-                let mut placed = 0;
+                let mut existing = get_square(cap0, 1, size)
+                    .into_iter()
+                    .filter(|&n| {
+                        map[n as usize].terrain_type == TerrainType::Water
+                            && map[n as usize].above.as_deref() == Some("fish")
+                    })
+                    .count();
                 for n in plus_sign(cap0, size) {
-                    if placed >= 2 {
+                    if existing >= 2 {
                         break;
                     }
                     if map[n as usize].terrain_type != TerrainType::Water {
@@ -1760,7 +1786,7 @@ pub fn generate(settings: MapGenSettings) -> GameState {
                             map[t as usize].terrain_type = TerrainType::Water;
                             map[t as usize].above = Some("fish".to_string());
                         }
-                        placed += 1;
+                        existing += 1;
                     }
                 }
             }
@@ -1770,16 +1796,21 @@ pub fn generate(settings: MapGenSettings) -> GameState {
                     .tribe_affinity
                     .unwrap_or(TribeType::Imperius);
                 if tribe == TribeType::Kickoo || tribe == TribeType::Aquarion {
-                    let neighbors = plus_sign(cap, size);
-                    let mut placed = 0;
-                    for n in neighbors {
-                        if placed >= 2 {
+                    let mut existing = get_square(cap, 1, size)
+                        .into_iter()
+                        .filter(|&n| {
+                            map[n as usize].terrain_type == TerrainType::Water
+                                && map[n as usize].above.as_deref() == Some("fish")
+                        })
+                        .count();
+                    for n in plus_sign(cap, size) {
+                        if existing >= 2 {
                             break;
                         }
                         if map[n as usize].terrain_type != TerrainType::Water {
                             map[n as usize].terrain_type = TerrainType::Water;
                             map[n as usize].above = Some("fish".to_string());
-                            placed += 1;
+                            existing += 1;
                         }
                     }
                 }
@@ -1865,7 +1896,8 @@ pub fn generate(settings: MapGenSettings) -> GameState {
         MapSize::Huge => 11,
         MapSize::Massive => 23,
     };
-    // On non-Drylands maps, a maximum of one third of these ruins are allowed to spawn on water.
+    // Ruins cannot naturally spawn on shallow water (Water); on non-Drylands maps
+    // up to one-third of ruins may spawn on deep Ocean.
     let max_water_ruins = if settings.map_type != MapType::Drylands {
         ruin_count / 3
     } else {
@@ -1883,10 +1915,10 @@ pub fn generate(settings: MapGenSettings) -> GameState {
             let sym = tile_count - 1 - idx;
             let terrain = map[idx as usize].terrain_type;
             let sym_terrain = map[sym as usize].terrain_type;
-            let is_water = terrain == TerrainType::Water
-                || terrain == TerrainType::Ocean
-                || sym_terrain == TerrainType::Water
-                || sym_terrain == TerrainType::Ocean;
+            if terrain == TerrainType::Water || sym_terrain == TerrainType::Water {
+                continue;
+            }
+            let is_ocean = terrain == TerrainType::Ocean || sym_terrain == TerrainType::Ocean;
 
             if map[idx as usize].above.is_some()
                 || map[sym as usize].above.is_some()
@@ -1896,7 +1928,7 @@ pub fn generate(settings: MapGenSettings) -> GameState {
             {
                 continue;
             }
-            if is_water && water_ruins + 2 > max_water_ruins {
+            if is_ocean && water_ruins + 2 > max_water_ruins {
                 continue;
             }
             let neighbors_ok = [idx, sym].into_iter().all(|p| {
@@ -1908,7 +1940,7 @@ pub fn generate(settings: MapGenSettings) -> GameState {
                 map[idx as usize].above = Some("ruin".to_string());
                 map[sym as usize].above = Some("ruin".to_string());
                 placed_pairs += 1;
-                if is_water {
+                if is_ocean {
                     water_ruins += 2;
                 }
             }
@@ -1922,13 +1954,16 @@ pub fn generate(settings: MapGenSettings) -> GameState {
             }
             let idx = rng.random_range(0..tile_count);
             let terrain = map[idx as usize].terrain_type;
-            let is_water = terrain == TerrainType::Water || terrain == TerrainType::Ocean;
+            if terrain == TerrainType::Water {
+                continue;
+            }
+            let is_ocean = terrain == TerrainType::Ocean;
 
             if map[idx as usize].above.is_some() || village_map[idx as usize] > 0 {
                 continue;
             }
 
-            if is_water && water_ruins >= max_water_ruins {
+            if is_ocean && water_ruins >= max_water_ruins {
                 continue;
             }
 
@@ -1938,7 +1973,7 @@ pub fn generate(settings: MapGenSettings) -> GameState {
             if neighbors_ok {
                 map[idx as usize].above = Some("ruin".to_string());
                 placed += 1;
-                if is_water {
+                if is_ocean {
                     water_ruins += 1;
                 }
             }
@@ -2709,6 +2744,23 @@ mod tests {
                     }
                 }
 
+                // Capitals must stay >= 2 from edges and well separated (distance >= 6 in symmetric Tiny 1v1).
+                let c1 = state.tribes[&1].cities[0].idx;
+                let c2 = state.tribes[&2].cities[0].idx;
+                assert!(edge_distance(c1, size) >= 2 && edge_distance(c2, size) >= 2);
+                let cap_dist = distance(c1, c2, size);
+                if symmetric {
+                    assert!(
+                        cap_dist >= 6,
+                        "symmetric Tiny capitals too close: {c1} and {c2} (dist {cap_dist}, seed {seed})"
+                    );
+                } else {
+                    assert!(
+                        cap_dist >= 5,
+                        "asymmetric Tiny capitals too close: {c1} and {c2} (dist {cap_dist}, seed {seed})"
+                    );
+                }
+
                 // Tiny maps have at most 4 ruins, never adjacent to each other or to villages.
                 assert!(
                     r_coords.len() <= 4,
@@ -2778,7 +2830,10 @@ mod tests {
         let mut bardur_forests = 0usize;
         let mut oumaji_forests = 0usize;
 
-        for seed in 0..40i64 {
+        // Spread seeds: consecutive integer seeds in .NET's Knuth subtractive RNG
+        // are linearly correlated on early draws.
+        for k in 0..80i64 {
+            let seed = k * 997 + 1;
             let state = generate(MapGenSettings {
                 size: MapSize::Tiny,
                 map_type: MapType::Drylands,
@@ -2835,5 +2890,61 @@ mod tests {
             bardur_forests > oumaji_forests * 3,
             "expected Bardur forests ({bardur_forests}) >> Oumaji forests ({oumaji_forests})"
         );
+    }
+
+    /// Kickoo/Aquarion get exactly 2 water+fish tiles on Drylands (never doubled to 4),
+    /// and ruins never spawn on shallow Water on water-bearing map types.
+    #[test]
+    fn kickoo_drylands_water_and_no_shallow_water_ruins() {
+        for symmetric in [false, true] {
+            for seed in 0..40i64 {
+                let state = generate(MapGenSettings {
+                    size: MapSize::Tiny,
+                    map_type: MapType::Drylands,
+                    tribes: vec![TribeType::Kickoo, TribeType::Kickoo],
+                    seed,
+                    symmetric,
+                    version: 115,
+                });
+                let size = state.settings.size;
+                for pid in [1, 2] {
+                    let cap = state.tribes[&pid].cities[0].idx;
+                    let water_count = get_square(cap, 1, size)
+                        .into_iter()
+                        .filter(|idx| state.tiles[idx].terrain_type == TerrainType::Water)
+                        .count();
+                    assert_eq!(
+                        water_count, 2,
+                        "Kickoo Drylands P{pid} got {water_count} water tiles (seed {seed}, sym={symmetric})"
+                    );
+                }
+            }
+        }
+
+        for map_type in [MapType::Lakes, MapType::Continents, MapType::Archipelago] {
+            for symmetric in [false, true] {
+                for seed in 0..30i64 {
+                    let state = generate(MapGenSettings {
+                        size: MapSize::Normal,
+                        map_type,
+                        tribes: vec![TribeType::Imperius, TribeType::Bardur],
+                        seed,
+                        symmetric,
+                        version: 115,
+                    });
+                    for (idx, s_opt) in &state.structures {
+                        if let Some(s) = s_opt {
+                            if s.structure_type == StructureType::Ruin {
+                                assert_ne!(
+                                    state.tiles[idx].terrain_type,
+                                    TerrainType::Water,
+                                    "ruin spawned on shallow Water at {idx} ({map_type:?}, sym={symmetric}, seed={seed})"
+                                );
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 }
