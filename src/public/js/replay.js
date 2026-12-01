@@ -5,6 +5,7 @@ let REPLAY_STEP_INDEX = 0;
 let REPLAY_TOTAL_COMMANDS = 0;
 let REPLAY_REQUEST_SEQ = 0;
 let REPLAY_PLAY_TIMER = null;
+let replayStepEdited = false;
 
 function openReplayMenu() {
     document.getElementById('replay-file-input').click();
@@ -55,10 +56,16 @@ function enterReplayMode(data, filename) {
     REPLAY_MODE = true;
     REPLAY_STEP_INDEX = data.cursor || 0;
     REPLAY_TOTAL_COMMANDS = data.totalCommands || 0;
+    replayStepEdited = false;
+    const stepInput = document.getElementById('replay-step-input');
+    stepInput.oninput = () => {
+        replayStepEdited = true;
+        stopReplay();
+    };
     document.getElementById('replay-step-form').onsubmit = event => {
         event.preventDefault();
         stopReplay();
-        jumpToStep(document.getElementById('replay-step-input').valueAsNumber);
+        jumpToStep(stepInput.valueAsNumber);
     };
     document.getElementById('app-container').classList.add('replay-mode');
     document.getElementById('replay-controls').classList.remove('hidden');
@@ -82,6 +89,7 @@ function exitReplayMode() {
 
 async function jumpToStep(index) {
     if (!REPLAY_MODE || !Number.isInteger(index)) return;
+    replayStepEdited = false;
     const target = Math.max(0, Math.min(index, REPLAY_TOTAL_COMMANDS));
     const requestSeq = ++REPLAY_REQUEST_SEQ;
     try {
@@ -131,7 +139,7 @@ function applyReplayState(data) {
 
 function updateReplayControls(data = {}) {
     const input = document.getElementById('replay-step-input');
-    input.value = REPLAY_STEP_INDEX;
+    if (!replayStepEdited) input.value = REPLAY_STEP_INDEX;
     input.max = REPLAY_TOTAL_COMMANDS;
     document.getElementById('replay-step-val').textContent = REPLAY_TOTAL_COMMANDS;
     const context = data.context;

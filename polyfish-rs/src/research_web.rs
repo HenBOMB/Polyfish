@@ -117,9 +117,7 @@ fn board_view(game: &Game, replaying: bool) -> (Game, bool) {
         && research::result(game) == MatchResult::InProgress
         && cfg
             .is_some_and(|config| config.opponent != Opponent::Human && config.bot_seat == active);
-    let pov = cfg
-        .filter(|config| config.opponent != Opponent::Human)
-        .map_or(active, |config| if config.bot_seat == 1 { 2 } else { 1 });
+    let pov = cfg.map_or(active, |config| config.observing_player(active));
     let mut observed = research::observation(game, pov);
     observed.state.settings.current_player_turn_id = pov;
     (observed, bot_turn)

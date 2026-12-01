@@ -1,6 +1,10 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::{PlayerId, StructureType, game::Game};
+use crate::{
+    MapType, PlayerId, ResourceType, StructureType,
+    functions::{get_structure_type_at, is_resource_visible_to_tribe},
+    game::Game,
+};
 
 use super::{
     NoopReplayObserver, Replay, ReplayCommand, ReplayError, ReplayExecutor, ReplayMoveContext,
@@ -14,6 +18,8 @@ pub struct ReplayPlayback {
     cursor: usize,
     ruin_sites: Vec<i32>,
     observed_ruins: BTreeMap<PlayerId, BTreeSet<i32>>,
+    unchanged_resources: Vec<(i32, ResourceType)>,
+    observed_resources: BTreeMap<PlayerId, BTreeMap<i32, ResourceType>>,
 }
 
 impl ReplayPlayback {
@@ -27,14 +33,17 @@ impl ReplayPlayback {
                 (structure.as_ref()?.structure_type == StructureType::Ruin).then_some(index)
             })
             .collect();
+        let unchanged_resources = Self::initial_resources(&game);
         let mut playback = Self {
             replay,
             game,
             cursor: 0,
             ruin_sites,
             observed_ruins: BTreeMap::new(),
+            unchanged_resources,
+            observed_resources: BTreeMap::new(),
         };
-        playback.observe_ruins();
+        playback.observe_clues();
         Ok(playback)
     }
 
@@ -59,11 +68,59 @@ impl ReplayPlayback {
             .copied()
     }
 
+    pub fn observed_resources(
+        &self,
+        player: PlayerId,
+    ) -> impl Iterator<Item = (i32, ResourceType)> + '_ {
+        self.observed_resources
+            .get(&player)
+            .into_iter()
+            .flatten()
+            .map(|(&index, &resource)| (index, resource))
+    }
+
+    fn initial_resources(game: &Game) -> Vec<(i32, ResourceType)> {
+        let state = &game.state;
+        if !state.settings._fow
+            || state.settings.map_type != MapType::Drylands
+            || state.settings.research.is_none()
+            || state.settings.turn != 0
+            || !state._history.is_empty()
+        {
+            return Vec::new();
+        }
+        state
+            .resources
+            .iter()
+            .filter_map(|(&index, resource)| Some((index, resource.as_ref()?.resource_type)))
+            .collect()
+    }
+
+    fn observe_clues(&mut self) {
+        self.observe_ruins();
+        let state = &self.game.state;
+        self.unchanged_resources.retain(|&(index, expected)| {
+            state
+                .resources
+                .get(&index)
+                .and_then(Option::as_ref)
+                .is_some_and(|resource| resource.resource_type == expected)
+        });
+        for &player in state.tribes.keys() {
+            let observed = self.observed_resources.entry(player).or_default();
+            for &(index, resource) in &self.unchanged_resources {
+                if !observed.contains_key(&index)
+                    && is_resource_visible_to_tribe(state, resource, player, Some(index))
+                {
+                    observed.insert(index, resource);
+                }
+            }
+        }
+    }
+
     fn observe_ruins(&mut self) {
         for &index in &self.ruin_sites {
-            if crate::functions::get_structure_type_at(&self.game.state, index)
-                != Some(StructureType::Ruin)
-            {
+            if get_structure_type_at(&self.game.state, index) != Some(StructureType::Ruin) {
                 continue;
             }
             if let Some(tile) = self.game.state.tiles.get(&index) {
@@ -94,7 +151,7 @@ impl ReplayPlayback {
             &mut NoopReplayObserver,
         )?;
         self.cursor += 1;
-        self.observe_ruins();
+        self.observe_clues();
         Ok(true)
     }
 
@@ -109,7 +166,9 @@ impl ReplayPlayback {
             self.game = ReplayExecutor::initialize(&self.replay)?;
             self.cursor = 0;
             self.observed_ruins.clear();
-            self.observe_ruins();
+            self.unchanged_resources = Self::initial_resources(&self.game);
+            self.observed_resources.clear();
+            self.observe_clues();
         }
         while self.cursor < target {
             self.advance()?;

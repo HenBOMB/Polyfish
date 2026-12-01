@@ -42,7 +42,12 @@ fn spawn_rate(key: &str, tribe: TribeType, distance: i32) -> f32 {
     inner + (1.0 - inner - competition).max(0.0) * outer
 }
 
-pub(super) fn apply_resource_clues(board: &GameState, observer: PlayerId, tiles: &mut [Estimate]) {
+pub(super) fn apply_resource_clues(
+    board: &GameState,
+    observer: PlayerId,
+    tiles: &mut [Estimate],
+    resources: impl Iterator<Item = (i32, ResourceType)>,
+) {
     let width = board.settings.size;
     let visible_climates: Vec<_> = board
         .tiles
@@ -76,11 +81,8 @@ pub(super) fn apply_resource_clues(board: &GameState, observer: PlayerId, tiles:
         })
         .collect();
     let mut log_boosts = vec![0.0f32; tiles.len()];
-    for (&index, resource) in &board.resources {
-        let Some(key) = resource
-            .as_ref()
-            .and_then(|r| resource_key(r.resource_type))
-        else {
+    for (index, resource) in resources {
+        let Some(key) = resource_key(resource) else {
             continue;
         };
         if tiles[index as usize].knowledge != Knowledge::Explored {

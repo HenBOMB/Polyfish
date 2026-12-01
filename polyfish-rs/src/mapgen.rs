@@ -223,6 +223,34 @@ fn primary_resource(tribe: TribeType) -> &'static str {
 const PRIMARY_RESOURCE_CAP: usize = 3;
 pub const RUIN_SETTLEMENT_CLEARANCE: i32 = 1;
 
+fn quadrants_per_side(player_count: usize) -> i32 {
+    match player_count {
+        0..=4 => 2,
+        5..=9 => 3,
+        _ => 4,
+    }
+}
+
+fn capital_axis_range(quadrant: i32, quad_size: i32, size: i32) -> std::ops::Range<i32> {
+    let margin = 2;
+    let start = (quadrant * quad_size + margin).min(size - 3);
+    let end = ((quadrant + 1) * quad_size - margin)
+        .max(start + 1)
+        .min(size - 2);
+    start..end
+}
+
+/// Whether any quadrant could place a capital on this tile.
+pub fn quadrant_capital_possible(index: i32, size: i32, player_count: usize) -> bool {
+    let quads_per_side = quadrants_per_side(player_count);
+    let quad_size = size / quads_per_side;
+    let (x, y) = get_coords(index, size);
+    [x, y].into_iter().all(|coordinate| {
+        (0..quads_per_side)
+            .any(|quadrant| capital_axis_range(quadrant, quad_size, size).contains(&coordinate))
+    })
+}
+
 /// The main generation function
 pub fn generate(settings: MapGenSettings) -> GameState {
     // Use .NET sampling methods directly. The internal sample only has 31 bits.
@@ -253,14 +281,8 @@ pub fn generate(settings: MapGenSettings) -> GameState {
     );
 
     if use_quadrants {
-        let quad_count = if player_count <= 4 {
-            4
-        } else if player_count <= 9 {
-            9
-        } else {
-            16
-        };
-        let quads_per_side = (quad_count as f32).sqrt() as i32;
+        let quads_per_side = quadrants_per_side(player_count);
+        let quad_count = quads_per_side * quads_per_side;
         let quad_size = size / quads_per_side;
 
         let mut available_quads: Vec<i32> = (0..quad_count).collect();
@@ -315,18 +337,10 @@ pub fn generate(settings: MapGenSettings) -> GameState {
             let qx = quad % quads_per_side;
             let qy = quad / quads_per_side;
 
-            let margin = 2;
-            let start_x = (qx * quad_size + margin).min(size - 3);
-            let end_x = ((qx + 1) * quad_size - margin)
-                .max(start_x + 1)
-                .min(size - 2);
-            let start_y = (qy * quad_size + margin).min(size - 3);
-            let end_y = ((qy + 1) * quad_size - margin)
-                .max(start_y + 1)
-                .min(size - 2);
-
-            let cx = rng.next_range(start_x, end_x);
-            let cy = rng.next_range(start_y, end_y);
+            let x_range = capital_axis_range(qx, quad_size, size);
+            let y_range = capital_axis_range(qy, quad_size, size);
+            let cx = rng.next_range(x_range.start, x_range.end);
+            let cy = rng.next_range(y_range.start, y_range.end);
             let chosen = cy * size + cx;
 
             capital_cells.push(chosen);

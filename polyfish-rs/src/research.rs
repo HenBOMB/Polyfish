@@ -109,6 +109,14 @@ impl MatchConfig {
             bot_seat,
         }
     }
+
+    pub fn observing_player(&self, active: PlayerId) -> PlayerId {
+        match (self.opponent, self.bot_seat) {
+            (Opponent::Human, _) => active,
+            (_, 1) => 2,
+            _ => 1,
+        }
+    }
 }
 
 pub fn board_size(tiles: u16) -> Option<MapSize> {
