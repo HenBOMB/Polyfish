@@ -30,6 +30,7 @@ use crate::game::Game;
 use crate::moves::Move;
 use crate::states::{GameState, PlayerId};
 use crate::types::MoveType;
+use serde::Serialize;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, OnceLock};
 
@@ -473,12 +474,42 @@ impl<'a> GreedyJudgeAgent<'a> {
     }
 
     fn choose(&mut self, game: &mut Game, me: PlayerId) -> (Option<Box<dyn Move>>, Vec<MoveVisit>) {
+        let (chosen, label, _) = self.choose_with_analysis(game, me, false);
+        (chosen, label)
+    }
+
+    fn choose_with_analysis(
+        &mut self,
+        game: &mut Game,
+        me: PlayerId,
+        capture_analysis: bool,
+    ) -> (Option<Box<dyn Move>>, Vec<MoveVisit>, Option<GreedyJudgeAnalysis>) {
         if self.policy_plays {
-            return (self.policy_move(game, me), Vec::new());
+            return (self.policy_move(game, me), Vec::new(), None);
         }
         let mut candidates = self.candidate_moves(game, me);
         if candidates.len() <= 1 {
-            return (candidates.pop(), Vec::new());
+            let analysis = if capture_analysis {
+                let evals = candidates
+                    .iter()
+                    .map(|m| GreedyJudgeCandidate {
+                        description: m.describe(&game.state),
+                        move_type: format!("{:?}", m.move_type()),
+                        target: m.target_idx().ok(),
+                        value: 0.0,
+                        is_best: true,
+                        is_greedy: true,
+                    })
+                    .collect();
+                Some(GreedyJudgeAnalysis {
+                    margin: self.margin,
+                    overrode_greedy: false,
+                    evaluations: evals,
+                })
+            } else {
+                None
+            };
+            return (candidates.pop(), Vec::new(), analysis);
         }
 
         let mut values = vec![f32::NEG_INFINITY; candidates.len()];
@@ -514,8 +545,35 @@ impl<'a> GreedyJudgeAgent<'a> {
             self.stops += 1;
             self.stops_by[candidates[0].move_type() as usize] += 1;
         }
+        let analysis = if capture_analysis {
+            let mut evaluations: Vec<GreedyJudgeCandidate> = candidates
+                .iter()
+                .zip(values.iter())
+                .enumerate()
+                .map(|(i, (m, &v))| GreedyJudgeCandidate {
+                    description: m.describe(&game.state),
+                    move_type: format!("{:?}", m.move_type()),
+                    target: m.target_idx().ok(),
+                    value: if v.is_finite() { v } else { -1.0 },
+                    is_best: i == best,
+                    is_greedy: i == 0,
+                })
+                .collect();
+            evaluations.sort_by(|a, b| {
+                b.is_best
+                    .cmp(&a.is_best)
+                    .then_with(|| b.value.total_cmp(&a.value))
+            });
+            Some(GreedyJudgeAnalysis {
+                margin: self.margin,
+                overrode_greedy: best != 0,
+                evaluations,
+            })
+        } else {
+            None
+        };
         let label = self.label(&candidates, &values, best);
-        (Some(candidates.swap_remove(best)), label)
+        (Some(candidates.swap_remove(best)), label, analysis)
     }
 
     /// Same contract as the search agents: the move to play and its policy target
@@ -593,12 +651,44 @@ fn move_on_fog_view(agent: &mut GreedyJudgeAgent, game: &Game) -> Option<Box<dyn
     agent.select_move(&mut game.clone_for_mcts(me))
 }
 
+/// One candidate evaluated by `GreedyJudgeAgent` for the web analysis panel.
+#[derive(Serialize, Clone, Debug)]
+pub struct GreedyJudgeCandidate {
+    pub description: String,
+    pub move_type: String,
+    pub target: Option<usize>,
+    pub value: f32,
+    pub is_best: bool,
+    pub is_greedy: bool,
+}
+
+/// Serializable analysis payload for the web UI when `POLYFISH_SERVER_AGENT=greedy-judge`.
+#[derive(Serialize, Clone, Debug)]
+pub struct GreedyJudgeAnalysis {
+    pub margin: f32,
+    pub overrode_greedy: bool,
+    pub evaluations: Vec<GreedyJudgeCandidate>,
+}
+
 /// The bot's move in a game someone is playing against it (the web server).
 /// Needs `adversarial_search()` on, like every other use of this agent.
 pub fn live_move(game: &Game, evaluator: &Evaluator) -> Option<Box<dyn Move>> {
     let mut agent = GreedyJudgeAgent::new(evaluator);
     (agent.candidates, agent.margin) = live_settings();
     move_on_fog_view(&mut agent, game)
+}
+
+/// Same as `live_move`, also returning candidate evaluations for the analysis panel.
+pub fn live_move_with_analysis(
+    game: &Game,
+    evaluator: &Evaluator,
+) -> (Option<Box<dyn Move>>, Option<GreedyJudgeAnalysis>) {
+    let mut agent = GreedyJudgeAgent::new(evaluator);
+    (agent.candidates, agent.margin) = live_settings();
+    let me = game.state.settings.current_player_turn_id;
+    let mut view = game.clone_for_mcts(me);
+    let (chosen, _, analysis) = agent.choose_with_analysis(&mut view, me, true);
+    (chosen, analysis)
 }
 
 #[cfg(test)]

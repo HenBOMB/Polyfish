@@ -325,6 +325,7 @@ async fn auto_step(
     let mut policy = serde_json::json!({});
 
     let mut gumbel_trace_json = None;
+    let mut analysis_type: Option<&str> = None;
 
     // 1. Try to get AI move from trained model if available
     if let Some(net) = &state.network {
@@ -333,7 +334,14 @@ async fn auto_step(
         let evaluator = Evaluator::Inline(InlineEvalHandle::new(net.clone()));
         game.state._messages.clear();
         let chosen_move = if state.bot {
-            polyfish::ai::greedy_judge::live_move(&game, &evaluator)
+            let (chosen, analysis) =
+                polyfish::ai::greedy_judge::live_move_with_analysis(&game, &evaluator);
+            if let Some(a) = analysis {
+                gumbel_trace_json =
+                    Some(serde_json::to_value(&a).unwrap_or(serde_json::Value::Null));
+                analysis_type = Some("greedy_judge");
+            }
+            chosen
         } else {
             let mut brain = Brain::with_backend(
                 &evaluator,
@@ -349,6 +357,7 @@ async fn auto_step(
             if let Some(trace) = brain.take_trace() {
                 gumbel_trace_json =
                     Some(serde_json::to_value(&trace).unwrap_or(serde_json::Value::Null));
+                analysis_type = Some("gumbel");
             }
             chosen_move
         };
@@ -366,7 +375,10 @@ async fn auto_step(
     let (h_best_move, mcts_analysis_json) = if state.network.is_some() {
         let mut trace_val = gumbel_trace_json.unwrap_or(serde_json::Value::Null);
         if let serde_json::Value::Object(ref mut map) = trace_val {
-            map.insert("type".to_string(), serde_json::json!("gumbel"));
+            map.insert(
+                "type".to_string(),
+                serde_json::json!(analysis_type.unwrap_or("gumbel")),
+            );
         }
         (None, trace_val)
     } else {

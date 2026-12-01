@@ -122,22 +122,6 @@ const TECH_ICONS = {
     22: '🧠', 23: '⛏️', 24: '🔨'
 };
 
-// Event Listener for AI VIS Toggle
-document.getElementById('btn-predictions').addEventListener('click', () => {
-    SHOW_PREDICTIONS = !SHOW_PREDICTIONS;
-    const btn = document.getElementById('btn-predictions');
-    btn.classList.toggle('active', SHOW_PREDICTIONS);
-
-    if (SHOW_PREDICTIONS) {
-        showToast("🔮 AI Vision: Enabled");
-        // Force refresh of overlays
-        if (GAME_STATE._prediction) renderer.renderFOWPredictions(GAME_STATE._prediction);
-    } else {
-        showToast("🔮 AI Vision: Disabled");
-        renderer.renderFOWPredictions(null); // Clear
-    }
-});
-
 // UI Elements
 const turnVal = document.getElementById('turn-val');
 const turnTotalVal = document.getElementById('turn-total');
@@ -204,14 +188,21 @@ function updateEvalBar(evaluation) {
 let mctsParams = {
     passive: false,
 };
+let analysisInFlight = false;
+let passiveAnalysisTimer = null;
 
 async function runPassiveAnalysis(force = false) {
     if (!mctsParams.passive && !force) return;
-    if (pendingMctsMove || PENDING_AI_MOVE) {
-        if (!force) setTimeout(runPassiveAnalysis, 1000);
+    const isAiAutoTurn = TRAIN_MODE_ACTIVE && GAME_STATE?.settings?.currentPlayerTurnId !== 1;
+    if (pendingMctsMove || PENDING_AI_MOVE || analysisInFlight || isAiAutoTurn) {
+        if (!force && mctsParams.passive) {
+            clearTimeout(passiveAnalysisTimer);
+            passiveAnalysisTimer = setTimeout(runPassiveAnalysis, 1000);
+        }
         return;
     }
 
+    analysisInFlight = true;
     try {
         const res = await fetch('/autostep', {
             method: 'POST',
@@ -225,6 +216,9 @@ async function runPassiveAnalysis(force = false) {
             updateMctsPanel(data.mctsAnalysis);
             renderer.renderMCTSHeatmap(data.mctsAnalysis);
         }
+        if (data.evaluation) {
+            updateEvalBar(data.evaluation);
+        }
 
         // Update predictions if AI VIS is on
         if (SHOW_PREDICTIONS && data.state && data.state._prediction) {
@@ -232,11 +226,14 @@ async function runPassiveAnalysis(force = false) {
         }
     } catch (e) {
         console.error("Analysis Error:", e);
+    } finally {
+        analysisInFlight = false;
     }
 
     // Schedule next run if still enabled (and not just a forced one-shot)
     if (mctsParams.passive && !force) {
-        setTimeout(runPassiveAnalysis, 3000);
+        clearTimeout(passiveAnalysisTimer);
+        passiveAnalysisTimer = setTimeout(runPassiveAnalysis, 3000);
     }
 }
 
@@ -405,8 +402,8 @@ function updateUI(data) {
     incomeVal.textContent = `+${income}`;
 
     // Perspective rendering:
-    // We use the current player's POV for rendering to ensure vision/FOW updates immediately.
-    const renderPov = currentTribeId;
+    // Keep Player 1's fog-of-war POV in Train Mode so enemy AI turns don't leak enemy vision.
+    const renderPov = TRAIN_MODE_ACTIVE ? 1 : currentTribeId;
     renderer.render(GAME_STATE, currentLegalMoves, renderPov);
     updateSelectionInfo();
 
@@ -459,6 +456,8 @@ function updateUI(data) {
     // Update MCTS Analysis Panel
     if (data.mctsAnalysis) {
         updateMctsPanel(data.mctsAnalysis);
+    } else if (mctsParams.passive && (!TRAIN_MODE_ACTIVE || currentTribeId === 1)) {
+        runPassiveAnalysis(true);
     }
 
     if (data.recordedMoves) {
@@ -508,20 +507,209 @@ function updateRecordedMovesList(moves) {
 }
 
 // --- MCTS Analysis Panel ---
+function createAnalysisMoveRow(rankNum, desc, barPct, metricText, metricClass, isBest, titleText) {
+    const row = document.createElement('div');
+    row.className = 'mcts-move-row' + (isBest ? ' best' : '');
+
+    const rankEl = document.createElement('div');
+    rankEl.className = 'mcts-move-rank';
+    rankEl.textContent = String(rankNum);
+
+    const descEl = document.createElement('div');
+    descEl.className = 'mcts-move-desc';
+    descEl.textContent = desc;
+    descEl.title = titleText || desc;
+
+    const barWrap = document.createElement('div');
+    barWrap.className = 'mcts-move-bar-wrap';
+    const bar = document.createElement('div');
+    bar.className = 'mcts-move-bar';
+    bar.style.width = `${Math.max(0, Math.min(100, barPct))}%`;
+    barWrap.appendChild(bar);
+
+    const metricEl = document.createElement('div');
+    metricEl.className = `mcts-move-winrate ${metricClass}`;
+    metricEl.textContent = metricText;
+
+    row.appendChild(rankEl);
+    row.appendChild(descEl);
+    row.appendChild(barWrap);
+    row.appendChild(metricEl);
+    return row;
+}
+
+function appendPvChips(pvContainer, items) {
+    pvContainer.innerHTML = '';
+    if (!items || items.length === 0) {
+        pvContainer.innerHTML = '<div class="mcts-empty">Line not explored</div>';
+        return;
+    }
+    items.forEach((text, i) => {
+        if (i > 0) {
+            const arrow = document.createElement('div');
+            arrow.className = 'pv-arrow';
+            arrow.textContent = '▶';
+            pvContainer.appendChild(arrow);
+        }
+        const chip = document.createElement('div');
+        chip.className = 'pv-chip';
+        chip.textContent = text;
+        pvContainer.appendChild(chip);
+    });
+}
+
 function updateMctsPanel(analysis) {
-    const panels = document.querySelectorAll('.mcts-panel');
     const moveList = document.getElementById('mcts-moves-list');
     const pvContainer = document.getElementById('mcts-pv');
+    const treeContainer = document.getElementById('mcts-tree');
 
-    if (!analysis || analysis.type !== 'heuristic' || !moveList || !pvContainer) {
+    if (!analysis || !moveList || !pvContainer) {
         if (moveList) moveList.innerHTML = '';
         if (pvContainer) pvContainer.innerHTML = '';
-        const treeContainer = document.getElementById('mcts-tree');
         if (treeContainer) treeContainer.innerHTML = '';
         return;
     }
 
-    // 1. Top Moves
+    if (analysis.type === 'gumbel') {
+        moveList.innerHTML = '';
+        const candidates = analysis.candidates || [];
+        if (candidates.length === 0) {
+            moveList.innerHTML = '<div class="mcts-empty">No analysis available</div>';
+        } else {
+            const indexed = candidates.map((c, idx) => ({ ...c, _idx: idx }));
+            indexed.sort((a, b) => {
+                if (a._idx === analysis.chosen_candidate_idx) return -1;
+                if (b._idx === analysis.chosen_candidate_idx) return 1;
+                if ((b.visits || 0) !== (a.visits || 0)) return (b.visits || 0) - (a.visits || 0);
+                if ((b.q_value || 0) !== (a.q_value || 0)) return (b.q_value || 0) - (a.q_value || 0);
+                return (b.search_prior_prob || 0) - (a.search_prior_prob || 0);
+            });
+            const maxVisits = Math.max(...indexed.map(c => c.visits || 0), 0);
+            const maxPrior = Math.max(...indexed.map(c => c.search_prior_prob || 0), 1e-6);
+
+            indexed.slice(0, 15).forEach((cand, idx) => {
+                const isBest = cand._idx === analysis.chosen_candidate_idx;
+                const val = cand.visits > 0 ? cand.q_value : (cand.own_value ?? 0);
+                const cls = val > 0.05 ? 'positive' : (val < -0.05 ? 'negative' : 'neutral');
+                const barPct = maxVisits > 0
+                    ? ((cand.visits || 0) / maxVisits) * 100
+                    : ((cand.search_prior_prob || 0) / maxPrior) * 100;
+                const metricText = `${val > 0 ? '+' : ''}${val.toFixed(2)}`;
+                const desc = cand.description || cand.move_type || 'Move';
+                const tooltip = `${desc} | ${Math.round(cand.visits || 0)}v | Q=${val.toFixed(3)} | P=${((cand.search_prior_prob || 0) * 100).toFixed(1)}%`;
+                moveList.appendChild(createAnalysisMoveRow(idx + 1, desc, barPct, metricText, cls, isBest, tooltip));
+            });
+        }
+
+        const chosen = candidates[analysis.chosen_candidate_idx];
+        const summaryChips = [];
+        if (chosen) summaryChips.push(chosen.description || chosen.move_type || 'Chosen');
+        if (typeof analysis.root_own_value === 'number') {
+            summaryChips.push(`V: ${analysis.root_own_value >= 0 ? '+' : ''}${analysis.root_own_value.toFixed(2)}`);
+        }
+        if (typeof analysis.root_search_value === 'number') {
+            summaryChips.push(`Q: ${analysis.root_search_value >= 0 ? '+' : ''}${analysis.root_search_value.toFixed(2)}`);
+        }
+        if (analysis.selection_mode) summaryChips.push(analysis.selection_mode);
+        appendPvChips(pvContainer, summaryChips);
+
+        if (treeContainer) {
+            treeContainer.innerHTML = '';
+            const rounds = analysis.rounds || [];
+            if (rounds.length === 0) {
+                treeContainer.innerHTML = '<div class="mcts-empty">Single-move root (no search)</div>';
+            } else {
+                rounds.forEach(round => {
+                    const el = document.createElement('div');
+                    el.className = 'mcts-tree-node';
+
+                    const row = document.createElement('div');
+                    row.className = 'mcts-tree-row';
+                    const label = document.createElement('span');
+                    label.className = 'node-label';
+                    label.textContent = `Round ${round.round_idx + 1} (${round.round_considered} cands)`;
+                    const stats = document.createElement('span');
+                    stats.className = 'node-stats';
+                    stats.textContent = `${round.visits_per_candidate}v/cand`;
+                    row.appendChild(label);
+                    row.appendChild(stats);
+                    el.appendChild(row);
+
+                    if (round.survivors && round.survivors.length > 0) {
+                        const childrenContainer = document.createElement('div');
+                        childrenContainer.className = 'mcts-tree-children';
+                        round.survivors.slice(0, 5).forEach(s => {
+                            const c = candidates[s.candidate_idx];
+                            const childRow = document.createElement('div');
+                            childRow.className = 'mcts-tree-row';
+                            const cLabel = document.createElement('span');
+                            cLabel.className = 'node-label';
+                            cLabel.textContent = (c && (c.description || c.move_type)) || `#${s.candidate_idx}`;
+                            const cStats = document.createElement('span');
+                            cStats.className = 'node-stats';
+                            cStats.textContent = `${Math.round(s.visits)}v ${s.q_value >= 0 ? '+' : ''}${s.q_value.toFixed(2)}`;
+                            childRow.appendChild(cLabel);
+                            childRow.appendChild(cStats);
+                            childrenContainer.appendChild(childRow);
+                        });
+                        el.appendChild(childrenContainer);
+                    }
+                    treeContainer.appendChild(el);
+                });
+            }
+        }
+        return;
+    }
+
+    if (analysis.type === 'greedy_judge') {
+        moveList.innerHTML = '';
+        const evals = analysis.evaluations || [];
+        if (evals.length === 0) {
+            moveList.innerHTML = '<div class="mcts-empty">No analysis available</div>';
+        } else {
+            const vals = evals.map(e => e.value);
+            const minVal = Math.min(...vals, -1);
+            const maxVal = Math.max(...vals, 1);
+            const span = Math.max(maxVal - minVal, 1e-4);
+
+            evals.slice(0, 15).forEach((ev, idx) => {
+                const cls = ev.value > 0.05 ? 'positive' : (ev.value < -0.05 ? 'negative' : 'neutral');
+                const barPct = ((ev.value - minVal) / span) * 100;
+                const tag = ev.is_greedy && !ev.is_best ? ' [Greedy]' : '';
+                const desc = (ev.description || ev.move_type || 'Move') + tag;
+                const metricText = `${ev.value >= 0 ? '+' : ''}${ev.value.toFixed(2)}`;
+                const tooltip = `${desc} | Judge V=${ev.value.toFixed(3)}`;
+                moveList.appendChild(createAnalysisMoveRow(idx + 1, desc, barPct, metricText, cls, !!ev.is_best, tooltip));
+            });
+        }
+
+        const best = evals.find(e => e.is_best) || evals[0];
+        const summaryChips = [];
+        if (best) summaryChips.push(best.description || best.move_type || 'Best');
+        summaryChips.push(analysis.overrode_greedy ? 'Judge Override' : 'Greedy Kept');
+        if (typeof analysis.margin === 'number') {
+            summaryChips.push(`Margin ${analysis.margin.toFixed(2)}`);
+        }
+        appendPvChips(pvContainer, summaryChips);
+
+        if (treeContainer) {
+            treeContainer.innerHTML = '';
+            const info = document.createElement('div');
+            info.className = 'mcts-empty';
+            info.textContent = `Greedy-Judge: ${evals.length} candidate${evals.length === 1 ? '' : 's'} weighed`;
+            treeContainer.appendChild(info);
+        }
+        return;
+    }
+
+    if (analysis.type !== 'heuristic') {
+        moveList.innerHTML = '';
+        pvContainer.innerHTML = '';
+        if (treeContainer) treeContainer.innerHTML = '';
+        return;
+    }
+
+    // 1. Top Moves (heuristic)
     moveList.innerHTML = '';
     const evals = analysis.evaluations || [];
     const maxVisits = Math.max(...evals.map(e => e.visits || 0), 1);
@@ -531,50 +719,20 @@ function updateMctsPanel(analysis) {
     } else {
         // Show top 15
         evals.slice(0, 15).forEach((ev, idx) => {
-            const row = document.createElement('div');
-            row.className = 'mcts-move-row' + (idx === 0 ? ' best' : '');
-
             const isPositive = ev.win_rate > 50;
             const isNegative = ev.win_rate < -50;
             const winRateClass = isPositive ? 'positive' : (isNegative ? 'negative' : 'neutral');
-
-            // Normalize visits for bar width
-            const barWidth = Math.max(0, Math.min(100, (ev.visits / maxVisits) * 100));
-
-            row.innerHTML = `
-                <div class="mcts-move-rank">${idx + 1}</div>
-                <div class="mcts-move-desc" title="${ev.description || 'Unknown Move'}">${ev.description || 'Move ' + ev.target}</div>
-                <div class="mcts-move-bar-wrap">
-                    <div class="mcts-move-bar" style="width: ${barWidth}%"></div>
-                </div>
-                <div class="mcts-move-winrate ${winRateClass}">${ev.win_rate > 0 ? '+' : ''}${(ev.win_rate).toFixed(5)}</div>
-            `;
-            moveList.appendChild(row);
+            const barWidth = (ev.visits / maxVisits) * 100;
+            const desc = ev.description || 'Move ' + ev.target;
+            const metricText = `${ev.win_rate > 0 ? '+' : ''}${ev.win_rate.toFixed(2)}`;
+            moveList.appendChild(createAnalysisMoveRow(idx + 1, desc, barWidth, metricText, winRateClass, idx === 0, desc));
         });
     }
 
     // 2. Principal Variation
-    pvContainer.innerHTML = '';
-    const pv = analysis.principal_variation || [];
-    if (pv.length === 0) {
-        pvContainer.innerHTML = '<div class="mcts-empty">Line not explored</div>';
-    } else {
-        pv.forEach((moveDesc, i) => {
-            if (i > 0) {
-                const arrow = document.createElement('div');
-                arrow.className = 'pv-arrow';
-                arrow.textContent = '▶';
-                pvContainer.appendChild(arrow);
-            }
-            const chip = document.createElement('div');
-            chip.className = 'pv-chip';
-            chip.textContent = moveDesc;
-            pvContainer.appendChild(chip);
-        });
-    }
+    appendPvChips(pvContainer, analysis.principal_variation || []);
 
     // 3. Decision Tree
-    const treeContainer = document.getElementById('mcts-tree');
     if (treeContainer) {
         treeContainer.innerHTML = '';
         if (!analysis.tree) {
@@ -823,7 +981,36 @@ window.addEventListener('load', () => {
         updateTransform();
     }, { passive: false });
 
-    // Panel Toggle
+    // Panel Collapse Toggle
+    const mctsPanel = document.getElementById('mcts-panel');
+    const mctsPanelHeader = document.getElementById('mcts-panel-toggle');
+    const mctsCollapseTab = document.getElementById('mcts-collapse-tab');
+    const setPanelCollapsed = (collapsed) => {
+        if (!mctsPanel) return;
+        mctsPanel.classList.toggle('collapsed', collapsed);
+        if (mctsCollapseTab) {
+            mctsCollapseTab.textContent = collapsed ? '›' : '‹';
+            mctsCollapseTab.title = collapsed ? 'Expand Analysis Panel' : 'Collapse Analysis Panel';
+        }
+        if (mctsPanelHeader) {
+            mctsPanelHeader.title = collapsed ? 'Expand Analysis Panel' : 'Collapse Analysis Panel';
+        }
+        try {
+            localStorage.setItem('mctsPanelCollapsed', collapsed ? '1' : '0');
+        } catch (_) { /* ignore storage errors */ }
+    };
+    const togglePanelCollapsed = () => {
+        if (!mctsPanel) return;
+        setPanelCollapsed(!mctsPanel.classList.contains('collapsed'));
+    };
+    if (mctsPanelHeader) mctsPanelHeader.addEventListener('click', togglePanelCollapsed);
+    if (mctsCollapseTab) mctsCollapseTab.addEventListener('click', togglePanelCollapsed);
+    try {
+        if (localStorage.getItem('mctsPanelCollapsed') === '1') {
+            setPanelCollapsed(true);
+        }
+    } catch (_) { /* ignore storage errors */ }
+
     runPassiveAnalysis(true);
 
     // Passive Analysis Toggle
@@ -835,6 +1022,7 @@ window.addEventListener('load', () => {
                 runPassiveAnalysis();
                 showToast("Passive Analysis Enabled");
             } else {
+                clearTimeout(passiveAnalysisTimer);
                 showToast("Passive Analysis Disabled");
             }
         };
@@ -1199,6 +1387,8 @@ function updateTechModal(tribe, modalBody, overlayEl) {
 
 function checkRewardPopup() {
     try {
+        const existingOverlay = document.getElementById('level-up-reward-overlay');
+
         // Log move type distribution for debugging
         const moveTypes = currentLegalMoves.map(m => m.moveType);
         const counts = moveTypes.reduce((acc, t) => { acc[t] = (acc[t] || 0) + 1; return acc; }, {});
@@ -1207,24 +1397,20 @@ function checkRewardPopup() {
         // Collect all unique reward moves (type 9)
         const rewardMoves = currentLegalMoves.filter(m => m && m.moveType === 9);
 
+        const currentPlayerId = GAME_STATE?.settings?.currentPlayerTurnId;
+        const isAiControlledTurn = (TRAIN_MODE_ACTIVE || INTERACTIVE_MODE) && currentPlayerId !== 1;
+        const isReplay = typeof REPLAY_MODE !== 'undefined' && REPLAY_MODE;
+
+        // Drop any stale modal if there are no rewards left, or if this turn belongs to AI/replay
+        if (rewardMoves.length === 0 || isAiControlledTurn || isReplay) {
+            if (existingOverlay) existingOverlay.remove();
+            return;
+        }
+
         // Polytopia usually forces selection if there are multiple rewards (e.g. Workshop vs Explorer)
         if (rewardMoves.length >= 1) {
-            // Debugging Teacher Mode Popup Prevention
-            if (INTERACTIVE_MODE) {
-                console.log("Teacher Mode Reward Check:", {
-                    turn: GAME_STATE.settings.currentPlayerTurnId,
-                    isHuman: GAME_STATE.settings.currentPlayerTurnId === 1
-                });
-            }
-
-            // In Teacher Mode, if it's AI's turn, do NOT show the popup. Let the AI propose.
-            if (INTERACTIVE_MODE && GAME_STATE.settings.currentPlayerTurnId !== 1) {
-                console.log("Skipping Reward Popup for AI Teacher Mode");
-                return;
-            }
-
             // Prevent multiple popups if one is already open
-            if (document.getElementById('level-up-reward-overlay')) return;
+            if (existingOverlay) return;
 
             const overlay = document.createElement('div');
             overlay.id = 'level-up-reward-overlay';
@@ -1236,7 +1422,7 @@ function checkRewardPopup() {
                 const city = Object.values(GAME_STATE.tribes)
                     .flatMap(t => t.cities)
                     .find(c => (c.idx) === rewardMoves[0].target);
-                if (city) cityTitle = `${city.name} level up!`;
+                if (city && city.name) cityTitle = `${city.name} level up!`;
             }
 
             overlay.innerHTML = `
@@ -1399,6 +1585,8 @@ document.getElementById('btn-train-mode').onclick = () => {
         btn.classList.add('active');
         // btn.textContent = "Train Mode: ON";
         showToast("Train Mode ACTIVE: Auto-playing enemies");
+        checkRewardPopup();
+        checkTrainMode();
     } else {
         btn.classList.remove('active');
         // btn.textContent = "Train Mode";
@@ -1472,12 +1660,16 @@ document.getElementById('btn-save').onclick = () => {
 document.getElementById('btn-predictions').onclick = async () => {
     SHOW_PREDICTIONS = !SHOW_PREDICTIONS;
     const btn = document.getElementById('btn-predictions');
+    btn.classList.toggle('active', SHOW_PREDICTIONS);
     btn.classList.toggle('prediction-active', SHOW_PREDICTIONS);
 
     if (SHOW_PREDICTIONS) {
-        showToast("AI Visibility Enabled: Requesting Analysis...");
+        showToast("🔮 AI Visibility Enabled: Requesting Analysis...");
+        if (GAME_STATE._prediction) renderer.renderFOWPredictions(GAME_STATE._prediction);
         runPassiveAnalysis(true); // Trigger immediate analysis for the heatmap/predictions
     } else {
+        showToast("🔮 AI Visibility Disabled");
+        renderer.renderFOWPredictions(null);
         // Clear all prediction overlays if disabled
         document.querySelectorAll('.mcts-overlay').forEach(el => el.remove());
         document.querySelectorAll('.village-marker').forEach(el => el.remove());

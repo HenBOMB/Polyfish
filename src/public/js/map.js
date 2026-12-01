@@ -488,13 +488,33 @@ class MapRenderer {
             const struct = GAME_STATE.structures[idx];
             const resource = GAME_STATE.resources[idx];
             const isCity = tile.owner > 0 && struct && StructureTypes[struct.type] === 'Village';
-            const tribe = TRIBE_ID_2_NAME[GAME_STATE.tribes[tile.owner]?.type];
+            const ownerTribe = GAME_STATE.tribes[tile.owner];
+            const tribe = TRIBE_ID_2_NAME[ownerTribe?.type];
+            const city = isCity && ownerTribe && Array.isArray(ownerTribe.cities)
+                ? ownerTribe.cities.find(c => c.idx === idx)
+                : null;
+            const cityRewards = (city && Array.isArray(city.rewards)) ? city.rewards : [];
+            const hasWalls = cityRewards.includes(1) || cityRewards.includes('CityWall');
+            const hasWorkshop = cityRewards.includes(3) || cityRewards.includes('Workshop');
+            const parkCount = cityRewards.filter(r => r === 2 || r === 'Park').length;
             const road = tile.hasRoad;
 
             let html = `<strong>Tile ${idx} (${tile.coords.x}, ${tile.coords.y})</strong><br>`;
             html += `⛰️ ${TRIBE_ID_2_NAME[tile.climate]} ${TerrainType[tile.type] || tile.type}<br>`;
-            if (unit) html += `🪖 ${TRIBE_ID_2_NAME[unit.tribe.type]} ${ClassNameToId[unit.type || unit.unitType]} (${Math.floor(unit.health)}/${Math.floor(unit.maxHealth)})<br>`;
-            if (struct) html += `🗼 ${tile.capitalOf > 0 ? `${tribe} Capital` : isCity ? 'City' : StructureTypes[struct.type] || struct.type}<br>`;
+            if (unit) {
+                const vetBadge = unit.veteran ? ' ⭐' : (unit.kills > 0 ? ` (${unit.kills}/3 kills)` : '');
+                html += `🪖 ${TRIBE_ID_2_NAME[unit.tribe.type]} ${ClassNameToId[unit.type || unit.unitType]} (${Math.floor(unit.health)}/${Math.floor(unit.maxHealth)})${vetBadge}<br>`;
+            }
+            if (struct) {
+                html += `🗼 ${tile.capitalOf > 0 ? `${tribe} Capital` : isCity ? `${tribe} City` : StructureTypes[struct.type] || struct.type}<br>`;
+            }
+            if (city) {
+                const prod = typeof getCityProduction === 'function' ? getCityProduction(GAME_STATE, city) : city.production;
+                html += `📊 Lv ${city.level} • Pop ${city.progress}/${city.level + 1} • +${prod}⭐<br>`;
+            }
+            if (hasWalls) html += `🧱 City Walls (4× Defense)<br>`;
+            if (hasWorkshop) html += `🛠️ Workshop (+1⭐)<br>`;
+            if (parkCount > 0) html += `🌳 Park${parkCount > 1 ? ` ×${parkCount}` : ''}<br>`;
             if (road) html += `🛣️ Road<br>`;
             const povTribe = GAME_STATE.tribes[this.currentPovId];
             if (resource && isResourceVisible(resource.type, povTribe)) {
@@ -755,17 +775,43 @@ class MapRenderer {
         // Clear existing heatmap overlays
         document.querySelectorAll('.mcts-overlay').forEach(el => el.remove());
 
-        if (!mctsAnalysis || mctsAnalysis.type !== 'heuristic' || !mctsAnalysis.evaluations || mctsAnalysis.evaluations.length === 0) return;
-        if (!SHOW_PREDICTIONS) return;
+        if (!mctsAnalysis || !SHOW_PREDICTIONS) return;
 
-        const evaluations = mctsAnalysis.evaluations;
-        const maxVisits = Math.max(...evaluations.map(e => e.visits));
-        const gameSize = GAME_STATE.settings?.size || 11;
+        let evaluations = [];
+        let valueThreshold = 50;
+        if (mctsAnalysis.type === 'heuristic' && Array.isArray(mctsAnalysis.evaluations)) {
+            evaluations = mctsAnalysis.evaluations;
+        } else if (mctsAnalysis.type === 'gumbel' && Array.isArray(mctsAnalysis.candidates)) {
+            valueThreshold = 0.05;
+            evaluations = mctsAnalysis.candidates
+                .filter(c => (c.visits || 0) > 0 && (c.target_idx != null || c.source_idx != null))
+                .map(c => ({
+                    target: c.target_idx != null ? c.target_idx : -1,
+                    src: c.source_idx != null ? c.source_idx : -1,
+                    visits: c.visits || 0,
+                    win_rate: c.q_value || 0,
+                }));
+        } else if (mctsAnalysis.type === 'greedy_judge' && Array.isArray(mctsAnalysis.evaluations)) {
+            valueThreshold = 0.05;
+            evaluations = mctsAnalysis.evaluations
+                .filter(e => e.target != null)
+                .map(e => ({
+                    target: e.target,
+                    src: -1,
+                    visits: e.is_best ? 10 : 5,
+                    win_rate: e.value || 0,
+                }));
+        }
+
+        if (evaluations.length === 0) return;
+
+        const maxVisits = Math.max(...evaluations.map(e => e.visits), 1);
 
         // Group evaluations by target tile for aggregation
         const byTarget = {};
         evaluations.forEach(ev => {
             const key = ev.target >= 0 ? ev.target : ev.src;
+            if (key < 0) return;
             if (!byTarget[key]) {
                 byTarget[key] = { totalVisits: 0, weightedWinRate: 0, count: 0 };
             }
@@ -777,7 +823,7 @@ class MapRenderer {
         Object.entries(byTarget).forEach(([tileIdx, data]) => {
             const idx = parseInt(tileIdx);
             const tile = GAME_STATE.tiles[idx];
-            if (!tile) return;
+            if (!tile || data.totalVisits <= 0) return;
 
             const visits = data.totalVisits;
             const winRate = data.weightedWinRate / visits;
@@ -785,12 +831,9 @@ class MapRenderer {
             // Normalize opacity by visits (0.3 to 0.9)
             const opacity = 0.3 + (visits / maxVisits) * 0.6;
 
-            // Determine color class based on win rate
-            // win_rate is from evaluator which can be large positive/negative
-            // Normalize to 0-1 range approximately
             let colorClass = 'neutral';
-            if (winRate > 50) colorClass = 'good';
-            else if (winRate < -50) colorClass = 'risky';
+            if (winRate > valueThreshold) colorClass = 'good';
+            else if (winRate < -valueThreshold) colorClass = 'risky';
 
             const pos = this.getPos(tile.coords.x, tile.coords.y);
             const overlay = document.createElement('div');
@@ -800,11 +843,13 @@ class MapRenderer {
             overlay.style.top = `${pos.y}px`;
             overlay.style.zIndex = Math.floor(pos.y + 15000);
 
-            // Add label with visit count
+            // Add label with visit count or value
             const label = document.createElement('div');
             label.classList.add('mcts-label');
-            const displayRate = winRate > 0 ? `+${winRate.toFixed(0)}` : winRate.toFixed(0);
-            label.innerHTML = `<span class="mcts-visits">${Math.round(visits)}</span>`;
+            const labelText = mctsAnalysis.type === 'greedy_judge'
+                ? `${winRate >= 0 ? '+' : ''}${winRate.toFixed(2)}`
+                : `${Math.round(visits)}`;
+            label.innerHTML = `<span class="mcts-visits">${labelText}</span>`;
             overlay.appendChild(label);
 
             this.container.appendChild(overlay);
