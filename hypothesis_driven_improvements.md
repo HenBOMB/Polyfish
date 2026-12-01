@@ -1926,3 +1926,17 @@ J120b's second six epochs took 4 h 47 min. Its error on held-out games fell a li
 | L4 | J120b (12 epochs) against J120 (6 epochs) | 382 (47.8% [44.3, 51.2]) | 82 / 95 / 110 / 95 | 256 / 294 | 126–124 | 82 / 100 | 6.8% / 6.3% of decisions | HELD: under 430 |
 
 **Reading.** Twice the training on the same games does not make a stronger judge; if anything it leans the other way, inside the band. And once more the offline numbers point the wrong direction: better fit, no better play. The loose end of rung 2 is closed. For a network of this size, on games of this kind, data and training are both spent.
+
+### Rung 5, registered Dec 1 before running: variety in the games
+"Games of this kind" is the one remaining explanation that needs no code. Every training game is Greedy against Greedy with 3% of the moves drawn from Greedy's softmax (`--explore-eps 0.03`), and the bot's own games differ from Greedy's at 7% of decisions. The judge may be full of that one kind of game and still short of others. This rung adds 24,000 games generated at 20% (`--explore-eps 0.2`, seed 5,000,000) to J0's 24,000 and trains J0's recipe on the 48,000. They are different games: in the rehearsal's sample 57% of them ended in an elimination, against 42% of J0's.
+
+The yardstick is rung 2, where 96,000 more games of the old kind bought 429. 8 candidates, margin 0.05, 800 games (seed 171717 × 400 pairs), 430 to pass. Cost: about half an hour of generation (1.3 GB), two hours of training and two of play.
+
+| | Side 1 | Side 2 | Prediction | Falsifier |
+|---|---|---|---|---|
+| L5 | J48v: 24,000 standard + 24,000 varied games, 6 epochs | J0 | about 425; my prior that it reaches 430 is 40% | 430 or more |
+
+- **430 or more:** a quarter as many games of a different kind do what 96,000 of the same kind did not. The judge is short of variety, not of games, and the ladder is repeated with varied games to see whether that kind keeps paying with volume.
+- **Under 430:** variety at this rate does not move it either. The suspects left are the network's size and how little say the judge has in the bot, and both need code.
+
+I named this the leading suspect before the run, so a miss counts against that reading.
