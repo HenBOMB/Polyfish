@@ -240,15 +240,16 @@ fn capital_axis_range(quadrant: i32, quad_size: i32, size: i32) -> std::ops::Ran
     start..end
 }
 
-/// Whether any quadrant could place a capital on this tile.
-pub fn quadrant_capital_possible(index: i32, size: i32, player_count: usize) -> bool {
+/// The quadrant that could place a capital on this tile, if any.
+pub fn capital_spawn_quadrant(index: i32, size: i32, player_count: usize) -> Option<i32> {
     let quads_per_side = quadrants_per_side(player_count);
     let quad_size = size / quads_per_side;
     let (x, y) = get_coords(index, size);
-    [x, y].into_iter().all(|coordinate| {
+    let quadrant_for = |coordinate| {
         (0..quads_per_side)
-            .any(|quadrant| capital_axis_range(quadrant, quad_size, size).contains(&coordinate))
-    })
+            .find(|&quadrant| capital_axis_range(quadrant, quad_size, size).contains(&coordinate))
+    };
+    Some(quadrant_for(y)? * quads_per_side + quadrant_for(x)?)
 }
 
 /// The main generation function

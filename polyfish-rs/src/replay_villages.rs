@@ -3,7 +3,7 @@ use std::collections::HashSet;
 use polyfish::{
     MapType, PlayerId, ResourceType, StructureType, TerrainType,
     functions::{get_square_indices, get_structure_type_at},
-    mapgen::{RUIN_SETTLEMENT_CLEARANCE, get_tribe_biome_rates, quadrant_capital_possible},
+    mapgen::{RUIN_SETTLEMENT_CLEARANCE, capital_spawn_quadrant, get_tribe_biome_rates},
     replay::ReplayPlayback,
     states::GameState,
 };
@@ -70,12 +70,17 @@ fn estimate(
 ) -> Vec<Option<f32>> {
     let width = board.settings.size;
     let count = width * width;
+    let player_count = board.tribes.len();
     let mut knowledge = vec![Knowledge::Fog; count as usize];
     let mut known_capitals = HashSet::new();
+    let mut occupied_quadrants = HashSet::new();
     for (&index, tile) in board.tiles.iter() {
         if tile.explorers.contains(&observer) {
             if tile.capital_of > 0 {
                 known_capitals.insert(tile.capital_of);
+                if let Some(quadrant) = capital_spawn_quadrant(index, width, player_count) {
+                    occupied_quadrants.insert(quadrant);
+                }
             }
             knowledge[index as usize] =
                 if get_structure_type_at(board, index) == Some(StructureType::Village) {
@@ -163,7 +168,8 @@ fn estimate(
                     tiles[cell].knowledge == Knowledge::Fog
                         && !near_settlement[cell]
                         && !ruin_exclusion[cell]
-                        && quadrant_capital_possible(tile, width, board.tribes.len())
+                        && capital_spawn_quadrant(tile, width, player_count)
+                            .is_some_and(|quadrant| !occupied_quadrants.contains(&quadrant))
                 })
             {
                 return None;
@@ -262,6 +268,19 @@ mod tests {
         ReplayPlayback::new(recorder.finish(None)).unwrap()
     }
 
+    fn walk(path: &[i32]) -> impl Iterator<Item = ReplayCommand> + '_ {
+        path.windows(2).flat_map(|step| {
+            [
+                ReplayCommand::Step {
+                    source: step[0],
+                    target: step[1],
+                },
+                ReplayCommand::EndTurn,
+                ReplayCommand::EndTurn,
+            ]
+        })
+    }
+
     #[test]
     fn native_replays_keep_the_human_view_or_follow_hotseat_turns() {
         for (opponent, next_observer) in [(Opponent::Normal, 1), (Opponent::Human, 2)] {
@@ -280,18 +299,7 @@ mod tests {
     #[test]
     fn an_unseen_capital_does_not_force_an_empty_tile_to_be_a_village() {
         let game = new_match(0, Opponent::Normal);
-        let path = [158, 145, 132, 119, 106, 93, 80, 67];
-        let commands = path.windows(2).flat_map(|step| {
-            [
-                ReplayCommand::Step {
-                    source: step[0],
-                    target: step[1],
-                },
-                ReplayCommand::EndTurn,
-                ReplayCommand::EndTurn,
-            ]
-        });
-        let mut playback = recorded_match(game, commands);
+        let mut playback = recorded_match(game, walk(&[158, 145, 132, 119, 106, 93, 80, 67]));
         playback.seek(playback.total_commands()).unwrap();
 
         let state = &playback.game().state;
@@ -299,6 +307,41 @@ mod tests {
         assert!(!state.tiles[&109].explorers.contains(&1));
         assert_eq!(get_structure_type_at(state, 109), None);
         assert!(observe(&playback).unwrap().probabilities[109].unwrap() < 1.0);
+    }
+
+    #[test]
+    fn an_occupied_quadrant_cannot_hide_a_second_capital() {
+        let game = research::new_match(
+            MapSize::Normal,
+            [TribeType::Imperius, TribeType::Bardur],
+            9,
+            MatchConfig::new(Opponent::Normal, 2),
+        );
+        let mut playback = recorded_match(game, walk(&[43, 58, 73, 90, 107, 124]));
+        playback.seek(playback.total_commands()).unwrap();
+
+        assert!(!playback.game().state.tiles[&93].explorers.contains(&1));
+        assert_eq!(observe(&playback).unwrap().probabilities[93], Some(1.0));
+    }
+
+    #[test]
+    fn a_partial_replay_keeps_resource_clues_with_a_known_origin() {
+        let game = research::new_match(
+            MapSize::Small,
+            [TribeType::XinXi, TribeType::Imperius],
+            3,
+            MatchConfig::new(Opponent::Normal, 2),
+        );
+        let mut full = recorded_match(game, [ReplayCommand::EndTurn, ReplayCommand::EndTurn]);
+        full.seek(2).unwrap();
+        let partial = recorded_match(full.game().clone(), []);
+        let expected: Vec<_> = full.observed_resources(1).collect();
+        assert_eq!(expected.len(), 6);
+        assert_eq!(partial.observed_resources(1).collect::<Vec<_>>(), expected);
+        assert_eq!(
+            observe(&partial).unwrap().probabilities[35],
+            observe(&full).unwrap().probabilities[35],
+        );
     }
 
     #[test]
@@ -351,6 +394,14 @@ mod tests {
                 assert_eq!(
                     observe(&playback).unwrap().probabilities[candidate],
                     opening_probability,
+                );
+            }
+            if ability.is_some() {
+                let partial = recorded_match(playback.game().clone(), []);
+                assert!(
+                    partial
+                        .observed_resources(1)
+                        .all(|(idx, _)| idx != target as i32)
                 );
             }
         }

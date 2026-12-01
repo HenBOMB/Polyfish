@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::{
-    MapType, PlayerId, ResourceType, StructureType,
+    MapType, PlayerId, ResourceType, StructureType, TerrainType,
     functions::{get_structure_type_at, is_resource_visible_to_tribe},
     game::Game,
 };
@@ -84,15 +84,24 @@ impl ReplayPlayback {
         if !state.settings._fow
             || state.settings.map_type != MapType::Drylands
             || state.settings.research.is_none()
-            || state.settings.turn != 0
-            || !state._history.is_empty()
         {
             return Vec::new();
         }
+        let starts_at_opening = state.settings.turn == 0 && state._history.is_empty();
         state
             .resources
             .iter()
-            .filter_map(|(&index, resource)| Some((index, resource.as_ref()?.resource_type)))
+            .filter_map(|(&index, resource)| {
+                let kind = resource.as_ref()?.resource_type;
+                // Algae can create fruit on water; metal and land fruit have no such source.
+                let known_origin = kind == ResourceType::Metal
+                    || (kind == ResourceType::Fruit
+                        && state.tiles.get(&index).is_some_and(|tile| {
+                            matches!(tile.terrain_type, TerrainType::Field | TerrainType::Forest)
+                                && !tile.is_water_terrain()
+                        }));
+                (starts_at_opening || known_origin).then_some((index, kind))
+            })
             .collect()
     }
 
