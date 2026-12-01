@@ -1917,3 +1917,12 @@ My prior that it passes is 20%.
 
 - **430 or more:** training length is a lever, and what limits the judge is computation spent on training. That is work a GPU does; the next entry would register a longer and larger training run as the first candidate for a pod.
 - **Under 430:** for this network, games and training are both spent. What is left is the network's size, which the engine and the trainer fix together (64 filters, 6 blocks), so it is a code change before it is an experiment.
+
+### Actual Results: rung 4
+J120b's second six epochs took 4 h 47 min. Its error on held-out games fell a little further (0.2776 to 0.2755) and its test R² rose from 0.635 to 0.640.
+
+| | Match | Wins of 800 | By part of 200 | Eliminations for / against | At the cap | Maps won from both seats / lost from both | Overrides, side 1 / side 2 | Verdict |
+|---|---|---|---|---|---|---|---|---|
+| L4 | J120b (12 epochs) against J120 (6 epochs) | 382 (47.8% [44.3, 51.2]) | 82 / 95 / 110 / 95 | 256 / 294 | 126–124 | 82 / 100 | 6.8% / 6.3% of decisions | HELD: under 430 |
+
+**Reading.** Twice the training on the same games does not make a stronger judge; if anything it leans the other way, inside the band. And once more the offline numbers point the wrong direction: better fit, no better play. The loose end of rung 2 is closed. For a network of this size, on games of this kind, data and training are both spent.
