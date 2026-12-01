@@ -569,6 +569,38 @@ impl Drop for GreedyJudgeAgent<'_> {
     }
 }
 
+/// The configuration that beat Greedy 182 of 200 (EXP_VALUE_004): what a game
+/// someone is playing gets unless `GREEDY_JUDGE_K` / `_MARGIN` say otherwise.
+pub const LIVE_CANDIDATES: usize = 16;
+pub const LIVE_MARGIN: f32 = 0.05;
+
+fn live_knobs(get: impl Fn(&str) -> Option<String>) -> (usize, f32) {
+    (
+        knob_from(&get, "GREEDY_JUDGE_K", 0, LIVE_CANDIDATES).max(1),
+        knob_from(&get, "GREEDY_JUDGE_MARGIN", 0, LIVE_MARGIN),
+    )
+}
+
+/// Candidates and margin `live_move` plays with.
+pub fn live_settings() -> (usize, f32) {
+    live_knobs(|k| std::env::var(k).ok())
+}
+
+/// `agent`'s move for the player to act, decided on that player's fog view as
+/// the arena does, so the real game is neither seen through nor touched.
+fn move_on_fog_view(agent: &mut GreedyJudgeAgent, game: &Game) -> Option<Box<dyn Move>> {
+    let me = game.state.settings.current_player_turn_id;
+    agent.select_move(&mut game.clone_for_mcts(me))
+}
+
+/// The bot's move in a game someone is playing against it (the web server).
+/// Needs `adversarial_search()` on, like every other use of this agent.
+pub fn live_move(game: &Game, evaluator: &Evaluator) -> Option<Box<dyn Move>> {
+    let mut agent = GreedyJudgeAgent::new(evaluator);
+    (agent.candidates, agent.margin) = live_settings();
+    move_on_fog_view(&mut agent, game)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1277,6 +1309,50 @@ mod tests {
             judged.overrides > 0,
             "no override in {} decisions",
             judged.decisions
+        );
+    }
+
+    #[test]
+    fn a_live_game_defaults_to_the_measured_bot() {
+        assert_eq!(live_knobs(|_| None), (LIVE_CANDIDATES, LIVE_MARGIN));
+        let set = |k: &str| match k {
+            "GREEDY_JUDGE_K" => Some("8".to_string()),
+            "GREEDY_JUDGE_MARGIN" => Some("0.1".to_string()),
+            _ => None,
+        };
+        assert_eq!(live_knobs(set), (8, 0.1));
+    }
+
+    /// The live move is the one chosen on the mover's fog view, which is not always
+    /// the one full sight would choose, and asking for it leaves the game as it was.
+    #[test]
+    fn the_live_move_is_decided_on_the_fog_view() {
+        let _switches = crate::game::hold_switches();
+        crate::game::set_adversarial_search(true);
+        let evaluator = Evaluator::Dummy(DummyEvalHandle::new());
+        let mut live = agent(&evaluator, 0.0, Judge::Score);
+        let mut check = agent(&evaluator, 0.0, Judge::Score);
+        let mut game = fresh_game(55);
+        game.state.settings.max_turns = 16;
+        let (mut moves, mut untouched, mut on_the_view, mut fog_mattered) = (0, 0, 0, 0);
+        while !crate::functions::is_game_over(&game.state) && moves < 400 {
+            let me = game.state.settings.current_player_turn_id;
+            let before = fingerprint(&game);
+            let chosen = move_on_fog_view(&mut live, &game).unwrap();
+            untouched += (before == fingerprint(&game)) as u32;
+            let on_view = check.select_move(&mut game.clone_for_mcts(me)).unwrap();
+            on_the_view += same_move(chosen.as_ref(), on_view.as_ref()) as u32;
+            let with_full_sight = check.select_move(&mut game.clone()).unwrap();
+            fog_mattered += !same_move(chosen.as_ref(), with_full_sight.as_ref()) as u32;
+            let _ = game.play_move(chosen.as_ref()).unwrap();
+            moves += 1;
+        }
+        crate::game::set_adversarial_search(false);
+        assert!(moves > 60, "game ended after {moves} moves");
+        assert_eq!((untouched, on_the_view), (moves, moves));
+        assert!(
+            fog_mattered > 0,
+            "full sight chose the same move {moves} times"
         );
     }
 }

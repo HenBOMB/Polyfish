@@ -32,6 +32,8 @@ struct AppState {
     replay: Mutex<Option<ReplayPlayback>>,
     training_status: Mutex<Option<u32>>, // Store PID of running training
     network: Option<Arc<polyfish::ai::network::PolyZeroNet>>, // Trained neural network
+    /// AI moves come from the greedy-judge bot, not the Gumbel search.
+    bot: bool,
     recorder: Arc<GameRecorder>,
 }
 
@@ -112,7 +114,23 @@ async fn main() {
     use candle_core::Device;
     let device = Device::Cpu;
 
-    let model_path = "model.safetensors";
+    // POLYFISH_SERVER_AGENT=greedy-judge puts the match bot behind /autostep and
+    // /trainer/hint; POLYFISH_SERVER_MODEL names the checkpoint it reads as its judge.
+    let bot = match std::env::var("POLYFISH_SERVER_AGENT").as_deref() {
+        Err(_) | Ok("") | Ok("gumbel") => false,
+        Ok("greedy-judge") => true,
+        Ok(other) => panic!("POLYFISH_SERVER_AGENT={other}: expected gumbel or greedy-judge"),
+    };
+    let model_path =
+        std::env::var("POLYFISH_SERVER_MODEL").unwrap_or_else(|_| "model.safetensors".to_string());
+    let model_path = model_path.as_str();
+    if bot {
+        polyfish::game::set_adversarial_search(true);
+        let (candidates, margin) = polyfish::ai::greedy_judge::live_settings();
+        println!(
+            "🤖 AI moves come from the greedy-judge bot: {candidates} candidates, margin {margin}, judge {model_path}"
+        );
+    }
     let network = if std::path::Path::new(model_path).exists() {
         println!("✅ Loading trained AI model from {}", model_path);
         let vb = unsafe {
@@ -139,6 +157,7 @@ async fn main() {
         replay: Mutex::new(None),
         training_status: Mutex::new(None),
         network: Some(Arc::new(network)),
+        bot,
         recorder,
     });
 
@@ -199,8 +218,9 @@ async fn main() {
         .with_state(shared_state);
 
     // Run our app
-    let listener = tokio::net::TcpListener::bind("0.0.0.0:3000").await.unwrap();
-    println!("Listening on http://localhost:3000");
+    let bind = std::env::var("POLYFISH_SERVER_BIND").unwrap_or_else(|_| "0.0.0.0:3000".to_string());
+    let listener = tokio::net::TcpListener::bind(&bind).await.unwrap();
+    println!("Listening on http://{}", bind.replace("0.0.0.0", "localhost"));
     axum::serve(listener, app).await.unwrap();
 }
 
@@ -311,23 +331,28 @@ async fn auto_step(
         use polyfish::ai::brain::Brain;
         use polyfish::ai::eval_server::{Evaluator, InlineEvalHandle};
         let evaluator = Evaluator::Inline(InlineEvalHandle::new(net.clone()));
-        let mut brain = Brain::with_backend(
-            &evaluator,
-            params.iterations,
-            polyfish::ai::brain::SearchBackend::Gumbel { k: 16 },
-        )
-        .with_prior_heuristic_weight(0.1)
-        .with_policy_target_q_weight(1.0)
-        .with_tree_q_weight(1.0);
         game.state._messages.clear();
-        brain.request_trace();
-        let (chosen_move, brain_policy) = brain.think_with_stats(&mut game);
-        policy = brain_policy.into();
+        let chosen_move = if state.bot {
+            polyfish::ai::greedy_judge::live_move(&game, &evaluator)
+        } else {
+            let mut brain = Brain::with_backend(
+                &evaluator,
+                params.iterations,
+                polyfish::ai::brain::SearchBackend::Gumbel { k: 16 },
+            )
+            .with_prior_heuristic_weight(0.1)
+            .with_policy_target_q_weight(1.0)
+            .with_tree_q_weight(1.0);
+            brain.request_trace();
+            let (chosen_move, brain_policy) = brain.think_with_stats(&mut game);
+            policy = brain_policy.into();
+            if let Some(trace) = brain.take_trace() {
+                gumbel_trace_json =
+                    Some(serde_json::to_value(&trace).unwrap_or(serde_json::Value::Null));
+            }
+            chosen_move
+        };
         best_move_json = chosen_move.as_ref().map(|m| m.serialize());
-        if let Some(trace) = brain.take_trace() {
-            gumbel_trace_json =
-                Some(serde_json::to_value(&trace).unwrap_or(serde_json::Value::Null));
-        }
 
         if !params.dry_run {
             if let Some(m) = chosen_move {
@@ -632,6 +657,9 @@ async fn save_training_data(State(state): State<Arc<AppState>>) -> Json<Value> {
 #[derive(serde::Deserialize)]
 struct ResetRequest {
     max_turns: Option<i32>,
+    seed: Option<i64>,
+    /// Point-symmetric map. Defaults to on when the bot plays: it was trained on them.
+    symmetric: Option<bool>,
 }
 
 async fn reset_game(
@@ -654,6 +682,11 @@ async fn reset_game(
     settings.tribes = DEFAULT_TRIBES.to_vec();
     settings.seed = rand::random();
     settings.map_type = MapType::Drylands;
+    settings.symmetric = state.bot;
+    if let Some(req) = &payload {
+        settings.seed = req.seed.unwrap_or(settings.seed);
+        settings.symmetric = req.symmetric.unwrap_or(settings.symmetric);
+    }
 
     let initial_state = generate(settings);
     game.state = initial_state;
@@ -1002,7 +1035,12 @@ async fn get_trainer_hint(
 ) -> Json<Value> {
     let mut game = state.game.lock().unwrap();
 
-    let (best_move, mcts_analysis_json) = if let Some(net) = &state.network {
+    let (best_move, mcts_analysis_json) = if let (true, Some(net)) = (state.bot, &state.network) {
+        use polyfish::ai::eval_server::{Evaluator, InlineEvalHandle};
+        let evaluator = Evaluator::Inline(InlineEvalHandle::new(net.clone()));
+        let hint = polyfish::ai::greedy_judge::live_move(&game, &evaluator);
+        (hint, serde_json::Value::Null)
+    } else if let Some(net) = &state.network {
         // 1. Use Neural Network (Gumbel MCTS) if available
         use polyfish::ai::brain::Brain;
         use polyfish::ai::eval_server::{Evaluator, InlineEvalHandle};

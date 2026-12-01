@@ -26,6 +26,12 @@ All `cargo` commands run from `polyfish-rs/`. The root `run-server.sh` and `poly
 ```
 On startup `main.rs` tries to load game state from `live_game.json`, `saved_state.json`, then the newest `replays/*.replay.json`, before falling back to a generated map.
 
+The server's AI moves (`/autostep`, `/trainer/hint`) come from the Gumbel search on `model.safetensors` unless told otherwise. To play against the greedy-judge bot of EXP_VALUE_004 (16 candidates, margin 0.05; `GREEDY_JUDGE_*` still override):
+```bash
+cd polyfish-rs && POLYFISH_SERVER_AGENT=greedy-judge POLYFISH_SERVER_MODEL=/path/to/judge.safetensors cargo run --release --bin polyfish
+```
+The startup log names the agent. In this mode the bot decides on the mover's fog view with adversarial rollouts, as in `arena`, and `/reset` deals the point-symmetric maps it was trained on (`{"seed": n, "symmetric": false}` in the request override). `POLYFISH_SERVER_BIND` changes the listen address (default `0.0.0.0:3000`). Note `run-server.sh` builds debug; the bot was only ever timed in release.
+
 **Build the training binaries** (release is required for any real training):
 ```bash
 cd polyfish-rs && cargo build --release --bin polyfish --bin self_play --bin arena
