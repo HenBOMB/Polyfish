@@ -16,7 +16,8 @@
 //!
 //! As a teacher it exports each decision as a policy target (`label`), and as a
 //! pupil it can take its candidates in the order the policy head ranks them
-//! (`Proposer::Policy`) in place of Greedy's score (EXP_TEACH_003).
+//! (`Proposer::Policy`) in place of Greedy's score (EXP_TEACH_003), or at random
+//! (`Proposer::Random`), which prices what either ranking is worth.
 
 use crate::actions::UndoCallback;
 use crate::ai::eval_server::{Evaluator, InlineEvalHandle};
@@ -72,6 +73,8 @@ pub enum Proposer {
     Greedy,
     /// The network's policy prior for the position.
     Policy,
+    /// Nothing: a draw seeded by the position, the control for the other two.
+    Random,
 }
 
 pub struct GreedyJudgeAgent<'a> {
@@ -166,6 +169,34 @@ fn valued_moves(game: &Game) -> Vec<Box<dyn Move>> {
     scored.into_iter().map(|(_, m)| m).collect()
 }
 
+/// A name the knob does not know is fatal: read as Greedy it would turn a
+/// proposer match into Greedy against itself without a word.
+fn proposer_from(name: &str, has_model: bool) -> Proposer {
+    match name {
+        "policy" => Proposer::Policy,
+        "random" => Proposer::Random,
+        "" | "greedy" if has_model => Proposer::Policy,
+        "" | "greedy" => Proposer::Greedy,
+        other => panic!("GREEDY_JUDGE_PROPOSER={other}: expected greedy, policy or random"),
+    }
+}
+
+/// `items` in an order drawn from `seed` (Fisher-Yates on SplitMix64), so a
+/// position always gets the same draw and a match replays exactly.
+fn shuffled<T>(mut items: Vec<T>, mut seed: u64) -> Vec<T> {
+    let mut next = || {
+        seed = seed.wrapping_add(0x9E37_79B9_7F4A_7C15);
+        let mut z = seed;
+        z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+        z ^ (z >> 31)
+    };
+    for i in (1..items.len()).rev() {
+        items.swap(i, (next() % (i as u64 + 1)) as usize);
+    }
+    items
+}
+
 fn same_move(a: &dyn Move, b: &dyn Move) -> bool {
     a.move_type() == b.move_type()
         && a.source_idx().ok() == b.source_idx().ok()
@@ -217,7 +248,7 @@ impl<'a> GreedyJudgeAgent<'a> {
     /// Knobs default to 4 candidates, 1 turn, margin 0, the value head, and are
     /// overridable through `GREEDY_JUDGE_K` / `_HORIZON` / `_MARGIN` / `_EVAL=score|none`
     /// / `_ENDTURN=spend|tail` / `_HOLD=1` (the inner Greedy holds, see `Hold::from_env`)
-    /// / `_PROPOSER=policy` / `_PROPOSER_MODEL=<checkpoint>` (a second network proposes)
+    /// / `_PROPOSER=policy|random` / `_PROPOSER_MODEL=<checkpoint>` (a second network proposes)
     /// / `_LABEL_TEMP` (default 0.0125, a quarter of the margin in use)
     /// / `_PLAY=policy` (the policy alone, no look-ahead).
     /// `GREEDY_JUDGE_STATS=1` prints each agent's override counts when it is dropped.
@@ -251,11 +282,10 @@ impl<'a> GreedyJudgeAgent<'a> {
                 "tail" => Stop::Tail,
                 _ => Stop::Never,
             },
-            proposer: match knob("GREEDY_JUDGE_PROPOSER", side, String::new()).as_str() {
-                "policy" => Proposer::Policy,
-                _ if !proposer_model.is_empty() => Proposer::Policy,
-                _ => Proposer::Greedy,
-            },
+            proposer: proposer_from(
+                &knob("GREEDY_JUDGE_PROPOSER", side, String::new()),
+                !proposer_model.is_empty(),
+            ),
             proposer_net: (!proposer_model.is_empty())
                 .then(|| Evaluator::Inline(InlineEvalHandle::new(second_net(&proposer_model)))),
             policy_plays: knob("GREEDY_JUDGE_PLAY", side, String::new()) == "policy",
@@ -335,8 +365,15 @@ impl<'a> GreedyJudgeAgent<'a> {
         }
         scored.sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap_or(std::cmp::Ordering::Equal));
         let mut alternatives: Vec<Box<dyn Move>> = scored.into_iter().map(|(_, m)| m).collect();
-        if self.proposer == Proposer::Policy && alternatives.len() > 1 {
-            alternatives = self.by_policy(game, me, alternatives);
+        if alternatives.len() > 1 {
+            alternatives = match self.proposer {
+                Proposer::Greedy => alternatives,
+                Proposer::Policy => self.by_policy(game, me, alternatives),
+                Proposer::Random => match state_to_cpu_features(&game.state, me) {
+                    Ok(position) => shuffled(alternatives, position.hash()),
+                    Err(_) => alternatives,
+                },
+            };
         }
         let mut out = vec![own];
         out.extend(
@@ -627,6 +664,7 @@ mod tests {
             (Stop::Spend, Proposer::Greedy),
             (Stop::Tail, Proposer::Greedy),
             (Stop::Never, Proposer::Policy),
+            (Stop::Never, Proposer::Random),
         ] {
             let mut judged = agent(&evaluator, 0.0, Judge::Value);
             judged.stop = stop;
@@ -1059,6 +1097,113 @@ mod tests {
             moves += 1;
         }
         assert!(masked_seen > 0, "no masked move in {moves} positions");
+    }
+
+    #[test]
+    fn the_proposer_knob_reads_its_names() {
+        assert_eq!(proposer_from("", false), Proposer::Greedy);
+        assert_eq!(proposer_from("greedy", false), Proposer::Greedy);
+        assert_eq!(proposer_from("", true), Proposer::Policy);
+        assert_eq!(proposer_from("policy", false), Proposer::Policy);
+        assert_eq!(proposer_from("random", false), Proposer::Random);
+        assert_eq!(proposer_from("random", true), Proposer::Random);
+    }
+
+    #[test]
+    #[should_panic(expected = "GREEDY_JUDGE_PROPOSER=randon")]
+    fn a_misspelt_proposer_is_fatal() {
+        proposer_from("randon", false);
+    }
+
+    /// Every item is kept, a seed always gives the same order, and each item is as
+    /// likely as any other to land in each of the first places.
+    #[test]
+    fn the_shuffle_is_a_fair_repeatable_draw() {
+        let items: Vec<u32> = (0..12).collect();
+        assert_eq!(shuffled(items.clone(), 7), shuffled(items.clone(), 7));
+        let mut landed = [[0u32; 12]; 3];
+        for seed in 0..12_000u64 {
+            let drawn = shuffled(items.clone(), seed);
+            let mut sorted = drawn.clone();
+            sorted.sort();
+            assert_eq!(sorted, items);
+            for (place, row) in landed.iter_mut().enumerate() {
+                row[drawn[place] as usize] += 1;
+            }
+        }
+        // 1,000 expected in each cell, standard deviation 30.
+        for row in landed {
+            assert!(row.iter().all(|n| (850..=1150).contains(n)), "{row:?}");
+        }
+    }
+
+    /// With the random proposer Greedy's move stays first, the alternatives are drawn
+    /// from every move Greedy values, and each position gets its own, repeatable draw.
+    #[test]
+    fn the_random_proposer_draws_from_every_valued_move() {
+        let _switches = crate::game::hold_switches();
+        let evaluator = Evaluator::Dummy(DummyEvalHandle::new());
+        let greedy = GreedyHeuristicAgent::new();
+        let by_score = agent(&evaluator, 0.0, Judge::Value);
+        let mut at_random = agent(&evaluator, 0.0, Judge::Value);
+        at_random.proposer = Proposer::Random;
+        let mut game = fresh_game(54);
+        game.state.settings.max_turns = 16;
+        let (mut cut, mut differs, mut past_the_cut) = (0, 0, 0);
+        let (mut repeats, mut same_draw) = (0, 0);
+        let mut last_draw: HashMap<usize, Vec<usize>> = HashMap::new();
+        let mut moves = 0;
+        while !crate::functions::is_game_over(&game.state) && moves < 400 {
+            let me = game.state.settings.current_player_turn_id;
+            let before = fingerprint(&game);
+            let own = greedy.select_move(&mut game).unwrap();
+            let got = at_random.candidate_moves(&mut game, me);
+            let again = at_random.candidate_moves(&mut game, me);
+            let scored = by_score.candidate_moves(&mut game, me);
+            assert_eq!(before, fingerprint(&game));
+            assert!(same_move(got[0].as_ref(), own.as_ref()));
+            assert_eq!(got.len(), scored.len());
+            let same = |a: &[Box<dyn Move>], b: &[Box<dyn Move>]| {
+                a.iter()
+                    .zip(b)
+                    .all(|(x, y)| same_move(x.as_ref(), y.as_ref()))
+            };
+            assert!(same(&got, &again), "one position, two draws");
+
+            // Greedy's order of the alternatives, which is what the draw is made from.
+            let pool: Vec<Box<dyn Move>> = valued_moves(&game)
+                .into_iter()
+                .filter(|m| !same_move(m.as_ref(), own.as_ref()))
+                .collect();
+            let ranks: Vec<usize> = got[1..]
+                .iter()
+                .map(|m| pool.iter().position(|p| same_move(p.as_ref(), m.as_ref())))
+                .map(|rank| rank.expect("offered a move Greedy does not value"))
+                .collect();
+            let mut distinct = ranks.clone();
+            distinct.sort();
+            distinct.dedup();
+            assert_eq!(distinct.len(), ranks.len(), "a move was offered twice");
+            if pool.len() >= at_random.candidates {
+                cut += 1;
+                differs += !same(&got, &scored) as u32;
+                past_the_cut += ranks.iter().any(|&r| r >= at_random.candidates - 1) as u32;
+                if let Some(last) = last_draw.insert(pool.len(), ranks.clone()) {
+                    repeats += 1;
+                    same_draw += (last == ranks) as u32;
+                }
+            }
+            let _ = game.play_move(own.as_ref()).unwrap();
+            moves += 1;
+        }
+        assert!(
+            cut > 40 && differs * 10 > cut * 8 && past_the_cut * 10 > cut * 6,
+            "cut {cut}, differs {differs}, past the cut {past_the_cut}"
+        );
+        assert!(
+            repeats > 20 && same_draw * 4 < repeats,
+            "of {repeats} positions with as many moves as an earlier one, {same_draw} repeated its draw"
+        );
     }
 
     /// Playing alone, the policy takes its first choice among the moves Greedy values
