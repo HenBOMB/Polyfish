@@ -1940,3 +1940,29 @@ The yardstick is rung 2, where 96,000 more games of the old kind bought 429. 8 c
 - **Under 430:** variety at this rate does not move it either. The suspects left are the network's size and how little say the judge has in the bot, and both need code.
 
 I named this the leading suspect before the run, so a miss counts against that reading.
+
+### Actual Results: rung 5
+The 24,000 varied games took 29 minutes to generate. J48v trained on 47,815 games (670,024 positions) in 1 h 55 min; its test R² is 0.625 against J0's 0.615.
+
+| | Match | Wins of 800 | By part of 200 | Eliminations for / against | At the cap | Maps won from both seats / lost from both | Overrides, side 1 / side 2 | Verdict |
+|---|---|---|---|---|---|---|---|---|
+| L5 | J48v (24,000 standard + 24,000 varied) against J0 | 409 (51.1% [47.7, 54.6]) | 100 / 104 / 104 / 101 | 287 / 283 | 122–108 | 106 / 97 | 7.7% / 7.4% of decisions | HELD: under 430 |
+
+**Reading.** Variety of this kind does nothing an 800-game match can see: 24,000 varied games add less than 96,000 standard ones did. The explanation I leaned on, that the games are too alike, is not supported in the form tested (moves drawn from Greedy's own softmax). It is not refuted for other kinds of variety, such as other opponents, but the cheap form is spent.
+
+### Verdict of EXP_VALUE_005
+| Rung | Change to the judge | Wins of 800 against the judge before it |
+|---|---|---|
+| L1 | 6,000 → 24,000 Greedy games | 570 (71.2%) |
+| L2 | 24,000 → 120,000 Greedy games | 429 (53.6%) |
+| L3 | + 5,000 of the bot's own games | 421 (52.6%) |
+| L4 | the 120,000-game judge trained twice as long | 382 (47.8%) |
+| L5 | + 24,000 varied Greedy games | 409 (51.1%) |
+
+**The judge learns steeply up to about 24,000 games and then stops.** Every lever on it that needs no code has been pulled past that point: more games of the same kind, the bot's own games, varied games, longer training. None reaches the bar. Three of the four lean the same way by one to four points, which is consistent with a real but small residual gain and is not a reason to scale anything. **No job for a pod was found.**
+
+Two things this experiment leaves standing:
+- The ruler works. An 800-game match saw a 21-point effect at once and kept four small ones apart from it.
+- Offline scores do not rank judges. R² rose at every rung (0.588, 0.615, 0.635, 0.640) while play went 71%, 54%, 48%.
+
+What is left needs code: the network's size, which is two constants in `network.rs` (`FILTERS`, `RES_BLOCKS`) and two lines in `train.py`; and the bot's own structure, meaning who proposes the candidates and who finishes the turn.
