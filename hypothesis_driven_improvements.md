@@ -1966,3 +1966,45 @@ Two things this experiment leaves standing:
 - Offline scores do not rank judges. R² rose at every rung (0.588, 0.615, 0.635, 0.640) while play went 71%, 54%, 48%.
 
 What is left needs code: the network's size, which is two constants in `network.rs` (`FILTERS`, `RES_BLOCKS`) and two lines in `train.py`; and the bot's own structure, meaning who proposes the candidates and who finishes the turn.
+
+## EXP_PROP_001: what is Greedy's ranking of the candidates worth
+**Date**: Dec 1, 2026 · **Status**: REGISTERED · **Runs in**: `run9_candidates` (CPU, no pod)
+
+### Why
+EXP_VALUE_005 left two things: the network's size and the bot's structure. The fork was put to a second council (Dec 1; five advisors, five anonymous reviewers, a chairman; the transcript is kept with the run records). Its verdict: the judge has learned what Greedy's games can teach, the limit is the closed Greedy world and the bot built around it, and network size is tested last and on the 120,000 games, where a tie would mean something. Its first step is this experiment, which the first council already asked for on Nov 25 and which was not run then.
+
+The reason to expect anything: Greedy's ranking is worse than chance at placing the alternative the judge ends up preferring (EXP_VALUE_004's diagnostic), and widening still pays (4 → 8 → 16 candidates), so good picks sit deep in Greedy's order. If the ranking carries no information the judge can use, seven alternatives drawn at random should play as well as Greedy's top seven. If it does, they should play worse.
+
+### Design
+Bot against bot, the same judge on both sides: J0, the 24,000-game judge every rung of EXP_VALUE_005 was measured against. 8 candidates, margin 0.05, horizon 1, Imperius mirror.
+
+| | Side 1 | Side 2 | Maps |
+|---|---|---|---|
+| P1 | Greedy's move plus 7 drawn at random from every other move Greedy gives a finite score (`GREEDY_JUDGE_PROPOSER_1=random`) | Greedy's move plus its 7 next-ranked | seed 181818 × 400 pairs |
+
+The draw is seeded by the position, so the match replays. It is uniform over everything Greedy scores, which includes moves Greedy rates below ending its turn and would never play; the judge alone has to turn those down. That makes this the harsh form of the control. There is contrast to measure: the bot weighs 7.4 candidates a decision at K=8, 13.2 to 13.7 at K=16 and 24.2 at K=32 (rung 2, M02, W32), so most decisions hold well over sixteen valued moves and a random seven is mostly not Greedy's seven.
+
+Code: `Proposer::Random` in `greedy_judge.rs` (b5892982). Nineteen unit tests pass and six planted faults were each caught (the draw keeping Greedy's order, one seed for every position, the knob reading `random` as Greedy, two biased shuffles, an unknown name falling back to Greedy). With the option off the build replays 12 games of rung 5 to the same result, scores, move count and turn count. A proposer name the knob does not know now stops the run. The run script accepts a part only if side 1's agents report `Random` and side 2's `Greedy`; that check was tested on a planted wrong setting.
+
+Cost: about two hours of play, no new games, no training, nothing new on disk beyond the match records. On 28 throwaway games (seed 990101) the random side ran no slower than Greedy's ranking.
+
+### Expected Results
+| | Prediction | Falsifier |
+|---|---|---|
+| P1 | random candidates win about 435 of 800; my priors: 50% that it reaches 430, 5% that it falls to 370 or under | none registered as a pass or fail; the three bands below are the reading |
+
+I made this forecast without looking at who won the rehearsal games. I had seen their override rates: the random side overrode Greedy at 8.1% of decisions, Greedy's ranking at 5.2% and 7.2% in the same two rehearsals.
+
+### Decision rule
+- **430 or more:** Greedy's ranking is worse than a random draw. The bot gets stronger by switching, and which moves are offered is where it is capped: the next step is the same comparison at 16 candidates and then a proposer that beats random.
+- **371 to 429:** at this width the ranking is worth no more than a random draw and no less. Nothing to switch. The proposer stays a suspect only if something better than both can be built, which EXP_TEACH_003's learned ranking (111 and 110 of 200, on shared maps) hints at and does not show.
+- **370 or fewer:** Greedy's ranking earns its place, and the diagnostic was about where the judge's picks sit, not about which picks win games.
+
+Whatever the band, each side's override rate and the split between eliminations and games at the cap are reported with the total.
+
+### What follows, in the council's order
+Recorded here so the order is fixed before any of it runs; each is registered separately before its games.
+1. A log of how often two judges (24,000 and 120,000 games) pick different moves in the same positions. If they nearly always agree, the ladder measured the bot and not the judge.
+2. The share of the outcome that is not knowable from a position: branch recorded positions with the 3% randomness the training games had. Only a high reading (0.25 or more against the judge's 0.278) settles anything, because the judge sees a fogged board.
+3. A judge trained on 24,000 of the bot's own games against J0. This is the real test of "Greedy is too weak a teacher"; rung 3 was 5,000 games from a bot that plays Greedy's move 93% of the time. About 2.3 days of generation on the laptop at 8 candidates.
+4. A half-width judge on the 120,000 games, which needs the engine to read the network's width from the checkpoint.
