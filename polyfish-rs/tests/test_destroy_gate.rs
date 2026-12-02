@@ -85,7 +85,8 @@ fn destroy_is_legal_with_chivalry_and_not_with_free_spirit_alone() {
             break;
         }
         let m = greedy.select_move(&mut game).expect("no move");
-        let _ = game.play_move(m.as_ref()).expect("move failed");
+        let action = polyfish::Action::from_move(m.as_ref()).expect("move identity");
+        let _ = game.play(&action).expect("move failed");
     }
     assert!(
         mover_has_a_structure(&game),

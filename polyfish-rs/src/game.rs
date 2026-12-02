@@ -9,14 +9,18 @@ use crate::actions::{
 };
 use crate::coords::Coords;
 use crate::functions::{
-    get_adjacent_indices, get_pov_tribe, get_total_production, is_game_over, sync_scores,
+    get_adjacent_indices, get_chebyshev_distance, get_pov_tribe, get_total_production, is_game_over,
+    sync_scores,
 };
-use crate::moves::{Move, generate_legal_moves};
+use crate::moves::{Move, MoveExecution, generate_legal_moves};
 use crate::settings::has_technology;
 use crate::states::*;
 use crate::types::*;
 use std::fs;
 use std::path::Path;
+
+mod decision;
+pub use decision::{Action, ActionError, Decision, TurnRotation};
 
 /// Starting owner ID (first player)
 pub const STARTING_OWNER_ID: PlayerId = 1;
@@ -296,11 +300,23 @@ impl Game {
                 let mut territory = get_adjacent_indices(&self.state, city.idx, 2)
                     .into_iter()
                     .filter(|&idx| {
-                        self.state
-                            .tiles
-                            .get(&idx)
-                            .map(|t| t.owner == city.owner)
-                            .unwrap_or(false)
+                        let Some(tile) = self.state.tiles.get(&idx) else {
+                            return false;
+                        };
+                        if tile.owner != city.owner {
+                            return false;
+                        }
+                        if let Some(ruling_city) = tile.ruling_city_coords {
+                            return ruling_city.idx == city.idx;
+                        }
+                        // Older snapshots may only record the tribe owner.
+                        tribe
+                            .cities
+                            .iter()
+                            .min_by_key(|candidate| {
+                                (get_chebyshev_distance(idx, candidate.idx, map_size), candidate.idx)
+                            })
+                            .is_some_and(|nearest| nearest.idx == city.idx)
                     })
                     .collect::<Vec<i32>>();
                 if !territory.contains(&city.idx)
@@ -398,7 +414,7 @@ impl Game {
         for &idx in move_indices {
             let legal = self.legal_moves();
             if idx < legal.len() {
-                if let Some(undo) = self.play_move(legal[idx].as_ref()) {
+                if let Some(undo) = self.play_generated(legal[idx].as_ref()) {
                     undos.push(undo);
                 }
             }
@@ -407,9 +423,7 @@ impl Game {
         undos
     }
 
-    /// Play a move and return an undo callback
-    /// Returns None if the game is over.
-    pub fn play_move(&mut self, game_move: &dyn Move) -> Option<UndoCallback> {
+    pub(crate) fn play_generated(&mut self, game_move: &dyn Move) -> Option<UndoCallback> {
         if self.state.settings._game_over {
             return None;
         }
@@ -419,12 +433,21 @@ impl Game {
         let undo = if game_move.move_type() == MoveType::EndTurn {
             let end_undo = self.end_turn();
             let old_recent_moves = std::mem::take(&mut self.state.settings._recent_moves);
+            let record_turn = self.state.settings.research.is_some();
+            if record_turn {
+                self.state._history.push(game_move.serialize());
+            }
             Box::new(move |s: &mut GameState| {
+                if record_turn {
+                    s._history.pop();
+                }
                 end_undo(s);
                 s.settings._recent_moves = old_recent_moves;
             }) as UndoCallback
         } else if game_move.move_type() == MoveType::Resign {
-            let res = game_move.execute(&mut self.state).unwrap();
+            let res = game_move
+                .execute(&mut self.state, MoveExecution::INTERNAL)
+                .unwrap();
             let move_undo = res.undo;
             let end_undo = self.end_turn();
             let old_recent_moves = std::mem::take(&mut self.state.settings._recent_moves);
@@ -437,7 +460,7 @@ impl Game {
                 s.settings._recent_moves = old_recent_moves;
             }) as UndoCallback
         } else {
-            let result = game_move.execute(&mut self.state);
+            let result = game_move.execute(&mut self.state, MoveExecution::INTERNAL);
             if let Err(e) = result {
                 eprintln!(
                     "Error executing move [{}]: {}",
@@ -493,7 +516,15 @@ impl Game {
     /// This is specifically for MCTS simulations where we don't want to
     /// permanently reveal tiles on the map. `EndTurn` hands control to the next
     /// player under `adversarial_search()`, and skips back to the mover otherwise.
-    pub fn simulate_move(&mut self, game_move: &dyn Move) -> Option<UndoCallback> {
+    pub(crate) fn simulate_generated(&mut self, game_move: &dyn Move) -> Option<UndoCallback> {
+        self.simulate_generated_with_rotation(game_move, None)
+    }
+
+    fn simulate_generated_with_rotation(
+        &mut self,
+        game_move: &dyn Move,
+        rotation: Option<TurnRotation>,
+    ) -> Option<UndoCallback> {
         if self.state.settings._game_over {
             return None;
         }
@@ -512,7 +543,11 @@ impl Game {
 
             // Legacy single-player search: keep ending turns until control is
             // back with the mover, i.e. delete every opponent turn in between.
-            if !adversarial_search() {
+            let skip_opponents = match rotation {
+                Some(mode) => mode == TurnRotation::SamePlayer,
+                None => !adversarial_search(),
+            };
+            if skip_opponents {
                 let max_players = 16; // Safety limit to prevent infinite loop
                 let mut iterations = 0;
                 while self.state.settings.current_player_turn_id != original_player
@@ -532,7 +567,9 @@ impl Game {
                 s.settings._recent_moves = old_recent_moves;
             }) as UndoCallback
         } else if game_move.move_type() == MoveType::Resign {
-            let res = game_move.execute(&mut self.state).unwrap();
+            let res = game_move
+                .execute(&mut self.state, MoveExecution::INTERNAL)
+                .unwrap();
             let move_undo = res.undo;
             let end_undo = self.end_turn();
             let old_recent_moves = std::mem::take(&mut self.state.settings._recent_moves);
@@ -543,7 +580,7 @@ impl Game {
                 s.settings._recent_moves = old_recent_moves;
             }) as UndoCallback
         } else {
-            let result = game_move.execute(&mut self.state);
+            let result = game_move.execute(&mut self.state, MoveExecution::INTERNAL);
             if let Err(e) = result {
                 eprintln!("Error executing simulated move: {}", e);
                 return None;
@@ -684,8 +721,7 @@ impl Game {
         // Reward production if not the first turn
         if state.settings.turn > 0 {
             if let Some(tribe) = state.tribes.get(&new_pov) {
-                let cities: Vec<_> = tribe.cities.clone();
-                let spt = get_total_production(state, &cities);
+                let spt = get_total_production(state, &tribe.cities);
                 if spt > 0 {
                     undos.push(gain_stars(state, spt));
                 }

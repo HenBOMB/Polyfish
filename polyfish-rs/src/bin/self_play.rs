@@ -612,7 +612,7 @@ fn opening_rng_for(seed: i64, game_idx: usize) -> rand::rngs::SmallRng {
 /// distribution or a draw that is not legal in the un-obscured state (the
 /// search ran on a fog-obscured clone), leaving the caller on the argmax.
 fn sample_opening_move(
-    state: &GameState,
+    legal_moves: &[Box<dyn polyfish::moves::Move>],
     move_visits: &[polyfish::ai::mcts_types::MoveVisit],
     rng: &mut impl rand::Rng,
 ) -> Option<Box<dyn polyfish::moves::Move>> {
@@ -621,9 +621,10 @@ fn sample_opening_move(
     let weights: Vec<f32> = move_visits.iter().map(|mv| mv.visits.max(0.0)).collect();
     let dist = WeightedIndex::new(&weights).ok()?;
     let pick = &move_visits[dist.sample(rng)];
-    polyfish::moves::generate_legal_moves(state)
-        .into_iter()
+    legal_moves
+        .iter()
         .find(|m| move_matches(m.as_ref(), pick))
+        .map(|m| dyn_clone::clone_box(m.as_ref()))
 }
 
 fn play_single_game(
@@ -636,6 +637,7 @@ fn play_single_game(
     iteration: usize,
     decay_last_iter: usize,
     gamemode: u8,
+    preset_opponent: Option<(polyfish::research::OpponentPreset, PlayerId)>,
     backend1: SearchBackend,
     backend2: SearchBackend,
     value_trust: Option<f32>,
@@ -679,6 +681,12 @@ fn play_single_game(
     game.state = polyfish::mapgen::generate(gen_settings);
     game.state.settings.mode = polyfish::types::ModeType::from_repr(gamemode)
         .unwrap_or(polyfish::types::ModeType::Perfection);
+    if let Some((preset, seat)) = preset_opponent {
+        polyfish::research::use_might_rules(
+            &mut game,
+            polyfish::research::MatchConfig::new(preset.into(), seat),
+        );
+    }
     game.state.settings.max_turns = max_turns;
     game.post_load();
 
@@ -786,143 +794,161 @@ fn play_single_game(
 
         let pov = game.state.settings.current_player_turn_id;
 
-        // Pre-move CPU feature snapshot for training history (device-free, zero CUDA calls on actor thread)
-        let state_feat = state_to_cpu_features(&game.state, pov)
-            .expect("BUG: Failed to extract CPU features - game state is invalid");
-
-        // MCTS Search - use the correct agent
-        let current_agent = if pov == 1 { &mut agent1 } else { &mut agent2 };
-
-        let trigger_info = if trace_villages
-            && !traced_in_this_game
-            && trace_counter.load(Ordering::Relaxed) < trace_max
+        let decision = game.decision();
+        let before = decision.game();
+        let (best_move, sample) = if let Some((preset, _)) =
+            preset_opponent.filter(|(_, seat)| *seat == pov)
         {
-            find_village_trigger(&game.state, pov, &open_villages, trace_trigger)
+            let action = polyfish::research::choose_from_decision(&decision, preset);
+            if action.is_none() {
+                eprintln!("[Game {game_idx}] Preset opponent did not select a legal move");
+                aborted_games.fetch_add(1, Ordering::Relaxed);
+                return None;
+            }
+            (action, None)
         } else {
-            None
-        };
-        if trigger_info.is_some() {
-            current_agent.request_trace();
-        }
+            // Pre-move CPU feature snapshot for training history (device-free, zero CUDA calls on actor thread)
+            let state_feat = state_to_cpu_features(&before.state, pov)
+                .expect("BUG: Failed to extract CPU features - game state is invalid");
 
-        let (best_move, move_visits) = if let Some(teacher) = &dagger_teacher {
-            // DAgger: student policy drives the game, teacher provides the expert corrective label on student's state
-            let (student_move, _) = current_agent.think_decomposed(&game, move_count);
-            let (_, teacher_visits) = teacher.select_move_with_decomposed_visits(&mut game, usize::MAX);
-            (student_move, teacher_visits)
-        } else {
-            current_agent.think_decomposed(&mut game, move_count)
-        };
-        // The search that just ran was for the CURRENT (pre-move) state, so
-        // this is that state's own root value — the TD bootstrap target for
-        // whichever earlier step's label lands here as its "next decision".
-        let root_value = current_agent.last_root_value();
-        if let Some(kl) = current_agent.last_search_kl() {
-            kl_sum += kl;
-            kl_n += 1;
-        }
+            // MCTS Search - use the correct agent
+            let current_agent = if pov == 1 { &mut agent1 } else { &mut agent2 };
 
-        if let Some((trigger_unit_idx, trigger_village_idx)) = trigger_info {
-            if let Some(trace) = current_agent.take_trace() {
-                if trace_counter.fetch_add(1, Ordering::Relaxed) < trace_max {
-                    write_decision_trace(
-                        &trace,
-                        iteration,
-                        game_idx,
-                        game.state.settings.turn,
-                        move_count,
-                        pov,
-                        trigger_unit_idx,
-                        trigger_village_idx,
-                    );
-                }
-                traced_in_this_game = true;
-            }
-        }
-
-        let map_size = game.state.settings.size as usize;
-
-        // Initialize probability distributions
-        let fixed_map_width = features::MAP_SIZE;
-        let fixed_spatial_size = features::MAP_SIZE * fixed_map_width;
-
-        let mut p_action = vec![0.0; polyfish::ai::network::NUM_ACTION_TYPES];
-        let mut p_source = vec![0.0; fixed_spatial_size];
-        let mut p_target = vec![0.0; fixed_spatial_size];
-        let mut p_option = vec![0.0; 192]; // Unified option head (Expanded)
-
-        let mut total_visits = 0.0;
-
-        // Aggregate visits into distributions
-        for mv in &move_visits {
-            total_visits += mv.visits;
-
-            // Spatial and Option targets using DecomposedMapper
-            let targets = DecomposedMapper::move_visit_to_targets(&mv, map_size);
-
-            let action_idx = targets.action_type;
-            if action_idx < p_action.len() {
-                p_action[action_idx] += mv.visits;
+            let trigger_info = if trace_villages
+                && !traced_in_this_game
+                && trace_counter.load(Ordering::Relaxed) < trace_max
+            {
+                find_village_trigger(&before.state, pov, &open_villages, trace_trigger)
+            } else {
+                None
+            };
+            if trigger_info.is_some() {
+                current_agent.request_trace();
             }
 
-            if let Some(i) = targets.source_spatial {
-                if i < p_source.len() {
-                    p_source[i] += mv.visits;
+            let (best_move, move_visits) = if let Some(teacher) = &dagger_teacher {
+                // DAgger: student policy drives the game, teacher provides the expert corrective label on student's state
+                let (student_move, _) =
+                    current_agent.think_decomposed_from_decision(&decision, move_count);
+                let mut teacher_game = before.clone();
+                let (_, teacher_visits) =
+                    teacher.select_move_with_decomposed_visits(&mut teacher_game, usize::MAX);
+                (student_move, teacher_visits)
+            } else {
+                current_agent.think_decomposed_from_decision(&decision, move_count)
+            };
+            // The search that just ran was for the CURRENT (pre-move) state, so
+            // this is that state's own root value — the TD bootstrap target for
+            // whichever earlier step's label lands here as its "next decision".
+            let root_value = current_agent.last_root_value();
+            if let Some(kl) = current_agent.last_search_kl() {
+                kl_sum += kl;
+                kl_n += 1;
+            }
+
+            if let Some((trigger_unit_idx, trigger_village_idx)) = trigger_info {
+                if let Some(trace) = current_agent.take_trace() {
+                    if trace_counter.fetch_add(1, Ordering::Relaxed) < trace_max {
+                        write_decision_trace(
+                            &trace,
+                            iteration,
+                            game_idx,
+                            before.state.settings.turn,
+                            move_count,
+                            pov,
+                            trigger_unit_idx,
+                            trigger_village_idx,
+                        );
+                    }
+                    traced_in_this_game = true;
                 }
             }
 
-            if let Some(i) = targets.target_spatial {
-                if i < p_target.len() {
-                    p_target[i] += mv.visits;
+            let map_size = before.state.settings.size as usize;
+
+            // Initialize probability distributions
+            let fixed_map_width = features::MAP_SIZE;
+            let fixed_spatial_size = features::MAP_SIZE * fixed_map_width;
+
+            let mut p_action = vec![0.0; polyfish::ai::network::NUM_ACTION_TYPES];
+            let mut p_source = vec![0.0; fixed_spatial_size];
+            let mut p_target = vec![0.0; fixed_spatial_size];
+            let mut p_option = vec![0.0; 192]; // Unified option head (Expanded)
+
+            let mut total_visits = 0.0;
+
+            // Aggregate visits into distributions
+            for mv in &move_visits {
+                total_visits += mv.visits;
+
+                // Spatial and Option targets using DecomposedMapper
+                let targets = DecomposedMapper::move_visit_to_targets(&mv, map_size);
+
+                let action_idx = targets.action_type;
+                if action_idx < p_action.len() {
+                    p_action[action_idx] += mv.visits;
+                }
+
+                if let Some(i) = targets.source_spatial {
+                    if i < p_source.len() {
+                        p_source[i] += mv.visits;
+                    }
+                }
+
+                if let Some(i) = targets.target_spatial {
+                    if i < p_target.len() {
+                        p_target[i] += mv.visits;
+                    }
+                }
+
+                if let Some(i) = targets.target_type {
+                    if i < p_option.len() {
+                        p_option[i] += mv.visits;
+                    }
                 }
             }
 
-            if let Some(i) = targets.target_type {
-                if i < p_option.len() {
-                    p_option[i] += mv.visits;
+            // Normalize
+            if total_visits > 0.0 {
+                for x in &mut p_action {
+                    *x /= total_visits;
+                }
+                for x in &mut p_source {
+                    *x /= total_visits;
+                }
+                for x in &mut p_target {
+                    *x /= total_visits;
+                }
+                for x in &mut p_option {
+                    *x /= total_visits;
                 }
             }
-        }
 
-        // Normalize
-        if total_visits > 0.0 {
-            for x in &mut p_action {
-                *x /= total_visits;
-            }
-            for x in &mut p_source {
-                *x /= total_visits;
-            }
-            for x in &mut p_target {
-                *x /= total_visits;
-            }
-            for x in &mut p_option {
-                *x /= total_visits;
-            }
-        }
+            let policy_data = DecomposedPolicyData {
+                action_type: p_action,
+                source_spatial: p_source,
+                target_spatial: p_target,
+                move_option: p_option,
+            };
 
-        let policy_data = DecomposedPolicyData {
-            action_type: p_action,
-            source_spatial: p_source,
-            target_spatial: p_target,
-            move_option: p_option,
-        };
+            let record_sample = !move_visits.is_empty();
 
-        let record_sample = !move_visits.is_empty();
-
-        // Opening diversity: play a sample from pi' rather than its argmax for
-        // the first `opening_temp_moves` plies. The policy target stays pi'
-        // either way, which is what AlphaZero/Gumbel train on.
-        let best_move = if move_count < opening_temp_moves && move_visits.len() > 1 {
-            sample_opening_move(&game.state, &move_visits, &mut opening_rng).or(best_move)
-        } else {
-            best_move
+            // Opening diversity: play a sample from pi' rather than its argmax for
+            // the first `opening_temp_moves` plies. The policy target stays pi'
+            // either way, which is what AlphaZero/Gumbel train on.
+            let best_move = if move_count < opening_temp_moves && move_visits.len() > 1 {
+                sample_opening_move(decision.moves(), &move_visits, &mut opening_rng).or(best_move)
+            } else {
+                best_move
+            };
+            (best_move, record_sample.then_some((state_feat, policy_data, root_value)))
         };
 
         if let Some(m) = best_move {
             let m_type = m.move_type();
             *action_counts.entry(m_type).or_insert(0) += 1;
             *moves_by_turn
-                .entry(game.state.settings.turn)
+                .entry(before.state.settings.turn)
                 .or_default()
                 .entry(m_type)
                 .or_insert(0) += 1;
@@ -931,13 +957,13 @@ fn play_single_game(
                 if let Ok(src) = m.source_idx() {
                     let idx = src as i32;
 
-                    let struct_opt = game.state.structures.get(&idx).and_then(|s| s.as_ref());
+                    let struct_opt = before.state.structures.get(&idx).and_then(|s| s.as_ref());
                     let is_ruin = struct_opt.map(|s| s.structure_type)
                         == Some(polyfish::types::StructureType::Ruin);
                     let is_village = struct_opt.map(|s| s.structure_type)
                         == Some(polyfish::types::StructureType::Village);
-                    let owner = game.state.tiles.get(&idx).map(|t| t.owner).unwrap_or(0);
-                    let is_capital = game
+                    let owner = before.state.tiles.get(&idx).map(|t| t.owner).unwrap_or(0);
+                    let is_capital = before
                         .state
                         .tiles
                         .get(&idx)
@@ -959,21 +985,21 @@ fn play_single_game(
                     }
 
                     if open_villages.remove(&idx) {
-                        village_capture_turns.push(game.state.settings.turn);
+                        village_capture_turns.push(before.state.settings.turn);
                     } else if open_ruins.remove(&idx) {
-                        ruin_capture_turns.push(game.state.settings.turn);
+                        ruin_capture_turns.push(before.state.settings.turn);
                     }
                 }
             }
 
-            let turn_now = game.state.settings.turn;
+            let turn_now = before.state.settings.turn;
             let replay_command = match ReplayCommand::from_move(m.as_ref()) {
                 Ok(c) => c,
                 Err(e) => {
                     eprintln!(
                         "[Game {}] BUG: move '{}' at turn {} failed to serialise ({}) — discarding this game",
                         game_idx,
-                        m.describe(&game.state),
+                        m.describe(&before.state),
                         turn_now,
                         e,
                     );
@@ -982,15 +1008,15 @@ fn play_single_game(
                 }
             };
             // Snapshot scores/SPT at this moment (pre-move) for the TD label.
-            let (my_score_now, opp_score_now) = reward::score_snapshot(&game.state, pov);
-            let (my_spt_now, opp_spt_now) = reward::spt_snapshot(&game.state, pov);
+            let (my_score_now, opp_score_now) = reward::score_snapshot(&before.state, pov);
+            let (my_spt_now, opp_spt_now) = reward::spt_snapshot(&before.state, pov);
             if progress == ProgressMode::Full && move_count > 0 && move_count % 10 == 0 {
                 eprintln!(
                     "[Game {}]: Turn: {} Player: {} Move: {}",
                     game_idx,
                     turn_now,
                     pov,
-                    m.describe(&game.state),
+                    m.describe(&before.state),
                 );
             }
 
@@ -998,20 +1024,17 @@ fn play_single_game(
             // failing on a legal move is an engine bug, and a sample or a
             // replay entry for a transition that never happened is training
             // data for a state the game cannot reach.
-            if game.play_move(m.as_ref()).is_none() {
+            if let Err(error) = decision.play(&replay_command) {
                 eprintln!(
-                    "[Game {}] BUG: play_move rejected legal move '{}' (player {}, turn {}) — discarding this game",
-                    game_idx,
-                    m.describe(&game.state),
-                    pov,
-                    turn_now,
+                    "[Game {}] BUG: engine rejected {replay_command:?} (player {}, turn {}): {error} — discarding this game",
+                    game_idx, pov, turn_now,
                 );
                 aborted_games.fetch_add(1, Ordering::Relaxed);
                 return None;
             }
 
             flat_recap.push((turn_now, pov, replay_command));
-            if record_sample {
+            if let Some((state_feat, policy_data, root_value)) = sample {
                 game_history.push(HistoryStep {
                     features: state_feat,
                     policy: policy_data,
@@ -1061,7 +1084,10 @@ fn play_single_game(
         .map(|(id, _)| *id)
         .collect();
 
-    let (winner_id, winner_score) = if alive_tribes.len() == 1 {
+    let capital_winner = game.state.settings.might_winner;
+    let (winner_id, winner_score) = if let Some(winner) = capital_winner {
+        (winner, scores[&winner])
+    } else if alive_tribes.len() == 1 {
         let wid = alive_tribes[0];
         (wid, *scores.get(&wid).unwrap_or(&0))
     } else {
@@ -1073,7 +1099,7 @@ fn play_single_game(
             .unwrap_or((0, 0))
     };
 
-    let is_decisive = alive_tribes.len() == 1;
+    let is_decisive = capital_winner.is_some() || alive_tribes.len() == 1;
     if progress == ProgressMode::Full {
         eprintln!(
             "[Game {}] Finished. Moves: {} | Winner: {} (Score: {}) | Decisive: {}",
@@ -1132,17 +1158,23 @@ fn play_single_game(
             max_turns: initial_state.settings.max_turns,
             game_mode: initial_state.settings.mode,
             players: replay_players,
-            source_diagnostics: None,
+            source_diagnostics: preset_opponent.map(|(preset, bot_seat)| {
+                json!({ "preset": preset, "presetVersion": polyfish::research::PRESET_VERSION, "botSeat": bot_seat, "seed": seed })
+            }),
         },
         initial_state,
         turns: group_recap(flat_recap),
         result: Some(ReplayResult {
-            winner_player_id: Some(winner_id),
+            winner_player_id: (is_decisive || preset_opponent.is_none()).then_some(winner_id),
             draw: false,
             scores: scores.iter().map(|(&id, &score)| (id, score)).collect(),
             reason: Some(
-                if is_decisive {
+                if capital_winner.is_some() {
+                    "capitalCapture"
+                } else if is_decisive {
                     "elimination"
+                } else if preset_opponent.is_some() {
+                    "turnLimit"
                 } else {
                     "scoreAtLimit"
                 }
@@ -1175,8 +1207,8 @@ fn play_single_game(
         decisive: is_decisive,
         policy_kl: (kl_n > 0).then(|| kl_sum / kl_n as f32),
         anchor_seat: match (
-            backend1 == SearchBackend::Greedy,
-            backend2 == SearchBackend::Greedy,
+            preset_opponent.is_none() && backend1 == SearchBackend::Greedy,
+            preset_opponent.is_none() && backend2 == SearchBackend::Greedy,
         ) {
             (true, false) => Some(1),
             (false, true) => Some(2),
@@ -1298,6 +1330,10 @@ fn main() -> anyhow::Result<()> {
         /// Optional opponent model path (if not set, plays against self)
         #[arg(long)]
         opponent: Option<String>,
+
+        /// Play Might against a fixed Tribes-style opponent, recording learner decisions only.
+        #[arg(long, value_enum, conflicts_with = "opponent")]
+        opponent_preset: Option<polyfish::research::OpponentPreset>,
 
         /// Fraction of games (0..1) played against the network-free Greedy
         /// backend as an anchor opponent (seat alternates between anchor
@@ -1456,25 +1492,12 @@ fn main() -> anyhow::Result<()> {
         #[arg(long, default_value_t = 524288)]
         cache_cap: usize,
 
-        /// NN inference backend: "candle" (Metal/CUDA/CPU), "tch"
-        /// (libtorch/MPS, ~19x faster on Metal, requires --features
-        /// tch-eval), or "metal" (MPSGraph, bypasses libtorch's serial MPS
-        /// dispatch queue, requires --features metal-eval — see
-        /// metal_network.rs). Empty = auto: "metal" if the metal-eval
-        /// feature is compiled in, else "tch" if tch-eval is, else "candle".
+        /// NN inference backend: "metal" (MPSGraph) or "candle" (Metal/CUDA/CPU).
+        /// When omitted, prefer MPSGraph if built with --features metal-eval.
         #[arg(long, default_value = "")]
         eval_backend: String,
 
-        /// Number of concurrent eval-server threads (shards). Each owns its
-        /// own weights copy + LRU cache; leaves are routed by hash so cache
-        /// locality is preserved. Never use >1 on tch: measured (2026-07-05)
-        /// that 2 tch shards HALVE throughput (156.6 moves/s @ 1 vs 83.3 @ 2)
-        /// because libtorch's MPS backend serializes across threads at the
-        /// C++ level. candle rejects >1 (Metal corrupts when >1 thread
-        /// encodes on the same device — see the bug_handoff invariant in
-        /// eval_server.rs). On metal, 3 shards × 2 workers is the measured
-        /// best (~610–650 moves/s, see expert_boost_throughput.md).
-        /// 0 = auto (3 on metal, 1 on tch/candle). Overridable.
+        /// Eval-server shards. 0 = auto (3 for MPSGraph, 1 for Candle).
         #[arg(long, default_value_t = 0)]
         eval_servers: usize,
 
@@ -1482,7 +1505,7 @@ fn main() -> anyhow::Result<()> {
         /// Each owns its own MTLCommandQueue, so N coalesced batches can be
         /// in flight on the GPU while the coalescer collects the next one —
         /// unlike --eval-servers sharding, the batch stream and cache stay
-        /// unified. Ignored by candle/tch.
+        /// unified. Ignored by Candle.
         #[arg(long, default_value_t = 2)]
         eval_workers: usize,
 
@@ -1529,6 +1552,9 @@ fn main() -> anyhow::Result<()> {
         return Ok(());
     }
 
+    if args.anchor_frac > 0.0 && args.opponent_preset.is_some() {
+        anyhow::bail!("--anchor-frac and --opponent-preset are mutually exclusive");
+    }
     if args.anchor_frac > 0.0 && args.opponent.is_some() {
         anyhow::bail!("--anchor-frac and --opponent are mutually exclusive");
     }
@@ -1670,13 +1696,9 @@ fn main() -> anyhow::Result<()> {
     // for the Metal cross-thread-tensor invariant this design preserves).
     let games_start = Instant::now();
 
-    use polyfish::ai::eval_backend::{resolve_eval_backend_kind, EvalBackendKind};
-
-    // Resolve the eval backend: explicit --eval-backend, else auto (metal
-    // when compiled in, else tch when compiled in, else candle).
+    use polyfish::ai::eval_backend::{resolve_eval_backend_kind, resolve_eval_servers, EvalBackendKind};
     let eval_backend_kind = resolve_eval_backend_kind(args.eval_backend.as_str())?;
-    // Resolve shard count.
-    let eval_servers = polyfish::ai::eval_backend::resolve_eval_servers(eval_backend_kind, args.eval_servers)?;
+    let eval_servers = resolve_eval_servers(eval_backend_kind, args.eval_servers)?;
     // Each shard sees ~1/N of the working set (hash-routed), so dividing the
     // per-shard cache by N keeps total resident cache ~constant while
     // preserving the hit rate (cache / working-set ratio is unchanged).
@@ -1819,6 +1841,9 @@ fn main() -> anyhow::Result<()> {
 
     let match_label = match &args.opponent {
         Some(opp) => format!("league vs {opp}"),
+        None if args.opponent_preset.is_some() => {
+            format!("learner vs {:?} preset", args.opponent_preset.unwrap())
+        }
         None if anchor_frac > 0.0 => {
             format!(
                 "self-play + {:.0}% greedy-anchor games",
@@ -1828,7 +1853,6 @@ fn main() -> anyhow::Result<()> {
         None => "self-play".to_string(),
     };
     let backend_label = match eval_backend_kind {
-        EvalBackendKind::Tch => "tch (libtorch/MPS)",
         EvalBackendKind::Metal => "metal (MPSGraph)",
         EvalBackendKind::Candle => "candle",
     };
@@ -1935,6 +1959,7 @@ fn main() -> anyhow::Result<()> {
                             args.iteration,
                             decay_last_iter,
                             args.gamemode,
+                            args.opponent_preset.map(|preset| (preset, if swap_players { 1 } else { 2 })),
                             backend_seat1,
                             backend_seat2,
                             args.value_trust,
@@ -2599,7 +2624,7 @@ fn main() -> anyhow::Result<()> {
         );
     }
 
-    let metrics = json!({
+    let mut metrics = json!({
         "num_games": args.num_games,
         "avg_score": avg_score,
         "max_score": max_score,
@@ -2652,6 +2677,13 @@ fn main() -> anyhow::Result<()> {
         "games_file": games_file,
         "moves_by_turn": moves_by_turn,
     });
+    if let Some(preset) = args.opponent_preset {
+        metrics["opponent_preset"] = json!({
+            "name": preset,
+            "version": polyfish::research::PRESET_VERSION,
+            "base_seed": base_seed,
+        });
+    }
     std::fs::write(
         ".last_self_play_metrics.json",
         serde_json::to_string(&metrics)?,
@@ -2695,13 +2727,7 @@ fn main() -> anyhow::Result<()> {
         sim_end_turns as f64 / (total_moves as f64).max(1.0)
     );
 
-    // Deterministic teardown. Drop the evaluator handles first — these hold the
-    // only remaining request-channel senders, so dropping them makes each eval
-    // thread's `recv` error out and return, which drops its inference backend
-    // (and any MPS/device tensors). Then join the threads so that drop finishes
-    // *before* the process starts static/atexit teardown. Without this the
-    // detached eval thread races libtorch's atexit mutex destruction and the
-    // process aborts with "recursive_mutex lock failed: Invalid argument".
+    // Close the request channels before joining the eval servers.
     drop(eval1);
     drop(eval2);
     for server in p1_servers {
@@ -2715,6 +2741,10 @@ fn main() -> anyhow::Result<()> {
 
     Ok(())
 }
+
+#[cfg(test)]
+#[path = "self_play/preset_tests.rs"]
+mod preset_tests;
 
 #[cfg(test)]
 mod td_lambda_tests {
@@ -2947,18 +2977,17 @@ mod opening_sampler_tests {
         n: usize,
     ) -> Vec<String> {
         let mut rng = opening_rng_for(seed, game_idx);
+        let legal = game.legal_moves();
         (0..n)
-            .map(
-                |_| match sample_opening_move(&game.state, visits, &mut rng) {
-                    Some(m) => format!(
-                        "{:?}:{:?}:{:?}",
-                        m.move_type(),
-                        m.source_idx().ok(),
-                        m.target_idx().ok()
-                    ),
-                    None => "none".to_string(),
-                },
-            )
+            .map(|_| match sample_opening_move(&legal, visits, &mut rng) {
+                Some(m) => format!(
+                    "{:?}:{:?}:{:?}",
+                    m.move_type(),
+                    m.source_idx().ok(),
+                    m.target_idx().ok()
+                ),
+                None => "none".to_string(),
+            })
             .collect()
     }
 

@@ -148,7 +148,12 @@ fn probe_1_rider_hit_and_run_escape() {
 
     // Rider executes attack on enemy Warrior
     let atk = AttackMove::new(t_p1, t_p2);
-    let _ = game.simulate_move(&atk).expect("Rider attack simulates");
+    let _ = game
+        .simulate(
+            &polyfish::Action::from_move(&atk).expect("move identity"),
+            polyfish::TurnRotation::NextPlayer,
+        )
+        .expect("Rider attack simulates");
 
     println!("Geometry: Rider at tile {} ({:?}), Enemy Warrior at tile {} ({:?})",
         t_p1, Coords::from_index(t_p1, size), t_p2, Coords::from_index(t_p2, size));
@@ -261,7 +266,10 @@ fn probe_1_rider_hit_and_run_escape() {
     println!("\n--- SIMULATION 1: Raw 0-Search Argmax Execution ---");
     let top_76 = &moves_76[indices_76[0]].0;
     let mut g_sim_0_76 = game.clone();
-    let _ = g_sim_0_76.simulate_move(top_76.as_ref());
+    let _ = g_sim_0_76.simulate(
+        &polyfish::Action::from_move(top_76.as_ref()).expect("move identity"),
+        polyfish::TurnRotation::NextPlayer,
+    );
     let r_pos_76 = g_sim_0_76.state.tribes[&1].units[0].coords.idx;
     let d_76 = polyfish::functions::get_chebyshev_distance(r_pos_76, t_p2, size);
     println!("Iter 76 0-Search chose: {:?} -> Rider at tile {} (dist to enemy: {}, safe: {})",
@@ -269,7 +277,10 @@ fn probe_1_rider_hit_and_run_escape() {
 
     let top_129 = &moves_129[indices_129[0]].0;
     let mut g_sim_0_129 = game.clone();
-    let _ = g_sim_0_129.simulate_move(top_129.as_ref());
+    let _ = g_sim_0_129.simulate(
+        &polyfish::Action::from_move(top_129.as_ref()).expect("move identity"),
+        polyfish::TurnRotation::NextPlayer,
+    );
     let r_pos_129 = g_sim_0_129.state.tribes[&1].units[0].coords.idx;
     let d_129 = polyfish::functions::get_chebyshev_distance(r_pos_129, t_p2, size);
     println!("Iter 129 0-Search chose: {:?} -> Rider at tile {} (dist to enemy: {}, safe: {})",
@@ -281,7 +292,10 @@ fn probe_1_rider_hit_and_run_escape() {
     let mut g_mcts_76 = game.clone();
     let mcts_move_76 = mcts_76.select_move(&mut g_mcts_76).expect("MCTS 76 selects move");
     let mut g_res_76 = game.clone();
-    let _ = g_res_76.simulate_move(mcts_move_76.as_ref());
+    let _ = g_res_76.simulate(
+        &polyfish::Action::from_move(mcts_move_76.as_ref()).expect("move identity"),
+        polyfish::TurnRotation::NextPlayer,
+    );
     let mcts_pos_76 = g_res_76.state.tribes[&1].units[0].coords.idx;
     let mcts_d_76 = polyfish::functions::get_chebyshev_distance(mcts_pos_76, t_p2, size);
     println!("Iter 76 MCTS chose: {:?} -> Rider at tile {} (dist to enemy: {}, safe: {})",
@@ -295,7 +309,10 @@ fn probe_1_rider_hit_and_run_escape() {
     let mcts_move_129 = mcts_move_129_opt.expect("MCTS 129 selects move");
     let trace_129 = mcts_129.take_trace().expect("trace 129");
     let mut g_res_129 = game.clone();
-    let _ = g_res_129.simulate_move(mcts_move_129.as_ref());
+    let _ = g_res_129.simulate(
+        &polyfish::Action::from_move(mcts_move_129.as_ref()).expect("move identity"),
+        polyfish::TurnRotation::NextPlayer,
+    );
     let mcts_pos_129 = g_res_129.state.tribes[&1].units[0].coords.idx;
     let mcts_d_129 = polyfish::functions::get_chebyshev_distance(mcts_pos_129, t_p2, size);
     println!("Iter 129 MCTS chose: {:?} -> Rider at tile {} (dist to enemy: {}, safe: {})",
@@ -459,7 +476,10 @@ fn probe_3_capital_defense_abandonment() {
     // Case B: Defender STEPS OFF the capital to t_empty (leaving capital bare)
     let mut game_abandoned = game.clone();
     let step_away = StepMove::new(city_idx, t_empty);
-    let _ = game_abandoned.simulate_move(&step_away);
+    let _ = game_abandoned.simulate(
+        &polyfish::Action::from_move(&step_away).expect("move identity"),
+        polyfish::TurnRotation::NextPlayer,
+    );
 
     let (val_abandoned_76, _) = evaluate_zero_search(&net_76, &game_abandoned, 1);
     let (val_abandoned_129, _) = evaluate_zero_search(&net_129, &game_abandoned, 1);

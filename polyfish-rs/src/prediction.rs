@@ -73,12 +73,12 @@ fn validate_village_candidate(
         }
     }
 
-    // 2. Map Edge Rule: edge_dist >= 2 && edge_dist != 3
+    // 2. Map Edge Rule: edge_dist >= 1 (villages never spawn on the map border)
     let (x, y) = (idx % size, idx / size);
     let dist_x = x.min(size - 1 - x);
     let dist_y = y.min(size - 1 - y);
     let edge_dist = dist_x.min(dist_y);
-    if edge_dist < 2 || edge_dist == 3 {
+    if edge_dist < 1 {
         return false;
     }
 

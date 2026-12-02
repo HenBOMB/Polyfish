@@ -1,11 +1,10 @@
-//! Throughput microbenchmark for the MPSGraph eval path (and tch for
-//! reference). Isolates the eval-server's forward cost from the actor side
+//! Throughput microbenchmark for the MPSGraph eval path.
+//! Isolates forward cost from game simulation
 //! so the fixed-vs-per-row cost structure is measurable directly:
 //!
 //!   cost(batch) = fixed_overhead + per_row * batch
 //!
-//! Run (with the tch build env):
-//!   cargo run --release --features "tch-eval metal-eval" --example metal_bench
+//!   cargo run --release --features metal-eval --example metal_bench
 //!
 //! Phases measured separately per batch size, steady-state (post-compile):
 //!   - upload:  TensorData::from_f32_slice for spatial+player
@@ -16,7 +15,6 @@
 
 use polyfish::ai::features::{state_to_cpu_features, RawFeatures, MAP_SIZE, NUM_CHANNELS};
 use polyfish::ai::metal_network::MetalPolyZeroNet;
-use polyfish::ai::tch_network::TchPolyZeroNet;
 use polyfish::game::Game;
 use std::time::Instant;
 
@@ -153,36 +151,6 @@ fn main() {
                 .map(|r| format!("{r:.0}"))
                 .collect::<Vec<_>>()
                 .join(", ")
-        );
-    }
-
-    println!("\n== tch (libtorch/MPS) ==");
-    let dev = if tch::utils::has_mps() {
-        tch::Device::Mps
-    } else {
-        tch::Device::Cpu
-    };
-    let tch_net = TchPolyZeroNet::load(MODEL, dev).unwrap();
-    println!(
-        "{:>6} {:>12} {:>12} {:>12}",
-        "batch", "total ms", "us/row", "rows/s"
-    );
-    for &b in &batches {
-        let (spatial, player) = flat_batch(&base, b);
-        for _ in 0..WARMUP {
-            let _ = tch_net.forward_batch(&spatial, &player, b);
-        }
-        let start = Instant::now();
-        for _ in 0..ITERS {
-            let _ = tch_net.forward_batch(&spatial, &player, b);
-        }
-        let total_ms = start.elapsed().as_secs_f64() * 1000.0 / ITERS as f64;
-        println!(
-            "{:>6} {:>12.3} {:>12.1} {:>12.0}",
-            b,
-            total_ms,
-            total_ms * 1000.0 / b as f64,
-            b as f64 / (total_ms / 1000.0),
         );
     }
 }

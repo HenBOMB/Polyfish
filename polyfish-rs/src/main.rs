@@ -2,30 +2,22 @@ use axum::{
     Json, Router,
     extract::State,
     handler::HandlerWithoutStateExt,
+    http::StatusCode,
     routing::{get, post},
 };
 use polyfish::mapgen::{MapGenSettings, generate};
-use polyfish::moves::{
-    AttackMove, BuildMove, CaptureMove, DisbandMove, EndTurnMove, HarvestMove, Move, RecoverMove,
-    ResearchMove, ResignMove, RewardMove, StepMove, SummonMove, UpgradeMove,
-    abilities::{
-        boost::BoostMove, convert::ConvertMove, decompose::DecomposeMove, destroy::DestroyMove,
-        diplomacy::BreakPeaceMove, enchant_animal::EnchantAnimalMove, explode::ExplodeMove,
-        forest::BurnForestMove, forest::ClearForestMove, forest::GrowForestMove,
-        freeze_area::FreezeAreaMove, heal_others::HealOthersMove, promote::PromoteMove,
-    },
-};
 use polyfish::replay::{Replay, ReplayExecutor, ReplayPlayback, load_replay};
-use polyfish::types::{
-    AbilityType, CityRewardType, MapSize, StructureType, TechnologyType, TribeType, UnitType,
-};
-use polyfish::{MapType, game::Game};
+use polyfish::types::{MapSize, TribeType};
+use polyfish::{Action, Game, MapType, MoveType};
 use serde_json::Value;
 use std::sync::{Arc, Mutex};
 use tower_http::cors::CorsLayer;
 use tower_http::services::ServeDir;
 
 use polyfish::recorder::GameRecorder;
+
+mod research_web;
+mod replay_villages;
 
 struct AppState {
     game: Mutex<Game>,
@@ -139,15 +131,16 @@ async fn main() {
                 candle_core::DType::F32,
                 &device,
             )
-            .expect("Failed to load model weights")
         };
-        polyfish::ai::network::PolyZeroNet::new(vb)
-            .expect("Failed to build neural network")
+        match vb.and_then(polyfish::ai::network::PolyZeroNet::new) {
+            Ok(network) => Some(Arc::new(network)),
+            Err(error) => {
+                eprintln!("Learned opponent unavailable: {error}");
+                None
+            }
+        }
     } else {
-        panic!(
-            "Model file {} not found! Please run init_model.py first.",
-            model_path
-        );
+        None
     };
 
     let recorder = Arc::new(GameRecorder::new());
@@ -156,13 +149,15 @@ async fn main() {
         game: Mutex::new(game),
         replay: Mutex::new(None),
         training_status: Mutex::new(None),
-        network: Some(Arc::new(network)),
+        network,
         bot,
         recorder,
     });
 
     // Build our application with routes
     let app = Router::new()
+        .route("/", get(|| async { axum::response::Redirect::temporary("/simulator/") }))
+        .merge(research_web::routes())
         .route("/current", get(get_current_state))
         .route("/autostep", post(auto_step))
         .route("/step", post(manual_step))
@@ -204,7 +199,14 @@ async fn main() {
             get(polyfish::training_api::api_elo_ladder),
         )
         .nest_service("/assets", ServeDir::new("../polyfish-ui/dist/assets"))
-        .nest_service("/simulator", ServeDir::new("../polyfish-ui/dist/simulator"))
+        .nest_service(
+            "/simulator",
+            ServeDir::new("../src/public").fallback(
+                ServeDir::new("../polyfish-ui/public/research")
+                    .fallback(ServeDir::new("../polyfish-ui/dist/simulator")),
+            ),
+        )
+        .nest_service("/simulator/plain", ServeDir::new("../polyfish-ui/public/research"))
         .nest_service("/static", ServeDir::new("../polyfish-ui/dist"))
         // Built SPA first, then the static UI in src/public (training.html, js/,
         // css/) that ships unbuilt; unmatched paths fall back to SPA routing.
@@ -218,9 +220,11 @@ async fn main() {
         .with_state(shared_state);
 
     // Run our app
-    let bind = std::env::var("POLYFISH_SERVER_BIND").unwrap_or_else(|_| "0.0.0.0:3000".to_string());
-    let listener = tokio::net::TcpListener::bind(&bind).await.unwrap();
-    println!("Listening on http://{}", bind.replace("0.0.0.0", "localhost"));
+    let address = std::env::var("POLYFISH_LISTEN")
+        .or_else(|_| std::env::var("POLYFISH_SERVER_BIND"))
+        .unwrap_or_else(|_| "0.0.0.0:3000".into());
+    let listener = tokio::net::TcpListener::bind(&address).await.unwrap();
+    println!("Listening on http://{}", listener.local_addr().unwrap());
     axum::serve(listener, app).await.unwrap();
 }
 
@@ -288,6 +292,9 @@ fn default_iterations() -> usize {
 
 async fn get_current_state(State(state): State<Arc<AppState>>) -> Json<Value> {
     let mut game = state.game.lock().unwrap();
+    if let Some(board) = research_web::graphical_snapshot(&game, state.network.is_some()) {
+        return Json(board);
+    }
     polyfish::prediction::update_predictions(&mut game.state);
 
     let mut tiles: Vec<_> = game.state.tiles.values().collect();
@@ -312,10 +319,20 @@ async fn get_current_state(State(state): State<Arc<AppState>>) -> Json<Value> {
     }))
 }
 
+type StepError = (StatusCode, Json<Value>);
+type StepResponse = Result<Json<Value>, StepError>;
+
+fn step_error(error: impl ToString) -> StepError {
+    (
+        StatusCode::BAD_REQUEST,
+        Json(serde_json::json!({ "error": error.to_string() })),
+    )
+}
+
 async fn auto_step(
     State(state): State<Arc<AppState>>,
     Json(params): Json<StepParams>,
-) -> Json<Value> {
+) -> StepResponse {
     let mut game = state.game.lock().unwrap();
     // dont spam the front end lol
     game.state.settings._verbose = false;
@@ -328,14 +345,16 @@ async fn auto_step(
     let mut analysis_type: Option<&str> = None;
 
     // 1. Try to get AI move from trained model if available
-    if let Some(net) = &state.network {
+    let network = state.network.as_ref().filter(|_| game.map_size() == 11);
+    if let Some(net) = network {
         use polyfish::ai::brain::Brain;
         use polyfish::ai::eval_server::{Evaluator, InlineEvalHandle};
         let evaluator = Evaluator::Inline(InlineEvalHandle::new(net.clone()));
         game.state._messages.clear();
+        let decision = game.decision();
         let chosen_move = if state.bot {
             let (chosen, analysis) =
-                polyfish::ai::greedy_judge::live_move_with_analysis(&game, &evaluator);
+                polyfish::ai::greedy_judge::live_move_with_analysis(decision.game(), &evaluator);
             if let Some(a) = analysis {
                 gumbel_trace_json =
                     Some(serde_json::to_value(&a).unwrap_or(serde_json::Value::Null));
@@ -352,7 +371,7 @@ async fn auto_step(
             .with_policy_target_q_weight(1.0)
             .with_tree_q_weight(1.0);
             brain.request_trace();
-            let (chosen_move, brain_policy) = brain.think_with_stats(&mut game);
+            let (chosen_move, brain_policy) = brain.think_with_stats_from_decision(&decision);
             policy = brain_policy.into();
             if let Some(trace) = brain.take_trace() {
                 gumbel_trace_json =
@@ -366,13 +385,14 @@ async fn auto_step(
         if !params.dry_run {
             if let Some(m) = chosen_move {
                 move_name = format!("{:?}", m.move_type());
-                game.play_move(m.as_ref());
+                let action = Action::from_move(m.as_ref()).map_err(step_error)?;
+                let _undo = decision.play(&action).map_err(step_error)?;
             }
         }
     }
 
     // 2. Fallback to heuristic analysis if no network is available
-    let (h_best_move, mcts_analysis_json) = if state.network.is_some() {
+    let (h_best_move, mcts_analysis_json) = if network.is_some() {
         let mut trace_val = gumbel_trace_json.unwrap_or(serde_json::Value::Null);
         if let serde_json::Value::Object(ref mut map) = trace_val {
             map.insert(
@@ -393,13 +413,14 @@ async fn auto_step(
     };
 
     // If we don't have a network but we ARE supposed to move, use the heuristic best move
-    if state.network.is_none() && !params.dry_run {
+    if network.is_none() && !params.dry_run {
         if let Some(m) = h_best_move.as_ref() {
             move_name = format!("{:?}", m.move_type());
             best_move_json = Some(m.serialize());
-            game.play_move(m.as_ref());
+            let action = Action::from_move(m.as_ref()).map_err(step_error)?;
+            let _undo = game.play(&action).map_err(step_error)?;
         }
-    } else if state.network.is_none() {
+    } else if network.is_none() {
         // Just for dry_run analysis when network is missing
         best_move_json = h_best_move.as_ref().map(|m| m.serialize());
     }
@@ -410,7 +431,7 @@ async fn auto_step(
     let legal_moves: Vec<_> = game.legal_moves().iter().map(|m| m.serialize()).collect();
     let evaluation = build_evaluation_json(&game.state);
 
-    Json(serde_json::json!({
+    Ok(Json(serde_json::json!({
         "state": {
             "settings": game.state.settings,
             "tiles": tiles,
@@ -426,49 +447,23 @@ async fn auto_step(
         "policyDistribution": policy,
         "evaluation": evaluation,
         "mctsAnalysis": mcts_analysis_json
-    }))
+    })))
 }
 
-async fn rng_step(State(state): State<Arc<AppState>>) -> Json<Value> {
+async fn rng_step(State(state): State<Arc<AppState>>) -> StepResponse {
     let mut game = state.game.lock().unwrap();
     let original_player = game.current_player_id();
     let mut move_name = "none".to_string();
 
-    // Play at least one move
     game.state._messages.clear();
-    loop {
-        let moves = game.legal_moves();
-        if moves.is_empty() {
-            break;
-        }
-
-        use rand::seq::IndexedRandom;
-        let mut rng = rand::rng();
-        let chosen = moves.choose(&mut rng).unwrap();
-
-        move_name = format!("{:?}", chosen.move_type());
-        game.play_move(chosen.as_ref());
-
-        // If we just played EndTurn, we need to let the other players play
-        // until it is our turn again.
-        if game.current_player_id() != original_player {
-            // Keep playing random moves until turn comes back to original_player
-            // or game over
-            let mut steps = 0;
-            while game.current_player_id() != original_player && steps < 100 {
-                let other_moves = game.legal_moves();
-                if other_moves.is_empty() {
-                    break;
-                }
-                let random_move = other_moves.choose(&mut rng).unwrap();
-                game.play_move(random_move.as_ref());
-                steps += 1;
+    if let Some(played) = play_random_action(&mut game)? {
+        move_name = format!("{played:?}");
+        for _ in 0..100 {
+            if game.current_player_id() == original_player
+                || play_random_action(&mut game)?.is_none()
+            {
+                break;
             }
-            // Break the main loop because we have completed a full round
-            break;
-        } else {
-            // We moved but it's still our turn (e.g. moved a unit), break to let UI update
-            break;
         }
     }
 
@@ -479,7 +474,7 @@ async fn rng_step(State(state): State<Arc<AppState>>) -> Json<Value> {
 
     let evaluation = build_evaluation_json(&game.state);
 
-    Json(serde_json::json!({
+    Ok(Json(serde_json::json!({
         "state": {
             "settings": game.state.settings,
             "tiles": tiles,
@@ -492,134 +487,51 @@ async fn rng_step(State(state): State<Arc<AppState>>) -> Json<Value> {
         "movePlayed": move_name,
         "legalMoves": legal_moves,
         "evaluation": evaluation
-    }))
+    })))
+}
+
+fn play_random_action(game: &mut Game) -> Result<Option<MoveType>, StepError> {
+    use rand::seq::IteratorRandom;
+    let decision = game.decision();
+    let Some((index, move_)) = decision
+        .moves()
+        .iter()
+        .enumerate()
+        .filter(|(_, move_)| move_.move_type() != MoveType::Resign)
+        .choose(&mut rand::rng())
+    else {
+        return Ok(None);
+    };
+    let move_type = move_.move_type();
+    let _undo = decision.play_index(index).map_err(step_error)?;
+    Ok(Some(move_type))
 }
 
 async fn manual_step(
     State(state): State<Arc<AppState>>,
     Json(payload): Json<Value>,
-) -> Json<Value> {
-    let mut game = state.game.lock().unwrap();
-    let move_type = payload
-        .get("moveType")
-        .and_then(|v| v.as_i64())
-        .map(|v| v as i8)
-        .unwrap_or(0);
-
-    let move_obj: Box<dyn Move> = match move_type {
-        1 => {
-            // Step
-            let src = payload["src"].as_i64().unwrap() as i32;
-            let target = payload["target"].as_i64().unwrap() as i32;
-            Box::new(StepMove::new(src, target))
-        }
-        2 => {
-            // Attack
-            let src = payload["src"].as_i64().unwrap() as i32;
-            let target = payload["target"].as_i64().unwrap() as i32;
-            Box::new(AttackMove::new(src, target))
-        }
-        3 => {
-            // Ability
-            let src = payload["src"]
-                .as_i64()
-                .or(payload["target"].as_i64())
-                .unwrap_or(0) as i32;
-            let ability = payload["type"].as_i64().unwrap_or(0) as i32;
-            match AbilityType::from(ability) {
-                AbilityType::Recover => Box::new(RecoverMove::new(src)),
-                AbilityType::Promote => Box::new(PromoteMove::new(src)),
-                AbilityType::Disband => Box::new(DisbandMove::new(src)),
-                AbilityType::BurnForest => Box::new(BurnForestMove::new(src)),
-                AbilityType::ClearForest => Box::new(ClearForestMove::new(src)),
-                AbilityType::GrowForest => Box::new(GrowForestMove::new(src)),
-                AbilityType::Destroy => Box::new(DestroyMove::new(src)),
-                AbilityType::Decompose => Box::new(DecomposeMove::new(src)),
-                AbilityType::Convert => {
-                    let target = payload["target"]
-                        .as_i64()
-                        .or(payload["src"].as_i64())
-                        .unwrap() as i32;
-                    Box::new(ConvertMove::new(src, target))
-                }
-                AbilityType::HealOthers => Box::new(HealOthersMove::new(src)),
-                AbilityType::FreezeArea => Box::new(FreezeAreaMove::new(src)),
-                AbilityType::Swarm => Box::new(BoostMove::new(src)),
-                AbilityType::Explode => Box::new(ExplodeMove::new(src)),
-                AbilityType::EnchantAnimal => Box::new(EnchantAnimalMove::new(src)),
-                AbilityType::BreakPeace => {
-                    let target = payload["target"]
-                        .as_i64()
-                        .or(payload["src"].as_i64())
-                        .unwrap() as i32;
-                    Box::new(BreakPeaceMove::new(target))
-                }
-                _ => Box::new(EndTurnMove),
-            }
-        }
-        4 => {
-            // Summon or Upgrade
-            let tile_index = payload["src"].as_i64().unwrap() as i32;
-            let unit_type = UnitType::from(payload["type"].as_i64().unwrap() as i32);
-            if payload
-                .get("upgrade")
-                .and_then(|v| v.as_bool())
-                .unwrap_or(false)
-            {
-                Box::new(UpgradeMove::new(tile_index, unit_type))
-            } else {
-                Box::new(SummonMove::new(tile_index, unit_type))
-            }
-        }
-        5 => {
-            // Harvest
-            let idx = payload["target"].as_i64().unwrap() as i32;
-            Box::new(HarvestMove::new(idx))
-        }
-        6 => {
-            // Build
-            let idx = payload["target"].as_i64().unwrap() as i32;
-            let construct = payload["type"].as_i64().unwrap() as i32;
-            Box::new(BuildMove::new(idx, StructureType::from(construct)))
-        }
-        7 => {
-            // Research
-            let tech = payload["type"].as_i64().unwrap() as i32;
-            Box::new(ResearchMove::new(TechnologyType::from(tech)))
-        }
-        8 => {
-            // Capture
-            let src = payload["src"].as_i64().unwrap() as i32;
-            Box::new(CaptureMove::new(src))
-        }
-        9 => {
-            // Reward
-            let idx = payload["target"].as_i64().unwrap() as i32;
-            let reward_type = payload["type"].as_i64().unwrap() as i32;
-            Box::new(RewardMove::new(idx, CityRewardType::from(reward_type)))
-        }
-        10 => Box::new(EndTurnMove),
-        11 => Box::new(ResignMove),
-        _ => Box::new(EndTurnMove),
-    };
-
-    // RECORDING: Before we play the move, we capture the state and the move we ARE about to make.
-    // We only record moves for non-bots (or whatever the user is controlling).
-    // Assuming user controls the current tribe.
-    // Calculate simple heuristic values for Eco/Mil.
-    // Calculate simple heuristic values for Eco/Mil.
+) -> StepResponse {
     use polyfish::ai::evaluator::{army, economy};
-    let pid = game.state.settings.current_player_turn_id;
-    let eco = economy::evaluate_economy(&game.state, pid);
-    let mil = army::evaluate_army(&game.state, pid);
 
-    state
-        .recorder
-        .record_step(&game.state, move_obj.as_ref(), eco, mil);
+    let mut game = state.game.lock().unwrap();
+    let decision = game.decision();
+    let index = decision
+        .moves()
+        .iter()
+        .position(|m| m.serialize() == payload)
+        .ok_or_else(|| step_error("That action is not legal"))?;
+    let move_obj = dyn_clone::clone_box(decision.moves()[index].as_ref());
+    let before = decision.game().state.clone();
+    let pid = before.settings.current_player_turn_id;
+    let eco = economy::evaluate_economy(&before, pid);
+    let mil = army::evaluate_army(&before, pid);
 
     let move_name = format!("{:?}", move_obj.move_type());
-    game.state._messages.clear();
-    game.play_move(move_obj.as_ref());
+    let _undo = decision.play_index(index).map_err(step_error)?;
+    game.state._messages.drain(..before._messages.len());
+    state
+        .recorder
+        .record_step(&before, move_obj.as_ref(), eco, mil);
 
     let eco1 = economy::evaluate_economy(&game.state, pid);
     let mil1 = army::evaluate_army(&game.state, pid);
@@ -643,7 +555,7 @@ async fn manual_step(
 
     let evaluation = build_evaluation_json(&game.state);
 
-    Json(serde_json::json!({
+    Ok(Json(serde_json::json!({
         "state": {
             "settings": game.state.settings,
             "tiles": tiles,
@@ -656,7 +568,7 @@ async fn manual_step(
         "movePlayed": move_name,
         "legalMoves": legal_moves,
         "evaluation": evaluation
-    }))
+    })))
 }
 
 async fn save_training_data(State(state): State<Arc<AppState>>) -> Json<Value> {
@@ -669,9 +581,17 @@ async fn save_training_data(State(state): State<Arc<AppState>>) -> Json<Value> {
 #[derive(serde::Deserialize)]
 struct ResetRequest {
     max_turns: Option<i32>,
+    #[serde(rename = "mapSize")]
+    map_size: Option<u16>,
+    #[serde(rename = "mapType")]
+    map_type: Option<String>,
+    #[serde(rename = "opponentPreset")]
+    opponent_preset: Option<polyfish::research::Opponent>,
     seed: Option<i64>,
     /// Point-symmetric map. Defaults to on when the bot plays: it was trained on them.
     symmetric: Option<bool>,
+    tribe1: Option<String>,
+    tribe2: Option<String>,
 }
 
 async fn reset_game(
@@ -687,6 +607,13 @@ async fn reset_game(
         }
     };
 
+    if let Some(req) = &payload {
+        if req.map_size.is_some() || req.map_type.is_some() || req.opponent_preset.is_some() || req.seed.is_some()
+            || req.tribe1.is_some() || req.tribe2.is_some()
+        {
+            return research_web::reset(&state, req);
+        }
+    }
     let mut game = state.game.lock().unwrap();
 
     let mut settings = MapGenSettings::default();
@@ -1019,6 +946,10 @@ async fn load_game(State(state): State<Arc<AppState>>) -> Json<Value> {
     game.state = loaded_state;
     game.post_load();
 
+    if let Some(board) = research_web::graphical_snapshot(&game, state.network.is_some()) {
+        return Json(board);
+    }
+
     let mut tiles: Vec<_> = game.state.tiles.values().collect();
     tiles.sort_by_key(|t| t.coords.idx);
 
@@ -1047,12 +978,13 @@ async fn get_trainer_hint(
 ) -> Json<Value> {
     let mut game = state.game.lock().unwrap();
 
-    let (best_move, mcts_analysis_json) = if let (true, Some(net)) = (state.bot, &state.network) {
+    let network = state.network.as_ref().filter(|_| game.map_size() == 11);
+    let (best_move, mcts_analysis_json) = if let (true, Some(net)) = (state.bot, network) {
         use polyfish::ai::eval_server::{Evaluator, InlineEvalHandle};
         let evaluator = Evaluator::Inline(InlineEvalHandle::new(net.clone()));
         let hint = polyfish::ai::greedy_judge::live_move(&game, &evaluator);
         (hint, serde_json::Value::Null)
-    } else if let Some(net) = &state.network {
+    } else if let Some(net) = network {
         // 1. Use Neural Network (Gumbel MCTS) if available
         use polyfish::ai::brain::Brain;
         use polyfish::ai::eval_server::{Evaluator, InlineEvalHandle};
@@ -1544,10 +1476,11 @@ fn replay_error_json(error: impl std::fmt::Display) -> Json<Value> {
 
 fn replay_playback_json(playback: &ReplayPlayback, filename: Option<&str>) -> Value {
     let game = playback.game();
-                let mut tiles: Vec<_> = game.state.tiles.values().collect();
+    let mut tiles: Vec<_> = game.state.tiles.values().collect();
     tiles.sort_by_key(|tile| tile.coords.idx);
     serde_json::json!({
-                    "status": "success",
+        "mapLabel": polyfish::research::map_type_label(game.state.settings.map_type),
+        "status": "success",
         "filename": filename,
         "cursor": playback.cursor(),
         "totalCommands": playback.total_commands(),
@@ -1555,15 +1488,16 @@ fn replay_playback_json(playback: &ReplayPlayback, filename: Option<&str>) -> Va
         "currentCommand": playback.current_command(),
         "metadata": playback.replay().metadata,
         "result": playback.replay().result,
-                    "state": {
-                        "settings": game.state.settings,
-                        "tiles": tiles,
-                        "structures": game.state.structures,
-                        "resources": game.state.resources,
-                        "tribes": tribes_json_with_max_health(&game.state),
-                        "_prediction": game.state._prediction,
-                        "_messages": game.state._messages,
-                    },
+        "villageBelief": replay_villages::observe(playback),
+        "state": {
+            "settings": game.state.settings,
+            "tiles": tiles,
+            "structures": game.state.structures,
+            "resources": game.state.resources,
+            "tribes": tribes_json_with_max_health(&game.state),
+            "_prediction": game.state._prediction,
+            "_messages": game.state._messages,
+        },
         "evaluation": build_evaluation_json(&game.state),
     })
 }

@@ -244,7 +244,7 @@ impl GeneAgent {
         if node.is_fully_expanded() && !node.children.is_empty() {
             let child = node.uct_select_child(self.exploration_constant);
             if let Some(m) = &child.move_to_here {
-                if let Some(undo) = game.simulate_move(m.as_ref()) {
+                if let Some(undo) = game.simulate_generated(m.as_ref()) {
                     let val = self.search_iteration(game, child, pov);
                     undo(&mut game.state);
 
@@ -259,7 +259,7 @@ impl GeneAgent {
         if let Some(untried) = &mut node.untried_moves {
             if !untried.is_empty() {
                 let m = untried.pop().unwrap();
-                if let Some(undo) = game.simulate_move(m.as_ref()) {
+                if let Some(undo) = game.simulate_generated(m.as_ref()) {
                     let mut child = GeneNode::new(Some(m), game, &self.genes);
                     let val = self.simulate_to_turn_end(game, pov);
                     undo(&mut game.state);
@@ -302,7 +302,7 @@ impl GeneAgent {
             }
 
             if moves.len() == 1 && moves[0].move_type() == MoveType::EndTurn {
-                if let Some(undo) = game.simulate_move(moves.remove(0).as_ref()) {
+                if let Some(undo) = game.simulate_generated(moves.remove(0).as_ref()) {
                     undos.push(undo);
                 }
                 break;
@@ -325,7 +325,7 @@ impl GeneAgent {
                 .unwrap_or(0);
 
             let best_move = moves.swap_remove(best_idx);
-            if let Some(undo) = game.simulate_move(best_move.as_ref()) {
+            if let Some(undo) = game.simulate_generated(best_move.as_ref()) {
                 undos.push(undo);
             } else {
                 break;

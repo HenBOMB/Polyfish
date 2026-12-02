@@ -172,18 +172,7 @@ jobs:
         working-directory: .
         run: python3 -m compileall -q -x '(^|/)(target|\.venv|node_modules|__pycache__)($|/)' .
 
-  # Compile-check each inference backend. Honest status:
-  #   no-default-features (candle CPU) - really checked, on every run.
-  #   metal / accelerate / metal-eval  - macOS only, advisory: these have never
-  #                                      run in CI before, so a first failure is
-  #                                      a CI bug to fix, not a merge blocker.
-  #   tch-eval                         - macOS only, advisory: needs a pinned
-  #                                      PyTorch 2.12 from pip plus the bypass
-  #                                      env vars in Cargo.toml.
-  #   cuda / cudnn                     - NOT checked anywhere. No hosted runner
-  #                                      here has nvcc; wiring one up needs a
-  #                                      CUDA toolkit action or a self-hosted
-  #                                      box. Do not assume they compile.
+  # Compile-check Candle CPU and the Apple inference features. CUDA needs nvcc.
   backends:
     name: backend (${{ matrix.label }})
     runs-on: ${{ matrix.os }}
@@ -208,10 +197,6 @@ jobs:
             os: macos-latest
             features: "metal-eval"
             advisory: true
-          - label: tch-eval
-            os: macos-latest
-            features: "tch-eval"
-            advisory: true
 
     steps:
       - uses: actions/checkout@v4
@@ -222,21 +207,9 @@ jobs:
           workspaces: "./polyfish-rs -> target"
           key: ${{ matrix.label }}
 
-      - name: Install PyTorch for tch-eval
-        if: matrix.label == 'tch-eval'
-        working-directory: ./polyfish-rs
-        run: |
-          python3 -m venv .venv
-          .venv/bin/pip install --upgrade pip
-          .venv/bin/pip install 'torch==2.12.*'
-
       - name: Compile-check
         working-directory: ./polyfish-rs
-        env:
-          LIBTORCH_USE_PYTORCH: 1
-          LIBTORCH_BYPASS_VERSION_CHECK: 1
         run: |
-          if [ -d .venv/bin ]; then PATH="$(pwd)/.venv/bin:$PATH"; export PATH; fi
           if [ -z "${{ matrix.features }}" ]; then
             cargo check --no-default-features --all-targets
           else

@@ -17,6 +17,7 @@ pub mod moves;
 pub mod prediction;
 pub mod recorder;
 pub mod replay;
+pub mod research;
 pub mod score;
 pub mod settings;
 pub mod states;
@@ -25,6 +26,6 @@ pub mod types;
 pub mod version_sync;
 
 pub use coords::Coords;
-pub use game::Game;
+pub use game::{Action, ActionError, Decision, Game, TurnRotation};
 pub use states::*;
 pub use types::*;

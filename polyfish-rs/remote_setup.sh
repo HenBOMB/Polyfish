@@ -2,7 +2,7 @@
 # Remote CUDA box (generic cloud GPU, Ubuntu-ish, apt available).
 # Shared core comes from requirements.txt; the per-target extras here are the
 # system packages, the Rust toolchain, a CUDA torch wheel, and a candle-CUDA
-# release build. For a Vast.ai box use vast_setup.sh (adds the tch-eval build).
+# release build. For a Vast.ai box use vast_setup.sh (uses the Vast.ai CUDA wheel defaults).
 set -eo pipefail
 
 cd "$(dirname "$0")"

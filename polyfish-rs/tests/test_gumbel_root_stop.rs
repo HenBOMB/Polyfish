@@ -50,7 +50,8 @@ fn game_at_a_masked_root(seed: i64) -> Option<Game> {
             return Some(game);
         }
         let m = greedy.select_move(&mut game)?;
-        let _ = game.play_move(m.as_ref())?;
+        let action = polyfish::Action::from_move(m.as_ref()).ok()?;
+        let _ = game.play(&action).ok()?;
     }
     None
 }

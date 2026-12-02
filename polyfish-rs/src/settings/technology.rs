@@ -1,7 +1,7 @@
 //! Technology settings and tech tree
 
 use crate::{
-    settings::get_unit_setting,
+    settings::units::get_unit_setting,
     types::{
         AbilityType, StructureType, TaskType, TechnologyType, TerrainType, TribeType, UnitType,
     },
@@ -26,15 +26,19 @@ pub struct TechnologySetting {
     pub unlocks_terrain: Option<TerrainType>,
 }
 
-/// Get technology settings by type — cached, returns a shared `'static`
-/// reference built once per tech type (no per-call struct/Vec allocation).
-pub fn get_technology_setting(tech_type: TechnologyType) -> &'static TechnologySetting {
-    static TABLE: std::sync::LazyLock<rustc_hash::FxHashMap<TechnologyType, TechnologySetting>> =
+/// Get technology settings by type
+pub fn get_technology_setting(tech_type: TechnologyType) -> TechnologySetting {
+    technology_setting(tech_type).clone()
+}
+
+/// Borrow the immutable rule data used by move generation and application.
+#[inline]
+pub(crate) fn technology_setting(tech_type: TechnologyType) -> &'static TechnologySetting {
+    static SETTINGS: std::sync::LazyLock<[Option<TechnologySetting>; 256]> =
         std::sync::LazyLock::new(|| {
-            use strum::IntoEnumIterator;
-            TechnologyType::iter().map(|t| (t, build_technology_setting(t))).collect()
+            std::array::from_fn(|id| TechnologyType::from_repr(id as i8).map(make_technology_setting))
         });
-    &TABLE[&tech_type]
+    SETTINGS[tech_type as u8 as usize].as_ref().expect("known technology type")
 }
 
 /// Cost/score tier of a technology.
@@ -44,13 +48,13 @@ pub fn get_technology_setting(tech_type: TechnologyType) -> &'static TechnologyS
 /// thing it stands in for. Reading `.tier.unwrap_or(1)` directly priced all 13
 /// of them as tier 1; go through here instead.
 pub fn tech_tier(tech_type: TechnologyType) -> i32 {
-    let settings = get_technology_setting(tech_type);
+    let settings = technology_setting(tech_type);
     if let Some(tier) = settings.tier {
         return tier;
     }
     settings
         .replaces_tech
-        .and_then(|vanilla| get_technology_setting(vanilla).tier)
+        .and_then(|vanilla| technology_setting(vanilla).tier)
         .unwrap_or(1)
 }
 
@@ -59,8 +63,7 @@ pub fn is_tier3(tech_type: TechnologyType) -> bool {
     tech_tier(tech_type) == 3
 }
 
-/// Build the settings for one tech type (called once per type at table init).
-fn build_technology_setting(tech_type: TechnologyType) -> TechnologySetting {
+fn make_technology_setting(tech_type: TechnologyType) -> TechnologySetting {
     use TechnologyType::*;
 
     match tech_type {
@@ -215,7 +218,7 @@ fn build_technology_setting(tech_type: TechnologyType) -> TechnologySetting {
         },
         Navigation => TechnologySetting {
             tier: Some(3),
-            requires: Some(Ramming),
+            requires: Some(Sailing),
             unlocks_unit: Some(UnitType::Bomber),
             ..Default::default()
         },
@@ -415,7 +418,7 @@ pub fn is_tech_unlocked(
 pub fn get_tech_unlocking_unit(unit_type: UnitType) -> Option<TechnologyType> {
     use strum::IntoEnumIterator;
     for tech in TechnologyType::iter() {
-        let settings = get_technology_setting(tech);
+        let settings = technology_setting(tech);
         if settings.unlocks_unit == Some(unit_type)
             || settings.unlocks_special_units.contains(&unit_type)
         {
@@ -496,7 +499,7 @@ pub fn tech_chain_for(target: Unlockable) -> Vec<TechnologyType> {
 pub fn resolve_tech_for_tribe(tech: TechnologyType, tribe: TribeType) -> TechnologyType {
     use strum::IntoEnumIterator;
     for candidate_tech in TechnologyType::iter() {
-        let settings = get_technology_setting(candidate_tech);
+        let settings = technology_setting(candidate_tech);
         if settings.replaces_tech == Some(tech) && settings.tribe_type == Some(tribe) {
             return candidate_tech;
         }
@@ -523,7 +526,7 @@ pub fn get_researchable_techs(
         let resolved = resolve_tech_for_tribe(tech, tribe_type);
 
         if !has_technology(tech_list, resolved) {
-            let settings = get_technology_setting(resolved);
+            let settings = technology_setting(resolved);
             if let Some(req) = settings.requires {
                 // To be researchable, prerequisite must be RESEARCHED
                 if has_technology(tech_list, req) {
@@ -540,7 +543,7 @@ pub fn get_researchable_techs(
 
 /// Get all units unlocked by a technology for a specific tribe
 pub fn get_unlocked_units(tech_type: TechnologyType, tribe: TribeType) -> Vec<UnitType> {
-    let settings = get_technology_setting(tech_type);
+    let settings = technology_setting(tech_type);
     let mut units = Vec::new();
 
     // 1. Filter out techs that belong to other special tribes

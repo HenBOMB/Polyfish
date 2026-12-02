@@ -16,8 +16,6 @@ pub mod mcts_common;
 pub mod mcts_types;
 pub mod mcts_zero;
 pub mod network;
-#[cfg(feature = "tch-eval")]
-pub mod tch_network;
 #[cfg(feature = "metal-eval")]
 pub mod metal_network;
 pub mod scoring;

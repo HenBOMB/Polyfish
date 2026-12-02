@@ -33,21 +33,7 @@ rustc-hash = "1.1"
 dyn-clone = "1.0"
 thiserror = "2.0"
 mimalloc = { version = "0.1", default-features = false }
-# tch 0.25 (targets PyTorch 2.12) — not yet on crates.io, pinned to the exact
-# rev that merged 2.12 support. Optional: only pulled in by the `tch-eval`
-# feature so default builds stay candle-only and lean.
-#
-# Build requires PyTorch 2.12.x installed and these env vars:
-#   LIBTORCH_USE_PYTORCH=1            (link against the pip torch, no 2GB download)
-#   LIBTORCH_BYPASS_VERSION_CHECK=1   (safe: 2.12.0-vs-2.12.1 is patch-only, ABI-stable)
-#   PATH must have .venv/bin first     (so torch-sys' build script finds torch)
-# Runtime requires:
-#   DYLD_LIBRARY_PATH=.venv/lib/python3.13/site-packages/torch/lib
-tch = { git = "https://github.com/LaurentMazare/tch-rs", rev = "bbf49e6db463845a39cdab6d51f2a8f2b103b59f", optional = true }
-
-# macOS-only bindings to Apple's MPSGraph (via MetalPerformanceShadersGraph),
-# used to bypass libtorch's serial MPS dispatch queue for inference. See
-# metal_network.rs. Optional: only pulled in by the `metal-eval` feature.
+# macOS-only bindings for the MPSGraph evaluator.
 [target.'cfg(target_os = "macos")'.dependencies]
 apple-mpsgraph = { version = "0.2.8", optional = true }
 apple-metal = { version = "0.8.8", optional = true }
@@ -58,11 +44,6 @@ cuda = ["candle-core/cuda", "candle-nn/cuda"]
 cudnn = ["cuda", "candle-core/cudnn"]
 metal = ["candle-core/metal", "candle-nn/metal"]
 accelerate = ["candle-core/accelerate", "candle-nn/accelerate"]
-# Route self-play NN inference through libtorch/MPS (tch-rs) instead of candle
-# Metal, which is ~19x slower for PolyZeroNet's shapes. See tch_network.rs.
-tch-eval = ["dep:tch"]
-# Route self-play NN inference through a hand-composed MPSGraph, bypassing
-# libtorch's serial MPS dispatch queue entirely. See metal_network.rs.
 metal-eval = ["dep:apple-mpsgraph", "dep:apple-metal"]
 
 [dev-dependencies]
@@ -82,12 +63,8 @@ debug = true
 
 [[example]]
 name = "metal_bench"
-required-features = ["metal-eval", "tch-eval"]
+required-features = ["metal-eval"]
 
 [[example]]
 name = "metal_parity"
-required-features = ["metal-eval", "tch-eval"]
-
-[[example]]
-name = "tch_parity"
-required-features = ["tch-eval"]
+required-features = ["metal-eval"]

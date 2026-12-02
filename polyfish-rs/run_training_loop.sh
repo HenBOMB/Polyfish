@@ -9,7 +9,7 @@ echo $$ > .training.pid
 # checkpoint cadence, milestone spacing, replay-buffer retention) are tuned
 # in GAMES at BASELINE_GAMES games/iteration and derived from -g below —
 # changing -g keeps the training regime per game identical.
-# See self_play --help and expert_boost_throughput.md for details.
+# See self_play --help for available options.
 BASELINE_GAMES=64
 ITERATIONS=500
 NUM_GAMES=64
@@ -23,7 +23,6 @@ export MCTS_ITERS=64
 export DETACH_VALUE_TRUNK="${DETACH_VALUE_TRUNK:-1}"
 # 128 actors measured best on an M3 Max with metal (~578 moves/s @ 128 games+).
 # Throughput scales with concurrent games; small NUM_GAMES (-g) is a real limiter, not this knob.
-# See expert_boost_throughput.md for details.
 ACTORS=128
 # Seeds per gauge reading; each is played twice with sides swapped, so the
 # reading's n is 2x this. Deliberately a declared number rather than an inline
@@ -62,14 +61,8 @@ echo "Logging to $LOG_FILE"
 echo "Building binaries..."
 # Detect platform and use appropriate GPU features
 if [[ "$OSTYPE" == "darwin"* ]]; then
-    # macOS: Metal/Accelerate + metal-eval (MPSGraph, auto-preferred) with
-    # tch-eval kept as an explicit --eval-backend tch fallback
-    echo "Building with Metal + Accelerate + metal-eval (MPSGraph) + tch-eval for macOS..."
-    export LIBTORCH_USE_PYTORCH=1
-    export LIBTORCH_BYPASS_VERSION_CHECK=1
-    PATH="$(pwd)/.venv/bin:$PATH" cargo build --bin polyfish --bin self_play --bin arena --release --features metal,accelerate,metal-eval,tch-eval
-    # The tch-linked binary has no rpath for libtorch; point dyld at the venv's torch dylibs
-    export DYLD_LIBRARY_PATH="$(.venv/bin/python3 -c "import torch, os; print(os.path.join(os.path.dirname(torch.__file__), 'lib'))")${DYLD_LIBRARY_PATH:+:$DYLD_LIBRARY_PATH}"
+    echo "Building with MPSGraph, Candle Metal, and Accelerate for macOS..."
+    cargo build --bin polyfish --bin self_play --bin arena --release --features metal,accelerate,metal-eval
 elif command -v nvcc >/dev/null 2>&1; then
     # CUDA toolkit available; compile CUDA support into the binary.
     # Runtime selection will verify that a usable CUDA device exists.

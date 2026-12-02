@@ -364,7 +364,7 @@ pub fn play_game_with(
             explored += 1;
         }
         let Some(m) = chosen else { break };
-        let _undo = game.play_move(m.as_ref())?;
+        let _undo = game.play_generated(m.as_ref())?;
         moves += 1;
 
         for &(pid, idx) in &capitals {

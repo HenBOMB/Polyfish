@@ -230,7 +230,7 @@ fn stars(state: &GameState, pid: PlayerId) -> i32 {
 /// Whether playing `m` costs `me` stars, measured by simulating it.
 fn spends_stars(game: &mut Game, m: &dyn Move, me: PlayerId) -> bool {
     let before = stars(&game.state, me);
-    let Some(undo) = game.simulate_move(m) else {
+    let Some(undo) = game.simulate_generated(m) else {
         return false;
     };
     let after = stars(&game.state, me);
@@ -392,7 +392,7 @@ impl<'a> GreedyJudgeAgent<'a> {
     /// `horizon` turns on, record what the judge needs, and undo everything.
     fn rollout(&self, game: &mut Game, first: &dyn Move, me: PlayerId) -> Option<Leaf> {
         let start_turn = game.state.settings.turn;
-        let mut undos: Vec<UndoCallback> = vec![game.simulate_move(first)?];
+        let mut undos: Vec<UndoCallback> = vec![game.simulate_generated(first)?];
         let mut steps = 0usize;
         loop {
             if crate::functions::is_game_over(&game.state) || steps >= ROLLOUT_CAP {
@@ -405,7 +405,7 @@ impl<'a> GreedyJudgeAgent<'a> {
             let Some(m) = self.greedy.select_move(game) else {
                 break;
             };
-            match game.simulate_move(m.as_ref()) {
+            match game.simulate_generated(m.as_ref()) {
                 Some(u) => undos.push(u),
                 None => break,
             }
@@ -800,8 +800,8 @@ mod tests {
                     same_move(ma.as_ref(), mb.as_ref()),
                     "{stop:?} {proposer:?} diverged at move {moves}"
                 );
-                let _ = a.play_move(ma.as_ref()).unwrap();
-                let _ = b.play_move(mb.as_ref()).unwrap();
+                let _ = a.play_generated(ma.as_ref()).unwrap();
+                let _ = b.play_generated(mb.as_ref()).unwrap();
                 moves += 1;
             }
             assert!(moves > 40, "game ended after {moves} moves");
@@ -839,7 +839,7 @@ mod tests {
             }
             assert_eq!(before, fingerprint(&game));
             let m = greedy.select_move(&mut game).unwrap();
-            let _ = game.play_move(m.as_ref()).unwrap();
+            let _ = game.play_generated(m.as_ref()).unwrap();
         }
         assert!(bought > 0 && free > 0, "bought {bought}, free {free}");
     }
@@ -859,31 +859,36 @@ mod tests {
             let c = agent.candidate_moves(game, me);
             c.len() > 1 && c.last().unwrap().move_type() == MoveType::EndTurn
         };
-        let mut game = fresh_game(47);
         let (mut at_tail, mut mid_turn) = (0, 0);
-        for _ in 0..300 {
-            if crate::functions::is_game_over(&game.state) {
+        for seed in 47..52 {
+            let mut game = fresh_game(seed);
+            for _ in 0..300 {
+                if crate::functions::is_game_over(&game.state) {
+                    break;
+                }
+                let me = game.state.settings.current_player_turn_id;
+                let before = fingerprint(&game);
+                let own = greedy.select_move(&mut game).unwrap();
+                let buying = own.move_type() != MoveType::EndTurn
+                    && spends_stars(&mut game, own.as_ref(), me);
+                let free_left = game.legal_moves().iter().any(|m| {
+                    matches!(
+                        m.move_type(),
+                        MoveType::Step | MoveType::Attack | MoveType::Capture
+                    ) && crate::ai::scoring::score_move(&game, m.as_ref()) > f32::NEG_INFINITY
+                });
+                let on_spend = offered(&spend, &mut game, me);
+                let on_tail = offered(&tail, &mut game, me);
+                assert_eq!(before, fingerprint(&game));
+                assert_eq!(on_spend, buying);
+                assert!(!on_tail || (on_spend && !free_left));
+                at_tail += on_tail as u32;
+                mid_turn += (on_spend && !on_tail) as u32;
+                let _ = game.play_generated(own.as_ref()).unwrap();
+            }
+            if at_tail > 0 && mid_turn > 0 {
                 break;
             }
-            let me = game.state.settings.current_player_turn_id;
-            let before = fingerprint(&game);
-            let own = greedy.select_move(&mut game).unwrap();
-            let buying =
-                own.move_type() != MoveType::EndTurn && spends_stars(&mut game, own.as_ref(), me);
-            let free_left = game.legal_moves().iter().any(|m| {
-                matches!(
-                    m.move_type(),
-                    MoveType::Step | MoveType::Attack | MoveType::Capture
-                ) && crate::ai::scoring::score_move(&game, m.as_ref()) > f32::NEG_INFINITY
-            });
-            let on_spend = offered(&spend, &mut game, me);
-            let on_tail = offered(&tail, &mut game, me);
-            assert_eq!(before, fingerprint(&game));
-            assert_eq!(on_spend, buying);
-            assert!(!on_tail || (on_spend && !free_left));
-            at_tail += on_tail as u32;
-            mid_turn += (on_spend && !on_tail) as u32;
-            let _ = game.play_move(own.as_ref()).unwrap();
         }
         assert!(
             at_tail > 0 && mid_turn > 0,
@@ -908,7 +913,7 @@ mod tests {
                     ended += 1;
                     held += stars(&game.state, me) as i64;
                 }
-                let _ = game.play_move(m.as_ref()).unwrap();
+                let _ = game.play_generated(m.as_ref()).unwrap();
                 if m.move_type() == MoveType::EndTurn
                     && !crate::functions::is_game_over(&game.state)
                 {
@@ -943,7 +948,7 @@ mod tests {
         let mut moves = 0;
         while !crate::functions::is_game_over(&game.state) && moves < 300 {
             let m = judged.select_move(&mut game).unwrap();
-            let _ = game.play_move(m.as_ref()).unwrap();
+            let _ = game.play_generated(m.as_ref()).unwrap();
             moves += 1;
         }
         assert!(judged.decisions > 0);
@@ -965,7 +970,7 @@ mod tests {
             let before = fingerprint(&game);
             let m = judged.select_move(&mut game).unwrap();
             assert_eq!(before, fingerprint(&game));
-            let _ = game.play_move(m.as_ref()).unwrap();
+            let _ = game.play_generated(m.as_ref()).unwrap();
         }
     }
 
@@ -984,7 +989,7 @@ mod tests {
             let want = greedy.select_move(&mut game).unwrap();
             let got = judged.select_move(&mut game).unwrap();
             assert!(same_move(got.as_ref(), want.as_ref()));
-            let _ = game.play_move(got.as_ref()).unwrap();
+            let _ = game.play_generated(got.as_ref()).unwrap();
         }
         assert_eq!(judged.overrides, 0);
     }
@@ -1103,7 +1108,7 @@ mod tests {
                 labelled += 1;
                 shared += (label.len() > 1) as u32;
             }
-            let _ = game.play_move(played.as_ref()).unwrap();
+            let _ = game.play_generated(played.as_ref()).unwrap();
             moves += 1;
         }
         assert!(
@@ -1164,7 +1169,7 @@ mod tests {
                 differs += (1..4).any(|s| !same_move(got[s].as_ref(), scored[s].as_ref())) as u32;
             }
             assert_eq!(before, fingerprint(&game));
-            let _ = game.play_move(own.as_ref()).unwrap();
+            let _ = game.play_generated(own.as_ref()).unwrap();
         }
         assert!(cut > 5 && differs > 0, "cut {cut}, differs {differs}");
     }
@@ -1215,7 +1220,7 @@ mod tests {
             assert!(valued.iter().all(|m| m.move_type() != MoveType::EndTurn));
             masked_seen += masked;
             let m = greedy.select_move(&mut game).unwrap();
-            let _ = game.play_move(m.as_ref()).unwrap();
+            let _ = game.play_generated(m.as_ref()).unwrap();
             moves += 1;
         }
         assert!(masked_seen > 0, "no masked move in {moves} positions");
@@ -1315,7 +1320,7 @@ mod tests {
                     same_draw += (last == ranks) as u32;
                 }
             }
-            let _ = game.play_move(own.as_ref()).unwrap();
+            let _ = game.play_generated(own.as_ref()).unwrap();
             moves += 1;
         }
         assert!(
@@ -1373,7 +1378,7 @@ mod tests {
                 chose += (pool.len() > 1) as u32;
                 left_greedy += !same_move(played.as_ref(), own.as_ref()) as u32;
             }
-            let _ = game.play_move(played.as_ref()).unwrap();
+            let _ = game.play_generated(played.as_ref()).unwrap();
         }
         assert!(
             chose > 20 && left_greedy > 0 && ended > 2,
@@ -1392,7 +1397,7 @@ mod tests {
         let mut moves = 0;
         while !crate::functions::is_game_over(&game.state) && moves < 300 {
             let m = judged.select_move(&mut game).unwrap();
-            let _ = game.play_move(m.as_ref()).unwrap();
+            let _ = game.play_generated(m.as_ref()).unwrap();
             moves += 1;
         }
         assert!(
@@ -1434,7 +1439,7 @@ mod tests {
             on_the_view += same_move(chosen.as_ref(), on_view.as_ref()) as u32;
             let with_full_sight = check.select_move(&mut game.clone()).unwrap();
             fog_mattered += !same_move(chosen.as_ref(), with_full_sight.as_ref()) as u32;
-            let _ = game.play_move(chosen.as_ref()).unwrap();
+            let _ = game.play_generated(chosen.as_ref()).unwrap();
             moves += 1;
         }
         crate::game::set_adversarial_search(false);

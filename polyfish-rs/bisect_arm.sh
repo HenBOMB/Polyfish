@@ -37,12 +37,6 @@ export PYTHONUNBUFFERED=1
 export TRAIN_RUN_ID="bisect_${ARM_LABEL}"
 export TRAIN_OPTIMIZER_STATE="optimizer_state_bisect_${ARM_LABEL}.pt"
 
-# self_play is linked against libtorch (tch-eval/metal-eval features) with no
-# rpath baked in — without this, dyld aborts on load ("no LC_RPATH's found").
-if [[ "$OSTYPE" == "darwin"* ]]; then
-    export DYLD_LIBRARY_PATH="$(.venv/bin/python3 -c "import torch, os; print(os.path.join(os.path.dirname(torch.__file__), 'lib'))")${DYLD_LIBRARY_PATH:+:$DYLD_LIBRARY_PATH}"
-fi
-
 mkdir -p "$EVAL_LOG_DIR"
 # Guard: a stray fresh games file here would get trained on as if it were
 # new self-play data, breaking the "static data" premise of this arm.

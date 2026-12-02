@@ -67,7 +67,17 @@ fn sim_end_turn_hands_over_when_adversarial() {
     let turn = game.state.settings.turn;
 
     let m = end_turn_move(&game);
-    let undo = game.simulate_move(m.as_ref()).expect("EndTurn simulated");
+    let undo = game
+        .simulate(
+            &polyfish::Action::from_move(m.as_ref()).expect("move identity"),
+            if polyfish::game::adversarial_search() {
+                polyfish::TurnRotation::NextPlayer
+            } else {
+                polyfish::TurnRotation::SamePlayer
+            },
+        )
+        .ok()
+        .expect("EndTurn simulated");
 
     assert_ne!(
         game.state.settings.current_player_turn_id, mover,
@@ -90,7 +100,17 @@ fn sim_end_turn_skips_opponent_when_not_adversarial() {
     let mover = game.state.settings.current_player_turn_id;
 
     let m = end_turn_move(&game);
-    let undo = game.simulate_move(m.as_ref()).expect("EndTurn simulated");
+    let undo = game
+        .simulate(
+            &polyfish::Action::from_move(m.as_ref()).expect("move identity"),
+            if polyfish::game::adversarial_search() {
+                polyfish::TurnRotation::NextPlayer
+            } else {
+                polyfish::TurnRotation::SamePlayer
+            },
+        )
+        .ok()
+        .expect("EndTurn simulated");
 
     assert_eq!(
         game.state.settings.current_player_turn_id, mover,
@@ -124,7 +144,17 @@ fn descent_players(game: &mut Game, plies: usize) -> (HashSet<i32>, usize) {
         if m.move_type() == MoveType::EndTurn {
             end_turns += 1;
         }
-        match game.simulate_move(m.as_ref()) {
+        match game
+            .simulate(
+                &polyfish::Action::from_move(m.as_ref()).expect("move identity"),
+                if polyfish::game::adversarial_search() {
+                    polyfish::TurnRotation::NextPlayer
+                } else {
+                    polyfish::TurnRotation::SamePlayer
+                },
+            )
+            .ok()
+        {
             Some(u) => undos.push(u),
             None => break,
         }
@@ -287,7 +317,17 @@ fn in_tree_opponent_can_threaten_an_undefended_city() {
     );
 
     let m = end_turn_move(&view);
-    let _undo = view.simulate_move(m.as_ref()).expect("EndTurn simulated");
+    let _undo = view
+        .simulate(
+            &polyfish::Action::from_move(m.as_ref()).expect("move identity"),
+            if polyfish::game::adversarial_search() {
+                polyfish::TurnRotation::NextPlayer
+            } else {
+                polyfish::TurnRotation::SamePlayer
+            },
+        )
+        .ok()
+        .expect("EndTurn simulated");
     assert_eq!(view.state.settings.current_player_turn_id, 2);
 
     let threats: Vec<(MoveType, String)> = view
@@ -381,7 +421,12 @@ fn proof_adversarial_tactics_retaliation_and_bad_trades() {
     {
         game.state.tribes.get_mut(&1).unwrap().units[0].health = 3.0;
         let atk = AttackMove::new(t_p1, t_p2);
-        let undo = game.simulate_move(&atk).expect("Attack must simulate");
+        let undo = game
+            .simulate(
+                &polyfish::Action::from_move(&atk).expect("move identity"),
+                polyfish::TurnRotation::NextPlayer,
+            )
+            .expect("Attack must simulate");
 
         // Attacking Warrior took lethal retaliation damage and died on the spot
         assert!(
@@ -399,7 +444,12 @@ fn proof_adversarial_tactics_retaliation_and_bad_trades() {
 
     // 2. Simulate bad trade at full HP: Warrior attacks Defender
     let atk = AttackMove::new(t_p1, t_p2);
-    let undo_atk = game.simulate_move(&atk).expect("Attack must simulate");
+    let undo_atk = game
+        .simulate(
+            &polyfish::Action::from_move(&atk).expect("move identity"),
+            polyfish::TurnRotation::NextPlayer,
+        )
+        .expect("Attack must simulate");
 
     let warrior_hp_after_trade = game.state.tribes[&1].units[0].health;
     assert!(
@@ -408,8 +458,12 @@ fn proof_adversarial_tactics_retaliation_and_bad_trades() {
     );
 
     // End turn -> In adversarial mode, turn transfers to P2
+    let end_turn = end_turn_move(&game);
     let undo_end = game
-        .simulate_move(end_turn_move(&game).as_ref())
+        .simulate(
+            &polyfish::Action::from_move(end_turn.as_ref()).expect("move identity"),
+            polyfish::TurnRotation::NextPlayer,
+        )
         .expect("EndTurn simulates");
     assert_eq!(
         game.state.settings.current_player_turn_id, 2,
@@ -432,7 +486,10 @@ fn proof_adversarial_tactics_retaliation_and_bad_trades() {
     );
 
     let undo_kill = game
-        .simulate_move(p2_finishing_attacks[0].as_ref())
+        .simulate(
+            &polyfish::Action::from_move(p2_finishing_attacks[0].as_ref()).expect("move identity"),
+            polyfish::TurnRotation::NextPlayer,
+        )
         .expect("P2 counter-attack simulates");
 
     // The Warrior is dead and eliminated from the board
@@ -548,7 +605,12 @@ fn proof_adversarial_tactics_rider_hit_and_run_escape() {
     // Branch A: Attack and Stay (Bad Play)
     {
         let atk = AttackMove::new(t_p1, t_p2);
-        let undo_atk = game.simulate_move(&atk).expect("Rider attack simulates");
+        let undo_atk = game
+            .simulate(
+                &polyfish::Action::from_move(&atk).expect("move identity"),
+                polyfish::TurnRotation::NextPlayer,
+            )
+            .expect("Rider attack simulates");
 
         // Escape mechanic verification: attacked is true, but moved is false!
         assert!(game.state.tribes[&1].units[0].attacked, "Rider has attacked");
@@ -558,8 +620,12 @@ fn proof_adversarial_tactics_rider_hit_and_run_escape() {
         );
 
         // Player decides NOT to step away and ends turn
+        let end_turn = end_turn_move(&game);
         let undo_end = game
-            .simulate_move(end_turn_move(&game).as_ref())
+            .simulate(
+                &polyfish::Action::from_move(end_turn.as_ref()).expect("move identity"),
+                polyfish::TurnRotation::NextPlayer,
+            )
             .expect("EndTurn simulates");
         assert_eq!(game.state.settings.current_player_turn_id, 2);
 
@@ -578,7 +644,10 @@ fn proof_adversarial_tactics_rider_hit_and_run_escape() {
         );
 
         let undo_p2 = game
-            .simulate_move(p2_attacks[0].as_ref())
+            .simulate(
+                &polyfish::Action::from_move(p2_attacks[0].as_ref()).expect("move identity"),
+                polyfish::TurnRotation::NextPlayer,
+            )
             .expect("Enemy counter-attack simulates");
         let rider_eliminated = game.state.tribes[&1].units.is_empty()
             || game.state.tribes[&1].units[0].health <= 0.0;
@@ -601,7 +670,12 @@ fn proof_adversarial_tactics_rider_hit_and_run_escape() {
     // Branch B: Attack and Escape (Optimal Hit-and-Run)
     {
         let atk = AttackMove::new(t_p1, t_p2);
-        let undo_atk = game.simulate_move(&atk).expect("Rider attack simulates");
+        let undo_atk = game
+            .simulate(
+                &polyfish::Action::from_move(&atk).expect("move identity"),
+                polyfish::TurnRotation::NextPlayer,
+            )
+            .expect("Rider attack simulates");
 
         // Rider uses Escape: legal step to t_retreat
         let escape_step = game
@@ -614,7 +688,10 @@ fn proof_adversarial_tactics_rider_hit_and_run_escape() {
             .expect("Escape step to retreat tile must be legal");
 
         let undo_step = game
-            .simulate_move(escape_step.as_ref())
+            .simulate(
+                &polyfish::Action::from_move(escape_step.as_ref()).expect("move identity"),
+                polyfish::TurnRotation::NextPlayer,
+            )
             .expect("Escape step simulates");
         assert_eq!(
             game.state.tribes[&1].units[0].coords.idx, t_retreat,
@@ -622,8 +699,12 @@ fn proof_adversarial_tactics_rider_hit_and_run_escape() {
         );
 
         // End turn -> handover to P2
+        let end_turn = end_turn_move(&game);
         let undo_end = game
-            .simulate_move(end_turn_move(&game).as_ref())
+            .simulate(
+                &polyfish::Action::from_move(end_turn.as_ref()).expect("move identity"),
+                polyfish::TurnRotation::NextPlayer,
+            )
             .expect("EndTurn simulates");
         assert_eq!(game.state.settings.current_player_turn_id, 2);
 

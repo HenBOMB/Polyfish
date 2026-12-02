@@ -1,18 +1,8 @@
 #!/usr/bin/env python3
-"""The checkpoint-key contract for the two inference backends CI cannot run.
+"""Check the MPSGraph checkpoint-key contract without Apple hardware.
 
-`metal_network.rs` and `tch_network.rs` look every weight up by name at
-graph-build time and *panic* on a miss (metal_network.rs:307-310,
-tch_network.rs:81-84). Neither can be compiled on Linux, so audit E1 — metal
-asking for BatchNorm-era `bn1.weight` while checkpoints store `gn1.weight` —
-shipped and sat undetected. `examples/{tch,metal}_parity.rs` do assert the key
-set, but both need Apple hardware, so nothing automated covers it.
-
-This does the name half statically: it reads the keys each backend asks for
-straight out of the Rust source and checks them against the state_dict
-`init_model.py` writes. No cargo, no Apple hardware, no libtorch.
-
-    python3 -m unittest discover -s tests -p 'test_*.py'
+Read the names requested by the Rust graph and compare them with the parity
+fixture and the state dict produced by init_model.py.
 """
 import json
 import os
@@ -34,7 +24,8 @@ except ImportError:  # pragma: no cover - exercised only on a torch-less runner
     HAVE_TORCH = False
     train = None
 
-BACKENDS = ("src/ai/metal_network.rs", "src/ai/tch_network.rs")
+METAL_NETWORK = "src/ai/metal_network.rs"
+METAL_PARITY = "examples/metal_parity.rs"
 # Helpers that take a weight *prefix* and load `<prefix>.weight` + `<prefix>.bias`.
 PAIR_HELPERS = ("linear", "conv2d", "group_norm")
 # Helpers that take a full tensor name.
@@ -101,7 +92,7 @@ def required_keys(rel):
 
 
 def parity_table_keys(rel):
-    """The key set `examples/{tch,metal}_parity.rs::expected_shapes()` commits to."""
+    """The key set declared by the parity example."""
     src = _read(rel)
     body = src[src.index("fn expected_shapes()") :]
     body = body[: body.index("\nfn ", 1)]
@@ -134,43 +125,18 @@ def safetensors_header_keys(path):
 
 
 class BackendKeyContractTest(unittest.TestCase):
-    def test_metal_and_tch_ask_for_the_same_keys(self):
-        """metal_network.rs is documented as a byte-for-byte op mirror of
-        tch_network.rs (metal_network.rs:12-14), so the two key sets must be
-        identical. This is the assertion that fires on an E1-style half-rename."""
-        metal, tch = (required_keys(b) for b in BACKENDS)
-        self.assertEqual(metal, tch)
+    def test_metal_does_not_look_up_batchnorm_keys(self):
+        keys = required_keys(METAL_NETWORK)
+        offenders = sorted(key for key in keys if re.search(r"(^|\.)bn\d", key))
+        self.assertEqual(offenders, [])
 
-    def test_no_backend_looks_up_a_batchnorm_key(self):
-        """Audit E1: `bn1.weight` / `bn2.weight` are pre-GroupNorm names no
-        checkpoint has stored since migrate_model.py:25-30 started rejecting them.
-        The BatchNorm-era *rejection guards* (metal_network.rs:267,
-        tch_network.rs:52) are string comparisons, not lookups, so they are not
-        matched here."""
-        for backend in BACKENDS:
-            with self.subTest(backend=backend):
-                offenders = sorted(
-                    k for k in required_keys(backend) if re.search(r"(^|\.)bn\d", k)
-                )
-                self.assertEqual(offenders, [])
-
-    def test_parity_examples_cover_exactly_what_the_backends_load(self):
-        """The Mac-only parity gates carry a hand-written table. If it drifts from
-        the code, running them on Apple hardware proves nothing."""
-        required = required_keys(BACKENDS[0])
-        for example in ("examples/tch_parity.rs", "examples/metal_parity.rs"):
-            with self.subTest(example=example):
-                self.assertEqual(parity_table_keys(example), required)
+    def test_metal_parity_covers_exactly_what_the_backend_loads(self):
+        self.assertEqual(parity_table_keys(METAL_PARITY), required_keys(METAL_NETWORK))
 
     @unittest.skipUnless(HAVE_TORCH, "building the reference state_dict requires torch")
     def test_every_required_key_exists_in_a_fresh_model(self):
-        """The contract that actually matters: a model straight out of
-        init_model.py must carry every tensor these backends load. Extra keys are
-        the training-only aux heads (v_progress / v_ownership), ignored by design."""
         available = init_model_state_dict_keys()
-        for backend in BACKENDS:
-            with self.subTest(backend=backend):
-                self.assertEqual(sorted(required_keys(backend) - available), [])
+        self.assertEqual(sorted(required_keys(METAL_NETWORK) - available), [])
 
     def test_every_required_key_exists_in_the_local_checkpoint(self):
         """Same contract against the real model.safetensors when one is present.
@@ -179,9 +145,7 @@ class BackendKeyContractTest(unittest.TestCase):
         if not os.path.exists(path):
             self.skipTest("model.safetensors not present")
         available = safetensors_header_keys(path)
-        for backend in BACKENDS:
-            with self.subTest(backend=backend):
-                self.assertEqual(sorted(required_keys(backend) - available), [])
+        self.assertEqual(sorted(required_keys(METAL_NETWORK) - available), [])
 
 
 if __name__ == "__main__":
