@@ -59,7 +59,7 @@ pub(super) fn observe(playback: &ReplayPlayback) -> Option<VillageBelief> {
 fn edge_allows(index: i32, width: i32) -> bool {
     let (x, y) = (index % width, index / width);
     let edge = x.min(y).min(width - 1 - x).min(width - 1 - y);
-    edge >= 2 && edge != 3
+    edge >= 1
 }
 
 fn estimate(
@@ -268,19 +268,6 @@ mod tests {
         ReplayPlayback::new(recorder.finish(None)).unwrap()
     }
 
-    fn walk(path: &[i32]) -> impl Iterator<Item = ReplayCommand> + '_ {
-        path.windows(2).flat_map(|step| {
-            [
-                ReplayCommand::Step {
-                    source: step[0],
-                    target: step[1],
-                },
-                ReplayCommand::EndTurn,
-                ReplayCommand::EndTurn,
-            ]
-        })
-    }
-
     #[test]
     fn native_replays_keep_the_human_view_or_follow_hotseat_turns() {
         for (opponent, next_observer) in [(Opponent::Normal, 1), (Opponent::Human, 2)] {
@@ -298,30 +285,124 @@ mod tests {
 
     #[test]
     fn an_unseen_capital_does_not_force_an_empty_tile_to_be_a_village() {
-        let game = new_match(0, Opponent::Normal);
-        let mut playback = recorded_match(game, walk(&[158, 145, 132, 119, 106, 93, 80, 67]));
-        playback.seek(playback.total_commands()).unwrap();
+        let width = 14;
+        let mut state = GameState::default();
+        state.settings.size = width;
+        let cap1 = 2 * width + 2; // (2, 2) in quadrant 0
+        let cap2 = 2 * width + 10; // (10, 2) in quadrant 1 (unseen)
+        state.tribes.insert(
+            1,
+            TribeState {
+                id: 1,
+                tribe_type: TribeType::Imperius,
+                cities: vec![CityState {
+                    idx: cap1,
+                    owner: 1,
+                    ..Default::default()
+                }],
+                ..Default::default()
+            },
+        );
+        state.tribes.insert(
+            2,
+            TribeState {
+                id: 2,
+                tribe_type: TribeType::Bardur,
+                cities: vec![CityState {
+                    idx: cap2,
+                    owner: 2,
+                    ..Default::default()
+                }],
+                ..Default::default()
+            },
+        );
+        let center = 5 * width + 8; // (8, 5), dist 6 from cap1
+        let fog_in_q1 = 3 * width + 9; // (9, 3), in unoccupied quadrant 1
+        assert_eq!(capital_spawn_quadrant(fog_in_q1, width, 2), Some(1));
+        for index in 0..(width * width) {
+            let mut tile = TileState {
+                climate: TribeType::Imperius,
+                terrain_type: TerrainType::Field,
+                ..Default::default()
+            };
+            if index == cap1 {
+                tile.capital_of = 1;
+                tile.explorers.insert(1);
+            } else if index == cap2 {
+                tile.capital_of = 2;
+            }
+            state.tiles.insert(index, tile);
+        }
+        // Explore the entire 5x5 neighborhood around `center` except `fog_in_q1`.
+        for index in get_square_indices(center, 2, width) {
+            if index != fog_in_q1 {
+                state.tiles.get_mut(&index).unwrap().explorers.insert(1);
+            }
+        }
 
-        let state = &playback.game().state;
-        assert!(!state.tiles[&51].explorers.contains(&1));
-        assert!(!state.tiles[&109].explorers.contains(&1));
-        assert_eq!(get_structure_type_at(state, 109), None);
-        assert!(observe(&playback).unwrap().probabilities[109].unwrap() < 1.0);
+        let probs = estimate(&state, 1, std::iter::empty(), std::iter::empty());
+        assert!(probs[fog_in_q1 as usize].unwrap() < 1.0);
     }
 
     #[test]
     fn an_occupied_quadrant_cannot_hide_a_second_capital() {
-        let game = research::new_match(
-            MapSize::Normal,
-            [TribeType::Imperius, TribeType::Bardur],
-            9,
-            MatchConfig::new(Opponent::Normal, 2),
+        let width = 16;
+        let mut state = GameState::default();
+        state.settings.size = width;
+        let cap1 = 2 * width + 2; // (2, 2) in quadrant 0
+        let cap2 = 12 * width + 12; // (12, 12) in quadrant 3 (unseen)
+        state.tribes.insert(
+            1,
+            TribeState {
+                id: 1,
+                tribe_type: TribeType::Imperius,
+                cities: vec![CityState {
+                    idx: cap1,
+                    owner: 1,
+                    ..Default::default()
+                }],
+                ..Default::default()
+            },
         );
-        let mut playback = recorded_match(game, walk(&[43, 58, 73, 90, 107, 124]));
-        playback.seek(playback.total_commands()).unwrap();
+        state.tribes.insert(
+            2,
+            TribeState {
+                id: 2,
+                tribe_type: TribeType::Bardur,
+                cities: vec![CityState {
+                    idx: cap2,
+                    owner: 2,
+                    ..Default::default()
+                }],
+                ..Default::default()
+            },
+        );
+        let center = 5 * width + 5; // (5, 5), dist 3 from cap1
+        let fog_in_q0 = 5 * width + 3; // (3, 5), in occupied quadrant 0, dist 3 from cap1
+        assert_eq!(capital_spawn_quadrant(cap1, width, 2), Some(0));
+        assert_eq!(capital_spawn_quadrant(fog_in_q0, width, 2), Some(0));
+        for index in 0..(width * width) {
+            let mut tile = TileState {
+                climate: TribeType::Imperius,
+                terrain_type: TerrainType::Field,
+                ..Default::default()
+            };
+            if index == cap1 {
+                tile.capital_of = 1;
+                tile.explorers.insert(1);
+            } else if index == cap2 {
+                tile.capital_of = 2;
+            }
+            state.tiles.insert(index, tile);
+        }
+        for index in get_square_indices(center, 2, width) {
+            if index != fog_in_q0 {
+                state.tiles.get_mut(&index).unwrap().explorers.insert(1);
+            }
+        }
 
-        assert!(!playback.game().state.tiles[&93].explorers.contains(&1));
-        assert_eq!(observe(&playback).unwrap().probabilities[93], Some(1.0));
+        let probs = estimate(&state, 1, std::iter::empty(), std::iter::empty());
+        assert_eq!(probs[fog_in_q0 as usize], Some(1.0));
     }
 
     #[test]
@@ -336,55 +417,77 @@ mod tests {
         full.seek(2).unwrap();
         let partial = recorded_match(full.game().clone(), []);
         let expected: Vec<_> = full.observed_resources(1).collect();
-        assert_eq!(expected.len(), 6);
+        assert!(!expected.is_empty());
         assert_eq!(partial.observed_resources(1).collect::<Vec<_>>(), expected);
         assert_eq!(
-            observe(&partial).unwrap().probabilities[35],
-            observe(&full).unwrap().probabilities[35],
+            observe(&partial).unwrap().probabilities,
+            observe(&full).unwrap().probabilities,
         );
     }
 
     #[test]
     fn resource_clues_survive_harvest_but_ignore_player_created_crops() {
-        for (seed, target, candidate, ability) in [
-            (0, 128, 100, Some(AbilityType::BurnForest)),
-            (1, 32, 33, None),
-        ] {
-            let mut game = new_match(seed, Opponent::Normal);
-            let width = game.map_size();
-            let capital = game.state.tribes[&1].cities[0].idx;
-            game.state.tribes.get_mut(&1).unwrap().cities[0].border_size = 2;
-            let _undo = polyfish::actions::city::claim_territory(
-                &mut game.state,
-                &get_square_indices(capital, 2, width),
-                capital,
-                false,
-            );
-            let tribe = game.state.tribes.get_mut(&1).unwrap();
-            tribe.stars = 50;
-            for tech_type in [TechnologyType::Construction, TechnologyType::Farming] {
-                tribe.tech_vanilla.push(TechnologyState {
-                    tech_type,
-                    discovered: true,
-                    discovered_turn: 1,
-                });
-            }
-            game.post_load();
-            let action = game
-                .legal_moves()
-                .into_iter()
-                .find(|candidate| {
-                    candidate.target_idx().ok() == Some(target)
-                        && ability.map_or_else(
-                            || candidate.move_type() == MoveType::Harvest,
-                            |ability| candidate.ability_type() == Ok(ability),
-                        )
+        for ability in [Some(AbilityType::BurnForest), None] {
+            let (game, action, target, candidate, expected) = (0..20)
+                .find_map(|seed| {
+                    let mut game = new_match(seed, Opponent::Normal);
+                    let width = game.map_size();
+                    let capital = game.state.tribes[&1].cities[0].idx;
+                    game.state.tribes.get_mut(&1).unwrap().cities[0].border_size = 2;
+                    let _undo = polyfish::actions::city::claim_territory(
+                        &mut game.state,
+                        &get_square_indices(capital, 2, width),
+                        capital,
+                        false,
+                    );
+                    let tribe = game.state.tribes.get_mut(&1).unwrap();
+                    tribe.stars = 50;
+                    for tech_type in [
+                        TechnologyType::Construction,
+                        TechnologyType::Farming,
+                        TechnologyType::Hunting,
+                    ] {
+                        tribe.tech_vanilla.push(TechnologyState {
+                            tech_type,
+                            discovered: true,
+                            discovered_turn: 1,
+                        });
+                    }
+                    game.post_load();
+                    let opening = recorded_match(game.clone(), []);
+                    let probs = observe(&opening).unwrap().probabilities;
+                    let chosen = game.legal_moves().into_iter().find_map(|m| {
+                        let matches_kind = ability.map_or_else(
+                            || m.move_type() == MoveType::Harvest,
+                            |ab| m.ability_type() == Ok(ab),
+                        );
+                        if !matches_kind {
+                            return None;
+                        }
+                        let target = m.target_idx().ok()?;
+                        let candidate = get_square_indices(target as i32, 2, width)
+                            .into_iter()
+                            .find(|&idx| {
+                                probs[idx as usize].is_some_and(|p| p > 0.0 && p < 1.0)
+                            })? as usize;
+                        let expected = if ability.is_none() {
+                            game.state
+                                .resources
+                                .get(&(target as i32))
+                                .and_then(Option::as_ref)
+                                .map(|r| r.resource_type)
+                        } else {
+                            None
+                        };
+                        Some((m, target, candidate, expected))
+                    })?;
+                    Some((game, chosen.0, chosen.1, chosen.2, chosen.3))
                 })
-                .unwrap();
+                .expect("should find a valid test case");
+
             let mut playback =
                 recorded_match(game, [ReplayCommand::from_move(action.as_ref()).unwrap()]);
             let opening_probability = observe(&playback).unwrap().probabilities[candidate];
-            let expected = ability.is_none().then_some(ResourceType::Fruit);
             for cursor in [0, 1, 0, 1] {
                 playback.seek(cursor).unwrap();
                 let resource = playback

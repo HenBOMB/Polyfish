@@ -28,18 +28,20 @@ fn spawn_rate(key: &str, tribe: TribeType, distance: i32) -> f32 {
     if matches!(key, "crop" | "spores") && key != crop {
         return 0.0;
     }
-    let outer = get_resource_prob(key, tribe, false);
-    if distance > 1 {
-        return outer;
+    let inner = distance <= 1;
+    let rate = get_resource_prob(key, tribe, inner);
+    if matches!(key, "fruit" | "crop" | "spores") {
+        let other = if key == "fruit" {
+            get_resource_prob(crop, tribe, inner)
+        } else {
+            get_resource_prob("fruit", tribe, inner)
+        };
+        let total = rate + other;
+        if total > 1.0 {
+            return rate / total;
+        }
     }
-    let inner = get_resource_prob(key, tribe, true);
-    let competition = match key {
-        "fruit" => get_resource_prob(crop, tribe, true),
-        "crop" | "spores" => get_resource_prob("fruit", tribe, true),
-        _ => 0.0,
-    };
-    // The radius-two pass retries radius-one tiles that stayed empty.
-    inner + (1.0 - inner - competition).max(0.0) * outer
+    rate
 }
 
 pub(super) fn apply_resource_clues(

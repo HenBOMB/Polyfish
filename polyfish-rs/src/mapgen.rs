@@ -4,13 +4,14 @@
 
 use crate::coords::Coords;
 use crate::default_fow;
-use crate::dotnet_rng::DotNetRandom;
+use crate::dotnet_rng::DotNetRandom as StdRng;
 use crate::functions::{
     get_chebyshev_distance as distance, get_plus_sign_indices as plus_sign,
     get_square_indices as get_square, get_squared_euclidean_distance, idx_to_coords as get_coords,
 };
 use crate::states::{GameState, TileState, TribeState};
 use crate::types::{MapSize, MapType, TerrainType, TribeType};
+use rand::{Rng, SeedableRng};
 use std::collections::HashSet;
 
 mod water;
@@ -144,34 +145,48 @@ pub fn get_tribe_biome_rates(tribe: TribeType) -> BiomeRates {
     rates
 }
 
+/// Conditional resource spawn probability given the tile already has the
+/// matching terrain type.
+///
+/// Polytopia's documented spawn rates are fractions of *all land tiles*
+/// (base terrain mix: 48% Field, 38% Forest, 14% Mountain):
+/// - Fruit: 18% inner / 6% outer  -> 0.375 / 0.125 given Field
+/// - Crop:  18% inner / 6% outer  -> 0.375 / 0.125 given Field
+/// - Game:  19% inner / 6% outer  -> 0.500 / 0.158 given Forest
+/// - Metal: 11% inner / 3% outer  -> 0.786 / 0.214 given Mountain
+/// - Fish:  50% given shallow Water
 pub fn get_resource_prob(key: &str, tribe: TribeType, inner: bool) -> f32 {
+    const BASE_FIELD: f32 = 0.48;
+    const BASE_FOREST: f32 = 0.38;
+    const BASE_MOUNTAIN: f32 = 0.14;
+
     let base = match key {
         "fruit" => {
             if inner {
-                0.18
+                0.18 / BASE_FIELD
             } else {
-                0.06
+                0.06 / BASE_FIELD
             }
         }
         "crop" | "spores" => {
             if inner {
-                0.18
+                0.18 / BASE_FIELD
             } else {
-                0.06
+                0.06 / BASE_FIELD
             }
         }
         "game" => {
             if inner {
-                0.19
+                0.19 / BASE_FOREST
             } else {
-                0.06
+                0.06 / BASE_FOREST
             }
         }
         "metal" => {
             if inner {
-                0.11
+                0.11 / BASE_MOUNTAIN
             } else {
-                0.03
+                0.03 / BASE_MOUNTAIN
             }
         }
         "fish" => 0.50,
@@ -184,6 +199,7 @@ pub fn get_resource_prob(key: &str, tribe: TribeType, inner: bool) -> f32 {
         ("metal", TribeType::Vengir) => 2.0,
         // Fruit modifiers
         ("fruit", TribeType::Imperius) => 2.0,
+        ("fruit", TribeType::Bardur) => 1.5,
         ("fruit", TribeType::Vengir) => 0.1,
         ("fruit", TribeType::Zebasi) => 0.5,
         ("fruit", TribeType::Quetzali) => 2.0,
@@ -195,6 +211,7 @@ pub fn get_resource_prob(key: &str, tribe: TribeType, inner: bool) -> f32 {
         ("game", TribeType::Vengir) => 0.1,
         // Crop modifiers
         ("crop", TribeType::Zebasi) => 2.0,
+        ("crop", TribeType::Vengir) => 2.0,
         ("crop", TribeType::Bardur) => 0.0,
         ("crop", TribeType::AiMo) => 0.1,
         ("crop", TribeType::Quetzali) => 0.1,
@@ -206,21 +223,109 @@ pub fn get_resource_prob(key: &str, tribe: TribeType, inner: bool) -> f32 {
         _ => 1.0,
     };
 
-    base * mult
+    (base * mult).clamp(0.0, 1.0)
 }
 
-fn primary_resource(tribe: TribeType) -> &'static str {
+#[inline]
+fn edge_distance(idx: i32, size: i32) -> i32 {
+    let (x, y) = get_coords(idx, size);
+    x.min(size - 1 - x).min(y.min(size - 1 - y))
+}
+
+fn primary_resource_cap(tribe: TribeType) -> (&'static str, i32) {
     match tribe {
-        TribeType::Imperius | TribeType::Quetzali | TribeType::Yadakk => "fruit",
-        TribeType::Bardur | TribeType::Elyrion | TribeType::Hoodrick => "game",
-        TribeType::Kickoo | TribeType::Aquarion => "fish",
-        TribeType::Zebasi => "crop",
-        TribeType::Cymanti => "spores",
-        _ => "",
+        TribeType::Imperius | TribeType::Quetzali | TribeType::Yadakk => ("fruit", 3),
+        TribeType::Bardur | TribeType::Elyrion | TribeType::Hoodrick => ("game", 3),
+        TribeType::Kickoo | TribeType::Aquarion => ("fish", 3),
+        TribeType::Zebasi => ("crop", 3),
+        TribeType::Cymanti => ("spores", 3),
+        _ => ("", 99),
     }
 }
 
-const PRIMARY_RESOURCE_CAP: usize = 3;
+fn roll_resource_on_tile(
+    terrain: TerrainType,
+    tribe: TribeType,
+    inner: bool,
+    primary_res: &str,
+    current_res_count: &mut i32,
+    max_spawns: i32,
+    r: f32,
+) -> Option<&'static str> {
+    match terrain {
+        TerrainType::Field => {
+            let mut fp = get_resource_prob("fruit", tribe, inner);
+            if primary_res == "fruit" && inner && *current_res_count >= max_spawns {
+                fp = 0.0;
+            }
+            let (mut cp, res_name) = if tribe == TribeType::Cymanti {
+                (get_resource_prob("spores", tribe, inner), "spores")
+            } else {
+                (get_resource_prob("crop", tribe, inner), "crop")
+            };
+            if primary_res == res_name && inner && *current_res_count >= max_spawns {
+                cp = 0.0;
+            }
+            // If boosted probabilities exceed 1.0 on a Field (e.g., Imperius 2x fruit + crop),
+            // normalize proportionally so crops are never completely crowded out.
+            let total = fp + cp;
+            if total > 1.0 {
+                fp /= total;
+                cp /= total;
+            }
+            if r < fp {
+                if primary_res == "fruit" && inner {
+                    *current_res_count += 1;
+                }
+                Some("fruit")
+            } else if r < fp + cp {
+                if primary_res == res_name && inner {
+                    *current_res_count += 1;
+                }
+                Some(res_name)
+            } else {
+                None
+            }
+        }
+        TerrainType::Forest => {
+            let mut gp = get_resource_prob("game", tribe, inner);
+            if primary_res == "game" && inner && *current_res_count >= max_spawns {
+                gp = 0.0;
+            }
+            if r < gp {
+                if primary_res == "game" && inner {
+                    *current_res_count += 1;
+                }
+                Some("game")
+            } else {
+                None
+            }
+        }
+        TerrainType::Mountain => {
+            if r < get_resource_prob("metal", tribe, inner) {
+                Some("metal")
+            } else {
+                None
+            }
+        }
+        TerrainType::Water => {
+            let mut fip = get_resource_prob("fish", tribe, inner);
+            if primary_res == "fish" && inner && *current_res_count >= max_spawns {
+                fip = 0.0;
+            }
+            if r < fip {
+                if primary_res == "fish" && inner {
+                    *current_res_count += 1;
+                }
+                Some("fish")
+            } else {
+                None
+            }
+        }
+        _ => None,
+    }
+}
+
 pub const RUIN_SETTLEMENT_CLEARANCE: i32 = 1;
 
 fn quadrants_per_side(player_count: usize) -> i32 {
@@ -231,31 +336,29 @@ fn quadrants_per_side(player_count: usize) -> i32 {
     }
 }
 
-fn capital_axis_range(quadrant: i32, quad_size: i32, size: i32) -> std::ops::Range<i32> {
+fn capital_axis_range(quadrant: i32, quads_per_side: i32, size: i32) -> std::ops::Range<i32> {
     let margin = 2;
-    let start = (quadrant * quad_size + margin).min(size - 3);
-    let end = ((quadrant + 1) * quad_size - margin)
-        .max(start + 1)
-        .min(size - 2);
+    let q_start = quadrant * size / quads_per_side;
+    let q_end = (quadrant + 1) * size / quads_per_side;
+    let start = (q_start + margin).min(size - 3);
+    let end = (q_end - margin).max(start + 1).min(size - 2);
     start..end
 }
 
 /// The quadrant that could place a capital on this tile, if any.
 pub fn capital_spawn_quadrant(index: i32, size: i32, player_count: usize) -> Option<i32> {
     let quads_per_side = quadrants_per_side(player_count);
-    let quad_size = size / quads_per_side;
     let (x, y) = get_coords(index, size);
     let quadrant_for = |coordinate| {
         (0..quads_per_side)
-            .find(|&quadrant| capital_axis_range(quadrant, quad_size, size).contains(&coordinate))
+            .find(|&quadrant| capital_axis_range(quadrant, quads_per_side, size).contains(&coordinate))
     };
     Some(quadrant_for(y)? * quads_per_side + quadrant_for(x)?)
 }
 
 /// The main generation function
 pub fn generate(settings: MapGenSettings) -> GameState {
-    // Use .NET sampling methods directly. The internal sample only has 31 bits.
-    let mut rng = DotNetRandom::new(settings.seed as i32);
+    let mut rng = StdRng::seed_from_u64(settings.seed as u64);
     let size = settings.size.get_size();
     let tile_count = size * size;
 
@@ -265,13 +368,18 @@ pub fn generate(settings: MapGenSettings) -> GameState {
 
     // 1. Capital Placement
     let player_count = settings.tribes.len();
-    // The v1.1 simulator exposes non-symmetric 1v1 maps. Keep the legacy
-    // generation path for the other modes and Drylands seed compatibility.
+    let is_sym = settings.symmetric && player_count == 2;
+    let is_mirror_tribes = is_sym && settings.tribes[0] == settings.tribes[1];
+    let half = tile_count / 2;
     let shape_water = player_count == 2
         && !settings.symmetric
         && matches!(
             settings.map_type,
-            MapType::Lakes | MapType::Continents | MapType::Pangea | MapType::Archipelago | MapType::WaterWorld
+            MapType::Lakes
+                | MapType::Continents
+                | MapType::Pangea
+                | MapType::Archipelago
+                | MapType::WaterWorld
         );
     let mut capital_cells: Vec<i32> = Vec::new();
     let mut fishing_capitals = Vec::new();
@@ -281,7 +389,37 @@ pub fn generate(settings: MapGenSettings) -> GameState {
         MapType::Drylands | MapType::Lakes | MapType::Archipelago | MapType::WaterWorld
     );
 
-    if use_quadrants {
+    if use_quadrants && is_sym {
+        // Symmetric 1v1 capital placement in opposite corner quadrants:
+        // cap0 spawns in either top-left or top-right quadrant (edge_dist >= 2)
+        // far enough from the center that mirrored capitals sit in opposite
+        // quadrants (Chebyshev distance >= 6 on Tiny, >= size/2 + 1 on larger).
+        let q_half = size / 2;
+        let min_cap_dist = (q_half + 1).max(6).min(size - 5);
+        let cap_candidates: Vec<i32> = (0..half)
+            .filter(|&idx| {
+                let (x, y) = get_coords(idx, size);
+                let in_top_corner_quad = y < q_half && (x < q_half || x >= size - q_half);
+                let sym = tile_count - 1 - idx;
+                in_top_corner_quad
+                    && edge_distance(idx, size) >= 2
+                    && distance(idx, sym, size) >= min_cap_dist
+            })
+            .collect();
+        let cap0 = cap_candidates[rng.random_range(0..cap_candidates.len())];
+        let cap1 = tile_count - 1 - cap0;
+        capital_cells.push(cap0);
+        capital_cells.push(cap1);
+
+        for (i, &cap) in capital_cells.iter().enumerate() {
+            let tribe = settings.tribes[i];
+            map[cap as usize].above = Some("capital".to_string());
+            map[cap as usize].tribe_affinity = Some(tribe);
+            map[cap as usize].orig_tribe_affinity = Some(tribe);
+            map[cap as usize].terrain_type = TerrainType::Field;
+            is_land[cap as usize] = true;
+        }
+    } else if use_quadrants {
         let quads_per_side = quadrants_per_side(player_count);
         let quad_count = quads_per_side * quads_per_side;
         let quad_size = size / quads_per_side;
@@ -296,7 +434,7 @@ pub fn generate(settings: MapGenSettings) -> GameState {
 
             let q_idx = if capital_cells.is_empty() {
                 // First player picks randomly
-                rng.next_index(available_quads.len())
+                rng.random_range(0..available_quads.len())
             } else {
                 // Subsequent players pick a quadrant that is reasonably far from existing capitals.
                 // We calculate the center of the available quadrants and compare to existing capitals.
@@ -330,7 +468,7 @@ pub fn generate(settings: MapGenSettings) -> GameState {
                     .map(|(idx, _)| idx)
                     .collect();
 
-                candidates[rng.next_index(candidates.len())]
+                candidates[rng.random_range(0..candidates.len())]
             };
 
             let quad = available_quads.remove(q_idx);
@@ -338,10 +476,11 @@ pub fn generate(settings: MapGenSettings) -> GameState {
             let qx = quad % quads_per_side;
             let qy = quad / quads_per_side;
 
-            let x_range = capital_axis_range(qx, quad_size, size);
-            let y_range = capital_axis_range(qy, quad_size, size);
-            let cx = rng.next_range(x_range.start, x_range.end);
-            let cy = rng.next_range(y_range.start, y_range.end);
+            let x_range = capital_axis_range(qx, quads_per_side, size);
+            let y_range = capital_axis_range(qy, quads_per_side, size);
+
+            let cx = rng.random_range(x_range);
+            let cy = rng.random_range(y_range);
             let chosen = cy * size + cx;
 
             capital_cells.push(chosen);
@@ -366,31 +505,71 @@ pub fn generate(settings: MapGenSettings) -> GameState {
     }
 
     if settings.map_type == MapType::Lakes || settings.map_type == MapType::Archipelago {
-        // Suburbs (1-2 per capital, within radius 3, distance >= 3)
-        for &cap in &capital_cells {
-            let mut sub_count = rng.next_range(1, 3);
-            let mut candidates: Vec<i32> = get_square(cap, 3, size)
+        if is_sym {
+            // Mirror suburbs symmetrically from cap0 onto cap1.
+            let cap0 = capital_cells[0];
+            let mut sub_count = rng.random_range(1..=2);
+            let mut candidates: Vec<i32> = get_square(cap0, 3, size)
                 .into_iter()
                 .filter(|&idx| {
-                    village_map[idx as usize] == 0 && distance(idx, cap, size) >= 3 && {
-                        let (x, y) = get_coords(idx, size);
-                        x > 0 && x < size - 1 && y > 0 && y < size - 1 // At least 1 tile from edge
-                    }
-                    && (!shape_water
-                        || get_square(idx, 2, size)
-                            .into_iter()
-                            .all(|n| village_map[n as usize] == 0))
+                    let sym = tile_count - 1 - idx;
+                    idx < half
+                        && village_map[idx as usize] == 0
+                        && village_map[sym as usize] == 0
+                        && edge_distance(idx, size) >= 1
+                        && distance(idx, sym, size) >= 3
+                        && village_map.iter().enumerate().all(|(v_idx, &v)| {
+                            v == 0
+                                || (distance(idx, v_idx as i32, size) >= 3
+                                    && distance(sym, v_idx as i32, size) >= 3)
+                        })
                 })
                 .collect();
 
             while sub_count > 0 && !candidates.is_empty() {
-                let idx = candidates.remove(rng.next_index(candidates.len()));
-                village_map[idx as usize] = 1;
-                map[idx as usize].above = Some("village".to_string());
-                map[idx as usize].terrain_type = TerrainType::Field;
-                is_land[idx as usize] = true;
+                let idx = candidates.remove(rng.random_range(0..candidates.len()));
+                let sym = tile_count - 1 - idx;
+                for v in [idx, sym] {
+                    village_map[v as usize] = 1;
+                    map[v as usize].above = Some("village".to_string());
+                    map[v as usize].terrain_type = TerrainType::Field;
+                    is_land[v as usize] = true;
+                }
                 sub_count -= 1;
-                candidates.retain(|&c| distance(c, idx, size) >= 3);
+                candidates.retain(|&c| {
+                    let cs = tile_count - 1 - c;
+                    distance(c, idx, size) >= 3
+                        && distance(c, sym, size) >= 3
+                        && distance(cs, idx, size) >= 3
+                        && distance(cs, sym, size) >= 3
+                });
+            }
+        } else {
+            // Suburbs (1-2 per capital, within radius 3, distance >= 3)
+            for &cap in &capital_cells {
+                let mut sub_count = rng.random_range(1..=2);
+                let mut candidates: Vec<i32> = get_square(cap, 3, size)
+                    .into_iter()
+                    .filter(|&idx| {
+                        village_map[idx as usize] == 0
+                            && distance(idx, cap, size) >= 3
+                            && edge_distance(idx, size) >= 1
+                            && (!shape_water
+                                || get_square(idx, 2, size)
+                                    .into_iter()
+                                    .all(|n| village_map[n as usize] == 0))
+                    })
+                    .collect();
+
+                while sub_count > 0 && !candidates.is_empty() {
+                    let idx = candidates.remove(rng.random_range(0..candidates.len()));
+                    village_map[idx as usize] = 1;
+                    map[idx as usize].above = Some("village".to_string());
+                    map[idx as usize].terrain_type = TerrainType::Field;
+                    is_land[idx as usize] = true;
+                    sub_count -= 1;
+                    candidates.retain(|&c| distance(c, idx, size) >= 3);
+                }
             }
         }
     }
@@ -408,30 +587,62 @@ pub fn generate(settings: MapGenSettings) -> GameState {
         };
         let pre_terrain_count =
             (((size as f32 / 3.0).floor().powi(2) - cap_sub_count) * density) as i32;
-        let mut all_candidates: Vec<i32> = (0..tile_count)
-            .filter(|&idx| {
-                let (x, y) = get_coords(idx, size);
-                village_map[idx as usize] == 0
-                    && x > 0
-                    && x < size - 1
-                    && y > 0
-                    && y < size - 1 // At least 1 tile from edge
-                    && village_map
-                        .iter()
-                        .enumerate()
-                        .filter(|&(_, &v)| v > 0)
-                        .all(|(v_idx, _)| distance(idx, v_idx as i32, size) >= 3)
-            })
-            .collect();
+        if is_sym {
+            let mut all_candidates: Vec<i32> = (0..half)
+                .filter(|&idx| {
+                    let sym = tile_count - 1 - idx;
+                    village_map[idx as usize] == 0
+                        && village_map[sym as usize] == 0
+                        && edge_distance(idx, size) >= 1
+                        && distance(idx, sym, size) >= 3
+                        && village_map.iter().enumerate().all(|(v_idx, &v)| {
+                            v == 0
+                                || (distance(idx, v_idx as i32, size) >= 3
+                                    && distance(sym, v_idx as i32, size) >= 3)
+                        })
+                })
+                .collect();
 
-        let mut placed = 0;
-        while placed < pre_terrain_count && !all_candidates.is_empty() {
-            let idx = all_candidates.remove(rng.next_index(all_candidates.len()));
-            village_map[idx as usize] = 1;
-            map[idx as usize].above = Some("village".to_string());
-            map[idx as usize].terrain_type = TerrainType::Field;
-            placed += 1;
-            all_candidates.retain(|&c| distance(c, idx, size) >= 3);
+            let mut placed = 0;
+            while placed + 2 <= pre_terrain_count && !all_candidates.is_empty() {
+                let idx = all_candidates.remove(rng.random_range(0..all_candidates.len()));
+                let sym = tile_count - 1 - idx;
+                for v in [idx, sym] {
+                    village_map[v as usize] = 1;
+                    map[v as usize].above = Some("village".to_string());
+                    map[v as usize].terrain_type = TerrainType::Field;
+                }
+                placed += 2;
+                all_candidates.retain(|&c| {
+                    let cs = tile_count - 1 - c;
+                    distance(c, idx, size) >= 3
+                        && distance(c, sym, size) >= 3
+                        && distance(cs, idx, size) >= 3
+                        && distance(cs, sym, size) >= 3
+                });
+            }
+        } else {
+            let mut all_candidates: Vec<i32> = (0..tile_count)
+                .filter(|&idx| {
+                    village_map[idx as usize] == 0
+                        && edge_distance(idx, size) >= 1
+                        && village_map
+                            .iter()
+                            .enumerate()
+                            .filter(|&(_, &v)| v > 0)
+                            .all(|(v_idx, _)| distance(idx, v_idx as i32, size) >= 3)
+                })
+                .collect();
+
+            let mut placed = 0;
+            while placed < pre_terrain_count && !all_candidates.is_empty() {
+                let idx = all_candidates.remove(rng.random_range(0..all_candidates.len()));
+                village_map[idx as usize] = 1;
+                map[idx as usize].above = Some("village".to_string());
+                map[idx as usize].terrain_type = TerrainType::Field;
+                placed += 1;
+                all_candidates.retain(|&c| distance(c, idx, size) >= 3);
+            }
         }
     }
 
@@ -451,10 +662,13 @@ pub fn generate(settings: MapGenSettings) -> GameState {
         }
     }
 
+    let target_land = (tile_count as f32 * land_ratio) as usize;
+
     if settings.map_type == MapType::Drylands {
+        // Real Polytopia Drylands is 100% land (Kickoo/Aquarion capitals carve
+        // their 2 guaranteed water+fish tiles later).
         is_land.fill(true);
     } else {
-        let target_land = (tile_count as f32 * land_ratio) as usize;
         // Polytopia-style 2D Procedural Noise Pipeline (GenerateNoise -> SmoothNoise -> SetTerrainFromNoise)
         let mut noise = vec![0.0f32; tile_count as usize];
 
@@ -462,13 +676,13 @@ pub fn generate(settings: MapGenSettings) -> GameState {
         let grid_size = 4.max(size / 3);
         let mut base_grid = vec![0.0f32; (grid_size * grid_size) as usize];
         for val in &mut base_grid {
-            *val = 2.0 * rng.next_float() - 1.0;
+            *val = rng.random_range(-1.0..1.0);
         }
 
         let detail_size = grid_size * 2;
         let mut detail_grid = vec![0.0f32; (detail_size * detail_size) as usize];
         for val in &mut detail_grid {
-            *val = rng.next_float() - 0.5;
+            *val = rng.random_range(-0.5..0.5);
         }
 
         let active_villages: Vec<usize> = village_map
@@ -564,9 +778,15 @@ pub fn generate(settings: MapGenSettings) -> GameState {
             noise = smoothed;
         }
 
+        // 3. SetTerrainFromNoise: Compute quantile threshold to exactly match target_land
         if shape_water {
             is_land = water::layout(
-                settings.map_type, size, &noise, &mut village_map, &mut capital_cells, &mut rng,
+                settings.map_type,
+                size,
+                &noise,
+                &mut village_map,
+                &mut capital_cells,
+                &mut rng,
             );
             for (&cap, &tribe) in capital_cells.iter().zip(&settings.tribes) {
                 map[cap as usize].orig_tribe_affinity = Some(tribe);
@@ -587,8 +807,19 @@ pub fn generate(settings: MapGenSettings) -> GameState {
             sorted_noise.sort_by(|a, b| b.partial_cmp(a).unwrap_or(std::cmp::Ordering::Equal));
             let threshold_idx = target_land.min(sorted_noise.len().saturating_sub(1));
             let threshold = sorted_noise.get(threshold_idx).copied().unwrap_or(0.0);
-            for i in 0..tile_count as usize {
-                is_land[i] = village_map[i] > 0 || noise[i] >= threshold;
+
+            for i in 0..tile_count {
+                if village_map[i as usize] > 0 || noise[i as usize] >= threshold {
+                    is_land[i as usize] = true;
+                } else {
+                    is_land[i as usize] = false;
+                }
+            }
+            if is_sym {
+                // Keep coastlines point-symmetric on non-Drylands symmetric maps.
+                for i in 0..half {
+                    is_land[(tile_count - 1 - i) as usize] = is_land[i as usize];
+                }
             }
         }
     }
@@ -602,7 +833,96 @@ pub fn generate(settings: MapGenSettings) -> GameState {
     }
 
     if !shape_water && !use_quadrants {
-        if settings.map_type == MapType::Continents {
+        if is_sym {
+            // Symmetric 1v1 village + capital placement for Continents/Pangea.
+            loop {
+                let candidates: Vec<i32> = (0..half)
+                    .filter(|&i| {
+                        let sym = tile_count - 1 - i;
+                        is_land[i as usize]
+                            && is_land[sym as usize]
+                            && village_map[i as usize] == 0
+                            && village_map[sym as usize] == 0
+                            && map[i as usize].terrain_type != TerrainType::Mountain
+                            && map[sym as usize].terrain_type != TerrainType::Mountain
+                            && edge_distance(i, size) >= 1
+                            && distance(i, sym, size) >= 3
+                            && village_map.iter().enumerate().all(|(v_idx, &v)| {
+                                v == 0
+                                    || (distance(i, v_idx as i32, size) >= 3
+                                        && distance(sym, v_idx as i32, size) >= 3)
+                            })
+                    })
+                    .collect();
+
+                if candidates.is_empty() {
+                    break;
+                }
+
+                let idx = candidates[rng.random_range(0..candidates.len())];
+                let sym = tile_count - 1 - idx;
+                for v in [idx, sym] {
+                    village_map[v as usize] = 1;
+                    if map[v as usize].terrain_type == TerrainType::Forest {
+                        map[v as usize].terrain_type = TerrainType::Field;
+                    }
+                    map[v as usize].above = Some("village".to_string());
+                }
+            }
+            if tile_count % 2 == 1 {
+                let mid = half;
+                if is_land[mid as usize]
+                    && village_map[mid as usize] == 0
+                    && map[mid as usize].terrain_type != TerrainType::Mountain
+                    && village_map
+                        .iter()
+                        .enumerate()
+                        .all(|(v_idx, &v)| v == 0 || distance(mid, v_idx as i32, size) >= 3)
+                {
+                    village_map[mid as usize] = 1;
+                    map[mid as usize].terrain_type = TerrainType::Field;
+                    map[mid as usize].above = Some("village".to_string());
+                }
+            }
+
+            // Pick a symmetric capital pair, strongly preferring opposite-quadrant spacing.
+            let min_cap_dist = (size / 2 + 1).max(6).min(size - 5);
+            let mut cap_pairs: Vec<i32> = (0..half)
+                .filter(|&v| {
+                    village_map[v as usize] == 1
+                        && edge_distance(v, size) >= 2
+                        && distance(v, tile_count - 1 - v, size) >= min_cap_dist
+                })
+                .collect();
+            if cap_pairs.is_empty() {
+                cap_pairs = (0..half)
+                    .filter(|&v| {
+                        village_map[v as usize] == 1
+                            && edge_distance(v, size) >= 2
+                            && distance(v, tile_count - 1 - v, size) >= 4
+                    })
+                    .collect();
+            }
+            if cap_pairs.is_empty() {
+                cap_pairs = (0..half)
+                    .filter(|&v| village_map[v as usize] == 1 && edge_distance(v, size) >= 2)
+                    .collect();
+            }
+            if cap_pairs.is_empty() {
+                cap_pairs = (0..half).filter(|&v| village_map[v as usize] == 1).collect();
+            }
+            if !cap_pairs.is_empty() {
+                let cap0 = cap_pairs[rng.random_range(0..cap_pairs.len())];
+                let cap1 = tile_count - 1 - cap0;
+                for (i, cap) in [cap0, cap1].into_iter().enumerate() {
+                    capital_cells.push(cap);
+                    village_map[cap as usize] = 2;
+                    map[cap as usize].above = Some("capital".to_string());
+                    map[cap as usize].tribe_affinity = Some(settings.tribes[i]);
+                    map[cap as usize].orig_tribe_affinity = Some(settings.tribes[i]);
+                }
+            }
+        } else if settings.map_type == MapType::Continents {
             // Continents: Identify landmasses and place villages
             // First, identify all distinct landmasses using flood-fill
             let mut landmass_id = vec![-1i32; tile_count as usize];
@@ -638,10 +958,7 @@ pub fn generate(settings: MapGenSettings) -> GameState {
                         landmass_id[i as usize] == landmass
                             && village_map[i as usize] == 0
                             && map[i as usize].terrain_type != TerrainType::Mountain
-                            && {
-                                let (x, y) = get_coords(i, size);
-                                x > 1 && x < size - 2 && y > 1 && y < size - 2
-                            }
+                            && edge_distance(i, size) >= 2
                             && village_map
                                 .iter()
                                 .enumerate()
@@ -649,7 +966,7 @@ pub fn generate(settings: MapGenSettings) -> GameState {
                     })
                     .collect();
 
-                if let Some(&idx) = candidates.get(rng.next_index(candidates.len())) {
+                if let Some(&idx) = candidates.get(rng.random_range(0..candidates.len().max(1))) {
                     village_map[idx as usize] = 1;
                     if map[idx as usize].terrain_type == TerrainType::Forest {
                         map[idx as usize].terrain_type = TerrainType::Field;
@@ -662,16 +979,10 @@ pub fn generate(settings: MapGenSettings) -> GameState {
             loop {
                 let candidates: Vec<i32> = (0..tile_count)
                     .filter(|&i| {
-                        let (x, y) = get_coords(i, size);
-                        let dist_x = x.min(size - 1 - x);
-                        let dist_y = y.min(size - 1 - y);
-                        let edge_dist = dist_x.min(dist_y);
-
                         is_land[i as usize]
                             && village_map[i as usize] == 0
                             && map[i as usize].terrain_type != TerrainType::Mountain
-                            && edge_dist >= 2     // Not within two tiles
-                            && edge_dist != 3     // Not three tiles from edge
+                            && edge_distance(i, size) >= 1
                             && village_map
                                 .iter()
                                 .enumerate()
@@ -683,7 +994,7 @@ pub fn generate(settings: MapGenSettings) -> GameState {
                     break;
                 }
 
-                let idx = candidates[rng.next_index(candidates.len())];
+                let idx = candidates[rng.random_range(0..candidates.len())];
                 village_map[idx as usize] = 1;
                 if map[idx as usize].terrain_type == TerrainType::Forest {
                     map[idx as usize].terrain_type = TerrainType::Field;
@@ -691,10 +1002,15 @@ pub fn generate(settings: MapGenSettings) -> GameState {
                 map[idx as usize].above = Some("village".to_string());
             }
 
-            // Convert villages to capitals (prefer different landmasses, maximize distance, prefer coastal)
-            let available_villages: Vec<i32> = (0..tile_count)
-                .filter(|&i| village_map[i as usize] == 1)
+            // Convert villages to capitals (prefer edge_dist >= 2, different landmasses, maximize distance, prefer coastal)
+            let mut available_villages: Vec<i32> = (0..tile_count)
+                .filter(|&i| village_map[i as usize] == 1 && edge_distance(i, size) >= 2)
                 .collect();
+            if available_villages.len() < settings.tribes.len() {
+                available_villages = (0..tile_count)
+                    .filter(|&i| village_map[i as usize] == 1)
+                    .collect();
+            }
 
             let mut used_landmasses: HashSet<i32> = HashSet::new();
             let mut scored_villages: Vec<(i32, i32)> = available_villages
@@ -715,7 +1031,7 @@ pub fn generate(settings: MapGenSettings) -> GameState {
                     let mut score = dist_score + coastal_bonus + landmass_bonus;
 
                     // Strong penalty for being too close in 1v1
-                    if settings.tribes.len() == 2 && dist_score < size / 3 {
+                    if settings.tribes.len() == 2 && dist_score < (size / 3).max(4) {
                         score -= 50;
                     }
 
@@ -773,7 +1089,7 @@ pub fn generate(settings: MapGenSettings) -> GameState {
                     let new_min_dist = old_dist.min(new_dist);
 
                     let mut new_score = new_min_dist + coastal_bonus + landmass_bonus;
-                    if settings.tribes.len() == 2 && new_min_dist < size / 3 {
+                    if settings.tribes.len() == 2 && new_min_dist < (size / 3).max(4) {
                         new_score -= 50;
                     }
                     *score = new_score;
@@ -784,16 +1100,10 @@ pub fn generate(settings: MapGenSettings) -> GameState {
             loop {
                 let candidates: Vec<i32> = (0..tile_count)
                     .filter(|&i| {
-                        let (x, y) = get_coords(i, size);
-                        let dist_x = x.min(size - 1 - x);
-                        let dist_y = y.min(size - 1 - y);
-                        let edge_dist = dist_x.min(dist_y);
-
                         is_land[i as usize]
                             && village_map[i as usize] == 0
                             && map[i as usize].terrain_type != TerrainType::Mountain
-                            && edge_dist >= 2     // Not within two tiles
-                            && edge_dist != 3     // Not three tiles from edge
+                            && edge_distance(i, size) >= 1
                             && village_map
                                 .iter()
                                 .enumerate()
@@ -805,7 +1115,7 @@ pub fn generate(settings: MapGenSettings) -> GameState {
                     break;
                 }
 
-                let idx = candidates[rng.next_index(candidates.len())];
+                let idx = candidates[rng.random_range(0..candidates.len())];
                 village_map[idx as usize] = 1;
                 if map[idx as usize].terrain_type == TerrainType::Forest {
                     map[idx as usize].terrain_type = TerrainType::Field;
@@ -813,10 +1123,15 @@ pub fn generate(settings: MapGenSettings) -> GameState {
                 map[idx as usize].above = Some("village".to_string());
             }
 
-            // Convert some villages to capitals (maximize distance, prefer coastal)
-            let available_villages: Vec<i32> = (0..tile_count)
-                .filter(|&i| village_map[i as usize] == 1)
+            // Convert some villages to capitals (prefer edge_dist >= 2, maximize distance, prefer coastal)
+            let mut available_villages: Vec<i32> = (0..tile_count)
+                .filter(|&i| village_map[i as usize] == 1 && edge_distance(i, size) >= 2)
                 .collect();
+            if available_villages.len() < settings.tribes.len() {
+                available_villages = (0..tile_count)
+                    .filter(|&i| village_map[i as usize] == 1)
+                    .collect();
+            }
 
             let mut scored_villages: Vec<(i32, i32)> = available_villages
                 .iter()
@@ -830,7 +1145,7 @@ pub fn generate(settings: MapGenSettings) -> GameState {
                     let mut score = dist_score + coastal_bonus;
 
                     // Strong penalty for being too close in 1v1
-                    if settings.tribes.len() == 2 && dist_score < size / 3 {
+                    if settings.tribes.len() == 2 && dist_score < (size / 3).max(4) {
                         score -= 50;
                     }
 
@@ -881,7 +1196,7 @@ pub fn generate(settings: MapGenSettings) -> GameState {
                     let new_min_dist = old_dist.min(new_dist);
 
                     let mut new_score = new_min_dist + coastal_bonus;
-                    if settings.tribes.len() == 2 && new_min_dist < size / 3 {
+                    if settings.tribes.len() == 2 && new_min_dist < (size / 3).max(4) {
                         new_score -= 50;
                     }
                     *score = new_score;
@@ -891,88 +1206,150 @@ pub fn generate(settings: MapGenSettings) -> GameState {
     }
 
     // Biomes
-    let mut done = HashSet::new();
-    let mut active = vec![Vec::new(); settings.tribes.len()];
-    for (i, &cap) in capital_cells.iter().enumerate() {
-        active[i].push(cap);
-        done.insert(cap);
-        map[cap as usize].tribe_affinity = Some(settings.tribes[i]);
-    }
-    loop {
-        let mut changed = false;
-        for i in 0..settings.tribes.len() {
-            if active[i].is_empty() {
-                continue;
-            }
-            let idx = rng.next_index(active[i].len());
-            let cell = active[i][idx];
-            let neighbors = get_square(cell, 1, size);
-            let mut valid: Vec<i32> = neighbors
-                .iter()
-                .cloned()
-                .filter(|&n| !done.contains(&n) && is_land[n as usize])
-                .collect();
-            if valid.is_empty() {
-                valid = neighbors
+    if is_sym && capital_cells.len() == 2 {
+        let cap0 = capital_cells[0];
+        let cap1 = capital_cells[1];
+        for i in 0..tile_count {
+            let d0 = get_squared_euclidean_distance(i, cap0, size);
+            let d1 = get_squared_euclidean_distance(i, cap1, size);
+            let tribe = if d0 < d1 || (d0 == d1 && i <= half) {
+                settings.tribes[0]
+            } else {
+                settings.tribes[1]
+            };
+            map[i as usize].tribe_affinity = Some(tribe);
+            map[i as usize].orig_tribe_affinity = Some(tribe);
+        }
+    } else {
+        let mut done = HashSet::new();
+        let mut active = vec![Vec::new(); settings.tribes.len()];
+        for (i, &cap) in capital_cells.iter().enumerate() {
+            active[i].push(cap);
+            done.insert(cap);
+            map[cap as usize].tribe_affinity = Some(settings.tribes[i]);
+        }
+        loop {
+            let mut changed = false;
+            for i in 0..settings.tribes.len() {
+                if active[i].is_empty() {
+                    continue;
+                }
+                let idx = rng.random_range(0..active[i].len());
+                let cell = active[i][idx];
+                let neighbors = get_square(cell, 1, size);
+                let mut valid: Vec<i32> = neighbors
                     .iter()
                     .cloned()
-                    .filter(|&n| !done.contains(&n))
+                    .filter(|&n| !done.contains(&n) && is_land[n as usize])
                     .collect();
-            }
-            if !valid.is_empty() {
-                let chosen = valid[rng.next_index(valid.len())];
-                map[chosen as usize].tribe_affinity = Some(settings.tribes[i]);
-                active[i].push(chosen);
-                done.insert(chosen);
-                changed = true;
-            } else {
-                active[i].swap_remove(idx);
-            }
-        }
-        if !changed {
-            break;
-        }
-    }
-
-    // Fill in orphan land tiles (isolated islands) with nearest tribe affinity
-    for i in 0..tile_count {
-        if is_land[i as usize] && map[i as usize].tribe_affinity.is_none() {
-            let mut min_dist = i32::MAX;
-            let mut best_tribe = settings.tribes[0]; // Fallback
-
-            for &cap in &capital_cells {
-                let d = distance(i as i32, cap, size);
-                if d < min_dist {
-                    min_dist = d;
-                    // Safely unwrap or fallback, though capitals should always have affinity
-                    best_tribe = map[cap as usize]
-                        .tribe_affinity
-                        .unwrap_or(settings.tribes[0]);
+                if valid.is_empty() {
+                    valid = neighbors
+                        .iter()
+                        .cloned()
+                        .filter(|&n| !done.contains(&n))
+                        .collect();
+                }
+                if !valid.is_empty() {
+                    let chosen = valid[rng.random_range(0..valid.len())];
+                    map[chosen as usize].tribe_affinity = Some(settings.tribes[i]);
+                    active[i].push(chosen);
+                    done.insert(chosen);
+                    changed = true;
+                } else {
+                    active[i].swap_remove(idx);
                 }
             }
-            map[i as usize].tribe_affinity = Some(best_tribe);
+            if !changed {
+                break;
+            }
+        }
 
-            // Also assign orig_tribe_affinity if needed
-            map[i as usize].orig_tribe_affinity = Some(best_tribe);
+        // Fill in orphan land tiles (isolated islands) with nearest tribe affinity
+        for i in 0..tile_count {
+            if is_land[i as usize] && map[i as usize].tribe_affinity.is_none() {
+                let mut min_dist = i32::MAX;
+                let mut best_tribe = settings.tribes[0]; // Fallback
+
+                for &cap in &capital_cells {
+                    let d = distance(i, cap, size);
+                    if d < min_dist {
+                        min_dist = d;
+                        best_tribe = map[cap as usize]
+                            .tribe_affinity
+                            .unwrap_or(settings.tribes[0]);
+                    }
+                }
+                map[i as usize].tribe_affinity = Some(best_tribe);
+                map[i as usize].orig_tribe_affinity = Some(best_tribe);
+            }
         }
     }
 
-    for i in 0..tile_count {
-        if !is_land[i as usize]
-            && (plus_sign(i, size).iter().any(|&n| is_land[n as usize])
-                || fishing_capitals.iter().any(|&cap| distance(i, cap, size) == 1))
-        {
-            map[i as usize].terrain_type = TerrainType::Water;
-        } else if is_land[i as usize] && village_map[i as usize] == 0 {
-            let tribe = map[i as usize]
-                .tribe_affinity
-                .unwrap_or(TribeType::Luxidoor);
-            let rates = get_tribe_biome_rates(tribe);
-            let r = rng.next_float();
-            if r < rates.mountain {
-                map[i as usize].terrain_type = TerrainType::Mountain;
-            } else if r < rates.mountain + rates.forest {
-                map[i as usize].terrain_type = TerrainType::Forest;
+    // Terrain features (Water / Mountain / Forest / Field)
+    if is_sym {
+        for i in 0..half {
+            let sym = tile_count - 1 - i;
+            for idx in [i, sym] {
+                if !is_land[idx as usize]
+                    && plus_sign(idx, size).iter().any(|&n| is_land[n as usize])
+                {
+                    map[idx as usize].terrain_type = TerrainType::Water;
+                }
+            }
+            if is_land[i as usize]
+                && is_land[sym as usize]
+                && village_map[i as usize] == 0
+                && village_map[sym as usize] == 0
+            {
+                let r: f32 = rng.random();
+                for idx in [i, sym] {
+                    let tribe = map[idx as usize]
+                        .tribe_affinity
+                        .unwrap_or(TribeType::Luxidoor);
+                    let rates = get_tribe_biome_rates(tribe);
+                    if r < rates.mountain {
+                        map[idx as usize].terrain_type = TerrainType::Mountain;
+                    } else if r < rates.mountain + rates.forest {
+                        map[idx as usize].terrain_type = TerrainType::Forest;
+                    }
+                }
+            }
+        }
+        if tile_count % 2 == 1 {
+            let mid = half;
+            if !is_land[mid as usize] && plus_sign(mid, size).iter().any(|&n| is_land[n as usize]) {
+                map[mid as usize].terrain_type = TerrainType::Water;
+            } else if is_land[mid as usize] && village_map[mid as usize] == 0 {
+                let tribe = map[mid as usize]
+                    .tribe_affinity
+                    .unwrap_or(TribeType::Luxidoor);
+                let rates = get_tribe_biome_rates(tribe);
+                let r: f32 = rng.random();
+                if r < rates.mountain {
+                    map[mid as usize].terrain_type = TerrainType::Mountain;
+                } else if r < rates.mountain + rates.forest {
+                    map[mid as usize].terrain_type = TerrainType::Forest;
+                }
+            }
+        }
+    } else {
+        for i in 0..tile_count {
+            if !is_land[i as usize]
+                && (plus_sign(i, size).iter().any(|&n| is_land[n as usize])
+                    || fishing_capitals.iter().any(|&cap| distance(i, cap, size) == 1))
+            {
+                map[i as usize].terrain_type = TerrainType::Water;
+            } else if is_land[i as usize] && village_map[i as usize] == 0 {
+                let tribe = map[i as usize]
+                    .tribe_affinity
+                    .unwrap_or(TribeType::Luxidoor);
+                let rates = get_tribe_biome_rates(tribe);
+                let r: f32 = rng.random();
+                if r < rates.mountain {
+                    map[i as usize].terrain_type = TerrainType::Mountain;
+                } else if r < rates.mountain + rates.forest {
+                    map[i as usize].terrain_type = TerrainType::Forest;
+                }
             }
         }
     }
@@ -984,43 +1361,95 @@ pub fn generate(settings: MapGenSettings) -> GameState {
             MapType::Drylands | MapType::Lakes | MapType::Archipelago | MapType::WaterWorld
         )
     {
-        loop {
-            let candidates: Vec<i32> = (0..tile_count)
-                .filter(|&i| {
-                    let (x, y) = get_coords(i, size);
-                    let dist_x = x.min(size - 1 - x);
-                    let dist_y = y.min(size - 1 - y);
-                    let edge_dist = dist_x.min(dist_y);
+        if is_sym {
+            loop {
+                let candidates: Vec<i32> = (0..half)
+                    .filter(|&i| {
+                        let sym = tile_count - 1 - i;
+                        is_land[i as usize]
+                            && is_land[sym as usize]
+                            && village_map[i as usize] == 0
+                            && village_map[sym as usize] == 0
+                            && map[i as usize].terrain_type != TerrainType::Mountain
+                            && map[sym as usize].terrain_type != TerrainType::Mountain
+                            && edge_distance(i, size) >= 1
+                            && distance(i, sym, size) >= 3
+                            && village_map.iter().enumerate().all(|(v_idx, &v)| {
+                                v == 0
+                                    || (distance(i, v_idx as i32, size) >= 3
+                                        && distance(sym, v_idx as i32, size) >= 3)
+                            })
+                    })
+                    .collect();
 
-                    is_land[i as usize]
-                        && village_map[i as usize] == 0
-                        && map[i as usize].terrain_type != TerrainType::Mountain
-                        && edge_dist >= 2     // Not within two tiles
-                        && edge_dist != 3     // Not three tiles from edge
-                        && village_map
-                            .iter()
-                            .enumerate()
-                            .all(|(v_idx, &v)| v == 0 || distance(i, v_idx as i32, size) >= 3)
-                    // Must be at least 3 tiles away from other villages
-                })
-                .collect();
+                if candidates.is_empty() {
+                    break;
+                }
 
-            if candidates.is_empty() {
-                break;
+                let idx = candidates[rng.random_range(0..candidates.len())];
+                let sym = tile_count - 1 - idx;
+                for v in [idx, sym] {
+                    village_map[v as usize] = 1;
+                    if map[v as usize].terrain_type == TerrainType::Forest {
+                        map[v as usize].terrain_type = TerrainType::Field;
+                    }
+                    map[v as usize].above = Some("village".to_string());
+                }
             }
-
-            let idx = candidates[rng.next_index(candidates.len())];
-            village_map[idx as usize] = 1;
-            // Convert forest to field if needed
-            if map[idx as usize].terrain_type == TerrainType::Forest {
-                map[idx as usize].terrain_type = TerrainType::Field;
+            // Odd-sized maps (e.g. Tiny 11x11) may also host a single contested center village
+            // if it clears distance >= 3 from every other village/capital.
+            if tile_count % 2 == 1 {
+                let mid = half;
+                if is_land[mid as usize]
+                    && village_map[mid as usize] == 0
+                    && map[mid as usize].terrain_type != TerrainType::Mountain
+                    && village_map
+                        .iter()
+                        .enumerate()
+                        .all(|(v_idx, &v)| v == 0 || distance(mid, v_idx as i32, size) >= 3)
+                {
+                    village_map[mid as usize] = 1;
+                    if map[mid as usize].terrain_type == TerrainType::Forest {
+                        map[mid as usize].terrain_type = TerrainType::Field;
+                    }
+                    map[mid as usize].above = Some("village".to_string());
+                }
             }
-            map[idx as usize].above = Some("village".to_string());
+        } else {
+            loop {
+                let candidates: Vec<i32> = (0..tile_count)
+                    .filter(|&i| {
+                        is_land[i as usize]
+                            && village_map[i as usize] == 0
+                            && map[i as usize].terrain_type != TerrainType::Mountain
+                            && edge_distance(i, size) >= 1
+                            && village_map
+                                .iter()
+                                .enumerate()
+                                .all(|(v_idx, &v)| v == 0 || distance(i, v_idx as i32, size) >= 3)
+                    })
+                    .collect();
+
+                if candidates.is_empty() {
+                    break;
+                }
+
+                let idx = candidates[rng.random_range(0..candidates.len())];
+                village_map[idx as usize] = 1;
+                if map[idx as usize].terrain_type == TerrainType::Forest {
+                    map[idx as usize].terrain_type = TerrainType::Field;
+                }
+                map[idx as usize].above = Some("village".to_string());
+            }
         }
     }
 
     // Tiny Island Villages (Pangea/Continents/WaterWorld)
-    if !shape_water && matches!(settings.map_type, MapType::Pangea | MapType::Continents | MapType::WaterWorld)
+    if !shape_water
+        && matches!(
+            settings.map_type,
+            MapType::Pangea | MapType::Continents | MapType::WaterWorld
+        )
     {
         let island_count = match settings.size {
             MapSize::Tiny => 0,
@@ -1031,37 +1460,82 @@ pub fn generate(settings: MapGenSettings) -> GameState {
             MapSize::Massive => 9,
         };
 
-        // Find small isolated land tiles (surrounded mostly by water)
-        let mut island_candidates: Vec<i32> = (0..tile_count)
-            .filter(|&i| {
-                if !is_land[i as usize] || village_map[i as usize] > 0 {
-                    return false;
-                }
-                let neighbors = get_square(i, 1, size);
-                let water_count = neighbors.iter().filter(|&&n| !is_land[n as usize]).count();
-                // At least 6 of 8 neighbors are water (isolated)
-                water_count >= 6
-                    && village_map
-                        .iter()
-                        .enumerate()
-                        .all(|(v_idx, &v)| v == 0 || distance(i, v_idx as i32, size) >= 3)
-            })
-            .collect();
+        if is_sym {
+            let mut island_candidates: Vec<i32> = (0..half)
+                .filter(|&i| {
+                    let sym = tile_count - 1 - i;
+                    if !is_land[i as usize]
+                        || !is_land[sym as usize]
+                        || village_map[i as usize] > 0
+                        || village_map[sym as usize] > 0
+                        || edge_distance(i, size) < 1
+                        || distance(i, sym, size) < 3
+                    {
+                        return false;
+                    }
+                    let neighbors = get_square(i, 1, size);
+                    let water_count = neighbors.iter().filter(|&&n| !is_land[n as usize]).count();
+                    water_count >= 6
+                        && village_map.iter().enumerate().all(|(v_idx, &v)| {
+                            v == 0
+                                || (distance(i, v_idx as i32, size) >= 3
+                                    && distance(sym, v_idx as i32, size) >= 3)
+                        })
+                })
+                .collect();
 
-        let mut placed = 0;
-        while placed < island_count && !island_candidates.is_empty() {
-            let idx = island_candidates.remove(rng.next_index(island_candidates.len()));
-            village_map[idx as usize] = 1;
-            map[idx as usize].above = Some("village".to_string());
-            map[idx as usize].terrain_type = TerrainType::Field;
-            placed += 1;
-            island_candidates.retain(|&c| distance(c, idx, size) >= 3);
+            let mut placed = 0;
+            while placed + 2 <= island_count && !island_candidates.is_empty() {
+                let idx = island_candidates.remove(rng.random_range(0..island_candidates.len()));
+                let sym = tile_count - 1 - idx;
+                for v in [idx, sym] {
+                    village_map[v as usize] = 1;
+                    map[v as usize].above = Some("village".to_string());
+                    map[v as usize].terrain_type = TerrainType::Field;
+                }
+                placed += 2;
+                island_candidates.retain(|&c| {
+                    let cs = tile_count - 1 - c;
+                    distance(c, idx, size) >= 3
+                        && distance(c, sym, size) >= 3
+                        && distance(cs, idx, size) >= 3
+                        && distance(cs, sym, size) >= 3
+                });
+            }
+        } else {
+            // Find small isolated land tiles (surrounded mostly by water)
+            let mut island_candidates: Vec<i32> = (0..tile_count)
+                .filter(|&i| {
+                    if !is_land[i as usize] || village_map[i as usize] > 0 || edge_distance(i, size) < 1 {
+                        return false;
+                    }
+                    let neighbors = get_square(i, 1, size);
+                    let water_count = neighbors.iter().filter(|&&n| !is_land[n as usize]).count();
+                    // At least 6 of 8 neighbors are water (isolated)
+                    water_count >= 6
+                        && village_map
+                            .iter()
+                            .enumerate()
+                            .all(|(v_idx, &v)| v == 0 || distance(i, v_idx as i32, size) >= 3)
+                })
+                .collect();
+
+            let mut placed = 0;
+            while placed < island_count && !island_candidates.is_empty() {
+                let idx = island_candidates.remove(rng.random_range(0..island_candidates.len()));
+                village_map[idx as usize] = 1;
+                map[idx as usize].above = Some("village".to_string());
+                map[idx as usize].terrain_type = TerrainType::Field;
+                placed += 1;
+                island_candidates.retain(|&c| distance(c, idx, size) >= 3);
+            }
         }
     }
 
     // Guaranteed Starting Resources
-    for &cap in &capital_cells {
-        let tribe = map[cap as usize]
+    if is_mirror_tribes && capital_cells.len() == 2 {
+        let cap0 = capital_cells[0];
+        let tribe = map[cap0 as usize]
             .tribe_affinity
             .unwrap_or(TribeType::Imperius);
         let (resource, target_terrain, quantity): (&str, TerrainType, i32) = match tribe {
@@ -1074,166 +1548,360 @@ pub fn generate(settings: MapGenSettings) -> GameState {
             TribeType::Cymanti => ("spores", TerrainType::Field, 2),
             _ => ("", TerrainType::Field, 0),
         };
+        if !resource.is_empty() {
+            let radius1 = get_square(cap0, 1, size);
+            let existing: i32 = radius1
+                .iter()
+                .filter(|&&n| map[n as usize].above.as_deref() == Some(resource))
+                .count() as i32;
+            let needed = quantity - existing;
+            if needed > 0 {
+                let mut candidates: Vec<i32> = radius1
+                    .iter()
+                    .cloned()
+                    .filter(|&n| {
+                        let sym = tile_count - 1 - n;
+                        n != cap0
+                            && map[n as usize].above.is_none()
+                            && map[sym as usize].above.is_none()
+                            && matches!(
+                                map[n as usize].terrain_type,
+                                TerrainType::Field
+                                    | TerrainType::Forest
+                                    | TerrainType::Mountain
+                                    | TerrainType::Water
+                            )
+                    })
+                    .collect();
 
-        if resource.is_empty() {
-            continue;
-        }
-
-        // Count existing resources in radius 1
-        let radius1 = get_square(cap, 1, size);
-        let existing: i32 = radius1
-            .iter()
-            .filter(|&&n| map[n as usize].above.as_deref() == Some(resource))
-            .count() as i32;
-
-        let needed = quantity - existing;
-        if needed <= 0 {
-            continue;
-        }
-
-        // Find eligible tiles in radius 1
-        let mut candidates: Vec<i32> = radius1
-            .iter()
-            .cloned()
-            .filter(|&n| {
-                let terrain = map[n as usize].terrain_type;
-                n != cap
-                    && map[n as usize].above.is_none()
-                    && (!shape_water || (terrain == TerrainType::Water) == (target_terrain == TerrainType::Water))
-                    && (map[n as usize].terrain_type == target_terrain
-                        || map[n as usize].terrain_type == TerrainType::Field
-                        || map[n as usize].terrain_type == TerrainType::Forest
-                        || map[n as usize].terrain_type == TerrainType::Mountain
-                        || map[n as usize].terrain_type == TerrainType::Water)
-            })
-            .collect();
-
-        for _ in 0..needed {
-            if candidates.is_empty() {
-                break;
-            }
-            let pick = if !shape_water && target_terrain == TerrainType::Water
-                && settings.map_type != MapType::Drylands
-            {
-                let coastal: Vec<_> = candidates.iter().enumerate().filter_map(|(slot, &idx)| {
-                    (map[idx as usize].terrain_type == TerrainType::Water).then_some(slot)
-                }).collect();
-                if coastal.is_empty() {
-                    rng.next_index(candidates.len())
-                } else {
-                    coastal[rng.next_index(coastal.len())]
+                for _ in 0..needed {
+                    if candidates.is_empty() {
+                        break;
+                    }
+                    let idx = candidates.remove(rng.random_range(0..candidates.len()));
+                    let sym = tile_count - 1 - idx;
+                    for t in [idx, sym] {
+                        map[t as usize].terrain_type = target_terrain;
+                        map[t as usize].above = Some(resource.to_string());
+                    }
                 }
-            } else {
-                rng.next_index(candidates.len())
+            }
+        }
+    } else {
+        for &cap in &capital_cells {
+            let tribe = map[cap as usize]
+                .tribe_affinity
+                .unwrap_or(TribeType::Imperius);
+            let (resource, target_terrain, quantity): (&str, TerrainType, i32) = match tribe {
+                TribeType::Imperius => ("fruit", TerrainType::Field, 2),
+                TribeType::Bardur => ("game", TerrainType::Forest, 2),
+                TribeType::Zebasi => ("crop", TerrainType::Field, 1),
+                TribeType::Elyrion => ("game", TerrainType::Forest, 2),
+                TribeType::Kickoo => ("fish", TerrainType::Water, 2),
+                TribeType::Aquarion => ("fish", TerrainType::Water, 2),
+                TribeType::Cymanti => ("spores", TerrainType::Field, 2),
+                _ => ("", TerrainType::Field, 0),
             };
-            let idx = candidates.remove(pick);
-            map[idx as usize].terrain_type = target_terrain;
-            map[idx as usize].above = Some(resource.to_string());
+
+            if resource.is_empty() {
+                continue;
+            }
+
+            let radius1 = get_square(cap, 1, size);
+            let existing: i32 = radius1
+                .iter()
+                .filter(|&&n| map[n as usize].above.as_deref() == Some(resource))
+                .count() as i32;
+
+            let needed = quantity - existing;
+            if needed <= 0 {
+                continue;
+            }
+
+            let mut candidates: Vec<i32> = radius1
+                .iter()
+                .cloned()
+                .filter(|&n| {
+                    let terrain = map[n as usize].terrain_type;
+                    n != cap
+                        && map[n as usize].above.is_none()
+                        && (!shape_water
+                            || (terrain == TerrainType::Water)
+                                == (target_terrain == TerrainType::Water))
+                        && (terrain == target_terrain
+                            || terrain == TerrainType::Field
+                            || terrain == TerrainType::Forest
+                            || terrain == TerrainType::Mountain
+                            || terrain == TerrainType::Water)
+                })
+                .collect();
+
+            for _ in 0..needed {
+                if candidates.is_empty() {
+                    break;
+                }
+                let pick = if !shape_water
+                    && target_terrain == TerrainType::Water
+                    && settings.map_type != MapType::Drylands
+                {
+                    let coastal: Vec<_> = candidates
+                        .iter()
+                        .enumerate()
+                        .filter_map(|(slot, &idx)| {
+                            (map[idx as usize].terrain_type == TerrainType::Water).then_some(slot)
+                        })
+                        .collect();
+                    if coastal.is_empty() {
+                        rng.random_range(0..candidates.len())
+                    } else {
+                        coastal[rng.random_range(0..coastal.len())]
+                    }
+                } else {
+                    rng.random_range(0..candidates.len())
+                };
+                let idx = candidates.remove(pick);
+                map[idx as usize].terrain_type = target_terrain;
+                map[idx as usize].above = Some(resource.to_string());
+            }
         }
     }
 
-    // Resources: Iterate villages and their 2-tile radius
-    // Pre-compute village positions for efficiency
-    let village_positions: Vec<i32> = (0..tile_count)
-        .filter(|&i| village_map[i as usize] > 0)
-        .collect();
+    // Resources: Two-pass roll so every tile is rolled at most once:
+    //   Pass 1: inner territory (radius 1) of every village/capital (pairwise disjoint since dist >= 3)
+    //   Pass 2: outer territory (radius 2) of every village/capital (skips all inner & already-rolled tiles)
+    let mut rolled = vec![false; tile_count as usize];
+    if is_sym {
+        let half_villages: Vec<i32> = (0..half)
+            .filter(|&i| village_map[i as usize] > 0)
+            .collect();
 
-    for &v in &village_positions {
-        let tribe = map[v as usize]
-            .tribe_affinity
-            .unwrap_or(TribeType::Luxidoor);
+        for radius in 1..=2 {
+            let inner = radius == 1;
+            for &v in &half_villages {
+                let sym_v = tile_count - 1 - v;
+                let tribe_a = map[v as usize]
+                    .tribe_affinity
+                    .unwrap_or(TribeType::Luxidoor);
+                let tribe_b = map[sym_v as usize]
+                    .tribe_affinity
+                    .unwrap_or(TribeType::Luxidoor);
+                let (primary_a, max_a) = primary_resource_cap(tribe_a);
+                let (primary_b, max_b) = primary_resource_cap(tribe_b);
 
-        // Determine primary resource caps for initial territory (radius 1)
-        // User report: "5 or 6 fruit... is overkill". Guaranteed is 2. Cap at 3 for strictness.
-        let primary_res = primary_resource(tribe);
+                let mut count_a = if inner && !primary_a.is_empty() {
+                    get_square(v, 1, size)
+                        .into_iter()
+                        .filter(|&idx| map[idx as usize].above.as_deref() == Some(primary_a))
+                        .count() as i32
+                } else {
+                    0
+                };
+                let mut count_b = if inner && !primary_b.is_empty() {
+                    get_square(sym_v, 1, size)
+                        .into_iter()
+                        .filter(|&idx| map[idx as usize].above.as_deref() == Some(primary_b))
+                        .count() as i32
+                } else {
+                    0
+                };
 
-        let mut current_res_count = 0;
-        // Count existing primary resources in inner territory (radius 1)
-        if !primary_res.is_empty() {
-            let r1 = get_square(v, 1, size);
-            for &idx in &r1 {
-                if map[idx as usize].above.as_deref() == Some(primary_res) {
-                    current_res_count += 1;
+                for t in get_square(v, radius, size) {
+                    let sym_t = tile_count - 1 - t;
+                    let do_a = !rolled[t as usize];
+                    let do_b = sym_t != t && !rolled[sym_t as usize];
+                    if !do_a && !do_b {
+                        continue;
+                    }
+                    let r: f32 = rng.random();
+                    if do_a {
+                        rolled[t as usize] = true;
+                        if map[t as usize].above.is_none() {
+                            if let Some(res) = roll_resource_on_tile(
+                                map[t as usize].terrain_type,
+                                tribe_a,
+                                inner,
+                                primary_a,
+                                &mut count_a,
+                                max_a,
+                                r,
+                            ) {
+                                map[t as usize].above = Some(res.to_string());
+                            }
+                        }
+                    }
+                    if do_b {
+                        rolled[sym_t as usize] = true;
+                        if map[sym_t as usize].above.is_none() {
+                            if let Some(res) = roll_resource_on_tile(
+                                map[sym_t as usize].terrain_type,
+                                tribe_b,
+                                inner,
+                                primary_b,
+                                &mut count_b,
+                                max_b,
+                                r,
+                            ) {
+                                map[sym_t as usize].above = Some(res.to_string());
+                            }
+                        }
+                    }
+                }
+            }
+
+            if tile_count % 2 == 1 && village_map[half as usize] > 0 {
+                let mid = half;
+                let tribe_a = settings.tribes[0];
+                let tribe_b = settings.tribes[1];
+                let (primary_a, max_a) = primary_resource_cap(tribe_a);
+                let (primary_b, max_b) = primary_resource_cap(tribe_b);
+                let mut count_a = 0;
+                let mut count_b = 0;
+                for t in get_square(mid, radius, size) {
+                    if t > mid {
+                        continue;
+                    }
+                    let sym_t = tile_count - 1 - t;
+                    let do_a = !rolled[t as usize];
+                    let do_b = sym_t != t && !rolled[sym_t as usize];
+                    if !do_a && !do_b {
+                        continue;
+                    }
+                    let r: f32 = rng.random();
+                    if do_a {
+                        rolled[t as usize] = true;
+                        if map[t as usize].above.is_none() {
+                            if let Some(res) = roll_resource_on_tile(
+                                map[t as usize].terrain_type,
+                                tribe_a,
+                                inner,
+                                primary_a,
+                                &mut count_a,
+                                max_a,
+                                r,
+                            ) {
+                                map[t as usize].above = Some(res.to_string());
+                            }
+                        }
+                    }
+                    if do_b {
+                        rolled[sym_t as usize] = true;
+                        if map[sym_t as usize].above.is_none() {
+                            if let Some(res) = roll_resource_on_tile(
+                                map[sym_t as usize].terrain_type,
+                                tribe_b,
+                                inner,
+                                primary_b,
+                                &mut count_b,
+                                max_b,
+                                r,
+                            ) {
+                                map[sym_t as usize].above = Some(res.to_string());
+                            }
+                        }
+                    }
                 }
             }
         }
+    } else {
+        let village_positions: Vec<i32> = (0..tile_count)
+            .filter(|&i| village_map[i as usize] > 0)
+            .collect();
 
-        // Iterate through radius 1 (inner) and radius 2 (outer)
         for radius in 1..=2 {
             let inner = radius == 1;
-            let square_tiles = get_square(v, radius, size);
+            for &v in &village_positions {
+                let tribe = map[v as usize]
+                    .tribe_affinity
+                    .unwrap_or(TribeType::Luxidoor);
+                let (primary_res, max_spawns) = primary_resource_cap(tribe);
 
-            for tile_idx in square_tiles {
-                if map[tile_idx as usize].above.is_some() {
-                    continue;
+                let mut current_res_count = if inner && !primary_res.is_empty() {
+                    get_square(v, 1, size)
+                        .into_iter()
+                        .filter(|&idx| map[idx as usize].above.as_deref() == Some(primary_res))
+                        .count() as i32
+                } else {
+                    0
+                };
+
+                for tile_idx in get_square(v, radius, size) {
+                    if rolled[tile_idx as usize] {
+                        continue;
+                    }
+                    rolled[tile_idx as usize] = true;
+                    if map[tile_idx as usize].above.is_some() {
+                        continue;
+                    }
+                    let r: f32 = rng.random();
+                    if let Some(res) = roll_resource_on_tile(
+                        map[tile_idx as usize].terrain_type,
+                        tribe,
+                        inner,
+                        primary_res,
+                        &mut current_res_count,
+                        max_spawns,
+                        r,
+                    ) {
+                        map[tile_idx as usize].above = Some(res.to_string());
+                    }
                 }
+            }
+        }
+    }
 
-                match map[tile_idx as usize].terrain_type {
-                    TerrainType::Field => {
-                        let mut fp = get_resource_prob("fruit", tribe, inner);
-                        // Apply cap for fruit
-                        if primary_res == "fruit" && inner && current_res_count >= PRIMARY_RESOURCE_CAP {
-                            fp = 0.0;
+    // Drylands: ensure Kickoo/Aquarion capitals have at least 2 water+fish tiles in radius 1
+    // (counting any already placed during Guaranteed Starting Resources so we don't double to 4).
+    if settings.map_type == MapType::Drylands {
+        if is_mirror_tribes && capital_cells.len() == 2 {
+            let cap0 = capital_cells[0];
+            let tribe = map[cap0 as usize]
+                .tribe_affinity
+                .unwrap_or(TribeType::Imperius);
+            if tribe == TribeType::Kickoo || tribe == TribeType::Aquarion {
+                let mut existing = get_square(cap0, 1, size)
+                    .into_iter()
+                    .filter(|&n| {
+                        map[n as usize].terrain_type == TerrainType::Water
+                            && map[n as usize].above.as_deref() == Some("fish")
+                    })
+                    .count();
+                for n in plus_sign(cap0, size) {
+                    if existing >= 2 {
+                        break;
+                    }
+                    if map[n as usize].terrain_type != TerrainType::Water {
+                        let sym = tile_count - 1 - n;
+                        for t in [n, sym] {
+                            map[t as usize].terrain_type = TerrainType::Water;
+                            map[t as usize].above = Some("fish".to_string());
                         }
-
-                        let (mut cp, res_name) = if tribe == TribeType::Cymanti {
-                            (get_resource_prob("spores", tribe, inner), "spores")
-                        } else {
-                            (get_resource_prob("crop", tribe, inner), "crop")
-                        };
-
-                        // Apply cap for crop/spores
-                        if primary_res == res_name && inner && current_res_count >= PRIMARY_RESOURCE_CAP {
-                            cp = 0.0;
+                        existing += 1;
+                    }
+                }
+            }
+        } else {
+            for &cap in &capital_cells {
+                let tribe = map[cap as usize]
+                    .tribe_affinity
+                    .unwrap_or(TribeType::Imperius);
+                if tribe == TribeType::Kickoo || tribe == TribeType::Aquarion {
+                    let mut existing = get_square(cap, 1, size)
+                        .into_iter()
+                        .filter(|&n| {
+                            map[n as usize].terrain_type == TerrainType::Water
+                                && map[n as usize].above.as_deref() == Some("fish")
+                        })
+                        .count();
+                    for n in plus_sign(cap, size) {
+                        if existing >= 2 {
+                            break;
                         }
-
-                        let r = rng.next_float();
-                        if r < fp {
-                            map[tile_idx as usize].above = Some("fruit".to_string());
-                            if primary_res == "fruit" && inner {
-                                current_res_count += 1;
-                            }
-                        } else if r < fp + cp {
-                            map[tile_idx as usize].above = Some(res_name.to_string());
-                            if primary_res == res_name && inner {
-                                current_res_count += 1;
-                            }
+                        if map[n as usize].terrain_type != TerrainType::Water {
+                            map[n as usize].terrain_type = TerrainType::Water;
+                            map[n as usize].above = Some("fish".to_string());
+                            existing += 1;
                         }
                     }
-                    TerrainType::Forest => {
-                        let mut gp = get_resource_prob("game", tribe, inner);
-                        // Apply cap for game
-                        if primary_res == "game" && inner && current_res_count >= PRIMARY_RESOURCE_CAP {
-                            gp = 0.0;
-                        }
-
-                        if rng.next_float() < gp {
-                            map[tile_idx as usize].above = Some("game".to_string());
-                            if primary_res == "game" && inner {
-                                current_res_count += 1;
-                            }
-                        }
-                    }
-                    TerrainType::Mountain => {
-                        if rng.next_float() < get_resource_prob("metal", tribe, inner) {
-                            map[tile_idx as usize].above = Some("metal".to_string());
-                        }
-                    }
-                    TerrainType::Water => {
-                        let mut fip = get_resource_prob("fish", tribe, inner);
-                        // Apply cap for fish
-                        if primary_res == "fish" && inner && current_res_count >= PRIMARY_RESOURCE_CAP {
-                            fip = 0.0;
-                        }
-
-                        if rng.next_float() < fip {
-                            map[tile_idx as usize].above = Some("fish".to_string());
-                            if primary_res == "fish" && inner {
-                                current_res_count += 1;
-                            }
-                        }
-                    }
-                    _ => {}
                 }
             }
         }
@@ -1241,7 +1909,7 @@ pub fn generate(settings: MapGenSettings) -> GameState {
 
     // --- Starting Territory Fairness Pass (MapFairnessCalculations / equalityIterations) ---
     // Ensure competitive economic balance across all player capitals within radius 2.
-    if capital_cells.len() > 1 {
+    if capital_cells.len() > 1 && !is_mirror_tribes {
         let mut scores = Vec::new();
         for &cap in &capital_cells {
             let mut score = 0;
@@ -1279,10 +1947,9 @@ pub fn generate(settings: MapGenSettings) -> GameState {
                 };
 
                 let mut candidates = get_square(cap, 2, size);
-                // Shuffle candidates deterministically using rng
                 for _ in 0..candidates.len() {
-                    let a = rng.next_index(candidates.len());
-                    let b = rng.next_index(candidates.len());
+                    let a = rng.random_range(0..candidates.len());
+                    let b = rng.random_range(0..candidates.len());
                     candidates.swap(a, b);
                 }
 
@@ -1301,19 +1968,11 @@ pub fn generate(settings: MapGenSettings) -> GameState {
         }
     }
 
-    // Overlapping village areas and the fairness pass can add resources after a capital's roll.
-    for &cap in &capital_cells {
-        let tribe = map[cap as usize]
-            .tribe_affinity
-            .unwrap_or(TribeType::Imperius);
-        let resource = primary_resource(tribe);
-        let mut matches: Vec<_> = get_square(cap, 1, size)
-            .into_iter()
-            .filter(|&idx| map[idx as usize].above.as_deref() == Some(resource))
-            .collect();
-        while matches.len() > PRIMARY_RESOURCE_CAP {
-            let idx = matches.swap_remove(rng.next_index(matches.len()));
-            map[idx as usize].above = None;
+    // Place Lighthouses on all 4 corners BEFORE ruins & starfish so neither spawns on a corner.
+    if settings.version >= 114 {
+        let corners = [0, size - 1, size * (size - 1), size * size - 1];
+        for &idx in &corners {
+            map[idx as usize].above = Some("lighthouse".to_string());
         }
     }
 
@@ -1326,44 +1985,91 @@ pub fn generate(settings: MapGenSettings) -> GameState {
         MapSize::Huge => 11,
         MapSize::Massive => 23,
     };
-    // On non-Drylands maps, a maximum of one third of these ruins are allowed to spawn on water.
+    // Ruins cannot naturally spawn on shallow water (Water); on non-Drylands maps
+    // up to one-third of ruins may spawn on deep Ocean.
     let max_water_ruins = if settings.map_type != MapType::Drylands {
         ruin_count / 3
     } else {
         0
     };
-    let mut placed = 0;
-    let mut water_ruins = 0;
-    for _ in 0..2000 {
-        if placed >= ruin_count {
-            break;
-        }
-        let idx = rng.next_range(0, tile_count);
-        let terrain = map[idx as usize].terrain_type;
-        let is_water = terrain == TerrainType::Water || terrain == TerrainType::Ocean;
-
-        if map[idx as usize].above.is_some() || village_map[idx as usize] > 0 {
-            continue;
-        }
-
-        // Water ruins only on Lakes, and only up to max_water_ruins
-        if is_water && water_ruins >= max_water_ruins {
-            continue;
-        }
-
-        // Adjacency check
-        let mut neighbors_ok = true;
-        for n in get_square(idx, RUIN_SETTLEMENT_CLEARANCE, size) {
-            if map[n as usize].above.as_deref() == Some("ruin") || village_map[n as usize] > 0 {
-                neighbors_ok = false;
+    if is_sym {
+        let target_pairs = ruin_count / 2;
+        let mut placed_pairs = 0;
+        let mut water_ruins = 0;
+        for _ in 0..2000 {
+            if placed_pairs >= target_pairs {
                 break;
             }
+            let idx = rng.random_range(0..half);
+            let sym = tile_count - 1 - idx;
+            let terrain = map[idx as usize].terrain_type;
+            let sym_terrain = map[sym as usize].terrain_type;
+            if terrain == TerrainType::Water || sym_terrain == TerrainType::Water {
+                continue;
+            }
+            let is_ocean = terrain == TerrainType::Ocean || sym_terrain == TerrainType::Ocean;
+
+            if map[idx as usize].above.is_some()
+                || map[sym as usize].above.is_some()
+                || village_map[idx as usize] > 0
+                || village_map[sym as usize] > 0
+                || distance(idx, sym, size) < 2
+            {
+                continue;
+            }
+            if is_ocean && water_ruins + 2 > max_water_ruins {
+                continue;
+            }
+            let neighbors_ok = [idx, sym].into_iter().all(|p| {
+                get_square(p, RUIN_SETTLEMENT_CLEARANCE, size)
+                    .into_iter()
+                    .all(|n| {
+                        map[n as usize].above.as_deref() != Some("ruin")
+                            && village_map[n as usize] == 0
+                    })
+            });
+            if neighbors_ok {
+                map[idx as usize].above = Some("ruin".to_string());
+                map[sym as usize].above = Some("ruin".to_string());
+                placed_pairs += 1;
+                if is_ocean {
+                    water_ruins += 2;
+                }
+            }
         }
-        if neighbors_ok {
-            map[idx as usize].above = Some("ruin".to_string());
-            placed += 1;
-            if is_water {
-                water_ruins += 1;
+    } else {
+        let mut placed = 0;
+        let mut water_ruins = 0;
+        for _ in 0..2000 {
+            if placed >= ruin_count {
+                break;
+            }
+            let idx = rng.random_range(0..tile_count);
+            let terrain = map[idx as usize].terrain_type;
+            if terrain == TerrainType::Water {
+                continue;
+            }
+            let is_ocean = terrain == TerrainType::Ocean;
+
+            if map[idx as usize].above.is_some() || village_map[idx as usize] > 0 {
+                continue;
+            }
+
+            if is_ocean && water_ruins >= max_water_ruins {
+                continue;
+            }
+
+            let neighbors_ok = get_square(idx, RUIN_SETTLEMENT_CLEARANCE, size)
+                .into_iter()
+                .all(|n| {
+                    map[n as usize].above.as_deref() != Some("ruin") && village_map[n as usize] == 0
+                });
+            if neighbors_ok {
+                map[idx as usize].above = Some("ruin".to_string());
+                placed += 1;
+                if is_ocean {
+                    water_ruins += 1;
+                }
             }
         }
     }
@@ -1373,94 +2079,61 @@ pub fn generate(settings: MapGenSettings) -> GameState {
     } else {
         tile_count / 25
     };
-    let mut placed_starfish = 0;
-    for _ in 0..1000 {
-        if placed_starfish >= starfish_count {
-            break;
-        }
-        let idx = rng.next_range(0, tile_count);
-        if (map[idx as usize].terrain_type == TerrainType::Water
-            || map[idx as usize].terrain_type == TerrainType::Ocean)
-            && map[idx as usize].above.is_none()
-        {
-            // Starfish proximity check (cannot be next to other starfish, lighthouse, or city)
-            let neighbors = get_square(idx, 1, size);
-            let safe = neighbors.iter().all(|&n| {
-                let above = map[n as usize].above.as_deref();
-                above != Some("starfish")
-                    && above != Some("lighthouse")
-                    && above != Some("capital")
-                    && above != Some("village")
+    if is_sym {
+        let target_pairs = starfish_count / 2;
+        let mut placed_pairs = 0;
+        for _ in 0..1000 {
+            if placed_pairs >= target_pairs {
+                break;
+            }
+            let idx = rng.random_range(0..half);
+            let sym = tile_count - 1 - idx;
+            let both_water = [idx, sym].into_iter().all(|p| {
+                matches!(
+                    map[p as usize].terrain_type,
+                    TerrainType::Water | TerrainType::Ocean
+                ) && map[p as usize].above.is_none()
             });
-
+            if !both_water || distance(idx, sym, size) < 2 {
+                continue;
+            }
+            let safe = [idx, sym].into_iter().all(|p| {
+                get_square(p, 1, size).into_iter().all(|n| {
+                    !matches!(
+                        map[n as usize].above.as_deref(),
+                        Some("starfish" | "lighthouse" | "capital" | "village")
+                    )
+                })
+            });
             if safe {
                 map[idx as usize].above = Some("starfish".to_string());
-                placed_starfish += 1;
+                map[sym as usize].above = Some("starfish".to_string());
+                placed_pairs += 1;
             }
         }
-    }
-
-    // Place Lighthouses on all 4 corners if version >= 114
-    if settings.version >= 114 {
-        let corners = [0, size - 1, size * (size - 1), size * size - 1];
-        for &idx in &corners {
-            map[idx as usize].above = Some("lighthouse".to_string());
+    } else {
+        let mut placed_starfish = 0;
+        for _ in 0..1000 {
+            if placed_starfish >= starfish_count {
+                break;
+            }
+            let idx = rng.random_range(0..tile_count);
+            if (map[idx as usize].terrain_type == TerrainType::Water
+                || map[idx as usize].terrain_type == TerrainType::Ocean)
+                && map[idx as usize].above.is_none()
+            {
+                let safe = get_square(idx, 1, size).into_iter().all(|n| {
+                    !matches!(
+                        map[n as usize].above.as_deref(),
+                        Some("starfish" | "lighthouse" | "capital" | "village")
+                    )
+                });
+                if safe {
+                    map[idx as usize].above = Some("starfish".to_string());
+                    placed_starfish += 1;
+                }
+            }
         }
-    }
-
-    // --- Symmetric Map Preset (CreateFromPreset / Competitive 1v1 Mirroring) ---
-    // Reflects terrain, resources, forests, villages, and capitals across the center point for 1v1 matches.
-    if settings.symmetric && settings.tribes.len() == 2 && capital_cells.len() == 2 {
-        let mut cap0 = if capital_cells[0] < tile_count / 2 {
-            capital_cells[0]
-        } else if capital_cells[1] < tile_count / 2 {
-            capital_cells[1]
-        } else {
-            tile_count - 1 - capital_cells[0]
-        };
-
-        if cap0 == tile_count / 2 {
-            cap0 = (cap0 - 1).max(0);
-        }
-        let cap1 = tile_count - 1 - cap0;
-
-        for &old_cap in &capital_cells {
-            map[old_cap as usize].above = None;
-            village_map[old_cap as usize] = 0;
-            map[old_cap as usize].tribe_affinity = None;
-            map[old_cap as usize].orig_tribe_affinity = None;
-        }
-
-        capital_cells = vec![cap0, cap1];
-
-        for i in 0..(tile_count / 2) {
-            let sym_i = tile_count - 1 - i;
-            is_land[sym_i as usize] = is_land[i as usize];
-            village_map[sym_i as usize] = village_map[i as usize];
-            map[sym_i as usize].terrain_type = map[i as usize].terrain_type;
-            map[sym_i as usize].above = map[i as usize].above.clone();
-
-            let affinity = match map[i as usize].tribe_affinity {
-                Some(t) if t == settings.tribes[0] => Some(settings.tribes[1]),
-                Some(t) if t == settings.tribes[1] => Some(settings.tribes[0]),
-                other => other,
-            };
-            map[sym_i as usize].tribe_affinity = affinity;
-            map[sym_i as usize].orig_tribe_affinity = affinity;
-        }
-
-        // Ensure capital tags and affinities are explicitly set
-        map[cap0 as usize].above = Some("capital".to_string());
-        map[cap0 as usize].tribe_affinity = Some(settings.tribes[0]);
-        map[cap0 as usize].orig_tribe_affinity = Some(settings.tribes[0]);
-        map[cap0 as usize].terrain_type = TerrainType::Field;
-        is_land[cap0 as usize] = true;
-
-        map[cap1 as usize].above = Some("capital".to_string());
-        map[cap1 as usize].tribe_affinity = Some(settings.tribes[1]);
-        map[cap1 as usize].orig_tribe_affinity = Some(settings.tribes[1]);
-        map[cap1 as usize].terrain_type = TerrainType::Field;
-        is_land[cap1 as usize] = true;
     }
 
     // Conversion to GameState
@@ -2089,6 +2762,287 @@ mod tests {
                 i,
                 fruit_count
             );
+        }
+    }
+
+    /// Pins real-Polytopia Tiny Drylands terrain, village, ruin, and spacing
+    /// invariants across 200 seeds for both asymmetric and symmetric maps.
+    #[test]
+    fn tiny_drylands_matches_polytopia_spawn_distributions() {
+        use crate::types::ResourceType;
+
+        for symmetric in [false, true] {
+            let n = 200i64;
+            let (mut mountains, mut forests, mut fields) = (0usize, 0usize, 0usize);
+            let (mut neutral_villages, mut ruins) = (0usize, 0usize);
+            let (mut fruits, mut crops, mut games, mut metals) = (0usize, 0usize, 0usize, 0usize);
+
+            for seed in 0..n {
+                let state = generate(MapGenSettings {
+                    size: MapSize::Tiny,
+                    map_type: MapType::Drylands,
+                    tribes: vec![TribeType::Imperius, TribeType::Imperius],
+                    seed,
+                    symmetric,
+                    version: 115,
+                });
+                let size = state.settings.size;
+
+                let mut v_coords = Vec::new();
+                let mut r_coords = Vec::new();
+
+                for (idx, tile) in &state.tiles {
+                    match tile.terrain_type {
+                        TerrainType::Mountain => mountains += 1,
+                        TerrainType::Forest => forests += 1,
+                        TerrainType::Field => fields += 1,
+                        other => panic!(
+                            "unexpected non-land terrain {other:?} on Imperius Drylands (seed {seed}, sym={symmetric})"
+                        ),
+                    }
+                    if let Some(Some(s)) = state.structures.get(idx) {
+                        match s.structure_type {
+                            StructureType::Village => {
+                                assert!(
+                                    edge_distance(*idx, size) >= 1,
+                                    "village on outer edge at {idx} (seed {seed}, sym={symmetric})"
+                                );
+                                v_coords.push(*idx);
+                                if tile.capital_of == 0 {
+                                    neutral_villages += 1;
+                                }
+                            }
+                            StructureType::Ruin => {
+                                r_coords.push(*idx);
+                                ruins += 1;
+                            }
+                            _ => {}
+                        }
+                    }
+                    if let Some(Some(res)) = state.resources.get(idx) {
+                        match res.resource_type {
+                            ResourceType::Fruit => fruits += 1,
+                            ResourceType::Crop => crops += 1,
+                            ResourceType::Game => games += 1,
+                            ResourceType::Metal => metals += 1,
+                            _ => {}
+                        }
+                    }
+                }
+
+                // Every pair of villages/capitals must clear Chebyshev distance >= 3.
+                for i in 0..v_coords.len() {
+                    for j in (i + 1)..v_coords.len() {
+                        assert!(
+                            distance(v_coords[i], v_coords[j], size) >= 3,
+                            "overlapping villages {} and {} (seed {seed}, sym={symmetric})",
+                            v_coords[i],
+                            v_coords[j]
+                        );
+                    }
+                }
+
+                // Capitals must stay >= 2 from edges and well separated (distance >= 6 in symmetric Tiny 1v1).
+                let c1 = state.tribes[&1].cities[0].idx;
+                let c2 = state.tribes[&2].cities[0].idx;
+                assert!(edge_distance(c1, size) >= 2 && edge_distance(c2, size) >= 2);
+                let cap_dist = distance(c1, c2, size);
+                if symmetric {
+                    assert!(
+                        cap_dist >= 6,
+                        "symmetric Tiny capitals too close: {c1} and {c2} (dist {cap_dist}, seed {seed})"
+                    );
+                } else {
+                    assert!(
+                        cap_dist >= 5,
+                        "asymmetric Tiny capitals too close: {c1} and {c2} (dist {cap_dist}, seed {seed})"
+                    );
+                }
+
+                // Tiny maps have at most 4 ruins, never adjacent to each other or to villages.
+                assert!(
+                    r_coords.len() <= 4,
+                    "too many ruins ({}) on Tiny map (seed {seed}, sym={symmetric})",
+                    r_coords.len()
+                );
+                for i in 0..r_coords.len() {
+                    for j in (i + 1)..r_coords.len() {
+                        assert!(
+                            distance(r_coords[i], r_coords[j], size) >= 2,
+                            "adjacent ruins {} and {} (seed {seed}, sym={symmetric})",
+                            r_coords[i],
+                            r_coords[j]
+                        );
+                    }
+                    for &v in &v_coords {
+                        assert!(
+                            distance(r_coords[i], v, size) >= 2,
+                            "ruin {} adjacent to village {} (seed {seed}, sym={symmetric})",
+                            r_coords[i],
+                            v
+                        );
+                    }
+                }
+            }
+
+            let total_tiles = (n as usize * 121) as f64;
+            let m_frac = mountains as f64 / total_tiles;
+            let f_frac = forests as f64 / total_tiles;
+            let field_frac = fields as f64 / total_tiles;
+            let avg_neutral_v = neutral_villages as f64 / n as f64;
+            let avg_ruins = ruins as f64 / n as f64;
+
+            assert!(
+                (0.09..=0.18).contains(&m_frac),
+                "sym={symmetric}: mountain share {m_frac:.3} out of expected [0.09, 0.18]"
+            );
+            assert!(
+                (0.28..=0.42).contains(&f_frac),
+                "sym={symmetric}: forest share {f_frac:.3} out of expected [0.28, 0.42]"
+            );
+            assert!(
+                (0.44..=0.60).contains(&field_frac),
+                "sym={symmetric}: field share {field_frac:.3} out of expected [0.44, 0.60]"
+            );
+            assert!(
+                avg_neutral_v >= 4.5,
+                "sym={symmetric}: too few neutral villages ({avg_neutral_v:.2}/map)"
+            );
+            assert!(
+                (1.5..=4.0).contains(&avg_ruins),
+                "sym={symmetric}: unexpected mean ruins ({avg_ruins:.2}/map)"
+            );
+            assert!(
+                fruits > 0 && crops > 0 && games > 0 && metals > 0,
+                "sym={symmetric}: missing resource type (fruit={fruits} crop={crops} game={games} metal={metals})"
+            );
+        }
+    }
+
+    /// Symmetric maps with different tribes preserve each side's own biome and
+    /// guaranteed starting resources while keeping village geometry mirrored.
+    #[test]
+    fn symmetric_non_mirror_tribes_keep_own_biomes_and_guaranteed_resources() {
+        use crate::types::ResourceType;
+
+        let mut bardur_forests = 0usize;
+        let mut oumaji_forests = 0usize;
+
+        // Spread seeds: consecutive integer seeds in .NET's Knuth subtractive RNG
+        // are linearly correlated on early draws.
+        for k in 0..80i64 {
+            let seed = k * 997 + 1;
+            let state = generate(MapGenSettings {
+                size: MapSize::Tiny,
+                map_type: MapType::Drylands,
+                tribes: vec![TribeType::Bardur, TribeType::Oumaji],
+                seed,
+                symmetric: true,
+                version: 115,
+            });
+            let size = state.settings.size;
+            let tc = size * size;
+
+            // Bardur (P1) must have >= 2 guaranteed Game in its capital's radius 1.
+            let p1_cap = state.tribes[&1].cities[0].idx;
+            let p1_game = get_square(p1_cap, 1, size)
+                .into_iter()
+                .filter(|idx| {
+                    state
+                        .resources
+                        .get(idx)
+                        .and_then(|r| r.as_ref())
+                        .is_some_and(|r| r.resource_type == ResourceType::Game)
+                })
+                .count();
+            assert!(
+                p1_game >= 2,
+                "seed {seed}: Bardur capital had only {p1_game} Game"
+            );
+
+            for (idx, tile) in &state.tiles {
+                if tile.terrain_type == TerrainType::Forest {
+                    if tile.climate == TribeType::Bardur {
+                        bardur_forests += 1;
+                    } else if tile.climate == TribeType::Oumaji {
+                        oumaji_forests += 1;
+                    }
+                }
+                // Village geometry must be point-symmetric.
+                let sym = tc - 1 - *idx;
+                let has_v = state
+                    .structures
+                    .get(idx)
+                    .and_then(|s| s.as_ref())
+                    .is_some_and(|s| s.structure_type == StructureType::Village);
+                let sym_has_v = state
+                    .structures
+                    .get(&sym)
+                    .and_then(|s| s.as_ref())
+                    .is_some_and(|s| s.structure_type == StructureType::Village);
+                assert_eq!(has_v, sym_has_v, "seed {seed}: asymmetric villages at {idx}");
+            }
+        }
+
+        assert!(
+            bardur_forests > oumaji_forests * 3,
+            "expected Bardur forests ({bardur_forests}) >> Oumaji forests ({oumaji_forests})"
+        );
+    }
+
+    /// Kickoo/Aquarion get exactly 2 water+fish tiles on Drylands (never doubled to 4),
+    /// and ruins never spawn on shallow Water on water-bearing map types.
+    #[test]
+    fn kickoo_drylands_water_and_no_shallow_water_ruins() {
+        for symmetric in [false, true] {
+            for seed in 0..40i64 {
+                let state = generate(MapGenSettings {
+                    size: MapSize::Tiny,
+                    map_type: MapType::Drylands,
+                    tribes: vec![TribeType::Kickoo, TribeType::Kickoo],
+                    seed,
+                    symmetric,
+                    version: 115,
+                });
+                let size = state.settings.size;
+                for pid in [1, 2] {
+                    let cap = state.tribes[&pid].cities[0].idx;
+                    let water_count = get_square(cap, 1, size)
+                        .into_iter()
+                        .filter(|idx| state.tiles[idx].terrain_type == TerrainType::Water)
+                        .count();
+                    assert_eq!(
+                        water_count, 2,
+                        "Kickoo Drylands P{pid} got {water_count} water tiles (seed {seed}, sym={symmetric})"
+                    );
+                }
+            }
+        }
+
+        for map_type in [MapType::Lakes, MapType::Continents, MapType::Archipelago] {
+            for symmetric in [false, true] {
+                for seed in 0..30i64 {
+                    let state = generate(MapGenSettings {
+                        size: MapSize::Normal,
+                        map_type,
+                        tribes: vec![TribeType::Imperius, TribeType::Bardur],
+                        seed,
+                        symmetric,
+                        version: 115,
+                    });
+                    for (idx, s_opt) in &state.structures {
+                        if let Some(s) = s_opt {
+                            if s.structure_type == StructureType::Ruin {
+                                assert_ne!(
+                                    state.tiles[idx].terrain_type,
+                                    TerrainType::Water,
+                                    "ruin spawned on shallow Water at {idx} ({map_type:?}, sym={symmetric}, seed={seed})"
+                                );
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 }
