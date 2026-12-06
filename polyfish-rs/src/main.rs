@@ -873,9 +873,11 @@ fn simulator_save_error(message: impl std::fmt::Display) -> Json<Value> {
     Json(serde_json::json!({ "status": "error", "message": message.to_string() }))
 }
 
-async fn save_game(State(state): State<Arc<AppState>>, body: Option<Json<Value>>) -> Json<Value> {
-    let imported = if let Some(Json(value)) = body {
-        let new_state: GameState = match serde_json::from_value(value) {
+async fn save_game(State(state): State<Arc<AppState>>, body: axum::body::Bytes) -> Json<Value> {
+    let imported = if body.is_empty() {
+        None
+    } else {
+        let Json(new_state) = match Json::<GameState>::from_bytes(&body) {
             Ok(state) => state,
             Err(error) => return simulator_save_error(format!("Failed to parse GameState: {error}")),
         };
@@ -886,8 +888,6 @@ async fn save_game(State(state): State<Arc<AppState>>, body: Option<Json<Value>>
         game.state = new_state;
         game.post_load();
         Some(game)
-    } else {
-        None
     };
 
     let mut game = state.game.lock().unwrap();
