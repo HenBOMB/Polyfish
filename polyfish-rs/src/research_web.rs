@@ -360,12 +360,7 @@ async fn load(State(app): State<Arc<AppState>>, Json(state): Json<GameState>) ->
         || game.state.tiles.len() != (game.map_size() * game.map_size()) as usize
         || research::map_type_name(game.state.settings.map_type).is_none()
         || game.state.tribes.len() != 2
-        || !game.state.settings.mapgen_profile.supports(
-            game.map_size(),
-            game.state.settings.map_type,
-            game.state.tribes.len(),
-            false,
-        )
+        || game.state.validate_mapgen_profile().is_err()
         || (cfg.opponent == Opponent::Learned
             && (game.map_size() != 11
                 || game.state.settings.map_type != MapType::Drylands

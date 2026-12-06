@@ -148,7 +148,7 @@ fn estimate(
         })
         .collect();
 
-    let constraints: Vec<_> = (0..count)
+    let mut constraints: Vec<_> = (0..count)
         .filter_map(|index| {
             if !matches!(
                 tiles[index as usize].knowledge,
@@ -191,6 +191,10 @@ fn estimate(
         })
         .collect();
 
+    if !profile.is_legacy() {
+        force_villages(&mut tiles, &mut constraints, village_radius, width);
+    }
+
     for _ in 0..3 {
         for support in &constraints {
             let held: f32 = support.iter().map(|&i| tiles[i].probability.unwrap()).sum();
@@ -213,6 +217,32 @@ fn estimate(
     }
     apply_resource_clues(board, observer, &mut tiles, resources);
     tiles.into_iter().map(|tile| tile.probability).collect()
+}
+
+fn force_villages(tiles: &mut [Estimate], constraints: &mut [Vec<usize>], radius: i32, width: i32) {
+    loop {
+        let mut changed = false;
+        for support in constraints.iter_mut() {
+            support.retain(|&tile| tiles[tile].probability.is_some_and(|p| p > 0.0));
+            let &[required] = support.as_slice() else {
+                continue;
+            };
+            if tiles[required].probability == Some(1.0) {
+                continue;
+            }
+            tiles[required].probability = Some(1.0);
+            for index in get_square_indices(required as i32, radius, width) {
+                let index = index as usize;
+                if index != required && tiles[index].knowledge == Knowledge::Fog {
+                    tiles[index].probability = Some(0.0);
+                }
+            }
+            changed = true;
+        }
+        if !changed {
+            break;
+        }
+    }
 }
 
 #[cfg(test)]
@@ -366,6 +396,7 @@ mod tests {
         assert!(empty(&state)[49].unwrap() < 1.0);
         state.settings.mapgen_profile = MapgenProfile::DenseDrylands;
         assert_eq!(empty(&state)[49], Some(1.0));
+        assert_eq!(empty(&state)[50], Some(0.0));
 
         state.tribes.insert(2, TribeState::default());
         assert!(empty(&state)[49].unwrap() < 1.0);

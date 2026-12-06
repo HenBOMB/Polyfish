@@ -947,6 +947,8 @@ document.getElementById('btn-save-state').onclick = async () => {
         const data = await res.json();
         if (data.status === 'success') {
             showToast("💾 " + data.message);
+        } else if (data.status === 'error') {
+            showToast("❌ " + data.message);
         }
     } catch (e) {
         showToast("❌ Save failed");
@@ -961,6 +963,8 @@ document.getElementById('btn-load-state').onclick = async () => {
             updateUI(data);
             if (graphicalMatch?.botTurn) runGraphicalTurn();
             showToast("📂 Game State Loaded!");
+        } else if (data.status === 'error') {
+            showToast("❌ " + data.message);
         }
     } catch (e) {
         showToast("❌ Load failed");

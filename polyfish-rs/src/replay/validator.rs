@@ -40,14 +40,9 @@ pub fn validate_replay(replay: &Replay, file: Option<&Path>) -> Result<(), Repla
     if replay.metadata.mapgen_profile != state.settings.mapgen_profile {
         return Err(at("replay metadata and initial state disagree on village placement".into()));
     }
-    if !state.settings.mapgen_profile.supports(
-        state.settings.size,
-        state.settings.map_type,
-        state.tribes.len(),
-        false,
-    ) {
-        return Err(at("village placement profile requires Drylands 1v1".into()));
-    }
+    state
+        .validate_mapgen_profile()
+        .map_err(|message| at(message.into()))?;
     if state.settings.size <= 0 || state.settings.size as usize != width {
         return Err(at(format!(
             "metadata map is {width}x{height}, but initialState.settings.size is {}",

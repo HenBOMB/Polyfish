@@ -159,6 +159,9 @@ impl Game {
         }
 
         let state: GameState = serde_json::from_value(value)?;
+        state
+            .validate_mapgen_profile()
+            .map_err(serde::de::Error::custom)?;
         let mut game = Self { state };
         game.post_load();
         Ok(game)

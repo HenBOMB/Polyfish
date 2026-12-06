@@ -640,6 +640,19 @@ impl Default for GameState {
 }
 
 impl GameState {
+    pub fn validate_mapgen_profile(&self) -> Result<(), &'static str> {
+        self.settings
+            .mapgen_profile
+            .supports(
+                self.settings.size,
+                self.settings.map_type,
+                self.tribes.len(),
+                false,
+            )
+            .then_some(())
+            .ok_or("Village placement profile is incompatible with this match")
+    }
+
     /// Get the map size
     pub fn map_size(&self) -> i32 {
         self.settings.size
