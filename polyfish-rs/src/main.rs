@@ -5,10 +5,10 @@ use axum::{
     http::StatusCode,
     routing::{get, post},
 };
-use polyfish::mapgen::{MapGenSettings, generate};
+use polyfish::mapgen::{MapGenSettings, generate_for_simulator};
 use polyfish::replay::{Replay, ReplayExecutor, ReplayPlayback, load_replay};
 use polyfish::types::{MapSize, TribeType};
-use polyfish::{Action, Game, MapType, MoveType};
+use polyfish::{Action, Game, GameState, MapType, MoveType};
 use serde_json::Value;
 use std::sync::{Arc, Mutex};
 use tower_http::cors::CorsLayer;
@@ -50,13 +50,11 @@ async fn main() {
     // 1. Try to load live_game.json or saved_state.json (direct mod save)
     let candidates = ["live_game.json", "saved_state.json"];
     for &filename in &candidates {
-        if let Ok(json) = std::fs::read_to_string(filename) {
-            if let Ok(state) = serde_json::from_str::<polyfish::states::GameState>(&json) {
-                println!("✅ Loading live game from {}", filename);
-                game.state = state;
-                loaded = true;
-                break;
-            }
+        if let Ok(state) = read_simulator_save(filename) {
+            println!("✅ Loading live game from {}", filename);
+            game.state = state;
+            loaded = true;
+            break;
         }
     }
 
@@ -86,7 +84,7 @@ async fn main() {
 
     if !loaded {
         println!("🎲 No live game found, generating new map...");
-        game.state = generate(MapGenSettings {
+        game.state = generate_for_simulator(MapGenSettings {
             size: MapSize::Tiny,
             seed: 12345,
             map_type: MapType::Drylands,
@@ -582,7 +580,7 @@ async fn reset_game(
     settings.seed = rand::random();
     settings.map_type = MapType::Drylands;
 
-    let initial_state = generate(settings);
+    let initial_state = generate_for_simulator(settings);
     game.state = initial_state;
     game.state.settings._verbose = true;
 
@@ -862,29 +860,48 @@ async fn simulate_attack(
     }
 }
 
-async fn save_game(State(state): State<Arc<AppState>>, body: Option<Json<Value>>) -> Json<Value> {
-    let mut game = state.game.lock().unwrap();
+fn read_simulator_save(filename: &str) -> Result<GameState, String> {
+    let json = std::fs::read_to_string(filename)
+        .map_err(|error| format!("Failed to read {filename}: {error}"))?;
+    let state: GameState = serde_json::from_str(&json)
+        .map_err(|error| format!("Failed to parse {filename}: {error}"))?;
+    state.validate_mapgen_profile()?;
+    Ok(state)
+}
 
-    // If we received a state in the body, try to ingest it
-    if let Some(Json(_val)) = body {
-        match serde_json::from_value::<polyfish::states::GameState>(_val) {
-            Ok(new_state) => {
-                game.state = new_state;
-                game.post_load();
-                println!("✅ Ingested GameState from request body");
-            }
-            Err(e) => {
-                return Json(serde_json::json!({
-                    "status": "error",
-                    "message": format!("Failed to parse GameState: {}", e)
-                }));
-            }
+fn simulator_save_error(message: impl std::fmt::Display) -> Json<Value> {
+    Json(serde_json::json!({ "status": "error", "message": message.to_string() }))
+}
+
+async fn save_game(State(state): State<Arc<AppState>>, body: axum::body::Bytes) -> Json<Value> {
+    let imported = if body.is_empty() {
+        None
+    } else {
+        let Json(new_state) = match Json::<GameState>::from_bytes(&body) {
+            Ok(state) => state,
+            Err(error) => return simulator_save_error(format!("Failed to parse GameState: {error}")),
+        };
+        if let Err(error) = new_state.validate_mapgen_profile() {
+            return simulator_save_error(error);
         }
+        let mut game = Game::new();
+        game.state = new_state;
+        game.post_load();
+        Some(game)
+    };
+
+    let mut game = state.game.lock().unwrap();
+    let snapshot = imported.as_ref().unwrap_or(&game);
+    let json = match serde_json::to_string_pretty(&snapshot.state) {
+        Ok(json) => json,
+        Err(error) => return simulator_save_error(format!("Failed to serialize GameState: {error}")),
+    };
+    if let Err(error) = std::fs::write("saved_state.json", json) {
+        return simulator_save_error(format!("Failed to write saved_state.json: {error}"));
     }
-
-    let json = serde_json::to_string_pretty(&game.state).unwrap();
-    std::fs::write("saved_state.json", json).expect("Failed to write saved_state.json");
-
+    if let Some(imported) = imported {
+        *game = imported;
+    }
     Json(serde_json::json!({
         "status": "success",
         "message": "Game state saved to saved_state.json"
@@ -893,11 +910,10 @@ async fn save_game(State(state): State<Arc<AppState>>, body: Option<Json<Value>>
 
 async fn load_game(State(state): State<Arc<AppState>>) -> Json<Value> {
     let mut game = state.game.lock().unwrap();
-    let json =
-        std::fs::read_to_string("saved_state.json").expect("Failed to read saved_state.json");
-    let loaded_state: polyfish::states::GameState =
-        serde_json::from_str(&json).expect("Failed to deserialize game state");
-
+    let loaded_state = match read_simulator_save("saved_state.json") {
+        Ok(state) => state,
+        Err(error) => return simulator_save_error(error),
+    };
     game.state = loaded_state;
     game.post_load();
 

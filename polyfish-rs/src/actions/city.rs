@@ -1,9 +1,10 @@
 //! City-related actions (population, territory)
 
-use crate::PlayerId;
+use crate::{PlayerId, StructureType};
 use crate::actions::discovery::discover_tiles;
 use crate::actions::{UndoCallback, chain_undos};
 use crate::coords::Coords;
+use crate::functions::get_structure_type_at;
 use crate::states::GameState;
 
 /// Add population to a city
@@ -139,12 +140,15 @@ pub fn claim_territory(
     let pov_id = state.settings.current_player_turn_id;
     let city_coords = Coords::from_index(city_tile_idx, state.settings.size);
 
-    // Filter territory if needed (only unowned)
     let tiles_to_claim: Vec<i32> = if !force {
         territory
             .iter()
             .cloned()
-            .filter(|&idx| state.tiles.get(&idx).map(|t| t.owner == 0).unwrap_or(false))
+            .filter(|&idx| {
+                state.tiles.get(&idx).is_some_and(|tile| tile.owner == 0)
+                    && (idx == city_tile_idx
+                        || get_structure_type_at(state, idx) != Some(StructureType::Village))
+            })
             .collect()
     } else {
         territory.to_vec()
@@ -446,7 +450,7 @@ pub fn capture_city(state: &mut GameState, tile_idx: i32) -> Result<UndoCallback
             production: 1,
             owner: pov_id,
             rewards: Vec::new(),
-            _territory: territory.clone(),
+            _territory: Vec::new(),
         };
 
         if let Some(tribe) = state.tribes.get_mut(&pov_id) {

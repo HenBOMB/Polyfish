@@ -12,7 +12,8 @@ pub struct ReplayRecorder {
 }
 
 impl ReplayRecorder {
-    pub fn new(initial_state: GameState, metadata: ReplayMetadata) -> Self {
+    pub fn new(initial_state: GameState, mut metadata: ReplayMetadata) -> Self {
+        metadata.mapgen_profile = initial_state.settings.mapgen_profile;
         Self {
             replay: Replay {
                 schema_version: REPLAY_SCHEMA_VERSION,

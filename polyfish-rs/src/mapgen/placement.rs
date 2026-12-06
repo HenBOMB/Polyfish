@@ -1,0 +1,76 @@
+use crate::functions::get_chebyshev_distance;
+use crate::{MapType, TerrainType};
+use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum MapgenProfile {
+    #[default]
+    Legacy,
+    DrylandsEdge,
+    DrylandsSpacing,
+    DenseDrylands,
+}
+
+impl MapgenProfile {
+    pub fn is_legacy(&self) -> bool {
+        *self == Self::Legacy
+    }
+
+    pub fn supports(self, width: i32, map_type: MapType, players: usize, symmetric: bool) -> bool {
+        self.is_legacy()
+            || (matches!(width, 11 | 14 | 16 | 18 | 20 | 30)
+                && map_type == MapType::Drylands
+                && players == 2
+                && !symmetric)
+    }
+
+    pub fn village_edge_allows(self, index: i32, width: i32) -> bool {
+        let (x, y) = (index % width, index / width);
+        let edge = x.min(y).min(width - 1 - x).min(width - 1 - y);
+        match self {
+            Self::DrylandsEdge | Self::DenseDrylands => edge >= 1,
+            Self::Legacy | Self::DrylandsSpacing => edge >= 2 && edge != 3,
+        }
+    }
+
+    pub fn settlement_spacing(self, capital: bool) -> i32 {
+        match (self, capital) {
+            (Self::DrylandsSpacing | Self::DenseDrylands, false) => 2,
+            _ => 3,
+        }
+    }
+
+    pub fn blocks_village(
+        self,
+        candidate: i32,
+        settlement: i32,
+        width: i32,
+        capital: bool,
+    ) -> bool {
+        get_chebyshev_distance(candidate, settlement, width) < self.settlement_spacing(capital)
+    }
+
+    /// Initial occupancy given eligible terrain and no capital within its clearance.
+    pub fn village_base_rate(self, width: i32) -> f32 {
+        // Pooled estimates from four tribe pairings in drylands_geometry.
+        let (edge, spacing, dense) = match width {
+            14 => (0.1287, 0.3680, 0.2622),
+            16 => (0.1197, 0.3430, 0.2487),
+            18 => (0.1116, 0.3235, 0.2422),
+            20 => (0.1079, 0.3114, 0.2369),
+            30 => (0.0977, 0.2695, 0.2248),
+            _ => (0.1380, 0.4624, 0.2658),
+        };
+        match self {
+            Self::Legacy => 0.1664,
+            Self::DrylandsEdge => edge,
+            Self::DrylandsSpacing => spacing,
+            Self::DenseDrylands => dense,
+        }
+    }
+}
+
+pub fn village_terrain_allows(terrain: TerrainType) -> bool {
+    matches!(terrain, TerrainType::Field | TerrainType::Forest)
+}

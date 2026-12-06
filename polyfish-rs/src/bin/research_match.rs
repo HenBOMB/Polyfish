@@ -41,6 +41,7 @@ fn record(game: &Game, args: &Args) -> ReplayRecorder {
             created_at: None,
             map_width: game.map_size() as usize,
             map_height: game.map_size() as usize,
+            mapgen_profile: game.state.settings.mapgen_profile,
             max_turns: game.state.settings.max_turns,
             game_mode: game.state.settings.mode,
             players: game

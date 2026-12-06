@@ -1,6 +1,7 @@
 //! Game state structures translated from TypeScript
 
 use crate::coords::Coords;
+use crate::mapgen::MapgenProfile;
 use crate::types::*;
 use indexmap::IndexMap;
 use serde::{Deserialize, Serialize};
@@ -463,6 +464,8 @@ pub struct GameSettings {
     pub mode: ModeType,
     #[serde(default)]
     pub map_type: MapType,
+    #[serde(default, skip_serializing_if = "MapgenProfile::is_legacy")]
+    pub mapgen_profile: MapgenProfile,
     pub size: i32,
     #[serde(default)]
     pub tile_count: i32,
@@ -537,6 +540,7 @@ impl Default for GameSettings {
         Self {
             mode: ModeType::Domination,
             map_type: MapType::Drylands,
+            mapgen_profile: MapgenProfile::Legacy,
             size: 11,
             tile_count: 11 * 11,
             turn: default_turn(),
@@ -636,6 +640,19 @@ impl Default for GameState {
 }
 
 impl GameState {
+    pub fn validate_mapgen_profile(&self) -> Result<(), &'static str> {
+        self.settings
+            .mapgen_profile
+            .supports(
+                self.settings.size,
+                self.settings.map_type,
+                self.tribes.len(),
+                false,
+            )
+            .then_some(())
+            .ok_or("Village placement profile is incompatible with this match")
+    }
+
     /// Get the map size
     pub fn map_size(&self) -> i32 {
         self.settings.size

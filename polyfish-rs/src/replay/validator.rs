@@ -37,6 +37,12 @@ pub fn validate_replay(replay: &Replay, file: Option<&Path>) -> Result<(), Repla
         )));
     }
     let state = &replay.initial_state;
+    if replay.metadata.mapgen_profile != state.settings.mapgen_profile {
+        return Err(at("replay metadata and initial state disagree on village placement".into()));
+    }
+    state
+        .validate_mapgen_profile()
+        .map_err(|message| at(message.into()))?;
     if state.settings.size <= 0 || state.settings.size as usize != width {
         return Err(at(format!(
             "metadata map is {width}x{height}, but initialState.settings.size is {}",

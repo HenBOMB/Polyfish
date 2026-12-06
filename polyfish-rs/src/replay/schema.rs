@@ -1,3 +1,4 @@
+use crate::mapgen::MapgenProfile;
 use crate::states::{GameState, PlayerId};
 use crate::types::{ModeType, TribeType};
 use serde::{Deserialize, Serialize};
@@ -32,6 +33,8 @@ pub struct ReplayMetadata {
     pub created_at: Option<String>,
     pub map_width: usize,
     pub map_height: usize,
+    #[serde(default, skip_serializing_if = "MapgenProfile::is_legacy")]
+    pub mapgen_profile: MapgenProfile,
     pub max_turns: i32,
     pub game_mode: ModeType,
     pub players: Vec<ReplayPlayerMetadata>,

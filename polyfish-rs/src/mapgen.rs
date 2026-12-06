@@ -13,7 +13,9 @@ use crate::states::{GameState, TileState, TribeState};
 use crate::types::{MapSize, MapType, TerrainType, TribeType};
 use std::collections::HashSet;
 
+mod placement;
 mod water;
+pub use placement::{MapgenProfile, village_terrain_allows};
 
 fn tribe_to_climate(tribe: TribeType) -> TribeType {
     match tribe {
@@ -254,6 +256,39 @@ pub fn capital_spawn_quadrant(index: i32, size: i32, player_count: usize) -> Opt
 
 /// The main generation function
 pub fn generate(settings: MapGenSettings) -> GameState {
+    generate_map(settings, MapgenProfile::Legacy)
+}
+
+pub fn generate_for_simulator(settings: MapGenSettings) -> GameState {
+    let profile = MapgenProfile::DenseDrylands;
+    if profile.supports(
+        settings.size.get_size(),
+        settings.map_type,
+        settings.tribes.len(),
+        settings.symmetric,
+    ) {
+        generate_map(settings, profile)
+    } else {
+        generate(settings)
+    }
+}
+
+pub fn generate_with_profile(
+    settings: MapGenSettings,
+    profile: MapgenProfile,
+) -> Result<GameState, &'static str> {
+    if !profile.supports(
+        settings.size.get_size(),
+        settings.map_type,
+        settings.tribes.len(),
+        settings.symmetric,
+    ) {
+        return Err("Village placement profiles require asymmetric Drylands 1v1");
+    }
+    Ok(generate_map(settings, profile))
+}
+
+fn generate_map(settings: MapGenSettings, profile: MapgenProfile) -> GameState {
     // Use .NET sampling methods directly. The internal sample only has 31 bits.
     let mut rng = DotNetRandom::new(settings.seed as i32);
     let size = settings.size.get_size();
@@ -984,33 +1019,29 @@ pub fn generate(settings: MapGenSettings) -> GameState {
             MapType::Drylands | MapType::Lakes | MapType::Archipelago | MapType::WaterWorld
         )
     {
-        loop {
-            let candidates: Vec<i32> = (0..tile_count)
-                .filter(|&i| {
-                    let (x, y) = get_coords(i, size);
-                    let dist_x = x.min(size - 1 - x);
-                    let dist_y = y.min(size - 1 - y);
-                    let edge_dist = dist_x.min(dist_y);
+        let mut candidates: Vec<i32> = (0..tile_count)
+            .filter(|&i| {
+                let terrain = map[i as usize].terrain_type;
+                let legal_terrain = if profile.is_legacy() {
+                    terrain != TerrainType::Mountain
+                } else {
+                    village_terrain_allows(terrain)
+                };
+                is_land[i as usize]
+                    && village_map[i as usize] == 0
+                    && legal_terrain
+                    && profile.village_edge_allows(i, size)
+                    && village_map.iter().enumerate().all(|(v_idx, &v)| {
+                        v == 0 || !profile.blocks_village(i, v_idx as i32, size, v == 2)
+                    })
+            })
+            .collect();
 
-                    is_land[i as usize]
-                        && village_map[i as usize] == 0
-                        && map[i as usize].terrain_type != TerrainType::Mountain
-                        && edge_dist >= 2     // Not within two tiles
-                        && edge_dist != 3     // Not three tiles from edge
-                        && village_map
-                            .iter()
-                            .enumerate()
-                            .all(|(v_idx, &v)| v == 0 || distance(i, v_idx as i32, size) >= 3)
-                    // Must be at least 3 tiles away from other villages
-                })
-                .collect();
-
-            if candidates.is_empty() {
-                break;
-            }
-
+        while !candidates.is_empty() {
             let idx = candidates[rng.next_index(candidates.len())];
             village_map[idx as usize] = 1;
+            // Stable filtering preserves the seeded order of the remaining candidates.
+            candidates.retain(|&candidate| !profile.blocks_village(candidate, idx, size, false));
             // Convert forest to field if needed
             if map[idx as usize].terrain_type == TerrainType::Forest {
                 map[idx as usize].terrain_type = TerrainType::Field;
@@ -1467,6 +1498,7 @@ pub fn generate(settings: MapGenSettings) -> GameState {
     let mut game_state = GameState::default();
     game_state.settings.size = size;
     game_state.settings.map_type = settings.map_type;
+    game_state.settings.mapgen_profile = profile;
     game_state.settings.tile_count = tile_count;
     game_state.settings.version = settings.version;
     // Most important rule. Disabled = God mode
