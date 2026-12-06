@@ -283,7 +283,7 @@ pub fn generate_with_profile(
         settings.tribes.len(),
         settings.symmetric,
     ) {
-        return Err("Village placement profiles require asymmetric 121-tile Drylands 1v1");
+        return Err("Village placement profiles require asymmetric Drylands 1v1");
     }
     Ok(generate_map(settings, profile))
 }
@@ -1019,31 +1019,29 @@ fn generate_map(settings: MapGenSettings, profile: MapgenProfile) -> GameState {
             MapType::Drylands | MapType::Lakes | MapType::Archipelago | MapType::WaterWorld
         )
     {
-        loop {
-            let candidates: Vec<i32> = (0..tile_count)
-                .filter(|&i| {
-                    let terrain = map[i as usize].terrain_type;
-                    let legal_terrain = if profile.is_legacy() {
-                        terrain != TerrainType::Mountain
-                    } else {
-                        village_terrain_allows(terrain)
-                    };
-                    is_land[i as usize]
-                        && village_map[i as usize] == 0
-                        && legal_terrain
-                        && profile.village_edge_allows(i, size)
-                        && village_map.iter().enumerate().all(|(v_idx, &v)| {
-                            v == 0 || !profile.blocks_village(i, v_idx as i32, size, v == 2)
-                        })
-                })
-                .collect();
+        let mut candidates: Vec<i32> = (0..tile_count)
+            .filter(|&i| {
+                let terrain = map[i as usize].terrain_type;
+                let legal_terrain = if profile.is_legacy() {
+                    terrain != TerrainType::Mountain
+                } else {
+                    village_terrain_allows(terrain)
+                };
+                is_land[i as usize]
+                    && village_map[i as usize] == 0
+                    && legal_terrain
+                    && profile.village_edge_allows(i, size)
+                    && village_map.iter().enumerate().all(|(v_idx, &v)| {
+                        v == 0 || !profile.blocks_village(i, v_idx as i32, size, v == 2)
+                    })
+            })
+            .collect();
 
-            if candidates.is_empty() {
-                break;
-            }
-
+        while !candidates.is_empty() {
             let idx = candidates[rng.next_index(candidates.len())];
             village_map[idx as usize] = 1;
+            // Stable filtering preserves the seeded order of the remaining candidates.
+            candidates.retain(|&candidate| !profile.blocks_village(candidate, idx, size, false));
             // Convert forest to field if needed
             if map[idx as usize].terrain_type == TerrainType::Forest {
                 map[idx as usize].terrain_type = TerrainType::Field;

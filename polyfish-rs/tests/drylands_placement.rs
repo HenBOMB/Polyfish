@@ -33,17 +33,13 @@ fn legacy_mapgen_reproduces_existing_boards() {
 }
 
 #[test]
-fn extra_placement_rules_are_scoped_to_asymmetric_tiny_drylands_duels() {
+fn extra_placement_rules_are_scoped_to_asymmetric_drylands_duels() {
     let tiny = MapGenSettings {
         size: MapSize::Tiny,
         map_type: MapType::Drylands,
         ..Default::default()
     };
     let unsupported = [
-        MapGenSettings {
-            size: MapSize::Small,
-            ..tiny.clone()
-        },
         MapGenSettings {
             map_type: MapType::Lakes,
             ..tiny.clone()
@@ -62,18 +58,48 @@ fn extra_placement_rules_are_scoped_to_asymmetric_tiny_drylands_duels() {
         MapgenProfile::DrylandsSpacing,
         MapgenProfile::DenseDrylands,
     ] {
-        assert!(generate_with_profile(tiny.clone(), profile).is_ok());
+        for size in polyfish::research::BOARD_SIZES {
+            assert!(
+                generate_with_profile(
+                    MapGenSettings {
+                        size,
+                        ..tiny.clone()
+                    },
+                    profile
+                )
+                .is_ok()
+            );
+        }
         for settings in &unsupported {
             assert!(generate_with_profile(settings.clone(), profile).is_err());
         }
     }
-    let simulator = generate_for_simulator(tiny.clone());
-    let dense = generate_with_profile(tiny.clone(), MapgenProfile::DenseDrylands).unwrap();
-    assert_eq!(
-        serde_json::to_value(simulator).unwrap(),
-        serde_json::to_value(dense).unwrap()
-    );
-    assert_eq!(generate(tiny).settings.mapgen_profile, MapgenProfile::Legacy);
+    for size in polyfish::research::BOARD_SIZES {
+        let settings = MapGenSettings {
+            size,
+            ..tiny.clone()
+        };
+        let simulator = generate_for_simulator(settings.clone());
+        let dense = generate_with_profile(settings.clone(), MapgenProfile::DenseDrylands).unwrap();
+        assert_eq!(
+            serde_json::to_value(simulator).unwrap(),
+            serde_json::to_value(dense).unwrap()
+        );
+        assert_eq!(
+            generate(settings).settings.mapgen_profile,
+            MapgenProfile::Legacy
+        );
+        for (map_type, _, _) in polyfish::research::MAP_TYPES {
+            if map_type != MapType::Drylands {
+                let board = generate_for_simulator(MapGenSettings {
+                    size,
+                    map_type,
+                    ..tiny.clone()
+                });
+                assert_eq!(board.settings.mapgen_profile, MapgenProfile::Legacy);
+            }
+        }
+    }
     for settings in unsupported {
         assert_eq!(
             generate_for_simulator(settings).settings.mapgen_profile,

@@ -46,7 +46,7 @@ pub fn validate_replay(replay: &Replay, file: Option<&Path>) -> Result<(), Repla
         state.tribes.len(),
         false,
     ) {
-        return Err(at("village placement profile requires Tiny Drylands 1v1".into()));
+        return Err(at("village placement profile requires Drylands 1v1".into()));
     }
     if state.settings.size <= 0 || state.settings.size as usize != width {
         return Err(at(format!(

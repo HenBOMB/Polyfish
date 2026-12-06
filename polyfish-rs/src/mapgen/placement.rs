@@ -19,7 +19,10 @@ impl MapgenProfile {
 
     pub fn supports(self, width: i32, map_type: MapType, players: usize, symmetric: bool) -> bool {
         self.is_legacy()
-            || (width == 11 && map_type == MapType::Drylands && players == 2 && !symmetric)
+            || (matches!(width, 11 | 14 | 16 | 18 | 20 | 30)
+                && map_type == MapType::Drylands
+                && players == 2
+                && !symmetric)
     }
 
     pub fn village_edge_allows(self, index: i32, width: i32) -> bool {
@@ -49,13 +52,21 @@ impl MapgenProfile {
     }
 
     /// Initial occupancy given eligible terrain and no capital within its clearance.
-    pub fn village_base_rate(self) -> f32 {
+    pub fn village_base_rate(self, width: i32) -> f32 {
+        // Pooled estimates from four tribe pairings in drylands_geometry.
+        let (edge, spacing, dense) = match width {
+            14 => (0.1287, 0.3680, 0.2622),
+            16 => (0.1197, 0.3430, 0.2487),
+            18 => (0.1116, 0.3235, 0.2422),
+            20 => (0.1079, 0.3114, 0.2369),
+            30 => (0.0977, 0.2695, 0.2248),
+            _ => (0.1380, 0.4624, 0.2658),
+        };
         match self {
             Self::Legacy => 0.1664,
-            // Pooled Tiny Drylands estimates from the four pairings in drylands_geometry.
-            Self::DrylandsEdge => 0.1380,
-            Self::DrylandsSpacing => 0.4624,
-            Self::DenseDrylands => 0.2658,
+            Self::DrylandsEdge => edge,
+            Self::DrylandsSpacing => spacing,
+            Self::DenseDrylands => dense,
         }
     }
 }

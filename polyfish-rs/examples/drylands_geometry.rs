@@ -37,19 +37,22 @@ impl Metrics {
     ) {
         self.villages += villages.len();
         self.eligible += check_placement(board, profile, capitals, villages);
+        let width = board.settings.size;
         for player in [1, 2] {
             self.starts += 1;
             let start = board.tribes[&player].units[0].coords.idx;
             let distance = villages
                 .iter()
-                .map(|&tile| get_chebyshev_distance(start, tile, WIDTH))
+                .map(|&tile| get_chebyshev_distance(start, tile, width))
                 .min()
                 .unwrap_or(0);
             *self.nearest.entry(distance).or_default() += 1;
-            *self
-                .capture
-                .entry(first_capture(board, player, villages))
-                .or_default() += 1;
+            if width == WIDTH {
+                *self
+                    .capture
+                    .entry(first_capture(board, player, villages))
+                    .or_default() += 1;
+            }
         }
     }
 
@@ -74,6 +77,17 @@ impl Metrics {
     }
 
     fn print(&self, profile: MapgenProfile) {
+        let mean_villages = 2.0 * self.villages as f64 / self.starts as f64;
+        let within_three = 100.0 * self.probability(1..=3);
+        let five_or_more = 100.0 * self.probability(5..);
+        let base_rate = self.villages as f64 / self.eligible as f64;
+        println!(
+            "{profile:?}: villages/map={mean_villages:.3} within 3={within_three:.3}% 5+={five_or_more:.3}% prior={base_rate:.6}"
+        );
+        println!("  nearest {:?}", self.nearest);
+        if self.capture.is_empty() {
+            return;
+        }
         let mut seen = 0;
         let p90 = self.capture.range(1..).find_map(|(&turn, count)| {
             seen += count;
@@ -90,16 +104,9 @@ impl Metrics {
             }
             total as f64 / tail_size as f64
         });
-        let mean_villages = 2.0 * self.villages as f64 / self.starts as f64;
-        let within_three = 100.0 * self.probability(1..=3);
-        let five_or_more = 100.0 * self.probability(5..);
-        let base_rate = self.villages as f64 / self.eligible as f64;
         println!(
-            "{profile:?}: villages/map={mean_villages:.3} within 3={within_three:.3}% 5+={five_or_more:.3}% capture p90={p90:?} prior={base_rate:.6}"
-        );
-        println!(
-            "  nearest {:?}; capture {:?}; slowest decile mean={tail_mean:.4?}",
-            self.nearest, self.capture
+            "  capture {:?}; p90={p90:?}; slowest decile mean={tail_mean:.4?}",
+            self.capture
         );
     }
 }
@@ -111,14 +118,15 @@ fn check_placement(
     villages: &[i32],
 ) -> usize {
     let seed = board.settings.seed;
+    let width = board.settings.size;
     let min_neutral = match profile {
         MapgenProfile::Legacy | MapgenProfile::DrylandsEdge => 3,
         MapgenProfile::DrylandsSpacing | MapgenProfile::DenseDrylands => 2,
     };
-    let eligible: Vec<_> = (0..WIDTH * WIDTH)
+    let eligible: Vec<_> = (0..width * width)
         .filter(|&tile| {
-            let (x, y) = (tile % WIDTH, tile / WIDTH);
-            let edge = x.min(y).min(WIDTH - 1 - x).min(WIDTH - 1 - y);
+            let (x, y) = (tile % width, tile / width);
+            let edge = x.min(y).min(width - 1 - x).min(width - 1 - y);
             let edge_legal = match profile {
                 MapgenProfile::DrylandsEdge | MapgenProfile::DenseDrylands => edge >= 1,
                 MapgenProfile::Legacy | MapgenProfile::DrylandsSpacing => edge >= 2 && edge != 3,
@@ -127,7 +135,7 @@ fn check_placement(
                 && village_terrain_allows(board.tiles[&tile].terrain_type)
                 && capitals
                     .iter()
-                    .all(|&capital| get_chebyshev_distance(tile, capital, WIDTH) >= 3)
+                    .all(|&capital| get_chebyshev_distance(tile, capital, width) >= 3)
         })
         .collect();
     for (slot, &village) in villages.iter().enumerate() {
@@ -138,7 +146,7 @@ fn check_placement(
         assert!(
             villages[..slot]
                 .iter()
-                .all(|&other| get_chebyshev_distance(village, other, WIDTH) >= min_neutral),
+                .all(|&other| get_chebyshev_distance(village, other, width) >= min_neutral),
             "{profile:?} seed {seed}: village spacing at {village}"
         );
     }
@@ -146,7 +154,7 @@ fn check_placement(
         assert!(
             villages
                 .iter()
-                .any(|&village| get_chebyshev_distance(tile, village, WIDTH) < min_neutral),
+                .any(|&village| get_chebyshev_distance(tile, village, width) < min_neutral),
             "{profile:?} seed {seed}: unfilled eligible tile {tile}"
         );
     }
@@ -226,9 +234,20 @@ fn main() {
         .nth(2)
         .map_or(0, |arg| arg.parse::<i64>().unwrap());
     assert!(count > 0);
+    if std::env::args().nth(3).as_deref() == Some("all") {
+        for size in polyfish::research::BOARD_SIZES {
+            report(size, count, first_seed);
+        }
+    } else {
+        report(MapSize::Tiny, count, first_seed);
+    }
+}
+
+fn report(size: MapSize, count: i64, first_seed: i64) {
+    let width = size.get_size();
     let mut totals = PROFILES.map(|_| Metrics::default());
     println!(
-        "Seeds {first_seed}..{}, count per pairing {count}; histogram bucket 0 means none/unreachable",
+        "{width}×{width}: seeds {first_seed}..{}, {count} per pairing. Bucket 0 means none or unreachable.",
         first_seed + count
     );
     for tribes in [
@@ -243,7 +262,7 @@ fn main() {
             for (slot, profile) in PROFILES.into_iter().enumerate() {
                 let mut board = generate_with_profile(
                     MapGenSettings {
-                        size: MapSize::Tiny,
+                        size,
                         map_type: MapType::Drylands,
                         tribes: tribes.to_vec(),
                         seed,
@@ -252,9 +271,11 @@ fn main() {
                     profile,
                 )
                 .unwrap();
-                board.settings._are_you_sure = true;
-                for player in [1, 2] {
-                    let _ = polyfish::actions::update_exploration(&mut board, player);
+                if width == WIDTH {
+                    board.settings._are_you_sure = true;
+                    for player in [1, 2] {
+                        let _ = polyfish::actions::update_exploration(&mut board, player);
+                    }
                 }
                 let capitals: Vec<_> = board
                     .tribes
@@ -269,7 +290,7 @@ fn main() {
                         "capital placement changed for seed {seed}"
                     );
                 }
-                let villages: Vec<_> = (0..WIDTH * WIDTH)
+                let villages: Vec<_> = (0..width * width)
                     .filter(|&tile| {
                         board.tiles[&tile].owner == 0
                             && get_structure_type_at(&board, tile) == Some(StructureType::Village)

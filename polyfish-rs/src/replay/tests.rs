@@ -55,30 +55,35 @@ fn valid_replay_plays_every_command() {
 }
 
 #[test]
-fn experimental_placement_survives_replay_round_trip() {
+fn dense_placement_survives_replay_round_trip() {
     let profile = MapgenProfile::DenseDrylands;
-    let state = generate_with_profile(
-        MapGenSettings {
-            size: MapSize::Tiny,
-            map_type: MapType::Drylands,
-            ..Default::default()
-        },
-        profile,
-    ).unwrap();
-    let metadata = replay_with(vec![ReplayCommand::EndTurn]).metadata;
-    let mut recorder = ReplayRecorder::new(state, metadata);
-    recorder.record_command(0, 1, ReplayCommand::EndTurn).unwrap();
-    let json = serde_json::to_value(recorder.finish(None)).unwrap();
-    assert_eq!(json["metadata"]["mapgenProfile"], "denseDrylands");
-    assert_eq!(json["initialState"]["settings"]["mapgenProfile"], "denseDrylands");
-    let mut replay: Replay = serde_json::from_value(json).unwrap();
-    let mut playback = ReplayPlayback::new(replay.clone()).unwrap();
-    for step in [0, 1, 0] {
-        playback.seek(step).unwrap();
-        assert_eq!(playback.game().state.settings.mapgen_profile, profile);
+    for size in [MapSize::Tiny, MapSize::Massive] {
+        let state = generate_with_profile(
+            MapGenSettings {
+                size,
+                map_type: MapType::Drylands,
+                ..Default::default()
+            },
+            profile,
+        )
+        .unwrap();
+        let mut metadata = replay_with(vec![ReplayCommand::EndTurn]).metadata;
+        metadata.map_width = size.get_size() as usize;
+        metadata.map_height = metadata.map_width;
+        let mut recorder = ReplayRecorder::new(state, metadata);
+        recorder.record_command(0, 1, ReplayCommand::EndTurn).unwrap();
+        let json = serde_json::to_value(recorder.finish(None)).unwrap();
+        assert_eq!(json["metadata"]["mapgenProfile"], "denseDrylands");
+        assert_eq!(json["initialState"]["settings"]["mapgenProfile"], "denseDrylands");
+        let mut replay: Replay = serde_json::from_value(json).unwrap();
+        let mut playback = ReplayPlayback::new(replay.clone()).unwrap();
+        for step in [0, 1, 0] {
+            playback.seek(step).unwrap();
+            assert_eq!(playback.game().state.settings.mapgen_profile, profile);
+        }
+        replay.metadata.mapgen_profile = MapgenProfile::Legacy;
+        assert!(validate_replay(&replay, None).is_err());
     }
-    replay.metadata.mapgen_profile = MapgenProfile::Legacy;
-    assert!(validate_replay(&replay, None).is_err());
 }
 
 #[test]

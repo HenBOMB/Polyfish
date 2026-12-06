@@ -135,7 +135,7 @@ fn estimate(
                         && !near_settlement[index]
                         && !ruin_exclusion[index] =>
                 {
-                    Some(profile.village_base_rate() * terrain_prior)
+                    Some(profile.village_base_rate(width) * terrain_prior)
                 }
                 Knowledge::Fog | Knowledge::Explored | Knowledge::Ruin => Some(0.0),
                 Knowledge::Village => Some(1.0),
