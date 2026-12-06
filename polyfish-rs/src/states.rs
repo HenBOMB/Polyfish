@@ -612,6 +612,12 @@ pub struct GameState {
     pub tribes: IndexMap<PlayerId, TribeState>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub _prediction: Option<PredictionState>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub _settlement_memory: Option<crate::settlement::SettlementMemory>,
+    #[serde(skip)]
+    pub _settlement_view: Option<PlayerId>,
+    #[serde(skip)]
+    pub _settlement_frozen: Option<std::sync::Arc<crate::settlement::MapBelief>>,
     #[serde(default)]
     pub _end_of_turn_queue: Vec<EndOfTurnAction>,
     #[serde(default)]
@@ -631,6 +637,9 @@ impl Default for GameState {
             resources: IndexMap::new(),
             tribes: IndexMap::new(),
             _prediction: None,
+            _settlement_memory: None,
+            _settlement_view: None,
+            _settlement_frozen: None,
             _end_of_turn_queue: Vec::new(),
             _messages: Vec::new(),
             _history: Vec::new(),
@@ -678,6 +687,11 @@ impl GameState {
     pub fn obscure_fog(&mut self, pov_id: PlayerId) {
         if !self.settings._fow {
             return; // Fog of war is disabled
+        }
+
+        self._settlement_view = Some(pov_id);
+        if let Some(memory) = &mut self._settlement_memory {
+            memory.restrict_to(pov_id);
         }
 
         let mut visible_tiles = std::collections::HashSet::new();

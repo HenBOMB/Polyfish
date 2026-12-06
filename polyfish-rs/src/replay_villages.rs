@@ -1,38 +1,20 @@
-use std::collections::HashSet;
-
 use polyfish::{
-    MapType, PlayerId, ResourceType, StructureType,
-    functions::{get_square_indices, get_structure_type_at},
-    mapgen::{
-        RUIN_SETTLEMENT_CLEARANCE, capital_spawn_quadrant, get_tribe_biome_rates,
-        village_terrain_allows,
-    },
+    MapType, PlayerId,
     replay::ReplayPlayback,
-    states::GameState,
+    settlement::{MapBelief, Observation, Site},
 };
 use serde::Serialize;
 
-mod resource_clues;
-use resource_clues::apply_resource_clues;
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Knowledge {
-    Fog,
-    Explored,
-    Village,
-    City,
-    Ruin,
-}
-
-struct Estimate {
-    knowledge: Knowledge,
-    probability: Option<f32>,
-}
-
 #[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
 pub(super) struct VillageBelief {
     observer: PlayerId,
     probabilities: Vec<Option<f32>>,
+    settlement_probabilities: Vec<f32>,
+    enemy_city_probabilities: Vec<f32>,
+    capital_probabilities: Vec<f32>,
+    border_edges: Vec<Option<u8>>,
+    border_known: Vec<Option<u8>>,
 }
 
 pub(super) fn observe(playback: &ReplayPlayback) -> Option<VillageBelief> {
@@ -42,206 +24,46 @@ pub(super) fn observe(playback: &ReplayPlayback) -> Option<VillageBelief> {
     if !settings._fow || settings.map_type != MapType::Drylands {
         return None;
     }
-
     let observer = match_config.observing_player(game.current_player_id());
-    let board = polyfish::research::observation(game, observer);
-    Some(VillageBelief {
-        observer,
-        probabilities: estimate(
-            &board.state,
-            observer,
-            playback.observed_ruins(observer),
-            playback.observed_resources(observer),
-        ),
-    })
+    Some(project(&Observation::capture(&game.state, observer)))
 }
 
-fn estimate(
-    board: &GameState,
-    observer: PlayerId,
-    ruins: impl Iterator<Item = i32>,
-    resources: impl Iterator<Item = (i32, ResourceType)>,
-) -> Vec<Option<f32>> {
-    let width = board.settings.size;
-    let profile = board.settings.mapgen_profile;
-    let count = width * width;
-    let player_count = board.tribes.len();
-    let mut knowledge = vec![Knowledge::Fog; count as usize];
-    let mut known_capitals = HashSet::new();
-    let mut occupied_quadrants = HashSet::new();
-    for (&index, tile) in board.tiles.iter() {
-        if tile.explorers.contains(&observer) {
-            if tile.capital_of > 0 {
-                known_capitals.insert(tile.capital_of);
-                if let Some(quadrant) = capital_spawn_quadrant(index, width, player_count) {
-                    occupied_quadrants.insert(quadrant);
-                }
-            }
-            knowledge[index as usize] =
-                if get_structure_type_at(board, index) == Some(StructureType::Village) {
-                    Knowledge::Village
-                } else {
-                    Knowledge::Explored
-                };
-        }
-    }
-    for tribe in board.tribes.values() {
-        for city in &tribe.cities {
-            if knowledge[city.idx as usize] != Knowledge::Fog {
-                knowledge[city.idx as usize] = Knowledge::City;
-            }
-        }
-    }
-
-    let mut near_settlement = vec![false; count as usize];
-    let mut near_settlement_for_capital = vec![false; count as usize];
-    let capital_radius = profile.settlement_spacing(true) - 1;
-    let village_radius = profile.settlement_spacing(false) - 1;
-    for (index, cell) in knowledge.iter().enumerate() {
-        if matches!(cell, Knowledge::Village | Knowledge::City) {
-            let capital = board.tiles[&(index as i32)].capital_of > 0;
-            let radius = profile.settlement_spacing(capital) - 1;
-            for tile in get_square_indices(index as i32, radius, width) {
-                near_settlement[tile as usize] = true;
-            }
-            for tile in get_square_indices(index as i32, capital_radius, width) {
-                near_settlement_for_capital[tile as usize] = true;
-            }
-        }
-    }
-
-    let mut ruin_exclusion = vec![false; count as usize];
-    for ruin in ruins {
-        knowledge[ruin as usize] = Knowledge::Ruin;
-        for tile in get_square_indices(ruin, RUIN_SETTLEMENT_CLEARANCE, width) {
-            ruin_exclusion[tile as usize] = true;
-        }
-    }
-    let has_hidden_capital = board.tribes.keys().any(|id| !known_capitals.contains(id));
-
-    let terrain_prior = board
-        .tribes
-        .values()
-        .map(|tribe| 1.0 - get_tribe_biome_rates(tribe.tribe_type).mountain)
-        .sum::<f32>()
-        / board.tribes.len().max(1) as f32;
-    let mut tiles: Vec<_> = knowledge
-        .into_iter()
-        .enumerate()
-        .map(|(index, knowledge)| {
-            let probability = match knowledge {
-                Knowledge::Fog
-                    if profile.village_edge_allows(index as i32, width)
-                        && !near_settlement[index]
-                        && !ruin_exclusion[index] =>
-                {
-                    Some(profile.village_base_rate(width) * terrain_prior)
-                }
-                Knowledge::Fog | Knowledge::Explored | Knowledge::Ruin => Some(0.0),
-                Knowledge::Village => Some(1.0),
-                Knowledge::City => None,
-            };
-            Estimate {
-                knowledge,
-                probability,
-            }
-        })
-        .collect();
-
-    let mut constraints: Vec<_> = (0..count)
-        .filter_map(|index| {
-            if !matches!(
-                tiles[index as usize].knowledge,
-                Knowledge::Explored | Knowledge::Ruin
-            ) || near_settlement[index as usize]
-            {
-                return None;
-            }
-            let legal_terrain = board
-                .tiles
-                .get(&index)
-                .is_some_and(|tile| village_terrain_allows(tile.terrain_type));
-            if !legal_terrain || !profile.village_edge_allows(index, width) {
-                return None;
-            }
-            // A hidden capital can account for the spacing without requiring a village.
-            if has_hidden_capital
-                && get_square_indices(index, capital_radius, width)
-                    .into_iter()
-                    .any(|tile| {
-                        let cell = tile as usize;
-                        tiles[cell].knowledge == Knowledge::Fog
-                            && !near_settlement_for_capital[cell]
-                            && !ruin_exclusion[cell]
-                            && capital_spawn_quadrant(tile, width, player_count)
-                                .is_some_and(|quadrant| !occupied_quadrants.contains(&quadrant))
-                    })
-            {
-                return None;
-            }
-            let support: Vec<_> = get_square_indices(index, village_radius, width)
-                .into_iter()
-                .filter(|&tile| {
-                    tiles[tile as usize].knowledge == Knowledge::Fog
-                        && tiles[tile as usize].probability.is_some_and(|p| p > 0.0)
-                })
-                .map(|tile| tile as usize)
-                .collect();
-            Some(support)
-        })
-        .collect();
-
-    if !profile.is_legacy() {
-        force_villages(&mut tiles, &mut constraints, village_radius, width);
-    }
-
-    for _ in 0..3 {
-        for support in &constraints {
-            let held: f32 = support.iter().map(|&i| tiles[i].probability.unwrap()).sum();
-            if held >= 1.0 {
-                continue;
-            }
-            let room: f32 = support
-                .iter()
-                .map(|&i| 1.0 - tiles[i].probability.unwrap())
-                .sum();
-            if room <= 1e-9 {
-                continue;
-            }
-            for &i in support {
-                let tile = &mut tiles[i];
-                let p = tile.probability.unwrap();
-                tile.probability = Some((p + (1.0 - p) * (1.0 - held) / room).min(1.0));
-            }
-        }
-    }
-    apply_resource_clues(board, observer, &mut tiles, resources);
-    tiles.into_iter().map(|tile| tile.probability).collect()
-}
-
-fn force_villages(tiles: &mut [Estimate], constraints: &mut [Vec<usize>], radius: i32, width: i32) {
-    loop {
-        let mut changed = false;
-        for support in constraints.iter_mut() {
-            support.retain(|&tile| tiles[tile].probability.is_some_and(|p| p > 0.0));
-            let &[required] = support.as_slice() else {
-                continue;
-            };
-            if tiles[required].probability == Some(1.0) {
-                continue;
-            }
-            tiles[required].probability = Some(1.0);
-            for index in get_square_indices(required as i32, radius, width) {
-                let index = index as usize;
-                if index != required && tiles[index].knowledge == Knowledge::Fog {
-                    tiles[index].probability = Some(0.0);
-                }
-            }
-            changed = true;
-        }
-        if !changed {
-            break;
-        }
+fn project(observation: &Observation) -> VillageBelief {
+    let belief = MapBelief::from_observation(observation);
+    let indices = 0..observation.tiles.len() as i32;
+    VillageBelief {
+        observer: observation.observer,
+        probabilities: observation
+            .tiles
+            .iter()
+            .zip(indices.clone())
+            .map(|(tile, index)| {
+                (!matches!(tile.map(|tile| tile.site), Some(Site::City { .. })))
+                    .then(|| belief.p_village(index))
+            })
+            .collect(),
+        settlement_probabilities: indices
+            .clone()
+            .map(|index| belief.p_settlement(index))
+            .collect(),
+        enemy_city_probabilities: indices
+            .clone()
+            .map(|index| belief.p_enemy_city(index))
+            .collect(),
+        capital_probabilities: indices.map(|index| belief.p_capital(index)).collect(),
+        border_edges: observation
+            .tiles
+            .iter()
+            .map(|tile| {
+                tile.filter(|tile| tile.border.known != 0)
+                    .map(|tile| tile.border.edges)
+            })
+            .collect(),
+        border_known: observation
+            .tiles
+            .iter()
+            .map(|tile| tile.map(|tile| tile.border.known))
+            .collect(),
     }
 }
 
@@ -249,14 +71,28 @@ fn force_villages(tiles: &mut [Estimate], constraints: &mut [Vec<usize>], radius
 mod tests {
     use super::*;
     use polyfish::{
-        AbilityType, Game, MapSize, MoveType, TechnologyState, TechnologyType, TerrainType, TribeType,
+        AbilityType, Game, GameState, MapSize, MoveType, ResourceType, StructureType,
+        TechnologyState, TechnologyType, TerrainType, TribeType,
+        functions::{get_square_indices, get_structure_type_at},
+        mapgen::MapgenProfile,
         replay::{
             ReplayCommand, ReplayMetadata, ReplayPlayerMetadata, ReplayRecorder, ReplaySource,
         },
         research::{self, MatchConfig, Opponent},
-        mapgen::MapgenProfile,
         states::{CityState, StructureState, TileState, TribeState},
     };
+
+    fn estimate(
+        state: &GameState,
+        observer: PlayerId,
+        ruins: impl Iterator<Item = i32>,
+        resources: impl Iterator<Item = (i32, ResourceType)>,
+    ) -> Vec<Option<f32>> {
+        let mut observation = Observation::capture(state, observer);
+        observation.history.ruins.extend(ruins);
+        observation.history.resources.extend(resources);
+        project(&observation).probabilities
+    }
 
     fn new_match(seed: i64, opponent: Opponent) -> Game {
         research::new_match(
@@ -333,6 +169,40 @@ mod tests {
         }
     }
 
+    #[test]
+    fn replay_probabilities_match_direct_belief_after_rewind() {
+        let mut playback = recorded_match(
+            new_match(0, Opponent::Normal),
+            walk(&[158, 145, 132, 119, 106, 93, 80, 67]),
+        );
+        let end = playback.total_commands();
+        let opening = serde_json::to_value(observe(&playback).unwrap()).unwrap();
+        for cursor in [end, 3, end, 0] {
+            playback.seek(cursor).unwrap();
+            let projection = observe(&playback).unwrap();
+            let belief = MapBelief::observe(&playback.game().state, projection.observer);
+            for (index, &probability) in projection.settlement_probabilities.iter().enumerate() {
+                let tile = index as i32;
+                assert_eq!(probability, belief.p_settlement(tile));
+                assert_eq!(
+                    projection.enemy_city_probabilities[index],
+                    belief.p_enemy_city(tile)
+                );
+                assert_eq!(
+                    projection.capital_probabilities[index],
+                    belief.p_capital(tile)
+                );
+                if let Some(neutral) = projection.probabilities[index] {
+                    assert_eq!(neutral, belief.p_village(tile));
+                }
+            }
+        }
+        assert_eq!(
+            serde_json::to_value(observe(&playback).unwrap()).unwrap(),
+            opening
+        );
+    }
+
     fn visible_tile(state: &mut GameState, index: i32, terrain_type: TerrainType, capital_of: i32) {
         let mut tile = TileState {
             terrain_type,
@@ -372,7 +242,10 @@ mod tests {
         });
         assert!(estimate(&state, 1, [].into_iter(), [].into_iter())[59].unwrap() > 0.0);
         state.tiles[&57].capital_of = 1;
-        assert_eq!(estimate(&state, 1, [].into_iter(), [].into_iter())[59], Some(0.0));
+        assert_eq!(
+            estimate(&state, 1, [].into_iter(), [].into_iter())[59],
+            Some(0.0)
+        );
     }
 
     #[test]
@@ -381,7 +254,10 @@ mod tests {
         state.tribes.insert(
             1,
             TribeState {
-                cities: vec![CityState { idx: 96, ..Default::default() }],
+                cities: vec![CityState {
+                    idx: 96,
+                    ..Default::default()
+                }],
                 ..Default::default()
             },
         );
@@ -399,6 +275,8 @@ mod tests {
         assert_eq!(empty(&state)[50], Some(0.0));
 
         state.tribes.insert(2, TribeState::default());
+        assert_eq!(empty(&state)[49], Some(1.0));
+        state.tiles[&36].owner = 2;
         assert!(empty(&state)[49].unwrap() < 1.0);
     }
 

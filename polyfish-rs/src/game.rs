@@ -255,6 +255,7 @@ impl Game {
 
         // 5. Update scores (first time)
         sync_scores(&mut self.state);
+        let _ = crate::settlement::record_observation(&mut self.state);
     }
 
     /// Serialize game state to JSON
@@ -398,10 +399,12 @@ impl Game {
 
         // Fog memory: record post-move observations (real moves only).
         let mem_undo = crate::memory::observe_all(&mut self.state);
+        let settlement_undo = crate::settlement::record_observation(&mut self.state);
 
         self.state.settings._are_you_sure = false;
 
         Some(Box::new(move |s: &mut GameState| {
+            settlement_undo(s);
             mem_undo(s);
             undo(s);
         }))

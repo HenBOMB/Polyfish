@@ -390,6 +390,7 @@ async fn load(State(app): State<Arc<AppState>>, Json(state): Json<GameState>) ->
 fn playback_snapshot(replay: &ReplayPlayback, learned: bool) -> Value {
     let mut view = snapshot(replay.game(), learned, true);
     view["replay"] = json!({"position": replay.cursor(), "total": replay.total_commands()});
+    view["villageBelief"] = json!(crate::replay_villages::observe(replay));
     view
 }
 
