@@ -1,7 +1,7 @@
 use super::*;
 use crate::ai::features;
 use crate::ai::network::NUM_ACTION_TYPES;
-use crate::mapgen::{MapGenSettings, generate};
+use crate::mapgen::{MapGenSettings, MapgenProfile, generate, generate_with_profile};
 use crate::moves::{EndTurnMove, Move};
 use crate::types::{MapSize, MapType, TribeType};
 use std::collections::BTreeMap;
@@ -23,6 +23,7 @@ fn replay_with(commands: Vec<ReplayCommand>) -> Replay {
             created_at: None,
             map_width: 11,
             map_height: 11,
+            mapgen_profile: initial_state.settings.mapgen_profile,
             max_turns: initial_state.settings.max_turns,
             game_mode: initial_state.settings.mode,
             players: initial_state
@@ -51,6 +52,33 @@ fn valid_replay_plays_every_command() {
     let replay = replay_with(vec![ReplayCommand::EndTurn]);
     let game = ReplayExecutor::execute(&replay).unwrap();
     assert_eq!(game.state.settings.current_player_turn_id, 2);
+}
+
+#[test]
+fn experimental_placement_survives_replay_round_trip() {
+    let profile = MapgenProfile::DenseDrylands;
+    let state = generate_with_profile(
+        MapGenSettings {
+            size: MapSize::Tiny,
+            map_type: MapType::Drylands,
+            ..Default::default()
+        },
+        profile,
+    ).unwrap();
+    let metadata = replay_with(vec![ReplayCommand::EndTurn]).metadata;
+    let mut recorder = ReplayRecorder::new(state, metadata);
+    recorder.record_command(0, 1, ReplayCommand::EndTurn).unwrap();
+    let json = serde_json::to_value(recorder.finish(None)).unwrap();
+    assert_eq!(json["metadata"]["mapgenProfile"], "denseDrylands");
+    assert_eq!(json["initialState"]["settings"]["mapgenProfile"], "denseDrylands");
+    let mut replay: Replay = serde_json::from_value(json).unwrap();
+    let mut playback = ReplayPlayback::new(replay.clone()).unwrap();
+    for step in [0, 1, 0] {
+        playback.seek(step).unwrap();
+        assert_eq!(playback.game().state.settings.mapgen_profile, profile);
+    }
+    replay.metadata.mapgen_profile = MapgenProfile::Legacy;
+    assert!(validate_replay(&replay, None).is_err());
 }
 
 #[test]

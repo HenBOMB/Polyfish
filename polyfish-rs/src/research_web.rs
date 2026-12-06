@@ -6,6 +6,7 @@ use axum::{
     http::StatusCode,
     routing::{get, post},
 };
+use polyfish::mapgen::{MapGenSettings, generate_for_simulator};
 use polyfish::replay::{Replay, ReplayPlayback};
 use polyfish::research::{self, MatchConfig, MatchResult, Opponent};
 use polyfish::states::GameState;
@@ -94,13 +95,15 @@ pub(super) fn reset(state: &AppState, req: &ResetRequest) -> WebResult {
     if req.max_turns.is_some_and(|turns| turns < 1) {
         return Err(bad_request("The turn limit must be positive"));
     }
-    let mut game = research::new_match_on(
+    let board = generate_for_simulator(MapGenSettings {
         size,
-        kind,
-        tribes,
+        map_type: kind,
+        tribes: tribes.to_vec(),
         seed,
-        MatchConfig::new(opponent, 2),
-    );
+        version: research::RULES_VERSION,
+        ..Default::default()
+    });
+    let mut game = research::new_match_from_state(board, MatchConfig::new(opponent, 2));
     if let Some(max_turns) = req.max_turns {
         game.state.settings.max_turns = max_turns;
     }
@@ -357,6 +360,12 @@ async fn load(State(app): State<Arc<AppState>>, Json(state): Json<GameState>) ->
         || game.state.tiles.len() != (game.map_size() * game.map_size()) as usize
         || research::map_type_name(game.state.settings.map_type).is_none()
         || game.state.tribes.len() != 2
+        || !game.state.settings.mapgen_profile.supports(
+            game.map_size(),
+            game.state.settings.map_type,
+            game.state.tribes.len(),
+            false,
+        )
         || (cfg.opponent == Opponent::Learned
             && (game.map_size() != 11
                 || game.state.settings.map_type != MapType::Drylands

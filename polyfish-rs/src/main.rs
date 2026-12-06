@@ -5,7 +5,7 @@ use axum::{
     http::StatusCode,
     routing::{get, post},
 };
-use polyfish::mapgen::{MapGenSettings, generate};
+use polyfish::mapgen::{MapGenSettings, generate_for_simulator};
 use polyfish::replay::{Replay, ReplayExecutor, ReplayPlayback, load_replay};
 use polyfish::types::{MapSize, TribeType};
 use polyfish::{Action, Game, MapType, MoveType};
@@ -86,7 +86,7 @@ async fn main() {
 
     if !loaded {
         println!("🎲 No live game found, generating new map...");
-        game.state = generate(MapGenSettings {
+        game.state = generate_for_simulator(MapGenSettings {
             size: MapSize::Tiny,
             seed: 12345,
             map_type: MapType::Drylands,
@@ -582,7 +582,7 @@ async fn reset_game(
     settings.seed = rand::random();
     settings.map_type = MapType::Drylands;
 
-    let initial_state = generate(settings);
+    let initial_state = generate_for_simulator(settings);
     game.state = initial_state;
     game.state.settings._verbose = true;
 

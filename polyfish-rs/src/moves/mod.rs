@@ -435,27 +435,31 @@ fn generate_step_moves(
     occupied: &OccupiedTiles,
     moves: &mut Vec<Box<dyn Move>>,
 ) {
-    if unit.moved {
-        return;
-    }
-
-    let reachable = compute_reachable_tiles(state, unit, occupied);
-
-    for (&tile_index, _) in &reachable {
-        if unit.coords.idx == tile_index {
-            continue;
-        }
-
-        // Cannot end turn on a tile occupied by another unit (own or enemy)
-        // Friendly units can be passed through but not occupied.
-        if occupied.may_contain(tile_index)
-            && crate::functions::get_true_unit_at(state, tile_index).is_some()
-        {
-            continue;
-        }
-
+    for tile_index in step_targets(state, unit, occupied) {
         moves.push(Box::new(StepMove::new(unit.coords.idx, tile_index)));
     }
+}
+
+pub fn legal_step_targets(state: &GameState, unit: &UnitState) -> Vec<i32> {
+    step_targets(state, unit, &OccupiedTiles::new(state)).collect()
+}
+
+fn step_targets<'a>(
+    state: &'a GameState,
+    unit: &UnitState,
+    occupied: &'a OccupiedTiles,
+) -> impl Iterator<Item = i32> + use<'a> {
+    let source = unit.coords.idx;
+    let reachable = if unit.moved {
+        Default::default()
+    } else {
+        compute_reachable_tiles(state, unit, occupied)
+    };
+    reachable.into_keys().filter(move |&index| {
+        index != source
+            && (!occupied.may_contain(index)
+                || crate::functions::get_true_unit_at(state, index).is_none())
+    })
 }
 
 /// Reachable tiles keyed by index. A `BTreeMap` rather than a `HashMap`

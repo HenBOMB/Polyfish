@@ -1,9 +1,12 @@
 use std::collections::HashSet;
 
 use polyfish::{
-    MapType, PlayerId, ResourceType, StructureType, TerrainType,
+    MapType, PlayerId, ResourceType, StructureType,
     functions::{get_square_indices, get_structure_type_at},
-    mapgen::{RUIN_SETTLEMENT_CLEARANCE, capital_spawn_quadrant, get_tribe_biome_rates},
+    mapgen::{
+        RUIN_SETTLEMENT_CLEARANCE, capital_spawn_quadrant, get_tribe_biome_rates,
+        village_terrain_allows,
+    },
     replay::ReplayPlayback,
     states::GameState,
 };
@@ -11,9 +14,6 @@ use serde::Serialize;
 
 mod resource_clues;
 use resource_clues::apply_resource_clues;
-
-// Historical fit from Tiny Drylands.
-const BASE_RATE: f32 = 0.1664;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Knowledge {
@@ -56,12 +56,6 @@ pub(super) fn observe(playback: &ReplayPlayback) -> Option<VillageBelief> {
     })
 }
 
-fn edge_allows(index: i32, width: i32) -> bool {
-    let (x, y) = (index % width, index / width);
-    let edge = x.min(y).min(width - 1 - x).min(width - 1 - y);
-    edge >= 2 && edge != 3
-}
-
 fn estimate(
     board: &GameState,
     observer: PlayerId,
@@ -69,6 +63,7 @@ fn estimate(
     resources: impl Iterator<Item = (i32, ResourceType)>,
 ) -> Vec<Option<f32>> {
     let width = board.settings.size;
+    let profile = board.settings.mapgen_profile;
     let count = width * width;
     let player_count = board.tribes.len();
     let mut knowledge = vec![Knowledge::Fog; count as usize];
@@ -99,10 +94,18 @@ fn estimate(
     }
 
     let mut near_settlement = vec![false; count as usize];
+    let mut near_settlement_for_capital = vec![false; count as usize];
+    let capital_radius = profile.settlement_spacing(true) - 1;
+    let village_radius = profile.settlement_spacing(false) - 1;
     for (index, cell) in knowledge.iter().enumerate() {
         if matches!(cell, Knowledge::Village | Knowledge::City) {
-            for tile in get_square_indices(index as i32, 2, width) {
+            let capital = board.tiles[&(index as i32)].capital_of > 0;
+            let radius = profile.settlement_spacing(capital) - 1;
+            for tile in get_square_indices(index as i32, radius, width) {
                 near_settlement[tile as usize] = true;
+            }
+            for tile in get_square_indices(index as i32, capital_radius, width) {
+                near_settlement_for_capital[tile as usize] = true;
             }
         }
     }
@@ -128,11 +131,11 @@ fn estimate(
         .map(|(index, knowledge)| {
             let probability = match knowledge {
                 Knowledge::Fog
-                    if edge_allows(index as i32, width)
+                    if profile.village_edge_allows(index as i32, width)
                         && !near_settlement[index]
                         && !ruin_exclusion[index] =>
                 {
-                    Some(BASE_RATE * terrain_prior)
+                    Some(profile.village_base_rate() * terrain_prior)
                 }
                 Knowledge::Fog | Knowledge::Explored | Knowledge::Ruin => Some(0.0),
                 Knowledge::Village => Some(1.0),
@@ -154,27 +157,29 @@ fn estimate(
             {
                 return None;
             }
-            let legal_terrain = board.tiles.get(&index).is_some_and(|tile| {
-                matches!(tile.terrain_type, TerrainType::Field | TerrainType::Forest)
-            });
-            if !legal_terrain || !edge_allows(index, width) {
+            let legal_terrain = board
+                .tiles
+                .get(&index)
+                .is_some_and(|tile| village_terrain_allows(tile.terrain_type));
+            if !legal_terrain || !profile.village_edge_allows(index, width) {
                 return None;
             }
-            let neighborhood = get_square_indices(index, 2, width);
             // A hidden capital can account for the spacing without requiring a village.
             if has_hidden_capital
-                && neighborhood.iter().any(|&tile| {
-                    let cell = tile as usize;
-                    tiles[cell].knowledge == Knowledge::Fog
-                        && !near_settlement[cell]
-                        && !ruin_exclusion[cell]
-                        && capital_spawn_quadrant(tile, width, player_count)
-                            .is_some_and(|quadrant| !occupied_quadrants.contains(&quadrant))
-                })
+                && get_square_indices(index, capital_radius, width)
+                    .into_iter()
+                    .any(|tile| {
+                        let cell = tile as usize;
+                        tiles[cell].knowledge == Knowledge::Fog
+                            && !near_settlement_for_capital[cell]
+                            && !ruin_exclusion[cell]
+                            && capital_spawn_quadrant(tile, width, player_count)
+                                .is_some_and(|quadrant| !occupied_quadrants.contains(&quadrant))
+                    })
             {
                 return None;
             }
-            let support: Vec<_> = neighborhood
+            let support: Vec<_> = get_square_indices(index, village_radius, width)
                 .into_iter()
                 .filter(|&tile| {
                     tiles[tile as usize].knowledge == Knowledge::Fog
@@ -214,12 +219,13 @@ fn estimate(
 mod tests {
     use super::*;
     use polyfish::{
-        AbilityType, Game, MapSize, MoveType, TechnologyState, TechnologyType, TribeType,
+        AbilityType, Game, MapSize, MoveType, TechnologyState, TechnologyType, TerrainType, TribeType,
         replay::{
             ReplayCommand, ReplayMetadata, ReplayPlayerMetadata, ReplayRecorder, ReplaySource,
         },
         research::{self, MatchConfig, Opponent},
-        states::{CityState, TileState, TribeState},
+        mapgen::MapgenProfile,
+        states::{CityState, StructureState, TileState, TribeState},
     };
 
     fn new_match(seed: i64, opponent: Opponent) -> Game {
@@ -244,6 +250,7 @@ mod tests {
                 created_at: None,
                 map_width: width,
                 map_height: width,
+                mapgen_profile: game.state.settings.mapgen_profile,
                 max_turns: game.state.settings.max_turns,
                 game_mode: game.state.settings.mode,
                 players: game
@@ -294,6 +301,74 @@ mod tests {
             playback.seek(0).unwrap();
             assert_eq!(observe(&playback).unwrap().observer, 1);
         }
+    }
+
+    fn visible_tile(state: &mut GameState, index: i32, terrain_type: TerrainType, capital_of: i32) {
+        let mut tile = TileState {
+            terrain_type,
+            capital_of,
+            ..Default::default()
+        };
+        tile.explorers.insert(1);
+        state.tiles.insert(index, tile);
+    }
+
+    #[test]
+    fn the_dense_profile_relaxes_village_spacing_but_keeps_capital_spacing() {
+        let mut state = GameState::default();
+        state.tribes.insert(1, TribeState::default());
+        visible_tile(&mut state, 57, TerrainType::Field, 0);
+        state.structures.insert(
+            57,
+            Some(StructureState {
+                structure_type: StructureType::Village,
+                ..Default::default()
+            }),
+        );
+        let legacy = estimate(&state, 1, [].into_iter(), [].into_iter());
+        assert_eq!(legacy[59], Some(0.0));
+        assert_eq!(legacy[12], Some(0.0));
+
+        state.settings.mapgen_profile = MapgenProfile::DenseDrylands;
+        let dense = estimate(&state, 1, [].into_iter(), [].into_iter());
+        assert_eq!(dense[58], Some(0.0));
+        assert!(dense[59].unwrap() > 0.0);
+        assert!(dense[12].unwrap() > 0.0);
+        assert_eq!(dense[0], Some(0.0));
+
+        state.tribes.get_mut(&1).unwrap().cities.push(CityState {
+            idx: 57,
+            ..Default::default()
+        });
+        assert!(estimate(&state, 1, [].into_iter(), [].into_iter())[59].unwrap() > 0.0);
+        state.tiles[&57].capital_of = 1;
+        assert_eq!(estimate(&state, 1, [].into_iter(), [].into_iter())[59], Some(0.0));
+    }
+
+    #[test]
+    fn dense_saturation_uses_neutral_spacing_and_allows_for_a_hidden_capital() {
+        let mut state = GameState::default();
+        state.tribes.insert(
+            1,
+            TribeState {
+                cities: vec![CityState { idx: 96, ..Default::default() }],
+                ..Default::default()
+            },
+        );
+        visible_tile(&mut state, 96, TerrainType::Field, 1);
+        for tile in get_square_indices(48, 1, 11) {
+            if tile != 49 {
+                visible_tile(&mut state, tile, TerrainType::Mountain, 0);
+            }
+        }
+        state.tiles[&48].terrain_type = TerrainType::Field;
+        let empty = |state: &GameState| estimate(state, 1, [].into_iter(), [].into_iter());
+        assert!(empty(&state)[49].unwrap() < 1.0);
+        state.settings.mapgen_profile = MapgenProfile::DenseDrylands;
+        assert_eq!(empty(&state)[49], Some(1.0));
+
+        state.tribes.insert(2, TribeState::default());
+        assert!(empty(&state)[49].unwrap() < 1.0);
     }
 
     #[test]

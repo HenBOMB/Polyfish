@@ -1115,6 +1115,7 @@ fn play_single_game(
             created_at: None,
             map_width: initial_state.settings.size as usize,
             map_height: initial_state.settings.size as usize,
+            mapgen_profile: initial_state.settings.mapgen_profile,
             max_turns: initial_state.settings.max_turns,
             game_mode: initial_state.settings.mode,
             players: replay_players,

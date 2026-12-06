@@ -170,8 +170,7 @@ pub fn new_match_on(
     seed: i64,
     config: MatchConfig,
 ) -> Game {
-    let mut game = Game::new();
-    game.state = generate(MapGenSettings {
+    let state = generate(MapGenSettings {
         size,
         map_type,
         tribes: tribes.to_vec(),
@@ -179,6 +178,12 @@ pub fn new_match_on(
         version: RULES_VERSION,
         ..Default::default()
     });
+    new_match_from_state(state, config)
+}
+
+pub fn new_match_from_state(state: GameState, config: MatchConfig) -> Game {
+    let mut game = Game::new();
+    game.state = state;
     use_might_rules(&mut game, config);
     game.state.settings.max_turns = DEFAULT_MAX_TURNS;
     game.post_load();
