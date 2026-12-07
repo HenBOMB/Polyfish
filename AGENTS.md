@@ -6,7 +6,9 @@ Polyfish is a Rust game engine for *The Battle of Polytopia*, with a browser sim
 
 - When opening a PR or starting the usual PR workflow, immediately launch a separate, read-only adversarial review subagent alongside CI and automated reviews. Use the configured Astra advisor with extra-high reasoning. If unavailable, disclose that and perform the review yourself.
 - Give the reviewer the base and head revisions, the intended behavior and the constraints. Ask it to challenge assumptions across the full diff and report concrete regressions, missing coverage and unsupported claims, with severity, file and line references, and a way to reproduce each issue or a clear result if none are found.
-- The driver verifies findings, adds regression tests where applicable, and pushes fixes in small commits. Have the reviewer recheck the changed code. Address open review threads, check for conflicts and verify CI on the latest head before reporting readiness. Summarize the independent review and remaining risks. Leave merging to the user unless explicitly requested.
+- The driver verifies each finding and opens a GitHub inline review thread on the affected line before fixing it. Include severity, impact and reproduction evidence. Reuse an existing thread for the same issue. If there are no findings, report that directly.
+- Add regression tests where applicable, push fixes in small commits and have the reviewer recheck the changes. Reply in each thread with the fixing commit and verification, or explain why the finding does not apply. Resolve it only after verification. Leave unanswered questions open.
+- Check the live PR for both resolved and unresolved threads, conflicts and CI on the latest head. Report review links, thread counts and remaining risks. If GitHub blocks posting, disclose the missing threads. Leave merging to the user unless explicitly requested.
 
 ## Where to work
 
