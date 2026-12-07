@@ -65,7 +65,7 @@ fn projected_kill(analysis: &Analysis, idx: usize) -> bool {
         >= enemy.health
 }
 
-fn land(analysis: &Analysis, idx: usize) -> bool {
+pub(super) fn land(analysis: &Analysis, idx: usize) -> bool {
     analysis.cells[idx].known
         && matches!(
             analysis.cells[idx].terrain,

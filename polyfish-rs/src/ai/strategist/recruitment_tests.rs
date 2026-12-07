@@ -111,3 +111,52 @@ fn adequate_friendly_counter_coverage_removes_extra_preference() {
         covered + 7.0
     );
 }
+
+#[test]
+fn knight_counts_full_dash_damage_only_with_an_open_approach() {
+    let mut analysis = board(Some(UnitType::Archer));
+    analysis.cells[93].unit = analysis.cells[62].unit.take();
+    analysis.enemies = vec![63, 93];
+    for (archer, approaches) in [(63, [51, 62, 73]), (93, [81, 82, 83])] {
+        analysis.neighbors[archer][..3].copy_from_slice(&approaches);
+        for tile in approaches {
+            analysis.cells[tile].known = true;
+            analysis.cells[tile].terrain = crate::types::TerrainType::Field;
+        }
+    }
+    let mut recruitment = Recruitment::default();
+    recruitment.prepare_turn(&analysis, 1);
+    assert_eq!(score(&recruitment, &analysis, UnitType::Knight), -1.0);
+
+    for tile in [81, 82, 83] {
+        analysis.cells[tile].unit = Some(UnitInfo {
+            owner: 1,
+            kind: UnitType::Warrior,
+            health: 10.0,
+            veteran: false,
+        });
+    }
+    recruitment.prepare_turn(&analysis, 1);
+    assert!(score(&recruitment, &analysis, UnitType::Knight) > 0.0);
+}
+
+#[test]
+fn knight_survival_includes_attackers_outside_the_four_scored_matchups() {
+    let mut analysis = board(None);
+    let mut recruitment = Recruitment::default();
+    for idx in [48, 49, 50, 59, 61] {
+        analysis.cells[idx].unit = Some(UnitInfo {
+            owner: 2,
+            kind: UnitType::Archer,
+            health: if idx == 61 { 10.0 } else { 1.0 },
+            veteran: false,
+        });
+        analysis.enemies.push(idx);
+    }
+    recruitment.prepare_turn(&analysis, 1);
+    assert_eq!(score(&recruitment, &analysis, UnitType::Knight), -1.0);
+    analysis.enemies.pop();
+    analysis.cells[61].unit = None;
+    recruitment.prepare_turn(&analysis, 1);
+    assert!(score(&recruitment, &analysis, UnitType::Knight) > 0.0);
+}

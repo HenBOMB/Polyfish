@@ -23,13 +23,14 @@ struct KnightReply {
     certainty: f32,
 }
 
-fn lethal_knight_replies(
+fn remaining_after_replies(
     replies: &[KnightReply],
+    initial: f32,
     health: f32,
     defense: f32,
     fortification: f32,
-) -> bool {
-    let mut remaining = [health; 16];
+) -> f32 {
+    let mut remaining = [initial; 16];
     for used in 0..(1 << replies.len()) {
         for (index, reply) in replies.iter().enumerate() {
             let bit = 1 << index;
@@ -49,13 +50,85 @@ fn lethal_knight_replies(
                 * reply.certainty;
             let after = remaining[used] - damage;
             if after <= 0.0 {
-                return true;
+                return 0.0;
             }
             // With the same attackers left, lower health cannot improve survival.
             remaining[used | bit] = remaining[used | bit].min(after);
         }
     }
-    false
+    remaining[(1 << replies.len()) - 1]
+}
+
+fn lethal_knight_replies(analysis: &Analysis, source: usize, fortification: f32) -> bool {
+    let knight = get_unit_setting(UnitType::Knight);
+    let mut health = knight.health;
+    let mut replies = [KnightReply::default(); 4];
+    let mut count = 0;
+    let mut reserved = 0u64;
+    for &idx in &analysis.enemies {
+        let enemy = analysis.cells[idx].unit.unwrap();
+        let settings = get_unit_setting(enemy.kind);
+        let steps = analysis.distance(source, idx) - settings.range;
+        if settings.attack <= 0.0 || steps > settings.movement {
+            continue;
+        }
+        let certainty = if steps <= 0 {
+            1.0
+        } else if !settings.skills.contains(&SkillType::Dash) {
+            continue;
+        } else if steps == 1 {
+            let Some(tile) = analysis.neighbors[idx].iter().copied().find(|&tile| {
+                if tile == MISSING || analysis.distance(source, tile) > settings.range {
+                    return false;
+                }
+                let cell = analysis.cells[tile];
+                cell.unit.is_none()
+                    && super::knight::land(analysis, tile)
+                    && reserved & firing_slot(analysis, tile) == 0
+            }) else {
+                continue;
+            };
+            reserved |= firing_slot(analysis, tile);
+            1.0
+        } else {
+            // Longer Dash routes remain uncertain without the opponent's movement permissions.
+            0.5
+        };
+        replies[count] = KnightReply {
+            attack: settings.attack,
+            health: enemy.health,
+            max_health: settings.health + if enemy.veteran { 5.0 } else { 0.0 },
+            certainty,
+        };
+        count += 1;
+        // Bound attack-order search to four at a time, carrying damage into later groups.
+        if count == replies.len() {
+            health = remaining_after_replies(
+                &replies,
+                health,
+                knight.health,
+                knight.defense,
+                fortification,
+            );
+            if health <= 0.0 {
+                return true;
+            }
+            count = 0;
+        }
+    }
+    count > 0
+        && remaining_after_replies(
+            &replies[..count],
+            health,
+            knight.health,
+            knight.defense,
+            fortification,
+        ) <= 0.0
+}
+
+fn firing_slot(analysis: &Analysis, tile: usize) -> u64 {
+    // All firing tiles fit in a 7×7 window around the same city (maximum range three).
+    1 << (((tile / analysis.size) % 8) * 8 + (tile % analysis.size) % 8)
 }
 
 #[derive(Clone, Default)]
@@ -257,8 +330,9 @@ impl Recruitment {
         } else {
             1.0
         };
-        let mut replies = [KnightReply::default(); 4];
-        let mut replies_len = 0;
+        if kind == UnitType::Knight && lethal_knight_replies(analysis, source, fortification) {
+            return -1.0;
+        }
         let mut contribution = 0.0;
         let mut count = 0;
         for &enemy_idx in &job.enemies {
@@ -288,27 +362,6 @@ impl Recruitment {
             );
             let survival = (unit.health - defense.attack_damage).max(0.0) / unit.health.max(1.0);
             let reach = analysis.distance(source, enemy_idx);
-            if kind == UnitType::Knight {
-                let certainty = if reach <= settings.range {
-                    1.0
-                } else if reach <= settings.range + settings.movement
-                    && settings.skills.contains(&SkillType::Dash)
-                {
-                    // A Dash approach may be obstructed.
-                    0.5
-                } else {
-                    0.0
-                };
-                if certainty > 0.0 {
-                    replies[replies_len] = KnightReply {
-                        attack: settings.attack,
-                        health: enemy.health,
-                        max_health: maximum,
-                        certainty,
-                    };
-                    replies_len += 1;
-                }
-            }
             let arrival = if unit.movement + unit.range >= reach {
                 1.0
             } else {
@@ -333,16 +386,6 @@ impl Recruitment {
             };
             contribution += value / (cost + 2.0);
             count += 1;
-        }
-        if replies_len > 0
-            && lethal_knight_replies(
-                &replies[..replies_len],
-                unit.health,
-                unit.defense,
-                fortification,
-            )
-        {
-            return -1.0;
         }
         let urgent = job.nearest <= 2 && cell.support <= 1;
         let support = if kind == UnitType::Archer {

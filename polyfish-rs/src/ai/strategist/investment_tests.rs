@@ -254,6 +254,10 @@ fn knight_research_needs_clustered_ranged_targets_and_safe_production() {
     for u in &mut game.state.tribes.get_mut(&2).unwrap().units {
         u.health = 5.0;
     }
+    assert!(research_score(&game, TechnologyType::Chivalry).0 <= 0.0);
+    for u in &mut game.state.tribes.get_mut(&2).unwrap().units {
+        u.health = 2.0;
+    }
     let (score, growth) = research_score(&game, TechnologyType::Chivalry);
     assert!(score > 0.0, "candidates={}", growth.investments.len());
     assert!(
