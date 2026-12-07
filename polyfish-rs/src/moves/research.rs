@@ -70,6 +70,26 @@ impl Move for ResearchMove {
     }
 }
 
+/// Forward unlocks and backward prerequisites available from an owned technology.
+pub(crate) fn research_neighbors(
+    tech: TechnologyType,
+    tribe: crate::types::TribeType,
+) -> impl Iterator<Item = TechnologyType> {
+    use crate::settings::technology::{resolve_tech_for_tribe, technology_setting};
+    let settings = technology_setting(tech);
+    let parent = settings.requires.or_else(|| {
+        settings
+            .replaces_tech
+            .and_then(|replaced| technology_setting(replaced).requires)
+    });
+    settings
+        .next
+        .iter()
+        .copied()
+        .chain(parent)
+        .map(move |next| resolve_tech_for_tribe(next, tribe))
+}
+
 /// Generate research moves
 pub fn generate_research_moves(state: &GameState, moves: &mut Vec<Box<dyn Move>>) {
     let pov_id = state.settings.current_player_turn_id;
@@ -77,42 +97,9 @@ pub fn generate_research_moves(state: &GameState, moves: &mut Vec<Box<dyn Move>>
         // Collect available techs based on what we have
         let mut available_techs = std::collections::HashSet::new();
 
-        // Always include Unrequired's children if we have Unrequired (everyone has it implicitly or explicitly)
-        // Actually, just iterate all discovered techs and add their 'next'
-        for tech_state in &tribe.tech_vanilla {
-            // Get settings for this tech
-            let settings =
-                crate::settings::technology::technology_setting(tech_state.tech_type);
-            for &next_tech in &settings.next {
-                let resolved = crate::settings::technology::resolve_tech_for_tribe(
-                    next_tech,
-                    tribe.tribe_type,
-                );
-                available_techs.insert(resolved);
-            }
-
-            // Backward: also allow researching the prerequisite of this tech
-            let mut req_opt = settings.requires;
-
-            // If checking a replacement tech that doesn't explicitly override requires, check the replaced tech
-            if req_opt.is_none() {
-                if let Some(replaced) = settings.replaces_tech {
-                    let replaced_settings =
-                        crate::settings::technology::technology_setting(replaced);
-                    req_opt = replaced_settings.requires;
-                }
-            }
-
-            if let Some(req_tech) = req_opt {
-                let resolved =
-                    crate::settings::technology::resolve_tech_for_tribe(req_tech, tribe.tribe_type);
-                available_techs.insert(resolved);
-            }
+        for entry in &tribe.tech_vanilla {
+            available_techs.extend(research_neighbors(entry.tech_type, tribe.tribe_type));
         }
-
-        // Also check if we have Unrequired explicitly? Usually yes.
-        // If tech_vanilla is empty (impossible), add Unrequired?
-        // Let's assume tech_vanilla is populated.
 
         // Sorted: a HashSet's iteration order varies between instances, so the
         // ResearchMove block landed in a different order each run and no search

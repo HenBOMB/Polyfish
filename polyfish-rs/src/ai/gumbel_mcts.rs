@@ -422,7 +422,11 @@ impl<'a> GumbelMctsAgent<'a> {
     /// this search's Gumbel-driven allocation, never inherited interior
     /// counts. When the opponent has moved in between (or a forced move
     /// advanced the state), the hash won't match and we build fresh.
-    fn search_and_extract(&mut self, game: &mut Game) -> GumbelNode {
+    fn search_and_extract(
+        &mut self,
+        game: &mut Game,
+        live: Option<&[Box<dyn Move>]>,
+    ) -> GumbelNode {
         let start_turn = game.state.settings.turn;
 
         let features = features::state_to_cpu_features(
@@ -441,7 +445,7 @@ impl<'a> GumbelMctsAgent<'a> {
                     let new_root = prev_root.children.swap_remove(chosen_idx);
                     if new_root.is_expanded && !new_root.children.is_empty() {
                         // Revalidate the children to ensure the moves are still legal
-                        if reused_children_match_legal(game, &new_root.children) {
+                        if reused_children_match_legal(game, &new_root.children, live) {
                             self.tree_reuses += 1;
                             return self.finish_reused_root(game, new_root, start_turn);
                         }
@@ -458,7 +462,7 @@ impl<'a> GumbelMctsAgent<'a> {
             // Mismatch / invalid index: drop the stale tree and build fresh.
         }
 
-        self.build_fresh_root(game, features, start_turn)
+        self.build_fresh_root(game, features, start_turn, live)
     }
 
     /// Re-root continuation: take the promoted child (already confirmed
@@ -515,11 +519,15 @@ impl<'a> GumbelMctsAgent<'a> {
         game: &mut Game,
         features: RawFeatures,
         start_turn: i32,
+        live: Option<&[Box<dyn Move>]>,
     ) -> GumbelNode {
         let results = self.evaluator.evaluate(vec![features]);
         let (root_value, _progress, ref policy_row) = results[0];
 
         let mut legal_moves = game.legal_moves();
+        if let Some(live) = live {
+            crate::ai::strategist_input::retain_live(&mut legal_moves, live);
+        }
         let map_size = game.state.settings.size as usize;
 
         let mut root = GumbelNode::new(0.0, 0.0, None);
@@ -1086,12 +1094,20 @@ impl<'a> GumbelMctsAgent<'a> {
     }
 
     pub fn select_move(&mut self, game: &mut Game) -> Option<Box<dyn Move>> {
+        self.select_move_at_root(game, None)
+    }
+
+    pub(crate) fn select_move_at_root(
+        &mut self,
+        game: &mut Game,
+        live: Option<&[Box<dyn Move>]>,
+    ) -> Option<Box<dyn Move>> {
         // Cleared up front; `store_tree` sets it again once a real search
         // (not an empty root) actually accumulates root visits.
         self.last_root_value = None;
         self.last_search_kl = None;
 
-        let root = self.search_and_extract(game);
+        let root = self.search_and_extract(game, live);
         if root.children.is_empty() {
             self.invalidate_tree();
             return Some(Box::new(EndTurnMove));
@@ -1108,10 +1124,19 @@ impl<'a> GumbelMctsAgent<'a> {
         game: &mut Game,
         move_count: usize,
     ) -> (Option<Box<dyn Move>>, Vec<crate::ai::mcts_types::MoveVisit>) {
+        self.select_visits_at_root(game, move_count, None)
+    }
+
+    pub(crate) fn select_visits_at_root(
+        &mut self,
+        game: &mut Game,
+        move_count: usize,
+        live: Option<&[Box<dyn Move>]>,
+    ) -> (Option<Box<dyn Move>>, Vec<crate::ai::mcts_types::MoveVisit>) {
         self.last_root_value = None;
         self.last_search_kl = None;
 
-        let root = self.search_and_extract(game);
+        let root = self.search_and_extract(game, live);
         if root.children.is_empty() {
             self.invalidate_tree();
             return (Some(Box::new(EndTurnMove)), Vec::new());
@@ -1146,7 +1171,7 @@ impl<'a> GumbelMctsAgent<'a> {
         self.last_root_value = None;
         self.last_search_kl = None;
 
-        let root = self.search_and_extract(game);
+        let root = self.search_and_extract(game, None);
         if root.children.is_empty() {
             self.invalidate_tree();
             return (Some(Box::new(EndTurnMove)), Vec::new());
@@ -1245,8 +1270,15 @@ fn blend_heuristic_prior(game: &Game, children: &mut [GumbelNode], weight: f32) 
 
 /// Multiset-compare a reused root's cached child moves against the real
 /// state's legal moves. Any mismatch means the sim-built cache is stale.
-fn reused_children_match_legal(game: &Game, children: &[GumbelNode]) -> bool {
+fn reused_children_match_legal(
+    game: &Game,
+    children: &[GumbelNode],
+    live: Option<&[Box<dyn Move>]>,
+) -> bool {
     let mut legal = game.legal_moves();
+    if let Some(live) = live {
+        crate::ai::strategist_input::retain_live(&mut legal, live);
+    }
     let has_other = legal.iter().any(|m| m.move_type() != MoveType::EndTurn);
     if has_other {
         legal.retain(|m| m.move_type() != MoveType::EndTurn);

@@ -18,6 +18,8 @@ pub mod network;
 #[cfg(feature = "metal-eval")]
 pub mod metal_network;
 pub mod scoring;
+pub mod strategist_input;
+pub mod strategist;
 pub mod policy_composer;
 pub mod reward;
 pub use evaluator::evaluate_state;

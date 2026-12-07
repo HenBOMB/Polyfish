@@ -227,16 +227,24 @@ pub fn result(game: &Game) -> MatchResult {
 
 /// The acting player's board and public information, with unexplored terrain set to Fog.
 pub fn observation(game: &Game, pov: PlayerId) -> Game {
-    let mut view = game.clone();
-    let state = &mut view.state;
-    if !state.settings._fow {
-        return view;
+    let src = &game.state;
+    if !src.settings._fow {
+        return game.clone();
     }
-    state._prediction = None;
-    state._history.clear();
-    state._messages.clear();
+    // Cloning the entire command history on every ply makes observation quadratic per game.
+    let mut view = Game {
+        state: GameState {
+            settings: src.settings.clone(),
+            tiles: src.tiles.clone(),
+            structures: src.structures.clone(),
+            resources: src.resources.clone(),
+            tribes: src.tribes.clone(),
+            initial_seed: src.initial_seed,
+            ..GameState::default()
+        },
+    };
+    let state = &mut view.state;
     state.settings._sim_explored.clear();
-    state._end_of_turn_queue.clear();
     state.obscure_fog(pov);
     let hidden_resources: Vec<_> = state
         .resources

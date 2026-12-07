@@ -46,6 +46,7 @@ accelerate = ["candle-core/accelerate", "candle-nn/accelerate"]
 metal-eval = ["dep:apple-mpsgraph", "dep:apple-metal"]
 
 [dev-dependencies]
+libc = "0.2"
 pretty_assertions = "1.4"
 
 [profile.release]

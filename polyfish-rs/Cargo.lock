@@ -1878,6 +1878,7 @@ dependencies = [
  "dyn-clone",
  "indexmap",
  "lazy_static",
+ "libc",
  "lru",
  "pretty_assertions",
  "rand 0.9.3",
