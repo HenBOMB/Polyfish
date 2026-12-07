@@ -1,0 +1,170 @@
+"""Run deterministic paired comparisons and summarize independent map-seed groups."""
+import argparse
+from collections import Counter, defaultdict
+from concurrent.futures import ThreadPoolExecutor
+import json
+from pathlib import Path
+import random
+import statistics
+import subprocess
+
+PAIRS = [
+    ("imperius", "bardur"), ("oumaji", "xinxi"), ("imperius", "imperius"),
+    ("kickoo", "zebasi"), ("aimo", "vengir"), ("luxidoor", "quetzali"),
+    ("hoodrick", "yadakk"), ("bardur", "oumaji"),
+]
+VARIANTS = ("control", "movement", "expansion", "economy", "full")
+
+
+def development(rows):
+    purchases, giants = [], []
+    for i in range(2):
+        counts = Counter(tech for r in rows for tech in r["tech_turns"][i])
+        purchases.append({
+            "by_tech": dict(sorted(counts.items())),
+            "total": sum(counts.values()),
+            "other_than_riding": sum(counts.values()) - counts["Riding"],
+            "games_beyond_riding": sum(any(t != "Riding" for t in r["tech_turns"][i]) for r in rows),
+            "other_than_riding_by_ten": sum(
+                t != "Riding" and turn < 10 for r in rows for t, turn in r["tech_turns"][i].items()
+            ),
+        })
+        first = [r["giant_turns"][i][0] for r in rows if r["giant_turns"][i]]
+        giants.append({
+            "total": sum(len(r["giant_turns"][i]) for r in rows),
+            "games": len(first),
+            "games_by_ten": sum(turn < 10 for turn in first),
+            "super_unit_choices": sum(r["super_rewards"][i] for r in rows),
+            "first_turn_if_made": statistics.median(first) if first else None,
+        })
+    return {"technology_purchases": purchases, "giants": giants}
+
+
+def matchup_report(rows, seat):
+    benefits = {"Forestry": "LumberHut", "Mathematics": "Sawmill",
+                "Mining": "Mine", "Farming": "Farm", "Construction": "Windmill",
+                "Smithery": "Forge", "Archery": "Archer", "Strategy": "Defender"}
+    purchases, used, used_next, under_pressure = Counter(), Counter(), Counter(), Counter()
+    for row in rows:
+        records = row["matchups"][seat]
+        completed = {turn for turn, name, *_ in records if name == "EndTurn"}
+        pending = {}
+        for turn, name, *context in records:
+            if turn not in completed:
+                continue
+            if name in pending:
+                tech, bought = pending.pop(name)
+                used[tech] += 1
+                if turn <= bought + 1:
+                    used_next[tech] += 1
+            if not context:
+                continue
+            _, _, nearby, riders, _, city = context
+            if city is None:
+                if name in benefits:
+                    purchases[name] += 1
+                    pending[benefits[name]] = (name, turn)
+            elif riders >= 2 and riders * 2 >= nearby:
+                under_pressure[name] += 1
+    return {
+        "recruits_near_rider_groups": dict(under_pressure),
+        "follow_through": {tech: {"purchases": purchases[tech], "action": action,
+                                  "used": used[tech], "by_next_turn": used_next[tech]}
+                           for tech, action in benefits.items()},
+    }
+
+
+def summarize(rows):
+    if not rows or any(r["status"] != "complete" for r in rows):
+        raise ValueError("no results or incomplete games")
+    groups = defaultdict(lambda: defaultdict(list))
+    for r in rows:
+        groups[tuple(r["tribe_seats"])][r["seed"]].append(r)
+
+    strata = []
+    for pairs in groups.values():
+        scores = []
+        for games in pairs.values():
+            if sorted(g["swap"] for g in games) != [False, True]:
+                raise ValueError("each seed requires both seats exactly once")
+            scores.append(sum(0.5 if g["draw"] else int(g["winner_config"] == 1)
+                              for g in games) / 2)
+        strata.append(scores)
+    rng = random.Random(708)
+    draws = sorted(sum(sum(rng.choices(s, k=len(s))) for s in strata) * 2 / len(rows)
+                   for _ in range(10000))
+    snapshot = [r["snapshot_turn_10"]["players"] for r in rows if not r["snapshot_censored"]]
+    return {
+        **(development(rows) if "tech_turns" in rows[0] else {}),
+        **({"matchups": [matchup_report(rows, i) for i in range(2)]}
+           if "matchups" in rows[0] else {}),
+        "games": len(rows),
+        "wins": sum(r["winner_config"] == 1 for r in rows),
+        "draws": sum(r["draw"] for r in rows),
+        "eliminations": [sum(r["decisive"] and r["winner_config"] == v for r in rows)
+                         for v in [1, 2]],
+        "points": sum(map(sum, strata)) * 2 / len(rows),
+        "ci95": [draws[250], draws[9749]],
+        "ci97_5": [draws[125], draws[9874]],
+        "points_by_pair": {"/".join(k): statistics.mean(s) for k, s in zip(groups, strata)},
+        "seat_wins": [sum(r["winner_config"] == 1 and r["swap"] == swap for r in rows)
+                       for swap in (False, True)],
+        "snapshots": len(snapshot),
+        "after_ten_turns": {
+            k: [round(statistics.mean(s[i][k] for s in snapshot), 3) for i in (0, 1)]
+            for k in ("cities", "units", "spt", "upgrades_held") if snapshot
+        },
+        "at_least_three_cities": [sum(s[i]["cities"] >= 3 for s in snapshot) for i in (0, 1)],
+        "milestones": {
+            k: [{
+                "reached": sum(r[k][i] is not None for r in rows),
+                "mean_turn_capped": round(statistics.mean(
+                    r[k][i] if r[k][i] is not None else r["max_turns"] + 1 for r in rows), 3),
+            } for i in (0, 1)] for k in ("first_village", "first_reward")
+        },
+        "recruit_mix": [dict(sum((Counter(r["recruit_mix"][i]) for r in rows), Counter()))
+                        for i in (0, 1)],
+        "city_rewards": [sum(r["city_rewards"][i] for r in rows) for i in (0, 1)],
+        "actions_per_game": round(statistics.mean(r["actions"] for r in rows), 2),
+        "over_500_actions": sum(r["actions"] > 500 for r in rows),
+    }
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument("variant", choices=VARIANTS)
+    p.add_argument("opponent", choices=VARIANTS)
+    p.add_argument("output", type=Path)
+    p.add_argument("--binary", type=Path, default=Path("target/release/examples/strategist_study"))
+    p.add_argument("--workers", type=int, default=4)
+    p.add_argument("--seeds", type=int, default=32, help="seeds per tribe pair")
+    p.add_argument("--seed-start", type=int, default=710001)
+    p.add_argument("--turns", type=int, default=45)
+    args = p.parse_args()
+    if not 1 <= args.seeds <= 1000:
+        p.error("expected 1 to 1000 seeds per pair")
+    args.output.mkdir(parents=True, exist_ok=False)
+
+    def run(i):
+        a, b = PAIRS[i]
+        path = args.output / f"{a}-{b}.jsonl"
+        subprocess.run([args.binary, "--variant1", args.variant, "--variant2", args.opponent,
+                        "--tribe1", a, "--tribe2", b, "--seed-start", str(args.seed_start+i*1000),
+                        "--seeds", str(args.seeds), "--max-turns", str(args.turns),
+                        "--output", path], check=True)
+        data = [json.loads(line) for line in path.read_text().splitlines()]
+        if len(data) != 2 * args.seeds:
+            raise ValueError(f"missing games for {a}/{b}")
+        return data
+
+    with ThreadPoolExecutor(args.workers) as pool:
+        result = summarize([row for batch in pool.map(run, range(len(PAIRS))) for row in batch])
+    result.update(variant=args.variant, opponent=args.opponent, seed_start=args.seed_start,
+                  seeds_per_pair=args.seeds, turns=args.turns)
+    summary = json.dumps(result, indent=2)
+    (args.output / "summary.json").write_text(summary + "\n")
+    print(summary)
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,57 @@
+import unittest
+
+from scripts.strategist_study import summarize
+
+
+class StudyTests(unittest.TestCase):
+    def test_incomplete_or_unpaired_games_fail(self):
+        for rows in ([], [{"status": "failure"}], [game(False)], [game(True), game(True)]):
+            with self.assertRaises(ValueError):
+                summarize(rows)
+
+    def test_development_counts_research_and_confirmed_giants_per_policy(self):
+        rows = [game(False), game(True)]
+        for row in rows:
+            row.update(tech_turns=[{"Riding": 1, "Forestry": 9}, {"Fishing": 10}],
+                       giant_turns=[[7, 12], []], super_rewards=[2, 1])
+        report = summarize(rows)
+        first, second = report["technology_purchases"]
+        self.assertEqual(first["total"], 4)
+        self.assertEqual(first["other_than_riding_by_ten"], 2)
+        self.assertEqual(second["other_than_riding_by_ten"], 0)
+        self.assertEqual(report["giants"][0]["total"], 4)
+        self.assertEqual(report["giants"][0]["games"], 2)
+        self.assertEqual(report["giants"][1]["total"], 0)
+
+    def test_matchups_require_completed_turns_and_actions_after_purchase(self):
+        rows = [game(False), game(True)]
+        rows[0]["matchups"] = [[
+            [1, "Archer", 0, 0, 0, 0, 0, 0],
+            [1, "Archery", 1, 0, 0, 0, 0, None], [1, "EndTurn"],
+            [2, "Mathematics", 2, 2, 0, 0, 0, None],
+            [2, "Warrior", 4, 2, 4, 2, 1, 0],
+            [2, "Catapult", 4, 2, 3, 1, 0, 14], [2, "EndTurn"],
+            [3, "Sawmill"], [3, "EndTurn"],
+            [4, "Archer", 3, 2, 2, 2, 2, 17],
+        ], []]
+        rows[1]["matchups"] = [[], []]
+        first, second = summarize(rows)["matchups"]
+        self.assertEqual(first["recruits_near_rider_groups"], {"Warrior": 1})
+        self.assertEqual(first["follow_through"]["Mathematics"]["by_next_turn"], 1)
+        self.assertEqual(first["follow_through"]["Archery"]["used"], 0)
+        self.assertEqual(second["recruits_near_rider_groups"], {})
+
+    def test_bootstrap_keeps_seats_together_and_counts_censored_games(self):
+        results = summarize([game(False), game(True)])
+        self.assertEqual(results["ci95"], [0.5, 0.5])
+        self.assertEqual(results["snapshots"], 0)
+        self.assertEqual(results["milestones"]["first_reward"][0]["mean_turn_capped"], 46)
+        self.assertEqual(results["recruit_mix"][0], {"Rider": 2})
+
+
+def game(swap):
+    return dict(status="complete", seed=42, tribe_seats=["a", "b"], swap=swap,
+                winner_config=2 if swap else 1, draw=False, decisive=True,
+                snapshot_censored=True, max_turns=45, actions=15,
+                first_reward=[None, None], first_village=[None, None],
+                recruit_mix=[{"Rider": 1}, {}], city_rewards=[0, 0])
