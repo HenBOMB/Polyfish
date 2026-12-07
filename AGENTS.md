@@ -2,6 +2,12 @@
 
 Polyfish is a Rust game engine for *The Battle of Polytopia*, with a browser simulator and toolkits for bot training and evaluation. Open PRs against `main`.
 
+## Pull request workflow
+
+- When opening a PR or starting the usual PR workflow, immediately launch a separate, read-only adversarial review subagent alongside CI and automated reviews. Use the configured Astra advisor with extra-high reasoning. If unavailable, disclose that and perform the review yourself.
+- Give the reviewer the base and head revisions, the intended behavior and the constraints. Ask it to challenge assumptions across the full diff and report concrete regressions, missing coverage and unsupported claims, with severity, file and line references, and a way to reproduce each issue or a clear result if none are found.
+- The driver verifies findings, adds regression tests where applicable, and pushes fixes in small commits. Have the reviewer recheck the changed code. Address open review threads, check for conflicts and verify CI on the latest head before reporting readiness. Summarize the independent review and remaining risks. Leave merging to the user unless explicitly requested.
+
 ## Where to work
 
 - `polyfish-rs/` contains the engine, web server, Rust agents, and training pipeline. The public simulator entry points are in `src/game/decision.rs` and `src/research.rs`. [Simulator API](research/simulator-api.md)
