@@ -10,6 +10,8 @@ mod goal;
 mod growth;
 mod orders;
 pub use goal::{MacroGoal, OrderKind, PrepareTarget, SaveTarget, Stance};
+mod knight;
+mod pressure;
 mod recruitment;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, clap::ValueEnum)]
@@ -23,6 +25,8 @@ pub enum Variant {
 
 pub struct Strategist {
     variant: Variant,
+    stage: u8,
+    observer: Option<(i32, i32)>,
     orders: orders::Orders,
     research_path: goal::ResearchPath,
     analysis: analysis::Analysis,
@@ -35,6 +39,8 @@ impl Strategist {
     pub fn new(variant: Variant) -> Self {
         Self {
             variant,
+            stage: 6,
+            observer: None,
             orders: Default::default(),
             research_path: Default::default(),
             analysis: Default::default(),
@@ -42,6 +48,29 @@ impl Strategist {
             growth: Default::default(),
             recruitment: Default::default(),
         }
+    }
+
+    /// Branch a live evaluation at the same observation history.
+    pub fn fork(&self) -> Self {
+        Self {
+            stage: self.stage,
+            observer: self.observer,
+            growth: self.growth.clone(),
+            recruitment: self.recruitment.clone(),
+            ..Self::new(self.variant)
+        }
+    }
+
+    #[cfg(feature = "strategist-study")]
+    pub fn with_study_stage(mut self, stage: u8) -> Self {
+        assert!((1..=6).contains(&stage));
+        self.stage = stage;
+        self
+    }
+
+    #[cfg(feature = "strategist-study")]
+    pub fn diagnostics(&self) -> serde_json::Value {
+        serde_json::json!({"stage":self.stage,"pressure":self.recruitment.diagnostics(),"growth":self.growth.diagnostics()})
     }
 
     /// Select from observer-filtered moves in stable semantic order.
@@ -60,7 +89,7 @@ impl Strategist {
         if moves.is_empty() {
             return None;
         }
-        if moves.len() == 1 {
+        if moves.len() == 1 && self.variant != Variant::Full {
             return Some(0);
         }
         let variant = self.variant;
@@ -76,7 +105,15 @@ impl Strategist {
                 self.economy.prepare(&self.analysis, moves);
             }
             if variant == Variant::Full {
-                self.recruitment.prepare(&self.analysis);
+                let player = view.current_player_id();
+                let turn = view.turn();
+                if self.observer.is_some_and(|(p, t)| p != player || t > turn) {
+                    self.recruitment = Default::default();
+                    self.growth = Default::default();
+                }
+                self.observer = Some((player, turn));
+                self.recruitment
+                    .prepare_turn(&self.analysis, turn, self.stage);
             }
         }
         let directive = goal.map(|goal| {
@@ -96,7 +133,13 @@ impl Strategist {
                 moves,
                 &self.economy,
                 &self.recruitment,
+                self.stage,
             );
+        } else if variant == Variant::Full {
+            self.growth.cancel();
+        }
+        if moves.len() == 1 {
+            return Some(0);
         }
         let paced = directive
             .as_ref()
@@ -142,6 +185,12 @@ impl Strategist {
                 score = self
                     .growth
                     .score(view, &self.analysis, mv.as_ref(), index, score);
+            }
+            if autonomous
+                && self.stage >= 4
+                && matches!(mv.move_type(), MoveType::Step | MoveType::Attack)
+            {
+                score = knight::score(view, &self.analysis, mv.as_ref(), score);
             }
             let priority = if let Some((goal, save)) = &directive {
                 let Some(order) = self.orders.priority(&self.analysis, mv.as_ref()) else {

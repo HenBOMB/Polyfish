@@ -1,5 +1,10 @@
 use rustc_hash::FxHashMap;
 
+#[path = "investment.rs"]
+mod investment;
+#[path = "savings.rs"]
+mod savings;
+
 use super::analysis::{Analysis, MISSING};
 use super::economy::{Economy, action_cost};
 use super::recruitment::Recruitment;
@@ -79,15 +84,21 @@ struct Plan {
     giant: bool,
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(super) struct Growth {
     inputs: Vec<Input>,
+    alternatives: Vec<Option<f32>>,
+    built: Vec<u8>,
 
     actions: FxHashMap<(usize, Option<StructureType>), usize>,
     plan: Option<Plan>,
     reserve: i32,
     counter: Option<(TechnologyType, f32)>,
     probe: bool,
+    stage: u8,
+    investments: Vec<investment::Investment>,
+    investment: Option<investment::Investment>,
+    savings: savings::Savings,
 }
 
 impl Growth {
@@ -98,7 +109,11 @@ impl Growth {
         moves: &[Box<dyn Move>],
         economy: &Economy,
         recruitment: &Recruitment,
+        stage: u8,
     ) {
+        self.stage = stage;
+        self.investments.clear();
+        self.investment = None;
         self.inputs.clear();
         self.actions.clear();
         self.plan = None;
@@ -109,13 +124,15 @@ impl Growth {
             return;
         };
         if economy.winning_capture
-            || !moves.iter().any(|m| {
-                matches!(
-                    m.move_type(),
-                    MoveType::Summon | MoveType::Research | MoveType::Harvest | MoveType::Build
-                )
-            })
+            || ((stage < 3 || !self.savings.is_active())
+                && !moves.iter().any(|m| {
+                    matches!(
+                        m.move_type(),
+                        MoveType::Summon | MoveType::Research | MoveType::Harvest | MoveType::Build
+                    )
+                }))
         {
+            self.cancel();
             return;
         }
         for (index, action) in moves.iter().enumerate() {
@@ -149,7 +166,8 @@ impl Growth {
             let cell = analysis.cells[city.idx];
             cell.danger > 0 && cell.support <= 1
         });
-        let budget = analysis.stars + analysis.income * 2 - recruit_buffer;
+        let horizon = if stage >= 5 { 4 } else { 2 };
+        let budget = analysis.stars + analysis.income * horizon - recruit_buffer;
         let endpoints = [
             TechnologyType::Basic,
             TechnologyType::Organization,
@@ -205,6 +223,22 @@ impl Growth {
                 }
             }
         }
+        if stage >= 3 {
+            self.prepare_investments(view, analysis, moves, recruitment, threatened);
+            if self.investment.is_none()
+                && !threatened
+                && analysis.own_units.len() >= analysis.cities.len()
+            {
+                if let Some(plan) = self
+                    .plan
+                    .filter(|p| p.cost <= analysis.stars + 2 * analysis.income)
+                {
+                    self.reserve = (plan.cost - 2 * analysis.income).max(0);
+                }
+            }
+            self.probe = !threatened && mining_probe(analysis, tribe, recruit_buffer);
+            return;
+        }
         if let Some(plan) = self.plan {
             if !threatened && analysis.own_units.len() >= analysis.cities.len() {
                 self.reserve = (plan.cost - 2 * analysis.income).max(0);
@@ -217,6 +251,25 @@ impl Growth {
     }
 
     fn collect(&mut self, analysis: &Analysis, tribe: &TribeState) {
+        self.built.clear();
+        for info in &analysis.cities {
+            let mut mask = 0;
+            if let Some(city) = tribe.cities.iter().find(|c| c.idx as usize == info.idx) {
+                for &idx in &city._territory {
+                    mask |= match analysis
+                        .cells
+                        .get(idx as usize)
+                        .and_then(|cell| cell.structure)
+                    {
+                        Some(StructureType::Windmill) => 2,
+                        Some(StructureType::Sawmill) => 4,
+                        Some(StructureType::Forge) => 8,
+                        _ => 0,
+                    };
+                }
+            }
+            self.built.push(mask);
+        }
         for (target, cell) in analysis.cells.iter().enumerate() {
             if cell.owner != analysis.player
                 || cell.city == MISSING
@@ -246,32 +299,22 @@ impl Growth {
                     });
                 }
             }
-            for (structure, technology) in [
+            for (slot, (structure, technology)) in [
                 (StructureType::LumberHut, TechnologyType::Forestry),
                 (StructureType::Windmill, TechnologyType::Construction),
                 (StructureType::Sawmill, TechnologyType::Mathematics),
                 (StructureType::Forge, TechnologyType::Smithery),
-            ] {
+            ]
+            .into_iter()
+            .enumerate()
+            {
                 let setting = get_structure_setting(structure);
                 if !setting.terrain_types.contains(&cell.terrain)
                     || setting.tribe_type.is_some_and(|t| t != tribe.tribe_type)
                 {
                     continue;
                 }
-                let city = tribe
-                    .cities
-                    .iter()
-                    .find(|city| city.idx as usize == analysis.cities[cell.city].idx);
-                if setting.limited_per_city
-                    && city.is_some_and(|city| {
-                        city._territory.iter().any(|&idx| {
-                            analysis
-                                .cells
-                                .get(idx as usize)
-                                .is_some_and(|cell| cell.structure == Some(structure))
-                        })
-                    })
-                {
+                if setting.limited_per_city && self.built[cell.city] & (1 << slot) != 0 {
                     continue;
                 }
                 let adjacent = analysis.neighbors[target]
@@ -373,9 +416,32 @@ impl Growth {
             value,
             giant,
         };
-        if self
-            .plan
-            .is_none_or(|old| (plan.value, -plan.cost) > (old.value, -old.cost))
+        if self.stage >= 3 {
+            let endpoint = if route.len > 0 {
+                route.technologies[0]
+            } else {
+                TechnologyType::Basic
+            };
+            self.investments.push(investment::Investment {
+                key: investment::Key {
+                    technology: endpoint,
+                    city: analysis.cities[city].idx,
+                    unit: None,
+                    giant,
+                },
+                cost,
+                benefit: reward,
+                action,
+                technology: route.first(),
+                source: analysis.cities[city].idx,
+                unit: None,
+                population,
+            });
+        }
+        if cost <= analysis.stars + 2 * analysis.income
+            && self
+                .plan
+                .is_none_or(|old| (plan.value, -plan.cost) > (old.value, -old.cost))
         {
             self.plan = Some(plan);
         }
@@ -389,6 +455,11 @@ impl Growth {
         index: usize,
         baseline: f32,
     ) -> f32 {
+        if self.stage >= 3 {
+            if let Some(score) = self.investment_score(view, analysis, action, index, baseline) {
+                return score;
+            }
+        }
         if action.move_type() == MoveType::Reward
             && view.state.settings.mode != ModeType::Perfection
         {

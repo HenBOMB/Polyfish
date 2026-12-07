@@ -10,15 +10,33 @@ struct Job {
     ranged_support: bool,
     mobile_threat: bool,
     repeated_pressure: bool,
+    pressure: (u8, u8),
+    coverage: (u8, u8),
+    knight_chain: u8,
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(super) struct Recruitment {
     jobs: Vec<Job>,
+    memory: super::pressure::Pressure,
+    stage: u8,
+    nearby: Vec<usize>,
 }
 
 impl Recruitment {
+    #[cfg(test)]
     pub fn prepare(&mut self, analysis: &Analysis) {
+        self.stage = 0;
+        self.prepare_jobs(analysis);
+    }
+
+    pub fn prepare_turn(&mut self, analysis: &Analysis, turn: i32, stage: u8) {
+        self.stage = stage;
+        self.memory.observe(analysis, turn);
+        self.prepare_jobs(analysis);
+    }
+
+    fn prepare_jobs(&mut self, analysis: &Analysis) {
         self.jobs.clear();
         for city in &analysis.cities {
             let mut enemies = [MISSING; 4];
@@ -26,12 +44,14 @@ impl Recruitment {
             let mut ranged_target = false;
             let mut mobile = 0;
             let mut nearby = 0;
+            self.nearby.clear();
             for &enemy in &analysis.enemies {
                 let distance = analysis.distance(city.idx, enemy);
                 if distance > 4 {
                     continue;
                 }
                 nearest = nearest.min(distance);
+                self.nearby.push(enemy);
                 let setting = get_unit_setting(analysis.cells[enemy].unit.unwrap().kind);
                 nearby += 1;
                 if setting.range == 1 {
@@ -62,6 +82,14 @@ impl Recruitment {
                     enemies[position] = enemy;
                 }
             }
+            if self.stage > 0 {
+                self.memory.record_city(analysis, city.idx, &self.nearby);
+            }
+            let pressure = if self.stage >= 2 {
+                self.memory.confidence(city.idx)
+            } else {
+                (0, 0)
+            };
             let mobile_threat = mobile > 0;
             let mut screens = 0;
             let mut ranged = 0;
@@ -84,14 +112,50 @@ impl Recruitment {
                     ranged += usize::from(setting.range > 1);
                 }
             }
+            let mut coverage = (0u8, 0u8);
+            if pressure != (0, 0) {
+                for &idx in &analysis.own_units {
+                    let friendly = analysis.cells[idx].unit.unwrap();
+                    let setting = get_unit_setting(friendly.kind);
+                    if analysis.distance(city.idx, idx) > 3
+                        || friendly.health < setting.health * 0.5
+                    {
+                        continue;
+                    }
+                    coverage.0 = coverage
+                        .0
+                        .saturating_add(u8::from(setting.defense >= 2.0 && setting.range == 1));
+                    coverage.1 = coverage
+                        .1
+                        .saturating_add(u8::from(setting.movement > 1 && setting.attack >= 2.0));
+                }
+            }
+            let knight_chain = if self.stage >= 4
+                && self.nearby.len() >= 2
+                && analysis.cells[city.idx].unit.is_none()
+                && (pressure.1 >= 2 || self.nearby.len() >= 3)
+            {
+                super::knight::opportunity(analysis, city.idx)
+            } else {
+                0
+            };
             self.jobs.push(Job {
                 enemies,
                 nearest,
                 ranged_support: ranged_target && !mobile_threat && screens > ranged,
                 mobile_threat,
                 repeated_pressure: mobile >= 2 && mobile * 2 >= nearby,
+                pressure,
+                coverage,
+                knight_chain,
             });
         }
+    }
+
+    pub fn in_range(&self, analysis: &Analysis, source: usize) -> bool {
+        self.jobs
+            .get(analysis.cells[source].city)
+            .is_some_and(|job| job.nearest <= 4)
     }
 
     pub fn ranged_support(&self, analysis: &Analysis, source: usize) -> bool {
@@ -100,6 +164,42 @@ impl Recruitment {
             .get(source)
             .and_then(|cell| self.jobs.get(cell.city))
             .is_some_and(|job| job.ranged_support)
+    }
+
+    pub fn pressure(&self, analysis: &Analysis, source: usize) -> (u8, u8) {
+        analysis
+            .cells
+            .get(source)
+            .and_then(|cell| self.jobs.get(cell.city))
+            .map_or((0, 0), |job| job.pressure)
+    }
+
+    pub fn knight_chain(&self, analysis: &Analysis, source: usize) -> u8 {
+        analysis
+            .cells
+            .get(source)
+            .and_then(|cell| self.jobs.get(cell.city))
+            .map_or(0, |job| job.knight_chain)
+    }
+
+    #[cfg(feature = "strategist-study")]
+    pub fn diagnostics(&self) -> serde_json::Value {
+        self.memory.diagnostics()
+    }
+
+    fn preference(&self, job: &Job, kind: UnitType) -> f32 {
+        let mobile = job.pressure.0.saturating_sub(job.coverage.0) as f32;
+        let ranged = job.pressure.1.saturating_sub(job.coverage.1) as f32;
+        match kind {
+            UnitType::Defender => mobile * 1.5,
+            UnitType::Swordsman if self.stage >= 3 => mobile * 3.5,
+            UnitType::Rider => ranged * 2.0,
+            UnitType::Knight if self.stage >= 4 && job.knight_chain >= 2 => {
+                ranged * 1.5 + job.knight_chain.min(3) as f32 * 4.0
+            }
+            UnitType::Archer | UnitType::Catapult => -mobile * 1.5,
+            _ => 0.0,
+        }
     }
 
     pub fn score(&self, analysis: &Analysis, action: &dyn Move) -> f32 {
@@ -121,7 +221,8 @@ impl Recruitment {
             }
             return 22.0
                 + ((unit.attack + unit.defense * 0.5) * unit.movement as f32 / cost * 6.0)
-                    .min(20.0);
+                    .min(20.0)
+                + self.preference(job, kind);
         }
         let mut contribution = 0.0;
         let mut count = 0;
@@ -197,5 +298,10 @@ impl Recruitment {
         (if urgent { 68.0 } else { 32.0 })
             + (contribution / count.max(1) as f32 * 5.0).min(22.0)
             + support
+            + self.preference(job, kind)
     }
 }
+
+#[cfg(test)]
+#[path = "recruitment_tests.rs"]
+mod tests;

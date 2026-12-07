@@ -26,7 +26,7 @@ impl FixedOpponent {
         match self {
             Self::Greedy => "greedy-control-v1",
             Self::Movement => "strategist-movement-v1",
-            Self::Strategist => "strategist-v1",
+            Self::Strategist => "strategist-v2",
         }
     }
 }

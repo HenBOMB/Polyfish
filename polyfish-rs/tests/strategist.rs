@@ -400,10 +400,13 @@ fn report_goal_adherence() {
         functions::{get_structure_at, get_unit_at, is_game_over},
         types::StructureType,
     };
-    let mut a = Strategist::new(Variant::Full);
     let mut counts = [[0usize; 3]; 3];
     for seed in 801..833 {
         let mut g = game(seed);
+        let mut seats = [
+            Strategist::new(Variant::Full),
+            Strategist::new(Variant::Full),
+        ];
         for _ in 0..50 {
             if is_game_over(&g.state) {
                 break;
@@ -429,7 +432,9 @@ fn report_goal_adherence() {
                 }
             }
             let mut baseline = g.clone();
-            directed_turn(&mut baseline, &mut a, None);
+            let agent = &mut seats[(who - 1) as usize];
+            let before = agent.fork();
+            directed_turn(&mut baseline, agent, None);
             for (j, goal) in cases.iter().enumerate() {
                 let Some(t) = *goal else { continue };
                 let kind = [OrderKind::Expand, OrderKind::Attack, OrderKind::Defend][j];
@@ -439,7 +444,7 @@ fn report_goal_adherence() {
                     ..Default::default()
                 };
                 let mut directed = g.clone();
-                directed_turn(&mut directed, &mut a, Some(&goal));
+                directed_turn(&mut directed, &mut before.fork(), Some(&goal));
                 counts[j][0] += 1;
                 for (k, x) in [&baseline, &directed].iter().enumerate() {
                     if get_unit_at(&x.state, t).is_some_and(|u| u.owner == who)
