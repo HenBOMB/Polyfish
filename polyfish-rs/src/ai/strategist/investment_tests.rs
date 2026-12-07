@@ -96,7 +96,6 @@ fn autonomous_savings_protect_stars_from_paid_abilities() {
     let mut game = Game::new();
     let mut analysis = Analysis::default();
     let mut growth = Growth::default();
-    growth.stage = 3;
     growth.savings.floor = 12;
     for (version, burn_cost, enchant_cost) in [
         (GameVersion::AquarionRework, 4, 2),
@@ -125,8 +124,8 @@ fn autonomous_savings_protect_stars_from_paid_abilities() {
 }
 
 #[test]
-fn only_full_rejects_voluntary_embassy_destruction() {
-    use crate::ai::strategist::{Strategist, Variant};
+fn strategist_rejects_voluntary_embassy_destruction() {
+    use crate::ai::strategist::Strategist;
     use crate::moves::{EndTurnMove, abilities::diplomacy::DestroyEmbassyMove};
 
     let game = military_board(UnitType::Defender);
@@ -134,26 +133,10 @@ fn only_full_rejects_voluntary_embassy_destruction() {
         Box::new(EndTurnMove),
         Box::new(DestroyEmbassyMove::new(26, 2)),
     ];
-    assert_eq!(
-        Strategist::new(Variant::Full).choose(&game, &moves),
-        Some(0)
-    );
-    assert_eq!(
-        Strategist::new(Variant::Economy).choose(&game, &moves),
-        Some(1)
-    );
-    assert_eq!(
-        Strategist::new(Variant::Control).choose(&game, &moves),
-        Some(1)
-    );
-    #[cfg(feature = "strategist-study")]
-    for stage in 1..=6 {
-        let mut policy = Strategist::new(Variant::Full).with_study_stage(stage);
-        let mut fork = policy.fork();
-        let expected = Some(usize::from(stage < 3));
-        assert_eq!(policy.choose(&game, &moves), expected);
-        assert_eq!(fork.choose(&game, &moves), expected);
-    }
+    let mut policy = Strategist::new();
+    let mut fork = policy.fork();
+    assert_eq!(policy.choose(&game, &moves), Some(0));
+    assert_eq!(fork.choose(&game, &moves), Some(0));
 }
 
 fn military_board(enemies: UnitType) -> Game {
@@ -240,7 +223,7 @@ fn military_board(enemies: UnitType) -> Game {
     game
 }
 
-fn research_score(game: &Game, technology: TechnologyType, stage: u8) -> (f32, Growth) {
+fn research_score(game: &Game, technology: TechnologyType) -> (f32, Growth) {
     let moves: Vec<Box<dyn Move>> = vec![
         Box::new(crate::moves::EndTurnMove),
         Box::new(crate::moves::ResearchMove::new(technology)),
@@ -251,10 +234,10 @@ fn research_score(game: &Game, technology: TechnologyType, stage: u8) -> (f32, G
     let mut economy = Economy::default();
     economy.prepare(&analysis, &moves);
     let mut recruitment = Recruitment::default();
-    recruitment.prepare_turn(&analysis, 0, stage);
-    recruitment.prepare_turn(&analysis, 1, stage);
+    recruitment.prepare_turn(&analysis, 0);
+    recruitment.prepare_turn(&analysis, 1);
     let mut growth = Growth::default();
-    growth.prepare(game, &analysis, &moves, &economy, &recruitment, stage);
+    growth.prepare(game, &analysis, &moves, &economy, &recruitment);
     (
         growth.score(game, &analysis, moves[1].as_ref(), 1, -1.0),
         growth,
@@ -262,16 +245,16 @@ fn research_score(game: &Game, technology: TechnologyType, stage: u8) -> (f32, G
 }
 
 #[test]
-fn knight_research_needs_clustered_ranged_targets_and_stage_four() {
+fn knight_research_needs_clustered_ranged_targets_and_safe_production() {
     let mut game = military_board(UnitType::Archer);
     assert!(
-        research_score(&game, TechnologyType::Chivalry, 4).0 <= 0.0,
+        research_score(&game, TechnologyType::Chivalry).0 <= 0.0,
         "city exposed to lethal fire"
     );
     for u in &mut game.state.tribes.get_mut(&2).unwrap().units {
         u.health = 5.0;
     }
-    let (score, growth) = research_score(&game, TechnologyType::Chivalry, 4);
+    let (score, growth) = research_score(&game, TechnologyType::Chivalry);
     assert!(score > 0.0, "candidates={}", growth.investments.len());
     assert!(
         growth
@@ -279,12 +262,10 @@ fn knight_research_needs_clustered_ranged_targets_and_stage_four() {
             .iter()
             .any(|candidate| candidate.unit == Some(UnitType::Knight))
     );
-    assert!(research_score(&game, TechnologyType::Chivalry, 3).0 <= 0.0);
     assert!(
         research_score(
             &military_board(UnitType::Defender),
-            TechnologyType::Chivalry,
-            4
+            TechnologyType::Chivalry
         )
         .0 <= 0.0
     );
@@ -292,11 +273,8 @@ fn knight_research_needs_clustered_ranged_targets_and_stage_four() {
 
 #[test]
 fn sword_research_requires_repeated_mobile_pressure() {
-    let (positive, growth) = research_score(
-        &military_board(UnitType::Rider),
-        TechnologyType::Smithery,
-        3,
-    );
+    let (positive, growth) =
+        research_score(&military_board(UnitType::Rider), TechnologyType::Smithery);
     assert!(positive > 0.0, "candidates={}", growth.investments.len());
     assert!(
         growth
@@ -307,8 +285,7 @@ fn sword_research_requires_repeated_mobile_pressure() {
     assert!(
         research_score(
             &military_board(UnitType::Defender),
-            TechnologyType::Smithery,
-            3
+            TechnologyType::Smithery
         )
         .0 <= 0.0
     );
@@ -333,7 +310,7 @@ fn distant_smithery_cannot_displace_an_affordable_response() {
         Box::new(crate::moves::ResearchMove::new(TechnologyType::Strategy)),
         Box::new(crate::moves::ResearchMove::new(TechnologyType::Climbing)),
     ];
-    let mut agent = crate::ai::strategist::Strategist::new(crate::ai::strategist::Variant::Full);
+    let mut agent = crate::ai::strategist::Strategist::new();
     assert_eq!(agent.choose(&game, &moves), Some(1));
 }
 
@@ -355,10 +332,9 @@ fn smithery_forge_and_sword_share_a_single_research_bill() {
         analysis.prepare(&game, &moves);
         analysis.income = 0;
         let mut recruitment = Recruitment::default();
-        recruitment.prepare_turn(&analysis, 1, 4);
-        recruitment.prepare_turn(&analysis, 2, 4);
+        recruitment.prepare_turn(&analysis, 1);
+        recruitment.prepare_turn(&analysis, 2);
         let mut growth = Growth::default();
-        growth.stage = 4;
         growth.investments.push(Investment {
             key: Key {
                 technology: TechnologyType::Smithery,

@@ -46,7 +46,7 @@ fn change_or_remove_the_order_without_leaking_assignments() {
         Box::new(StepMove::new(12, 11)),
         Box::new(StepMove::new(12, 13)),
     ];
-    let mut agent = Strategist::new(Variant::Full);
+    let mut agent = Strategist::new();
     let normal = agent.choose(&g, &moves);
     for (target, expected) in [(13, 2), (11, 1), (13, 2)] {
         assert_eq!(
@@ -76,7 +76,7 @@ fn named_capture_wins_even_when_another_is_available() {
         Box::new(CaptureMove::new(11)),
         Box::new(CaptureMove::new(13)),
     ];
-    let mut agent = Strategist::new(Variant::Full);
+    let mut agent = Strategist::new();
     assert_eq!(
         agent.choose_with_goal(&g, &moves, Some(&goal(OrderKind::Attack, 13))),
         Some(2)
@@ -98,7 +98,7 @@ fn defend_occupies_and_holds_the_named_center() {
         Box::new(StepMove::new(11, 6)),
         Box::new(StepMove::new(11, 12)),
     ];
-    let mut agent = Strategist::new(Variant::Full);
+    let mut agent = Strategist::new();
     let defend = goal(OrderKind::Defend, 12);
     assert_eq!(agent.choose_with_goal(&g, &moves, Some(&defend)), Some(2));
     g.state.tribes.get_mut(&1).unwrap().units[0].coords = crate::Coords::from_index(12, 5);
@@ -124,7 +124,7 @@ fn same_budget_obeys_different_spending_goals() {
         Box::new(SummonMove::new(12, UnitType::Warrior)),
         Box::new(ResearchMove::new(TechnologyType::Hunting)),
     ];
-    let mut agent = Strategist::new(Variant::Full);
+    let mut agent = Strategist::new();
     for (stance, expected) in [
         (Stance::Grow, 1),
         (Stance::Arm, 2),
@@ -181,7 +181,7 @@ fn preparation_pulls_a_free_unit_and_multiple_orders_use_distinct_units() {
         Box::new(StepMove::new(4, 9)),
         Box::new(StepMove::new(4, 3)),
     ];
-    let mut agent = Strategist::new(Variant::Full);
+    let mut agent = Strategist::new();
     let prepare = MacroGoal {
         prepare: Some(PrepareTarget {
             city: 24,
@@ -216,7 +216,7 @@ fn defend_can_recruit_if_nobody_can_reach_the_city() {
         Box::new(EndTurnMove),
         Box::new(SummonMove::new(12, UnitType::Warrior)),
     ];
-    let mut agent = Strategist::new(Variant::Full);
+    let mut agent = Strategist::new();
     let mut defend = goal(OrderKind::Defend, 12);
     defend.stance = Stance::Save;
     assert_eq!(agent.choose_with_goal(&g, &moves, Some(&defend)), Some(1));
@@ -263,7 +263,7 @@ fn a_named_attack_can_override_expansion_but_cannot_vacate_a_defended_city() {
         Box::new(StepMove::new(12, 11)),
         Box::new(AttackMove::new(12, 13)),
     ];
-    let mut agent = Strategist::new(Variant::Full);
+    let mut agent = Strategist::new();
     assert_eq!(
         agent.choose_with_goal(&g, &moves, Some(&goal(OrderKind::Attack, 13))),
         Some(2)
@@ -272,7 +272,7 @@ fn a_named_attack_can_override_expansion_but_cannot_vacate_a_defended_city() {
         agent.choose_with_goal(&g, &moves, Some(&goal(OrderKind::Defend, 12))),
         Some(0)
     );
-    let mut control = Strategist::new(Variant::Control);
+    let mut control = FixedOpponent::Greedy.agent();
     assert_eq!(
         control.choose_with_goal(&g, &moves, Some(&goal(OrderKind::Defend, 12))),
         control.choose(&g, &moves)
@@ -292,7 +292,7 @@ fn two_orders_leave_the_only_available_unit_for_the_second_village() {
         Box::new(StepMove::new(12, 13)),
         Box::new(StepMove::new(16, 11)),
     ];
-    let mut agent = Strategist::new(Variant::Full);
+    let mut agent = Strategist::new();
     let both = MacroGoal {
         orders: vec![(OrderKind::Expand, 11), (OrderKind::Expand, 13)],
         ..Default::default()
@@ -322,7 +322,7 @@ fn affordable_target_precedes_a_capture_that_would_raise_the_price() {
         Box::new(CaptureMove::new(11)),
         Box::new(ResearchMove::new(TechnologyType::Riding)),
     ];
-    let mut agent = Strategist::new(Variant::Full);
+    let mut agent = Strategist::new();
     let goal: MacroGoal =
         r#"{"stance":"save","save_target":{"tech":"Riding"},"orders":[["expand",11]]}"#
             .parse()
@@ -350,7 +350,7 @@ fn eight_stars_per_turn_protects_prior_savings_across_decisions() {
     }
     let price = crate::functions::get_tech_cost(tribe, TechnologyType::Mathematics);
     assert_eq!(price, 22);
-    let mut agent = Strategist::new(Variant::Full);
+    let mut agent = Strategist::new();
     let mut budget = TechnologyBudget::new(8).unwrap();
     let goal = MacroGoal::save_for_technology(TechnologyType::Mathematics);
     let mut moves: Vec<Box<dyn Move>> = vec![

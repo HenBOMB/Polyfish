@@ -35,63 +35,50 @@ fn knight_rejects_lethal_sequential_archer_replies() {
     analysis.enemies = vec![59, 62];
     analysis.cells[59].unit.as_mut().unwrap().health = 4.0;
     let mut recruitment = Recruitment::default();
-    recruitment.prepare_turn(&analysis, 1, 4);
+    recruitment.prepare_turn(&analysis, 1);
     assert_eq!(score(&recruitment, &analysis, UnitType::Knight), -1.0);
 
     analysis.cells[60].walls = true;
-    recruitment.prepare_turn(&analysis, 1, 4);
+    recruitment.prepare_turn(&analysis, 1);
     assert!(score(&recruitment, &analysis, UnitType::Knight) > 0.0);
 
     analysis.cells[60].walls = false;
     analysis.cells[59].unit.as_mut().unwrap().health = 3.0;
-    recruitment.prepare_turn(&analysis, 1, 4);
+    recruitment.prepare_turn(&analysis, 1);
     assert!(score(&recruitment, &analysis, UnitType::Knight) > 0.0);
 }
 
 #[test]
-fn tracking_stage_preserves_v1_scores() {
-    let analysis = board(Some(UnitType::Rider));
-    let mut old = Recruitment::default();
-    old.prepare(&analysis);
-    let mut tracking = Recruitment::default();
-    tracking.prepare_turn(&analysis, 1, 1);
-    for kind in [
-        UnitType::Warrior,
-        UnitType::Defender,
-        UnitType::Archer,
-        UnitType::Swordsman,
-    ] {
-        assert_eq!(
-            score(&old, &analysis, kind),
-            score(&tracking, &analysis, kind)
-        );
-    }
-    assert_eq!(tracking.pressure(&analysis, 60), (0, 0));
-}
-
-#[test]
-fn swordsman_uplift_requires_stage_and_local_mobile_pressure() {
-    let analysis = board(Some(UnitType::Rider));
+fn local_mobile_pressure_favors_swordsmen() {
+    let mut analysis = board(Some(UnitType::Rider));
+    analysis.cities.push(CityInfo { idx: 0, need: 1 });
+    analysis.cells[0].city = 1;
     let mut recruitment = Recruitment::default();
-    recruitment.prepare_turn(&analysis, 1, 2);
-    let baseline = score(&recruitment, &analysis, UnitType::Swordsman);
-    recruitment.prepare_turn(&analysis, 1, 3);
-    assert!(score(&recruitment, &analysis, UnitType::Swordsman) > baseline + 6.0);
+    recruitment.prepare_turn(&analysis, 1);
+    assert_eq!(recruitment.pressure(&analysis, 60), (2, 0));
     assert_eq!(recruitment.pressure(&analysis, 0), (0, 0));
+    assert_eq!(
+        Recruitment::preference(&recruitment.jobs[0], UnitType::Swordsman),
+        7.0
+    );
+    assert_eq!(
+        Recruitment::preference(&recruitment.jobs[1], UnitType::Swordsman),
+        0.0
+    );
 }
 
 #[test]
 fn recent_contact_changes_recruitment_without_creating_current_enemy() {
     let mut recruitment = Recruitment::default();
-    recruitment.prepare_turn(&board(Some(UnitType::Rider)), 1, 3);
+    recruitment.prepare_turn(&board(Some(UnitType::Rider)), 1);
     let clear = board(None);
-    recruitment.prepare_turn(&clear, 2, 3);
+    recruitment.prepare_turn(&clear, 2);
     let historical = score(&recruitment, &clear, UnitType::Swordsman);
     let mut fresh = Recruitment::default();
-    fresh.prepare_turn(&clear, 2, 3);
+    fresh.prepare_turn(&clear, 2);
     assert!(historical > score(&fresh, &clear, UnitType::Swordsman));
     assert_eq!(recruitment.jobs[0].enemies[0], MISSING);
-    recruitment.prepare_turn(&clear, 5, 3);
+    recruitment.prepare_turn(&clear, 5);
     assert_eq!(recruitment.pressure(&clear, 60), (0, 0));
     assert_eq!(
         score(&recruitment, &clear, UnitType::Swordsman),
@@ -112,11 +99,15 @@ fn adequate_friendly_counter_coverage_removes_extra_preference() {
         analysis.own_units.push(idx);
     }
     let mut recruitment = Recruitment::default();
-    recruitment.prepare_turn(&analysis, 1, 2);
-    let baseline = score(&recruitment, &analysis, UnitType::Swordsman);
-    recruitment.prepare_turn(&analysis, 1, 3);
+    recruitment.prepare_turn(&analysis, 1);
+    assert_eq!(recruitment.pressure(&analysis, 60), (2, 0));
+    let covered = score(&recruitment, &analysis, UnitType::Swordsman);
+    for idx in analysis.own_units.drain(..) {
+        analysis.cells[idx].unit = None;
+    }
+    recruitment.prepare_turn(&analysis, 1);
     assert_eq!(
         score(&recruitment, &analysis, UnitType::Swordsman),
-        baseline
+        covered + 7.0
     );
 }

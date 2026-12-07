@@ -408,7 +408,7 @@ impl Analysis {
             .max((a / self.size).abs_diff(b / self.size)) as i32
     }
 
-    pub fn step_score(&self, mv: &dyn Move, allow_stop: bool) -> f32 {
+    pub fn step_score(&self, mv: &dyn Move) -> f32 {
         let (Ok(source), Ok(target)) = (mv.source_idx(), mv.target_idx()) else {
             return -1.0;
         };
@@ -483,11 +483,7 @@ impl Analysis {
             score += 20.0;
             purpose = true;
         }
-        if allow_stop && !purpose {
-            -1.0
-        } else {
-            score.min(94.0)
-        }
+        if !purpose { -1.0 } else { score.min(94.0) }
     }
 }
 

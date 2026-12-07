@@ -1,6 +1,9 @@
+import json
+from pathlib import Path
+from tempfile import TemporaryDirectory
 import unittest
 
-from scripts.strategist_study import summarize
+from scripts.strategist_study import read_games, summarize
 
 
 class StudyTests(unittest.TestCase):
@@ -8,6 +11,19 @@ class StudyTests(unittest.TestCase):
         for rows in ([], [{"status": "failure"}], [game(False)], [game(True), game(True)]):
             with self.assertRaises(ValueError):
                 summarize(rows)
+
+    def test_read_games_verifies_requested_seed_and_policy(self):
+        policies = ("strategist", "greedy")
+        tribes = ("a", "b")
+        rows = [dict(game(swap), policies=policies) for swap in (False, True)]
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "study.jsonl"
+            path.write_text("\n".join(map(json.dumps, rows)))
+            self.assertEqual(len(read_games(path, policies, tribes, 42, 1)), 2)
+            with self.assertRaisesRegex(ValueError, "seed/seat"):
+                read_games(path, policies, tribes, 43, 1)
+            with self.assertRaisesRegex(ValueError, "requested matchup"):
+                read_games(path, policies[::-1], tribes, 42, 1)
 
     def test_development_counts_research_and_confirmed_giants_per_policy(self):
         rows = [game(False), game(True)]

@@ -41,17 +41,9 @@ pub(super) struct Economy {
     planned: Option<usize>,
     pub pending_capture: bool,
     pub winning_capture: bool,
-    preserve_embassies: bool,
 }
 
 impl Economy {
-    pub fn new(preserve_embassies: bool) -> Self {
-        Self {
-            preserve_embassies,
-            ..Self::default()
-        }
-    }
-
     pub fn prepare(&mut self, analysis: &Analysis, moves: &[Box<dyn Move>]) {
         self.growth.clear();
         self.reserve = 0;
@@ -234,7 +226,8 @@ impl Economy {
                             | AbilityType::GrowForest
                             | AbilityType::Destroy
                             | AbilityType::Disband
-                    ) || (self.preserve_embassies && ability == AbilityType::DestroyEmbassy)
+                            | AbilityType::DestroyEmbassy
+                    )
                 }) {
                     Some(-1.0)
                 } else {

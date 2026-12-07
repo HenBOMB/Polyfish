@@ -93,9 +93,7 @@ pub(super) struct Growth {
     actions: FxHashMap<(usize, Option<StructureType>), usize>,
     plan: Option<Plan>,
     reserve: i32,
-    counter: Option<(TechnologyType, f32)>,
     probe: bool,
-    stage: u8,
     investments: Vec<investment::Investment>,
     investment: Option<investment::Investment>,
     savings: savings::Savings,
@@ -109,22 +107,19 @@ impl Growth {
         moves: &[Box<dyn Move>],
         economy: &Economy,
         recruitment: &Recruitment,
-        stage: u8,
     ) {
-        self.stage = stage;
         self.investments.clear();
         self.investment = None;
         self.inputs.clear();
         self.actions.clear();
         self.plan = None;
         self.reserve = 0;
-        self.counter = None;
         self.probe = false;
         let Some(tribe) = view.state.tribes.get(&analysis.player) else {
             return;
         };
         if economy.winning_capture
-            || ((stage < 3 || !self.savings.is_active())
+            || (!self.savings.is_active()
                 && !moves.iter().any(|m| {
                     matches!(
                         m.move_type(),
@@ -166,8 +161,7 @@ impl Growth {
             let cell = analysis.cells[city.idx];
             cell.danger > 0 && cell.support <= 1
         });
-        let horizon = if stage >= 5 { 4 } else { 2 };
-        let budget = analysis.stars + analysis.income * horizon - recruit_buffer;
+        let budget = analysis.stars + analysis.income * 4 - recruit_buffer;
         let endpoints = [
             TechnologyType::Basic,
             TechnologyType::Organization,
@@ -223,29 +217,17 @@ impl Growth {
                 }
             }
         }
-        if stage >= 3 {
-            self.prepare_investments(view, analysis, moves, recruitment, threatened);
-            if self.investment.is_none()
-                && !threatened
-                && analysis.own_units.len() >= analysis.cities.len()
+        self.prepare_investments(view, analysis, moves, recruitment, threatened);
+        if self.investment.is_none()
+            && !threatened
+            && analysis.own_units.len() >= analysis.cities.len()
+        {
+            if let Some(plan) = self
+                .plan
+                .filter(|p| p.cost <= analysis.stars + 2 * analysis.income)
             {
-                if let Some(plan) = self
-                    .plan
-                    .filter(|p| p.cost <= analysis.stars + 2 * analysis.income)
-                {
-                    self.reserve = (plan.cost - 2 * analysis.income).max(0);
-                }
-            }
-            self.probe = !threatened && mining_probe(analysis, tribe, recruit_buffer);
-            return;
-        }
-        if let Some(plan) = self.plan {
-            if !threatened && analysis.own_units.len() >= analysis.cities.len() {
                 self.reserve = (plan.cost - 2 * analysis.income).max(0);
             }
-        }
-        if !analysis.enemies.is_empty() && analysis.stars >= 4 + analysis.cities.len() as i32 {
-            self.counter = counter_research(view, analysis, tribe, moves, recruitment);
         }
         self.probe = !threatened && mining_probe(analysis, tribe, recruit_buffer);
     }
@@ -416,28 +398,26 @@ impl Growth {
             value,
             giant,
         };
-        if self.stage >= 3 {
-            let endpoint = if route.len > 0 {
-                route.technologies[0]
-            } else {
-                TechnologyType::Basic
-            };
-            self.investments.push(investment::Investment {
-                key: investment::Key {
-                    technology: endpoint,
-                    city: analysis.cities[city].idx,
-                    unit: None,
-                    giant,
-                },
-                cost,
-                benefit: reward,
-                action,
-                technology: route.first(),
-                source: analysis.cities[city].idx,
+        let endpoint = if route.len > 0 {
+            route.technologies[0]
+        } else {
+            TechnologyType::Basic
+        };
+        self.investments.push(investment::Investment {
+            key: investment::Key {
+                technology: endpoint,
+                city: analysis.cities[city].idx,
                 unit: None,
-                population,
-            });
-        }
+                giant,
+            },
+            cost,
+            benefit: reward,
+            action,
+            technology: route.first(),
+            source: analysis.cities[city].idx,
+            unit: None,
+            population,
+        });
         if cost <= analysis.stars + 2 * analysis.income
             && self
                 .plan
@@ -455,10 +435,8 @@ impl Growth {
         index: usize,
         baseline: f32,
     ) -> f32 {
-        if self.stage >= 3 {
-            if let Some(score) = self.investment_score(view, analysis, action, index, baseline) {
-                return score;
-            }
+        if let Some(score) = self.investment_score(view, analysis, action, index, baseline) {
+            return score;
         }
         if action.move_type() == MoveType::Reward
             && view.state.settings.mode != ModeType::Perfection
@@ -473,11 +451,6 @@ impl Growth {
         }
         if action.move_type() == MoveType::Research {
             if let Ok(technology) = action.tech_type() {
-                if let Some((counter, score)) = self.counter {
-                    if technology == counter {
-                        return baseline.max(score);
-                    }
-                }
                 if let Some(plan) = self.plan {
                     if plan.technology == Some(technology) {
                         return baseline.max(45.0 + (plan.value * 8.0).min(15.0));
@@ -567,89 +540,6 @@ fn mining_probe(analysis: &Analysis, tribe: &TribeState, buffer: i32) -> bool {
                 .count()
                 >= 2
     })
-}
-
-fn counter_research(
-    view: &Game,
-    analysis: &Analysis,
-    tribe: &TribeState,
-    moves: &[Box<dyn Move>],
-    recruitment: &Recruitment,
-) -> Option<(TechnologyType, f32)> {
-    let mut best: Option<(TechnologyType, f32)> = None;
-    for endpoint in [
-        TechnologyType::Archery,
-        TechnologyType::Strategy,
-        TechnologyType::Smithery,
-        TechnologyType::Mathematics,
-        TechnologyType::Chivalry,
-    ] {
-        let endpoint = resolve_tech_for_tribe(endpoint, tribe.tribe_type);
-        let Some(route) = Route::new(tribe, endpoint) else {
-            continue;
-        };
-        let Some(first) = route.first() else { continue };
-        if !moves.iter().any(|action| {
-            action.move_type() == MoveType::Research && action.tech_type() == Ok(first)
-        }) {
-            continue;
-        }
-        for unit in get_unlocked_units(endpoint, tribe.tribe_type) {
-            let setting = get_unit_setting(unit);
-            if route.cost + setting.cost > analysis.stars + analysis.income {
-                continue;
-            }
-            for city in &tribe.cities {
-                let source = city.idx as usize;
-                if endpoint == TechnologyType::Archery
-                    && (unit != UnitType::Archer
-                        || route.cost + setting.cost > analysis.stars
-                        || !recruitment.ranged_support(analysis, source))
-                {
-                    continue;
-                }
-                if analysis.cells[source].unit.is_some()
-                    || crate::functions::get_city_unit_count(&view.state, city) > city.level
-                    || !analysis
-                        .enemies
-                        .iter()
-                        .any(|&enemy| analysis.distance(source, enemy) <= 4)
-                {
-                    continue;
-                }
-                let mut existing =
-                    recruitment.score(analysis, &SummonMove::new(city.idx, UnitType::Warrior));
-                for known in tribe.tech_vanilla.iter().filter(|tech| tech.discovered) {
-                    for unlocked in get_unlocked_units(known.tech_type, tribe.tribe_type) {
-                        let known_setting = get_unit_setting(unlocked);
-                        if known_setting.cost > 0
-                            && known_setting.upgrade_from.is_none()
-                            && !known_setting
-                                .skills
-                                .contains(&crate::types::SkillType::Navigate)
-                            && !known_setting
-                                .skills
-                                .contains(&crate::types::SkillType::Water)
-                        {
-                            existing = existing.max(
-                                recruitment.score(analysis, &SummonMove::new(city.idx, unlocked)),
-                            );
-                        }
-                    }
-                }
-                let improvement =
-                    recruitment.score(analysis, &SummonMove::new(city.idx, unit)) - existing;
-                if improvement < 2.0 {
-                    continue;
-                }
-                let score = 49.0 + (improvement * 2.0).min(14.0) - (route.len - 1) as f32 * 3.0;
-                if best.is_none_or(|old| score > old.1) {
-                    best = Some((first, score));
-                }
-            }
-        }
-    }
-    best
 }
 
 #[cfg(test)]

@@ -1,8 +1,10 @@
 use super::*;
+use crate::ai::strategist_input::FixedOpponent;
 use crate::moves::{BuildMove, HarvestMove, RewardMove, SummonMove};
 use crate::moves::{EndTurnMove, StepMove};
 use crate::states::{CityState, ResourceState};
 use crate::states::{StructureState, TileState, TribeState, UnitState};
+use crate::types::StructureType;
 use crate::types::{CityRewardType, ResourceType};
 use crate::types::{TerrainType, UnitType};
 
@@ -46,15 +48,12 @@ fn control_keeps_first_tie_and_suppresses_end_turn() {
         Box::new(StepMove::new(12, 11)),
         Box::new(StepMove::new(12, 13)),
     ];
-    assert_eq!(
-        Strategist::new(Variant::Control).choose(&game, &moves),
-        Some(1)
-    );
-    assert_eq!(Strategist::new(Variant::Control).choose(&game, &[]), None);
+    assert_eq!(FixedOpponent::Greedy.agent().choose(&game, &moves), Some(1));
+    assert_eq!(FixedOpponent::Greedy.agent().choose(&game, &[]), None);
 }
 
 #[test]
-fn movement_removes_only_friendly_village_bonus() {
+fn strategist_distinguishes_friendly_and_neutral_villages() {
     let mut game = board();
     game.state.tiles.get_mut(&11).unwrap().owner = 1;
     game.state.structures.insert(
@@ -79,19 +78,10 @@ fn movement_removes_only_friendly_village_bonus() {
         Box::new(StepMove::new(12, 13)),
         Box::new(StepMove::new(12, 11)),
     ];
-    assert_eq!(
-        Strategist::new(Variant::Control).choose(&game, &moves),
-        Some(1)
-    );
-    assert_eq!(
-        Strategist::new(Variant::Movement).choose(&game, &moves),
-        Some(0)
-    );
+    assert_eq!(FixedOpponent::Greedy.agent().choose(&game, &moves), Some(1));
+    assert_eq!(Strategist::new().choose(&game, &moves), Some(0));
     game.state.tiles.get_mut(&11).unwrap().owner = 0;
-    assert_eq!(
-        Strategist::new(Variant::Movement).choose(&game, &moves),
-        Some(1)
-    );
+    assert_eq!(Strategist::new().choose(&game, &moves), Some(1));
 }
 
 fn city(game: &mut Game, idx: i32, progress: i32, population: i32, level: i32) {
@@ -135,14 +125,8 @@ fn economy_stops_instead_of_buying_a_useless_road() {
         Box::new(BuildMove::new(11, StructureType::Road)),
         Box::new(EndTurnMove),
     ];
-    assert_eq!(
-        Strategist::new(Variant::Movement).choose(&game, &moves),
-        Some(0)
-    );
-    assert_eq!(
-        Strategist::new(Variant::Economy).choose(&game, &moves),
-        Some(1)
-    );
+    assert_eq!(FixedOpponent::Greedy.agent().choose(&game, &moves), Some(0));
+    assert_eq!(Strategist::new().choose(&game, &moves), Some(1));
 }
 
 #[test]
@@ -236,10 +220,7 @@ fn economy_advances_on_visible_enemy_city_after_exploration() {
             ..Default::default()
         });
     let moves: Vec<Box<dyn Move>> = vec![Box::new(EndTurnMove), Box::new(StepMove::new(12, 13))];
-    assert_eq!(
-        Strategist::new(Variant::Economy).choose(&game, &moves),
-        Some(1)
-    );
+    assert_eq!(Strategist::new().choose(&game, &moves), Some(1));
 }
 
 #[test]
@@ -265,14 +246,11 @@ fn saving_preserves_money_for_a_two_input_upgrade() {
     let mut economy = economy::Economy::default();
     economy.prepare(&analysis, &moves);
     assert!(economy.reserve > 0);
-    assert_eq!(
-        Strategist::new(Variant::Economy).choose(&game, &moves),
-        Some(2)
-    );
+    assert_eq!(Strategist::new().choose(&game, &moves), Some(2));
 }
 
 #[test]
-fn full_recruitment_responds_to_local_enemy_but_not_remote_enemy() {
+fn strategist_recruitment_responds_to_local_enemy_but_not_remote_enemy() {
     let mut game = board_of_size(11);
     city(&mut game, 12, 0, 0, 1);
     game.state.tribes.get_mut(&1).unwrap().stars = 10;
@@ -297,18 +275,18 @@ fn full_recruitment_responds_to_local_enemy_but_not_remote_enemy() {
     let mut analysis = analysis::Analysis::default();
     analysis.prepare(&game, &moves);
     let mut recruitment = recruitment::Recruitment::default();
-    recruitment.prepare(&analysis);
+    recruitment.prepare_turn(&analysis, 1);
     let threatened = recruitment.score(&analysis, moves[1].as_ref());
     game.state.tribes.get_mut(&2).unwrap().units[0].coords =
         crate::coords::Coords::from_index(120, 11);
     analysis.prepare(&game, &moves);
-    recruitment.prepare(&analysis);
+    recruitment.prepare_turn(&analysis, 1);
     let safe = recruitment.score(&analysis, moves[1].as_ref());
     assert!(threatened > safe + 20.0);
 }
 
 #[test]
-fn full_recruits_when_city_center_is_not_in_territory_vector() {
+fn strategist_recruits_when_city_center_is_not_in_territory_vector() {
     let mut game = board();
     city(&mut game, 12, 0, 0, 1);
     game.state.tribes.get_mut(&1).unwrap().stars = 5;
@@ -320,10 +298,7 @@ fn full_recruits_when_city_center_is_not_in_territory_vector() {
     let mut analysis = analysis::Analysis::default();
     analysis.prepare(&game, &moves);
     assert_eq!(analysis.cells[12].city, 0);
-    assert_eq!(
-        Strategist::new(Variant::Full).choose(&game, &moves),
-        Some(1)
-    );
+    assert_eq!(Strategist::new().choose(&game, &moves), Some(1));
 }
 
 #[test]
@@ -342,31 +317,22 @@ fn full_frees_safe_city_center_for_recruitment_after_fog_clears() {
             ..Default::default()
         });
     let moves: Vec<Box<dyn Move>> = vec![Box::new(EndTurnMove), Box::new(StepMove::new(12, 13))];
-    assert_eq!(
-        Strategist::new(Variant::Full).choose(&game, &moves),
-        Some(1)
-    );
+    assert_eq!(Strategist::new().choose(&game, &moves), Some(1));
 }
 
 #[test]
-fn all_variants_resolve_rewards_without_ending_the_turn() {
+fn both_opponents_resolve_rewards_without_ending_the_turn() {
     let mut game = board();
     city(&mut game, 12, 0, 2, 2);
     let moves: Vec<Box<dyn Move>> = vec![
         Box::new(RewardMove::new(12, CityRewardType::Workshop)),
         Box::new(RewardMove::new(12, CityRewardType::Explorer)),
     ];
-    for variant in [
-        Variant::Control,
-        Variant::Movement,
-        Variant::Expansion,
-        Variant::Economy,
-        Variant::Full,
-    ] {
+    for opponent in [FixedOpponent::Greedy, FixedOpponent::Strategist] {
         assert_eq!(
-            Strategist::new(variant).choose(&game, &moves),
+            opponent.agent().choose(&game, &moves),
             Some(0),
-            "{variant:?}"
+            "{opponent:?}"
         );
     }
 }
@@ -381,14 +347,8 @@ fn repeated_selection_preserves_the_observation() {
         Box::new(EndTurnMove),
     ];
     let before = serde_json::to_value(&game.state).unwrap();
-    for variant in [
-        Variant::Control,
-        Variant::Movement,
-        Variant::Expansion,
-        Variant::Economy,
-        Variant::Full,
-    ] {
-        let mut policy = Strategist::new(variant);
+    for opponent in [FixedOpponent::Greedy, FixedOpponent::Strategist] {
+        let mut policy = opponent.agent();
         let chosen = policy.choose(&game, &moves);
         for _ in 0..8 {
             assert_eq!(policy.choose(&game, &moves), chosen);
@@ -415,7 +375,7 @@ fn economy_releases_reserve_after_treasury_changes() {
         Box::new(HarvestMove::new(13)),
         Box::new(EndTurnMove),
     ];
-    let mut policy = Strategist::new(Variant::Economy);
+    let mut policy = Strategist::new();
     assert_eq!(policy.choose(&game, &moves), Some(2));
     game.state.tribes.get_mut(&1).unwrap().stars = 5;
     assert_eq!(policy.choose(&game, &moves), Some(0));
@@ -449,10 +409,7 @@ fn expansion_does_not_claim_a_village_across_a_water_barrier() {
     let mut analysis = analysis::Analysis::default();
     analysis.prepare(&game, &moves);
     assert_eq!(analysis.claims[6], analysis::MISSING);
-    assert_eq!(
-        Strategist::new(Variant::Economy).choose(&game, &moves),
-        Some(1)
-    );
+    assert_eq!(Strategist::new().choose(&game, &moves), Some(1));
 }
 
 #[test]
@@ -481,7 +438,7 @@ fn reused_policy_reassigns_when_an_objective_disappears() {
         Box::new(StepMove::new(12, 13)),
         Box::new(EndTurnMove),
     ];
-    let mut policy = Strategist::new(Variant::Economy);
+    let mut policy = Strategist::new();
     assert_eq!(policy.choose(&game, &moves), Some(0));
     game.state.structures.insert(10, None);
     game.state.structures.insert(
@@ -519,7 +476,7 @@ fn changing_only_the_visible_enemy_changes_the_recruit() {
         Box::new(SummonMove::new(10, UnitType::Archer)),
         Box::new(SummonMove::new(10, UnitType::Rider)),
     ];
-    let mut agent = Strategist::new(Variant::Full);
+    let mut agent = Strategist::new();
     assert_eq!(agent.choose(&game, &options), Some(3));
     game.state.tribes.get_mut(&2).unwrap().units[0].unit_type = UnitType::Defender;
     assert_eq!(agent.choose(&game, &options), Some(2));
@@ -571,7 +528,7 @@ fn autonomous_research_follows_an_affordable_path_to_city_growth() {
         Box::new(EndTurnMove),
         Box::new(ResearchMove::new(TechnologyType::Hunting)),
     ];
-    let mut agent = Strategist::new(Variant::Full);
+    let mut agent = Strategist::new();
     assert_eq!(agent.choose(&g, &moves), Some(0));
     g.state.tiles.get_mut(&11).unwrap().terrain_type = TerrainType::Forest;
     assert_eq!(agent.choose(&g, &moves), Some(1));
@@ -606,10 +563,10 @@ fn autonomous_population_bonus_and_giant_leave_greedy_and_perfection_untouched()
     };
     let population = rewards(CityRewardType::BorderGrowth, CityRewardType::PopGrowth);
     let giant = rewards(CityRewardType::Park, CityRewardType::SuperUnit);
-    let mut agent = Strategist::new(Variant::Full);
+    let mut agent = Strategist::new();
     assert_eq!(agent.choose(&g, &population), Some(1));
     assert_eq!(
-        Strategist::new(Variant::Control).choose(&g, &population),
+        FixedOpponent::Greedy.agent().choose(&g, &population),
         Some(0)
     );
     assert_eq!(agent.choose(&g, &giant), Some(1));

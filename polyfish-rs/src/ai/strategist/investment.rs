@@ -37,9 +37,8 @@ impl Growth {
         threatened: bool,
     ) {
         let tribe = &view.state.tribes[&analysis.player];
-        let horizon = if self.stage >= 5 { 4 } else { 2 };
         let buffer = if needs_recruits(analysis) { 2 } else { 0 };
-        let budget = analysis.stars + analysis.income * horizon - buffer;
+        let budget = analysis.stars + analysis.income * 4 - buffer;
         self.adjacency_investments(view, analysis, tribe, budget);
         let economy_count = self.investments.len();
         self.alternatives.clear();
@@ -53,9 +52,6 @@ impl Growth {
         ] {
             if analysis.enemies.is_empty() {
                 break;
-            }
-            if endpoint == TechnologyType::Chivalry && self.stage < 4 {
-                continue;
             }
             let endpoint = resolve_tech_for_tribe(endpoint, tribe.tribe_type);
             let Some(route) = Route::new(tribe, endpoint) else {
@@ -182,7 +178,7 @@ impl Growth {
                 }
             }
         }
-        let can_save = self.stage >= 5 && !threatened && !needs_recruits(analysis);
+        let can_save = !threatened && !needs_recruits(analysis);
         let mut best = (0.55, i32::MIN, std::cmp::Reverse(usize::MAX));
         for &candidate in &self.investments {
             if candidate.key.technology == TechnologyType::Basic

@@ -1,5 +1,5 @@
 //! Keep authoritative state outside the policy, including when an observed move is unavailable.
-use super::strategist::{MacroGoal, Strategist, TechnologyBudget, Variant};
+use super::strategist::{MacroGoal, Strategist, TechnologyBudget};
 use crate::{Action, Decision, Game, moves::Move};
 use anyhow::{Result, ensure};
 use rustc_hash::FxHashSet;
@@ -9,26 +9,80 @@ use rustc_hash::FxHashSet;
 pub enum FixedOpponent {
     /// Matched Greedy scorer with the same action filter and tie order as Strategist.
     Greedy,
-    Movement,
     Strategist,
 }
 
 impl FixedOpponent {
-    pub fn agent(self) -> Strategist {
-        Strategist::new(match self {
-            Self::Greedy => Variant::Control,
-            Self::Movement => Variant::Movement,
-            Self::Strategist => Variant::Full,
-        })
+    pub fn agent(self) -> FixedAgent {
+        match self {
+            Self::Greedy => FixedAgent::Greedy,
+            Self::Strategist => FixedAgent::Strategist(Box::default()),
+        }
     }
 
     pub fn name(self) -> &'static str {
         match self {
-            Self::Greedy => "greedy-control-v1",
-            Self::Movement => "strategist-movement-v1",
-            Self::Strategist => "strategist-v2",
+            Self::Greedy => "greedy",
+            Self::Strategist => "strategist",
         }
     }
+}
+
+pub enum FixedAgent {
+    Greedy,
+    Strategist(Box<Strategist>),
+}
+
+impl FixedAgent {
+    pub fn choose(&mut self, view: &Game, moves: &[Box<dyn Move>]) -> Option<usize> {
+        self.choose_with_goal(view, moves, None)
+    }
+
+    pub fn choose_with_goal(
+        &mut self,
+        view: &Game,
+        moves: &[Box<dyn Move>],
+        goal: Option<&MacroGoal>,
+    ) -> Option<usize> {
+        match self {
+            Self::Strategist(agent) => agent.choose_with_goal(view, moves, goal),
+            Self::Greedy => matched_greedy(view, moves),
+        }
+    }
+
+    #[cfg(feature = "strategist-study")]
+    pub fn diagnostics(&self, view: &Game, moves: &[Box<dyn Move>]) -> serde_json::Value {
+        match self {
+            Self::Strategist(agent) => agent.diagnostics(view, moves),
+            Self::Greedy => serde_json::Value::Null,
+        }
+    }
+
+    pub fn fork(&self) -> Self {
+        match self {
+            Self::Strategist(agent) => Self::Strategist(Box::new(agent.fork())),
+            Self::Greedy => Self::Greedy,
+        }
+    }
+}
+
+// Use Greedy's scorer with the same observation, action order and tie break as the study.
+fn matched_greedy(view: &Game, moves: &[Box<dyn Move>]) -> Option<usize> {
+    let mut best = None;
+    let mut score = f32::NEG_INFINITY;
+    let mut end_turn = None;
+    for (i, mv) in moves.iter().enumerate() {
+        if mv.move_type() == crate::MoveType::EndTurn {
+            end_turn.get_or_insert(i);
+            continue;
+        }
+        let candidate = crate::ai::scoring::score_move(view, mv.as_ref());
+        if candidate.is_finite() && candidate > score {
+            best = Some(i);
+            score = candidate;
+        }
+    }
+    best.or(end_turn)
 }
 
 pub fn select(agent: &mut Strategist, decision: &Decision<'_>) -> Result<Box<dyn Move>> {
@@ -53,11 +107,17 @@ pub fn select_with_goal(
 
 /// For paired studies that commit each selection or discard the game on error.
 pub fn select_for_study(
-    agent: &mut Strategist,
+    agent: &mut FixedAgent,
     decision: &Decision<'_>,
     goal: Option<&MacroGoal>,
     budget: Option<&mut TechnologyBudget>,
 ) -> Result<Box<dyn Move>> {
+    let FixedAgent::Strategist(agent) = agent else {
+        let mut input = Input::new(decision)?;
+        let index = matched_greedy(&input.view, &input.moves)
+            .ok_or_else(|| anyhow::anyhow!("no action for Greedy"))?;
+        return Ok(input.moves.swap_remove(index));
+    };
     let (Some(goal), Some(budget)) = (goal, budget) else {
         return select_with_goal(agent, decision, goal);
     };
@@ -128,10 +188,7 @@ pub(crate) fn retain_live(observed: &mut Vec<Box<dyn Move>>, live: &[Box<dyn Mov
     observed.retain(|mv| allowed.contains(&key(mv.as_ref()).expect("generated search command")));
 }
 
-pub(crate) fn search_root_moves(
-    game: &Game,
-    live: Option<&[Box<dyn Move>]>,
-) -> Vec<Box<dyn Move>> {
+pub(crate) fn search_root_moves(game: &Game, live: Option<&[Box<dyn Move>]>) -> Vec<Box<dyn Move>> {
     let mut moves = game.legal_moves();
     if let Some(live) = live {
         retain_live(&mut moves, live);

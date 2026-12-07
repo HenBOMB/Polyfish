@@ -14,7 +14,8 @@ PAIRS = [
     ("kickoo", "zebasi"), ("aimo", "vengir"), ("luxidoor", "quetzali"),
     ("hoodrick", "yadakk"), ("bardur", "oumaji"),
 ]
-VARIANTS = ("control", "movement", "expansion", "economy", "full")
+POLICIES = ("strategist", "greedy")
+DEFAULT_BINARY = Path(__file__).resolve().parents[1] / "target/release/examples/strategist_study"
 
 
 def development(rows):
@@ -181,47 +182,58 @@ def summarize(rows):
     }
 
 
+def read_games(path, policies, tribes, seed_start, seeds):
+    rows = [json.loads(line) for line in path.read_text().splitlines() if line.strip()]
+    expected = {(seed, swap) for seed in range(seed_start, seed_start + seeds) for swap in (False, True)}
+    observed = {(row["seed"], row["swap"]) for row in rows}
+    if len(rows) != len(expected) or observed != expected:
+        raise ValueError(f"{path}: missing, duplicate, or unexpected seed/seat games")
+    policies, tribes = list(policies), list(tribes)
+    if any(row["policies"] != policies or row["tribe_seats"] != tribes for row in rows):
+        raise ValueError(f"{path}: policies or tribes disagree with the requested matchup")
+    return rows
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("variant", choices=VARIANTS)
-    p.add_argument("opponent", choices=VARIANTS)
+    p.add_argument("policy", choices=POLICIES)
+    p.add_argument("opponent", choices=POLICIES)
     p.add_argument("output", type=Path)
-    p.add_argument("--binary", type=Path, default=Path("target/release/examples/strategist_study"))
+    p.add_argument("--binary", type=Path, default=DEFAULT_BINARY)
     p.add_argument("--workers", type=int, default=4)
     p.add_argument("--seeds", type=int, default=32, help="seeds per tribe pair")
     p.add_argument("--seed-start", type=int, default=710001)
     p.add_argument("--turns", type=int, default=45)
-    p.add_argument("--stage", type=int, choices=range(1, 7))
-    p.add_argument("--incumbent", action="store_true")
     p.add_argument("--forecast", action="store_true")
     p.add_argument("--trace", action="store_true")
     args = p.parse_args()
-    flags = ["--stage", str(args.stage)] if args.stage else []
-    flags += [f"--{key}" for key in ("incumbent", "forecast", "trace") if getattr(args, key)]
+    flags = [f"--{key}" for key in ("forecast", "trace") if getattr(args, key)]
     if not 1 <= args.seeds <= 1000:
         p.error("expected 1 to 1000 seeds per pair")
-    args.output.mkdir(parents=True, exist_ok=False)
+    if args.workers < 1 or args.turns < 1:
+        p.error("expected positive worker and turn counts")
+    binary = args.binary.resolve(strict=True)
+    output = args.output.resolve()
+    output.mkdir(parents=True, exist_ok=False)
+    policies = (args.policy, args.opponent)
 
     def run(i):
         a, b = PAIRS[i]
-        path = args.output / f"{a}-{b}.jsonl"
-        subprocess.run([args.binary, "--variant1", args.variant, "--variant2", args.opponent,
-                        "--tribe1", a, "--tribe2", b, "--seed-start", str(args.seed_start+i*1000),
+        path = output / f"{a}-{b}.jsonl"
+        seed = args.seed_start + i * 1000
+        subprocess.run([binary, "--policy1", args.policy, "--policy2", args.opponent,
+                        "--tribe1", a, "--tribe2", b, "--seed-start", str(seed),
                         "--seeds", str(args.seeds), "--max-turns", str(args.turns),
                         "--output", path, *flags], check=True)
-        data = [json.loads(line) for line in path.read_text().splitlines()]
-        if len(data) != 2 * args.seeds:
-            raise ValueError(f"missing games for {a}/{b}")
-        return data
+        return read_games(path, policies, (a, b), seed, args.seeds)
 
     with ThreadPoolExecutor(args.workers) as pool:
         result = summarize([row for batch in pool.map(run, range(len(PAIRS))) for row in batch])
-    result.update(variant=args.variant, opponent="incumbent" if args.incumbent else args.opponent,
-                  binary_sha256=hashlib.sha256(args.binary.read_bytes()).hexdigest(),
-                  stage=args.stage, seed_start=args.seed_start,
-                  seeds_per_pair=args.seeds, turns=args.turns)
+    result.update(policy=args.policy, opponent=args.opponent,
+                  binary_sha256=hashlib.sha256(binary.read_bytes()).hexdigest(),
+                  seed_start=args.seed_start, seeds_per_pair=args.seeds, turns=args.turns)
     summary = json.dumps(result, indent=2)
-    (args.output / "summary.json").write_text(summary + "\n")
+    (output / "summary.json").write_text(summary + "\n")
     print(summary)
 
 

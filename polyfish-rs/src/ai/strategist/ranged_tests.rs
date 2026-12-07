@@ -1,4 +1,4 @@
-use super::super::{MacroGoal, Stance, Strategist, Variant};
+use super::super::{MacroGoal, Stance, Strategist};
 use super::*;
 use crate::moves::{EndTurnMove, ResearchMove};
 use crate::states::{CityState, StructureState, TechnologyState, TileState, UnitState};
@@ -72,26 +72,27 @@ fn board() -> Game {
     game
 }
 
-fn counter(game: &Game, technology: TechnologyType) -> Option<(TechnologyType, f32)> {
+fn archery_investment(game: &Game, technology: TechnologyType) -> Option<TechnologyType> {
     let moves: Vec<Box<dyn Move>> = vec![Box::new(ResearchMove::new(technology))];
     let mut analysis = Analysis::default();
     analysis.prepare(game, &moves);
     let mut recruitment = Recruitment::default();
-    recruitment.prepare(&analysis);
-    counter_research(
-        game,
-        &analysis,
-        &game.state.tribes[&1],
-        &moves,
-        &recruitment,
-    )
+    recruitment.prepare_turn(&analysis, game.state.settings.turn);
+    let mut economy = Economy::default();
+    economy.prepare(&analysis, &moves);
+    let mut growth = Growth::default();
+    growth.prepare(game, &analysis, &moves, &economy, &recruitment);
+    growth
+        .investment
+        .filter(|candidate| candidate.unit == Some(UnitType::Archer))
+        .and_then(|candidate| candidate.technology)
 }
 
 fn recruit_scores(game: &Game) -> (f32, f32) {
     let mut analysis = Analysis::default();
     analysis.prepare(game, &[]);
     let mut recruitment = Recruitment::default();
-    recruitment.prepare(&analysis);
+    recruitment.prepare_turn(&analysis, game.state.settings.turn);
     (
         recruitment.score(&analysis, &SummonMove::new(24, UnitType::Warrior)),
         recruitment.score(&analysis, &SummonMove::new(24, UnitType::Archer)),
@@ -102,8 +103,8 @@ fn recruit_scores(game: &Game) -> (f32, f32) {
 fn screened_slow_melee_support_can_research_and_recruit_archers() {
     let game = board();
     assert_eq!(
-        counter(&game, TechnologyType::Archery).unwrap().0,
-        TechnologyType::Archery
+        archery_investment(&game, TechnologyType::Archery),
+        Some(TechnologyType::Archery)
     );
     let (warrior, archer) = recruit_scores(&game);
     assert!(archer > warrior + 2.0, "warrior={warrior} archer={archer}");
@@ -113,10 +114,10 @@ fn screened_slow_melee_support_can_research_and_recruit_archers() {
 fn archery_requires_screen_target_and_unfilled_support_role() {
     let mut game = board();
     game.state.tribes.get_mut(&1).unwrap().units.clear();
-    assert!(counter(&game, TechnologyType::Archery).is_none());
+    assert!(archery_investment(&game, TechnologyType::Archery).is_none());
     let mut game = board();
     game.state.tribes.get_mut(&2).unwrap().units.clear();
-    assert!(counter(&game, TechnologyType::Archery).is_none());
+    assert!(archery_investment(&game, TechnologyType::Archery).is_none());
     let mut game = board();
     game.state
         .tribes
@@ -124,12 +125,12 @@ fn archery_requires_screen_target_and_unfilled_support_role() {
         .unwrap()
         .units
         .push(unit(1, UnitType::Archer, 17));
-    assert!(counter(&game, TechnologyType::Archery).is_none());
+    assert!(archery_investment(&game, TechnologyType::Archery).is_none());
     let mut game = board();
     game.state.tribes.get_mut(&2).unwrap().units[0].coords =
         crate::coords::Coords::from_index(27, 7);
     game.state.tribes.get_mut(&1).unwrap().units[0].health = 1.0;
-    assert!(counter(&game, TechnologyType::Archery).is_none());
+    assert!(archery_investment(&game, TechnologyType::Archery).is_none());
 }
 
 #[test]
@@ -141,7 +142,7 @@ fn mobile_melee_cancels_archery_and_archer_recruitment_bonus() {
         .unwrap()
         .units
         .push(unit(2, UnitType::Rider, 20));
-    assert!(counter(&game, TechnologyType::Archery).is_none());
+    assert!(archery_investment(&game, TechnologyType::Archery).is_none());
     let (warrior, archer) = recruit_scores(&game);
     assert!(warrior > archer, "warrior={warrior} archer={archer}");
 }
@@ -155,21 +156,21 @@ fn archery_requires_current_funds_and_usable_city_production() {
     for u in &mut tribe.units {
         u.home_coords = Some(crate::coords::Coords::from_index(24, 7));
     }
-    assert!(counter(&full, TechnologyType::Archery).is_none());
+    assert!(archery_investment(&full, TechnologyType::Archery).is_none());
     let mut game = board();
     let cost = crate::functions::get_tech_cost(&game.state.tribes[&1], TechnologyType::Archery)
         + get_unit_setting(UnitType::Archer).cost;
     game.state.tribes.get_mut(&1).unwrap().stars = cost - 1;
-    assert!(counter(&game, TechnologyType::Archery).is_none());
+    assert!(archery_investment(&game, TechnologyType::Archery).is_none());
     game.state.tribes.get_mut(&1).unwrap().stars = cost;
-    assert!(counter(&game, TechnologyType::Archery).is_some());
+    assert!(archery_investment(&game, TechnologyType::Archery).is_some());
     game.state
         .tribes
         .get_mut(&1)
         .unwrap()
         .units
         .push(unit(1, UnitType::Warrior, 24));
-    assert!(counter(&game, TechnologyType::Archery).is_none());
+    assert!(archery_investment(&game, TechnologyType::Archery).is_none());
 }
 
 #[test]
@@ -177,14 +178,14 @@ fn archery_can_fund_prerequisites_but_yields_to_explicit_saving() {
     let mut game = board();
     game.state.tribes.get_mut(&1).unwrap().tech_vanilla.clear();
     assert_eq!(
-        counter(&game, TechnologyType::Hunting).unwrap().0,
-        TechnologyType::Hunting
+        archery_investment(&game, TechnologyType::Hunting),
+        Some(TechnologyType::Hunting)
     );
     let moves: Vec<Box<dyn Move>> = vec![
         Box::new(EndTurnMove),
         Box::new(ResearchMove::new(TechnologyType::Hunting)),
     ];
-    let mut agent = Strategist::new(Variant::Full);
+    let mut agent = Strategist::new();
     assert_eq!(agent.choose(&game, &moves), Some(1));
     assert_eq!(
         agent.choose_with_goal(
@@ -213,7 +214,7 @@ fn local_rider_groups_change_both_research_and_recruitment() {
     tribe
         .units
         .extend([unit(1, UnitType::Warrior, 0), unit(1, UnitType::Warrior, 1)]);
-    let mut agent = Strategist::new(Variant::Full);
+    let mut agent = Strategist::new();
     let purchase: Vec<Box<dyn Move>> = vec![
         Box::new(EndTurnMove),
         Box::new(ResearchMove::new(TechnologyType::Mathematics)),

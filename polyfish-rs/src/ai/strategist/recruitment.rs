@@ -62,24 +62,12 @@ fn lethal_knight_replies(
 pub(super) struct Recruitment {
     jobs: Vec<Job>,
     memory: super::pressure::Pressure,
-    stage: u8,
     nearby: Vec<usize>,
 }
 
 impl Recruitment {
-    #[cfg(test)]
-    pub fn prepare(&mut self, analysis: &Analysis) {
-        self.stage = 0;
-        self.prepare_jobs(analysis);
-    }
-
-    pub fn prepare_turn(&mut self, analysis: &Analysis, turn: i32, stage: u8) {
-        self.stage = stage;
+    pub fn prepare_turn(&mut self, analysis: &Analysis, turn: i32) {
         self.memory.observe(analysis, turn);
-        self.prepare_jobs(analysis);
-    }
-
-    fn prepare_jobs(&mut self, analysis: &Analysis) {
         self.jobs.clear();
         for city in &analysis.cities {
             let mut enemies = [MISSING; 4];
@@ -125,14 +113,8 @@ impl Recruitment {
                     enemies[position] = enemy;
                 }
             }
-            if self.stage > 0 {
-                self.memory.record_city(analysis, city.idx, &self.nearby);
-            }
-            let pressure = if self.stage >= 2 {
-                self.memory.confidence(city.idx)
-            } else {
-                (0, 0)
-            };
+            self.memory.record_city(analysis, city.idx, &self.nearby);
+            let pressure = self.memory.confidence(city.idx);
             let mobile_threat = mobile > 0;
             let mut screens = 0;
             let mut ranged = 0;
@@ -173,8 +155,7 @@ impl Recruitment {
                         .saturating_add(u8::from(setting.movement > 1 && setting.attack >= 2.0));
                 }
             }
-            let knight_chain = if self.stage >= 4
-                && self.nearby.len() >= 2
+            let knight_chain = if self.nearby.len() >= 2
                 && analysis.cells[city.idx].unit.is_none()
                 && (pressure.1 >= 2 || self.nearby.len() >= 3)
             {
@@ -230,14 +211,14 @@ impl Recruitment {
         self.memory.diagnostics()
     }
 
-    fn preference(&self, job: &Job, kind: UnitType) -> f32 {
+    fn preference(job: &Job, kind: UnitType) -> f32 {
         let mobile = job.pressure.0.saturating_sub(job.coverage.0) as f32;
         let ranged = job.pressure.1.saturating_sub(job.coverage.1) as f32;
         match kind {
             UnitType::Defender => mobile * 1.5,
-            UnitType::Swordsman if self.stage >= 3 => mobile * 3.5,
+            UnitType::Swordsman => mobile * 3.5,
             UnitType::Rider => ranged * 2.0,
-            UnitType::Knight if self.stage >= 4 && job.knight_chain >= 2 => {
+            UnitType::Knight if job.knight_chain >= 2 => {
                 ranged * 1.5 + job.knight_chain.min(3) as f32 * 4.0
             }
             UnitType::Archer | UnitType::Catapult => -mobile * 1.5,
@@ -265,10 +246,10 @@ impl Recruitment {
             return 22.0
                 + ((unit.attack + unit.defense * 0.5) * unit.movement as f32 / cost * 6.0)
                     .min(20.0)
-                + self.preference(job, kind);
+                + Self::preference(job, kind);
         }
         let fortification = if unit.skills.contains(&SkillType::Fortify) {
-            if self.stage >= 4 && kind == UnitType::Knight && cell.walls {
+            if kind == UnitType::Knight && cell.walls {
                 4.0
             } else {
                 1.5
@@ -307,7 +288,7 @@ impl Recruitment {
             );
             let survival = (unit.health - defense.attack_damage).max(0.0) / unit.health.max(1.0);
             let reach = analysis.distance(source, enemy_idx);
-            if kind == UnitType::Knight && self.stage >= 4 {
+            if kind == UnitType::Knight {
                 let certainty = if reach <= settings.range {
                     1.0
                 } else if reach <= settings.range + settings.movement
@@ -378,7 +359,7 @@ impl Recruitment {
         (if urgent { 68.0 } else { 32.0 })
             + (contribution / count.max(1) as f32 * 5.0).min(22.0)
             + support
-            + self.preference(job, kind)
+            + Self::preference(job, kind)
     }
 }
 

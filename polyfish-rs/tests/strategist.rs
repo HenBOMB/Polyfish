@@ -1,15 +1,9 @@
-use polyfish::ai::strategist::{MacroGoal, OrderKind, Stance, Strategist, Variant};
-use polyfish::ai::strategist_input::Input;
+use polyfish::ai::strategist::{MacroGoal, OrderKind, Stance, Strategist};
+use polyfish::ai::strategist_input::{FixedAgent, FixedOpponent, Input};
 use polyfish::research::{self, MatchConfig, Opponent};
 use polyfish::{Action, Game, MapSize, TribeType};
 
-const VARIANTS: [Variant; 5] = [
-    Variant::Control,
-    Variant::Movement,
-    Variant::Expansion,
-    Variant::Economy,
-    Variant::Full,
-];
+const OPPONENTS: [FixedOpponent; 2] = [FixedOpponent::Greedy, FixedOpponent::Strategist];
 
 fn game(seed: i64) -> Game {
     research::new_match(
@@ -57,14 +51,14 @@ fn adapter_is_stable_and_only_returns_live_non_resign_actions() {
             1
         );
     }
-    for variant in VARIANTS {
-        let mut agent = Strategist::new(variant);
+    for opponent in OPPONENTS {
+        let mut agent = opponent.agent();
         let choice = agent.choose(&input.view, &input.moves).unwrap();
         assert!(choice < allowed.len());
         assert_eq!(Some(choice), agent.choose(&input.view, &input.moves));
         assert_eq!(
             Some(choice),
-            Strategist::new(variant).choose(&cloned.view, &cloned.moves)
+            opponent.agent().choose(&cloned.view, &cloned.moves)
         );
     }
     assert_eq!(
@@ -83,9 +77,9 @@ fn only_one_action_and_terminal_state_are_handled() {
     let decision = g.decision();
     let input = Input::new(&decision).unwrap();
     assert!(!input.moves.is_empty());
-    for variant in VARIANTS {
+    for opponent in OPPONENTS {
         assert_eq!(
-            Strategist::new(variant).choose(&input.view, &input.moves[..1]),
+            opponent.agent().choose(&input.view, &input.moves[..1]),
             Some(0)
         );
     }
@@ -94,17 +88,14 @@ fn only_one_action_and_terminal_state_are_handled() {
     let decision = g.decision();
     let input = Input::new(&decision).unwrap();
     assert!(input.moves.is_empty());
-    for variant in VARIANTS {
-        assert_eq!(
-            Strategist::new(variant).choose(&input.view, &input.moves),
-            None
-        );
+    for opponent in OPPONENTS {
+        assert_eq!(opponent.agent().choose(&input.view, &input.moves), None);
     }
 }
 
 #[test]
 fn mandatory_city_rewards_are_chosen_and_committed() {
-    for variant in VARIANTS {
+    for opponent in OPPONENTS {
         let mut g = game(42);
         g.state.tribes.get_mut(&1).unwrap().cities[0].level = 2;
         let decision = g.decision();
@@ -115,9 +106,7 @@ fn mandatory_city_rewards_are_chosen_and_committed() {
                 .iter()
                 .all(|a| matches!(a, Action::Reward { .. }))
         );
-        let index = Strategist::new(variant)
-            .choose(&input.view, &input.moves)
-            .unwrap();
+        let index = opponent.agent().choose(&input.view, &input.moves).unwrap();
         let action = input.action(index).unwrap();
         let _undo = decision
             .play(&action)
@@ -125,8 +114,8 @@ fn mandatory_city_rewards_are_chosen_and_committed() {
     }
 }
 
-fn play_turns(mut g: Game, variant: Variant) -> Vec<Action> {
-    let mut agent = Strategist::new(variant);
+fn play_turns(mut g: Game, opponent: FixedOpponent) -> Vec<Action> {
+    let mut agent = opponent.agent();
     let mut sequence = Vec::new();
     let mut ended_turns = 0;
     for _ in 0..300 {
@@ -156,10 +145,10 @@ fn play_turns(mut g: Game, variant: Variant) -> Vec<Action> {
 #[test]
 fn complete_turns_replay_with_the_same_commands() {
     let initial = game(42);
-    for variant in VARIANTS {
-        let first = play_turns(initial.clone(), variant);
+    for opponent in OPPONENTS {
+        let first = play_turns(initial.clone(), opponent);
         assert!(first.len() > 4);
-        assert_eq!(first, play_turns(initial.clone(), variant));
+        assert_eq!(first, play_turns(initial.clone(), opponent));
     }
 }
 
@@ -187,9 +176,9 @@ fn hidden_tile_changes_do_not_change_equal_observations_or_choices() {
         serde_json::to_value(&b.view.state).unwrap()
     );
     assert_eq!(actions(&a), actions(&b));
-    for variant in VARIANTS {
-        let ia = Strategist::new(variant).choose(&a.view, &a.moves).unwrap();
-        let ib = Strategist::new(variant).choose(&b.view, &b.moves).unwrap();
+    for opponent in OPPONENTS {
+        let ia = opponent.agent().choose(&a.view, &a.moves).unwrap();
+        let ib = opponent.agent().choose(&b.view, &b.moves).unwrap();
         assert_eq!(a.action(ia).unwrap(), b.action(ib).unwrap());
     }
 }
@@ -197,7 +186,7 @@ fn hidden_tile_changes_do_not_change_equal_observations_or_choices() {
 #[test]
 fn indexed_filter_matches_the_exact_live_observation_intersection() {
     let mut g = game(17);
-    let mut policy = Strategist::new(Variant::Full);
+    let mut policy = Strategist::new();
     let mut turns = 0;
     for _ in 0..300 {
         let decision = g.decision();
@@ -228,14 +217,15 @@ fn indexed_filter_matches_the_exact_live_observation_intersection() {
     panic!("fixture did not finish 12 player turns");
 }
 
-fn directed_turn(g: &mut Game, agent: &mut Strategist, goal: Option<&MacroGoal>) -> Vec<Action> {
+fn directed_turn(g: &mut Game, agent: &mut FixedAgent, goal: Option<&MacroGoal>) -> Vec<Action> {
     let mut commands = Vec::new();
     for _ in 0..200 {
         if polyfish::functions::is_game_over(&g.state) {
             return commands;
         }
         let decision = g.decision();
-        let mv = polyfish::ai::strategist_input::select_with_goal(agent, &decision, goal).unwrap();
+        let mv =
+            polyfish::ai::strategist_input::select_for_study(agent, &decision, goal, None).unwrap();
         let action = Action::from_move(mv.as_ref()).unwrap();
         let _undo = decision.play(&action).unwrap();
         let done = action == Action::EndTurn;
@@ -265,8 +255,8 @@ fn autonomous_archery_leads_to_an_archer_in_a_complete_turn() {
     g.state.settings.max_turns = 45;
     g.post_load();
     assert!(g.state.settings._fow);
-    let mut strategist = Strategist::new(Variant::Full);
-    let mut opponent = Strategist::new(Variant::Control);
+    let mut strategist = FixedOpponent::Strategist.agent();
+    let mut opponent = FixedOpponent::Greedy.agent();
     for _ in 0..8 {
         let turn = directed_turn(&mut g, &mut strategist, None);
         if let Some(buy) = turn.iter().position(|action| {
@@ -296,7 +286,7 @@ fn autonomous_archery_leads_to_an_archer_in_a_complete_turn() {
 
 #[test]
 fn optional_goal_controls_the_whole_opening_and_can_be_removed() {
-    let mut agent = Strategist::new(Variant::Full);
+    let mut agent = FixedOpponent::Strategist.agent();
     for seed in 42..58 {
         let g = game(seed);
         let cap = g.state.tribes[&g.current_player_id()].cities[0].idx;
@@ -342,7 +332,7 @@ fn optional_goal_controls_the_whole_opening_and_can_be_removed() {
 fn goal_reaches_a_visible_village_and_captures_on_the_next_turn() {
     use polyfish::types::StructureType;
     let mut checked = 0;
-    let mut agent = Strategist::new(Variant::Full);
+    let mut agent = FixedOpponent::Strategist.agent();
     for seed in 42..58 {
         let mut g = game(seed);
         for _ in 0..12 {
@@ -404,8 +394,8 @@ fn report_goal_adherence() {
     for seed in 801..833 {
         let mut g = game(seed);
         let mut seats = [
-            Strategist::new(Variant::Full),
-            Strategist::new(Variant::Full),
+            FixedOpponent::Strategist.agent(),
+            FixedOpponent::Strategist.agent(),
         ];
         for _ in 0..50 {
             if is_game_over(&g.state) {
@@ -501,8 +491,8 @@ fn advanced_research_gets_used_in_complete_games_under_fog() {
         game.state.settings.max_turns = 45;
         game.post_load();
         assert!(game.state.settings._fow);
-        let mut strategist = Strategist::new(Variant::Full);
-        let mut opponent = Strategist::new(Variant::Control);
+        let mut strategist = FixedOpponent::Strategist.agent();
+        let mut opponent = FixedOpponent::Greedy.agent();
         let mut used = false;
         for _ in 0..90 {
             if polyfish::functions::is_game_over(&game.state) {
@@ -539,7 +529,7 @@ fn advanced_research_gets_used_in_complete_games_under_fog() {
 #[test]
 fn identical_observed_histories_ignore_hidden_changes_for_both_seats() {
     let mut game = game(42);
-    let mut policies = [(); 2].map(|_| [(); 2].map(|_| Strategist::new(Variant::Full)));
+    let mut policies = [(); 2].map(|_| [(); 2].map(|_| Strategist::new()));
     let mut turns = 0;
     for _ in 0..500 {
         let player = game.current_player_id();
@@ -592,8 +582,8 @@ fn four_income_plan_still_recruits_from_surplus() {
     game.state.settings.mode = ModeType::Domination;
     game.state.settings.max_turns = 45;
     game.post_load();
-    let mut agent = Strategist::new(Variant::Full);
-    let mut opponent = Strategist::new(Variant::Control);
+    let mut agent = FixedOpponent::Strategist.agent();
+    let mut opponent = FixedOpponent::Greedy.agent();
     let mut floors = vec![];
     let mut recruited = false;
     for _ in 0..500 {
@@ -628,4 +618,19 @@ fn four_income_plan_still_recruits_from_surplus() {
     }
     assert!(recruited);
     assert_eq!(floors, [0, 2, 7, 12, 0]);
+}
+
+#[test]
+fn fixed_opponent_labels_are_stable_across_cli_and_study_records() {
+    use clap::ValueEnum;
+    let names: Vec<_> = FixedOpponent::value_variants()
+        .iter()
+        .map(|kind| {
+            let name = kind.name();
+            assert_eq!(name, kind.to_possible_value().unwrap().get_name());
+            assert_eq!(serde_json::to_value(kind).unwrap(), name);
+            name
+        })
+        .collect();
+    assert_eq!(names, ["greedy", "strategist"]);
 }

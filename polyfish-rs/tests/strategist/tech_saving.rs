@@ -15,7 +15,7 @@ fn learned(g: &Game, tech: TechnologyType) -> bool {
 #[test]
 fn buys_prerequisites_across_turns_and_releases_the_reserve() {
     let mut g = game(42);
-    let mut agent = Strategist::new(Variant::Full);
+    let mut agent = FixedOpponent::Strategist.agent();
     let goal = save_for(Mathematics);
     g.state.tribes.get_mut(&1).unwrap().stars = 1;
     let mut purchased = Vec::new();
@@ -63,12 +63,12 @@ fn buys_prerequisites_across_turns_and_releases_the_reserve() {
 #[test]
 fn changing_or_cancelling_an_unfinished_technology_goal_releases_the_old_plan() {
     let mut g = game(43);
-    let mut agent = Strategist::new(Variant::Full);
+    let mut agent = FixedOpponent::Strategist.agent();
     g.state.tribes.get_mut(&1).unwrap().stars = 4;
     let waiting = directed_turn(&mut g, &mut agent, Some(&save_for(Mathematics)));
     assert!(!waiting.iter().any(|a| matches!(a, Action::Research { .. })));
     let _undo = g.decision().play(&Action::EndTurn).unwrap();
-    let control = directed_turn(&mut g.clone(), &mut Strategist::new(Variant::Full), None);
+    let control = directed_turn(&mut g.clone(), &mut FixedOpponent::Strategist.agent(), None);
     assert_eq!(directed_turn(&mut g.clone(), &mut agent, None), control);
     let switched = directed_turn(&mut g, &mut agent, Some(&save_for(Trade)));
     assert!(matches!(
@@ -85,7 +85,7 @@ fn resolves_tribe_replacements_and_the_live_discount() {
         27,
         MatchConfig::new(Opponent::Human, 2),
     );
-    let mut agent = Strategist::new(Variant::Full);
+    let mut agent = FixedOpponent::Strategist.agent();
     g.state.tribes.get_mut(&1).unwrap().stars = 18;
     let turn = directed_turn(&mut g, &mut agent, Some(&save_for(Philosophy)));
     let chain: Vec<_> = turn
@@ -128,7 +128,7 @@ fn accepts_legacy_ids_and_rejects_unknown_technology_names() {
 
 #[test]
 fn unreachable_target_does_not_freeze_spending_and_backward_research_works() {
-    let mut agent = Strategist::new(Variant::Full);
+    let mut agent = FixedOpponent::Strategist.agent();
     let mut g = research::new_match(
         MapSize::Tiny,
         [TribeType::Aquarion, TribeType::Bardur],
@@ -158,7 +158,7 @@ fn unreachable_target_does_not_freeze_spending_and_backward_research_works() {
 #[test]
 #[ignore = "paired 32-map technology purchase diagnostic"]
 fn report_technology_saving() {
-    let mut agent = Strategist::new(Variant::Full);
+    let mut agent = FixedOpponent::Strategist.agent();
     let targets = [Riding, Forestry, Mathematics];
     let mut baseline = [0; 3];
     let mut bought = [0; 3];
@@ -232,7 +232,7 @@ fn paced_saving_recruits_with_surplus_and_buys_at_the_first_opportunity() {
     use polyfish::ai::strategist::TechnologyBudget;
     use polyfish::ai::strategist_input::{check_saving_pace, select_for_study};
     let mut g = game(42);
-    let mut agent = Strategist::new(Variant::Full);
+    let mut agent = FixedOpponent::Strategist.agent();
     let goal = save_for(Riding);
     assert!(check_saving_pace(Some(&goal), Some(2)).is_ok());
     assert!(check_saving_pace(Some(&goal), Some(0)).is_err());
@@ -283,7 +283,7 @@ fn report_paced_saving() {
         let mut both = 0;
         for seed in 801..833 {
             let mut g = game(seed);
-            let mut agent = Strategist::new(Variant::Full);
+            let mut agent = FixedOpponent::Strategist.agent();
             let mut budget = pace.map(|n| TechnologyBudget::new(n).unwrap());
             let mut count = 0;
             let previous = purchases.len();
