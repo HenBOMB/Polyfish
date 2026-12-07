@@ -11,6 +11,7 @@ pub enum OrderKind {
     Expand,
     Attack,
     Defend,
+    Reach,
 }
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]

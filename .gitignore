@@ -72,3 +72,4 @@ polyfish-rs/.current_run
 !polyfish-rs/ladder.json
 polyfish-rs/*.json.tmp
 polyfish-rs/.anchor_decay_start
+/polyfish-rs/diagnostics/

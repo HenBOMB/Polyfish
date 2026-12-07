@@ -94,6 +94,8 @@ elif DEVICE == "cpu":
 # MoveType has 12 variants (Resign = 11) and both sides read the same
 # model.safetensors, so a drift here is a silent load failure or garbage.
 NUM_ACTION_TYPES = 12
+SPATIAL_CHANNELS = 142  # Includes the six fog-memory planes.
+PLAYER_STATE_DIM = 16
 
 class ResBlock(nn.Module):
     def __init__(self, channels):
@@ -640,8 +642,6 @@ def train(batch_size=BATCH_SIZE, epochs=EPOCHS, lr=LEARNING_RATE, chunk_size=Non
 
     # 2. Init Model
     MAP_SIZE = 11
-    SPATIAL_CHANNELS = 142  # 136 + 6 fog-memory channels (see notes-memory.md)
-    PLAYER_STATE_DIM = 16
 
     model = PolyZeroNet(SPATIAL_CHANNELS, PLAYER_STATE_DIM, MAP_SIZE, MAP_SIZE).to(DEVICE)
     if os.path.exists(MODEL_PATH):
