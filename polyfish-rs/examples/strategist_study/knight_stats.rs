@@ -96,6 +96,7 @@ struct Victim {
     owner: i32,
     tile: i32,
     health: f32,
+    maximum: f32,
     cost: f32,
 }
 
@@ -164,6 +165,7 @@ impl KnightStats {
                 owner: u.owner,
                 tile: u.coords.idx,
                 health: u.health,
+                maximum: polyfish::functions::get_unit_max_health(u),
                 cost: (polyfish::settings::get_unit_setting(u.unit_type).cost
                     + u.passenger_type
                         .map_or(0, |p| polyfish::settings::get_unit_setting(p).cost))
