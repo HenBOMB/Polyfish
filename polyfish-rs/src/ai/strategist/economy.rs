@@ -41,9 +41,17 @@ pub(super) struct Economy {
     planned: Option<usize>,
     pub pending_capture: bool,
     pub winning_capture: bool,
+    preserve_embassies: bool,
 }
 
 impl Economy {
+    pub fn new(preserve_embassies: bool) -> Self {
+        Self {
+            preserve_embassies,
+            ..Self::default()
+        }
+    }
+
     pub fn prepare(&mut self, analysis: &Analysis, moves: &[Box<dyn Move>]) {
         self.growth.clear();
         self.reserve = 0;
@@ -226,7 +234,7 @@ impl Economy {
                             | AbilityType::GrowForest
                             | AbilityType::Destroy
                             | AbilityType::Disband
-                    )
+                    ) || (self.preserve_embassies && ability == AbilityType::DestroyEmbassy)
                 }) {
                     Some(-1.0)
                 } else {
@@ -325,6 +333,12 @@ pub(super) fn action_cost(view: &Game, analysis: &Analysis, action: &dyn Move) -
             .zip(view.state.tribes.get(&analysis.player))
             .map(|(technology, tribe)| crate::functions::get_tech_cost(tribe, technology))
             .unwrap_or(0),
+        MoveType::Ability => match action.ability_type().ok() {
+            Some(AbilityType::EstablishEmbassy | AbilityType::GrowForest) => 5,
+            Some(AbilityType::BurnForest) => crate::version_sync::get_burn_forest_cost(&view.state),
+            Some(AbilityType::EnchantAnimal) => crate::version_sync::get_polytaur_cost(&view.state),
+            _ => 0,
+        },
         _ => 0,
     }
 }

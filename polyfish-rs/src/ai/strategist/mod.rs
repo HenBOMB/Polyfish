@@ -44,7 +44,7 @@ impl Strategist {
             orders: Default::default(),
             research_path: Default::default(),
             analysis: Default::default(),
-            economy: Default::default(),
+            economy: economy::Economy::new(variant == Variant::Full),
             growth: Default::default(),
             recruitment: Default::default(),
         }
@@ -54,6 +54,7 @@ impl Strategist {
     pub fn fork(&self) -> Self {
         Self {
             stage: self.stage,
+            economy: economy::Economy::new(self.variant == Variant::Full && self.stage >= 3),
             observer: self.observer,
             growth: self.growth.clone(),
             recruitment: self.recruitment.clone(),
@@ -65,6 +66,7 @@ impl Strategist {
     pub fn with_study_stage(mut self, stage: u8) -> Self {
         assert!((1..=6).contains(&stage));
         self.stage = stage;
+        self.economy = economy::Economy::new(self.variant == Variant::Full && stage >= 3);
         self
     }
 

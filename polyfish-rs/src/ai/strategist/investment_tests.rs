@@ -86,6 +86,76 @@ fn forge_bundle_requires_legal_site_and_affordable_supports() {
     assert!(growth.investments.is_empty());
 }
 
+#[test]
+fn autonomous_savings_protect_stars_from_paid_abilities() {
+    use crate::moves::abilities::{
+        BurnForestMove, EnchantAnimalMove, GrowForestMove, diplomacy::EstablishEmbassyMove,
+    };
+    use crate::version_sync::GameVersion;
+
+    let mut game = Game::new();
+    let mut analysis = Analysis::default();
+    let mut growth = Growth::default();
+    growth.stage = 3;
+    growth.savings.floor = 12;
+    for (version, burn_cost, enchant_cost) in [
+        (GameVersion::AquarionRework, 4, 2),
+        (GameVersion::CymantiRework, 3, 1),
+    ] {
+        game.state.settings.version = version as i32;
+        let actions: [(Box<dyn Move>, i32); 4] = [
+            (Box::new(EstablishEmbassyMove::new(0, 2)), 5),
+            (Box::new(GrowForestMove::new(0)), 5),
+            (Box::new(BurnForestMove::new(0)), burn_cost),
+            (Box::new(EnchantAnimalMove::new(0)), enchant_cost),
+        ];
+        for (action, cost) in actions {
+            analysis.stars = growth.savings.floor + cost - 1;
+            assert_eq!(
+                growth.score(&game, &analysis, action.as_ref(), 0, 10.0),
+                -1.0
+            );
+            analysis.stars += 1;
+            assert_eq!(
+                growth.score(&game, &analysis, action.as_ref(), 0, 10.0),
+                10.0
+            );
+        }
+    }
+}
+
+#[test]
+fn only_full_rejects_voluntary_embassy_destruction() {
+    use crate::ai::strategist::{Strategist, Variant};
+    use crate::moves::{EndTurnMove, abilities::diplomacy::DestroyEmbassyMove};
+
+    let game = military_board(UnitType::Defender);
+    let moves: Vec<Box<dyn Move>> = vec![
+        Box::new(EndTurnMove),
+        Box::new(DestroyEmbassyMove::new(26, 2)),
+    ];
+    assert_eq!(
+        Strategist::new(Variant::Full).choose(&game, &moves),
+        Some(0)
+    );
+    assert_eq!(
+        Strategist::new(Variant::Economy).choose(&game, &moves),
+        Some(1)
+    );
+    assert_eq!(
+        Strategist::new(Variant::Control).choose(&game, &moves),
+        Some(1)
+    );
+    #[cfg(feature = "strategist-study")]
+    for stage in 1..=6 {
+        let mut policy = Strategist::new(Variant::Full).with_study_stage(stage);
+        let mut fork = policy.fork();
+        let expected = Some(usize::from(stage < 3));
+        assert_eq!(policy.choose(&game, &moves), expected);
+        assert_eq!(fork.choose(&game, &moves), expected);
+    }
+}
+
 fn military_board(enemies: UnitType) -> Game {
     use crate::states::{TileState, UnitState};
     let mut game = Game::new();
