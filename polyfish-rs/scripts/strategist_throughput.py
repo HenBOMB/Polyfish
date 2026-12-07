@@ -43,6 +43,10 @@ sys.exit(result.returncode)
 """
 
 
+def scheduled_fixed_games(games, share):
+    return 2 * math.floor((games // 2) * share)
+
+
 def run(args, binary, opponent, seed, block, arm, model):
     directory = args.output / f"block-{block:03d}" / arm
     directory.mkdir(parents=True)
@@ -80,6 +84,9 @@ def run(args, binary, opponent, seed, block, arm, model):
         raise ValueError("saved tensor rows disagree with study metrics")
     if study["completed_games"] != args.games or metrics["aborted_games"] or not rows:
         raise ValueError("study dropped games or produced no learner rows")
+    expected = scheduled_fixed_games(args.games, args.share)
+    if study["fixed_games"] != expected:
+        raise ValueError(f"{arm} completed {study['fixed_games']} fixed games, expected {expected}")
     return dict(study, block=block, arm=arm, seed=seed, cpu=cpu, wall=wall,
                 rows_sec=rows / wall, cpu_per_k=cpu * 1000 / rows,
                 games_hour=study["completed_games"] * 3600 / wall,
@@ -109,9 +116,10 @@ def main():
         "Run a separate output directory for each iteration and share."))
     p.add_argument("model", type=Path)
     p.add_argument("output", type=Path)
-    p.add_argument("--binary", type=Path, default=Path("target/release/self_play"),
-                   help="binary for both opponents, or challenger when --old-binary is set")
-    p.add_argument("--old-binary", type=Path, help="compare old and --binary, both against strategist")
+    p.add_argument("--binary", type=Path, default=Path(__file__).resolve().parents[1] / "target/release/self_play",
+                   help="self-play binary for the comparison")
+    p.add_argument("--baseline-binary", type=Path,
+                   help="compare two self-play binaries, both with Strategist as the fixed opponent")
     p.add_argument("--games", type=int, default=8)
     p.add_argument("--iteration", type=int, default=1)
     p.add_argument("--mcts", type=int, default=4)
@@ -119,20 +127,24 @@ def main():
     p.add_argument("--share", type=float, default=0.25)
     p.add_argument("--seed", type=int, default=820001)
     args = p.parse_args()
-    args.blocks = args.blocks if args.blocks is not None else (10 if args.old_binary else 5)
+    args.blocks = args.blocks if args.blocks is not None else (10 if args.baseline_binary else 5)
     if args.games < 2 or args.games % 2 or args.blocks < 1 or not 0 <= args.share <= 1:
         p.error("expected even game count, positive blocks and share in [0, 1]")
+    if args.share > 0 and scheduled_fixed_games(args.games, args.share) == 0:
+        p.error("positive share must schedule at least one fixed-opponent game pair")
     args.output = args.output.resolve()
-    args.binary = args.binary.resolve()
-    args.old_binary = args.old_binary.resolve() if args.old_binary else None
+    args.binary = args.binary.resolve(strict=True)
+    args.baseline_binary = args.baseline_binary.resolve(strict=True) if args.baseline_binary else None
+    args.model = args.model.resolve(strict=True)
     args.output.mkdir(parents=True, exist_ok=False)
     model = args.output / "model.safetensors"
     shutil.copyfile(args.model, model)
     config = dict(vars(args), sha256=hashlib.sha256(model.read_bytes()).hexdigest())
     (args.output / "config.json").write_text(json.dumps(config, default=str, indent=2))
-    arms = ({"old": (args.old_binary, "strategist"), "new": (args.binary, "strategist")}
-            if args.old_binary else {"greedy": (args.binary, "greedy"),
-                                     "strategist": (args.binary, "strategist")})
+    if args.baseline_binary:
+        arms = {"baseline": (args.baseline_binary, "strategist"), "candidate": (args.binary, "strategist")}
+    else:
+        arms = {"greedy": (args.binary, "greedy"), "strategist": (args.binary, "strategist")}
     baseline, challenger = arms
     blocks = []
     with (args.output / "timings.jsonl").open("x") as out:
