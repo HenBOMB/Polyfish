@@ -79,12 +79,14 @@ fn lethal_knight_replies(analysis: &Analysis, source: usize, fortification: f32)
         } else if !settings.skills.contains(&SkillType::Dash) {
             continue;
         } else if steps == 1 {
+            let flying = settings.skills.contains(&SkillType::Fly);
             let mut options = 0;
             for tile in analysis.neighbors[idx] {
                 if tile != MISSING
                     && analysis.distance(source, tile) <= settings.range
                     && analysis.cells[tile].unit.is_none()
-                    && super::knight::land(analysis, tile)
+                    && analysis.cells[tile].known
+                    && (flying || super::knight::land(analysis, tile))
                 {
                     options |= firing_slot(analysis, tile);
                 }

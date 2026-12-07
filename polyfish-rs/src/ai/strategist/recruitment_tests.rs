@@ -191,3 +191,25 @@ fn knight_reassigns_contested_dash_tiles_without_double_counting() {
     recruitment.prepare_turn(&analysis, 1);
     assert!(score(&recruitment, &analysis, UnitType::Knight) > 0.0);
 }
+
+#[test]
+fn knight_distinguishes_flying_and_ground_dash_over_water() {
+    for (kind, lethal) in [(UnitType::BabyDragon, true), (UnitType::Warrior, false)] {
+        let mut analysis = board(Some(kind));
+        analysis.cells[51].unit = analysis.cells[62].unit.take();
+        analysis.cells[73].unit = analysis.cells[63].unit.take();
+        analysis.enemies = vec![51, 73];
+        analysis.neighbors[51][..2].copy_from_slice(&[50, 61]);
+        analysis.neighbors[73][..2].copy_from_slice(&[61, 72]);
+        for tile in [50, 61, 72] {
+            analysis.cells[tile].known = true;
+            analysis.cells[tile].terrain = crate::types::TerrainType::Water;
+        }
+        let mut recruitment = Recruitment::default();
+        recruitment.prepare_turn(&analysis, 1);
+        assert_eq!(
+            score(&recruitment, &analysis, UnitType::Knight) < 0.0,
+            lethal
+        );
+    }
+}
