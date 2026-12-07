@@ -74,6 +74,10 @@ pub(super) struct Orders {
 }
 
 impl Orders {
+    pub(super) fn has_targets(&self) -> bool {
+        !self.targets.is_empty()
+    }
+
     pub(super) fn prepare(
         &mut self,
         view: &Game,

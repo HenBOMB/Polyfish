@@ -266,3 +266,70 @@ fn compare_clustered_archers_with_the_frozen_policy() {
     assert_eq!(chains[1], 8);
     assert!(chains[1] > chains[0]);
 }
+
+#[test]
+fn transport_kill_cannot_borrow_persist_from_a_passenger() {
+    for coast in [true, false] {
+        let mut game = board();
+        let attacker = &mut game.state.tribes.get_mut(&1).unwrap().units[0];
+        attacker.unit_type = UnitType::Rammership;
+        attacker.passenger_type = Some(UnitType::Knight);
+        game.state.tiles.get_mut(&22).unwrap().terrain_type = TerrainType::Water;
+        if !coast {
+            game.state.tiles.get_mut(&15).unwrap().terrain_type = TerrainType::Water;
+            game.state.tribes.get_mut(&2).unwrap().units[0].unit_type = UnitType::Raft;
+        }
+        let _undo = AttackMove::new(22, 15)
+            .execute(&mut game.state, MoveExecution::INTERNAL)
+            .unwrap();
+        let after = &game.state.tribes[&1].units[0];
+        assert_eq!(after.coords.idx, 15);
+        assert_eq!(
+            after.unit_type,
+            if coast {
+                UnitType::Knight
+            } else {
+                UnitType::Rammership
+            }
+        );
+        assert!(
+            after.attacked,
+            "a transport kill must end the attack, coast={coast}"
+        );
+    }
+}
+
+#[test]
+fn completed_goal_with_discarded_orders_resumes_the_whole_chain() {
+    use crate::ai::strategist::{MacroGoal, OrderKind, PrepareTarget};
+    let mut game = board();
+    game.state
+        .tribes
+        .get_mut(&1)
+        .unwrap()
+        .tech_vanilla
+        .push(crate::states::TechnologyState {
+            tech_type: TechnologyType::Riding,
+            discovered: true,
+            ..Default::default()
+        });
+    let mut goal = MacroGoal::save_for_technology(TechnologyType::Riding);
+    goal.orders.push((OrderKind::Attack, 999));
+    goal.prepare = Some(PrepareTarget {
+        city: 24,
+        deficit: 0,
+    });
+    let mut agent = Strategist::new(Variant::Full);
+    for _ in 0..16 {
+        let moves = generate_legal_moves(&game.state);
+        let action = &moves[agent.choose_with_goal(&game, &moves, Some(&goal)).unwrap()];
+        if action.move_type() == MoveType::EndTurn {
+            assert_eq!(game.state.tribes[&2].units.len(), 1);
+            return;
+        }
+        let _undo = action
+            .execute(&mut game.state, MoveExecution::INTERNAL)
+            .unwrap();
+    }
+    panic!("goal did not reach EndTurn");
+}

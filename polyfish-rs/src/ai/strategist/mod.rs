@@ -141,10 +141,8 @@ impl Strategist {
             (goal, goal.prepare_save(view, &mut self.research_path))
         });
         let autonomous = variant == Variant::Full
-            && directive.as_ref().is_none_or(|(goal, save)| {
-                matches!(save, goal::PreparedSave::Technology(None))
-                    && goal.orders.is_empty()
-                    && goal.prepare.is_none()
+            && directive.as_ref().is_none_or(|(_, save)| {
+                matches!(save, goal::PreparedSave::Technology(None)) && !self.orders.has_targets()
             });
         if autonomous {
             self.growth.prepare(
