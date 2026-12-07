@@ -33,6 +33,8 @@ struct Args {
     /// Apply the optional goal to the full Strategist row only.
     #[arg(long)]
     goal: Option<MacroGoal>,
+    #[arg(long)]
+    paired: bool,
 }
 
 #[cfg(any(target_os = "macos", target_os = "linux"))]
@@ -158,6 +160,61 @@ fn distribution(samples: &mut [u64]) -> serde_json::Value {
     json!({"n": n, "mean_ns": mean, "p50_ns": percentile(50), "p95_ns": percentile(95), "p99_ns": percentile(99)})
 }
 
+#[cfg(frozen_strategist)]
+fn paired(args: &Args, corpus: &[Game]) -> Result<()> {
+    use polyfish::ai::incumbent as old;
+    let mut cpu = [0u64; 2];
+    let mut times: [Vec<u64>; 2] = Default::default();
+    let mut late: [Vec<u64>; 2] = Default::default();
+    for repeat in 0..=args.repeats {
+        let mut previous = None;
+        let mut incumbent = [(); 2].map(|_| old::Strategist::new(old::Variant::Full));
+        let mut candidate = [(); 2].map(|_| Strategist::new(Variant::Full));
+        for (p, state) in corpus.iter().enumerate() {
+            let seed = state.state.settings.seed;
+            if previous != Some(seed) {
+                incumbent = [(); 2].map(|_| old::Strategist::new(old::Variant::Full));
+                candidate = [(); 2].map(|_| Strategist::new(Variant::Full));
+                previous = Some(seed);
+            }
+            let seat = (state.current_player_id() - 1) as usize;
+            for offset in 0..2 {
+                let i = (p + repeat + offset) % 2;
+                let mut g = state.clone();
+                let before = cpu_ns().context("CPU clock unavailable")?;
+                let start = Instant::now();
+                {
+                    let decision = g.decision();
+                    let input = Input::new(&decision)?;
+                    let index = if i == 0 {
+                        incumbent[seat].choose(&input.view, &input.moves)
+                    } else {
+                        candidate[seat].choose(&input.view, &input.moves)
+                    }
+                    .context("empty action")?;
+                    std::hint::black_box(input.action(index)?);
+                }
+                let ns = start.elapsed().as_nanos() as u64;
+                let delta = cpu_ns().unwrap().saturating_sub(before);
+                if repeat != 0 {
+                    cpu[i] += delta;
+                    times[i].push(ns);
+                    if state.turn() >= 20 {
+                        late[i].push(ns);
+                    }
+                }
+            }
+        }
+    }
+    println!(
+        "{}",
+        json!({"positions":corpus.len(),"repeats":args.repeats,"cpu_ns":cpu,
+        "ratio":cpu[1] as f64/cpu[0] as f64,"wall":times.each_mut().map(|a|distribution(a)),
+        "late":late.each_mut().map(|a|distribution(a))})
+    );
+    Ok(())
+}
+
 fn main() -> Result<()> {
     let args = Args::parse();
     if args.positions == 0 || args.seeds == 0 || args.repeats == 0 || args.max_turns < 1 {
@@ -167,11 +224,26 @@ fn main() -> Result<()> {
     if corpus.is_empty() {
         bail!("no completed player turns in corpus");
     }
+    if args.paired {
+        if args.goal.is_some() {
+            bail!("paired timing uses autonomous play");
+        }
+        #[cfg(frozen_strategist)]
+        return paired(&args, &corpus);
+        #[cfg(not(frozen_strategist))]
+        bail!("paired timing requires strategist-study and the incumbent commit");
+    }
     let mut agents = [
         Strategist::new(variant(1)),
         Strategist::new(variant(2)),
         Strategist::new(variant(3)),
     ];
+    let mut other = [
+        Strategist::new(variant(1)),
+        Strategist::new(variant(2)),
+        Strategist::new(variant(3)),
+    ];
+    let mut previous = None;
     let legacy = GreedyHeuristicAgent::new();
     let mut full: [Vec<u64>; 4] = std::array::from_fn(|_| Vec::new());
     let mut policy: [Vec<u64>; 4] = std::array::from_fn(|_| Vec::new());
@@ -182,6 +254,17 @@ fn main() -> Result<()> {
     let mut unavailable = [0usize; 4];
     let mut turns = std::collections::BTreeMap::<i32, usize>::new();
     for (pos, state) in corpus.iter().enumerate() {
+        if previous != Some(state.state.settings.seed) {
+            for set in [&mut agents, &mut other] {
+                set[2] = Strategist::new(Variant::Full);
+            }
+            previous = Some(state.state.settings.seed);
+        }
+        let agents = if state.current_player_id() == 1 {
+            &mut agents
+        } else {
+            &mut other
+        };
         *turns.entry(state.state.settings.turn).or_default() += 1;
         let mut live = state.clone();
         let decision = live.decision();
@@ -197,7 +280,7 @@ fn main() -> Result<()> {
                 let mut fixed = state.clone();
                 let before_cpu = cpu_ns();
                 let start = Instant::now();
-                let action = select_full(&mut fixed, i, &mut agents, &legacy, goal)?;
+                let action = select_full(&mut fixed, i, agents, &legacy, goal)?;
                 full[i].push(start.elapsed().as_nanos() as u64);
                 if let (Some(a), Some(b)) = (before_cpu, cpu_ns()) {
                     cpu[i] += b.saturating_sub(a);
