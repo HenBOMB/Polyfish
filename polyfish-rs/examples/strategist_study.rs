@@ -1,3 +1,5 @@
+#[path = "strategist_study/knight_stats.rs"]
+mod knight_stats;
 use anyhow::{Context, Result, bail};
 use clap::Parser;
 use polyfish::{
@@ -138,6 +140,7 @@ fn play(seed: i64, swap: bool, tribes: [TribeType; 2], args: &Args) -> Value {
     #[cfg(frozen_strategist)]
     let mut frozen =
         polyfish::ai::incumbent::Strategist::new(polyfish::ai::incumbent::Variant::Full);
+    let mut knights = knight_stats::KnightStats::new(&game);
     let mut trace = Vec::<Value>::new();
     let mut observations = Vec::<Value>::new();
     let mut actions = 0usize;
@@ -223,10 +226,15 @@ fn play(seed: i64, swap: bool, tribes: [TribeType; 2], args: &Args) -> Value {
                 trace.push(row);
             }
             let record = matchup(&input.view, &action);
-            Ok((action, record))
+            #[cfg(feature = "strategist-study")]
+            let prediction = Strategist::projected_kills(&input.view, input.moves[index].as_ref());
+            #[cfg(not(feature = "strategist-study"))]
+            let prediction = None;
+            let pending = knights.before(decision.game(), &action, prediction);
+            Ok((action, record, pending))
         })();
         match attempt {
-            Ok((action, record)) => {
+            Ok((action, record, pending)) => {
                 let state = &decision.game().state;
                 let turn = state.settings.turn;
                 let village = matches!(&action, polyfish::Action::Capture { source, .. }
@@ -236,6 +244,7 @@ fn play(seed: i64, swap: bool, tribes: [TribeType; 2], args: &Args) -> Value {
                 if let Err(e) = decision.play(&action) {
                     failure = Some(format!("commit: {e}"));
                 } else {
+                    knights.after(pending, &game);
                     if let Some(record) = record {
                         matchups[config].push(record);
                     }
@@ -319,7 +328,7 @@ fn play(seed: i64, swap: bool, tribes: [TribeType; 2], args: &Args) -> Value {
         "seed": seed, "swap": swap,
         "variant1": format!("{:?}", args.variant1).to_lowercase(),
         "variant2": if args.incumbent {"incumbent".to_string()} else {format!("{:?}", args.variant2).to_lowercase()},
-        "stage":args.stage, "trace":trace, "observations":observations,
+        "knights":knights.finish(), "stage":args.stage, "trace":trace, "observations":observations,
         "tribe_seats": [&args.tribe1, &args.tribe2], "symmetric": args.symmetric,
         "max_turns": args.max_turns, "status": status, "failure": failure,
         "failure_turn": (!finished).then_some(game.state.settings.turn),

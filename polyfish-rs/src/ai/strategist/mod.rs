@@ -80,8 +80,17 @@ impl Strategist {
     }
 
     #[cfg(feature = "strategist-study")]
-    pub fn projected_kills(&self, view: &Game, action: &dyn Move) -> u8 {
-        knight::projected(view, &self.analysis, action)
+    pub fn projected_kills(view: &Game, action: &dyn Move) -> Option<u8> {
+        if !matches!(action.move_type(), MoveType::Step | MoveType::Attack) {
+            return None;
+        }
+        let unit = crate::functions::get_unit_at(&view.state, action.source_idx().ok()? as i32)?;
+        if unit.unit_type != crate::types::UnitType::Knight {
+            return None;
+        }
+        let mut analysis = analysis::Analysis::default();
+        analysis.prepare(view, &[]);
+        Some(knight::projected(view, &analysis, action))
     }
 
     /// Select from observer-filtered moves in stable semantic order.

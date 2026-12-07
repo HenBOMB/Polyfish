@@ -87,6 +87,24 @@ def matchup_report(rows, seat):
     }
 
 
+def knight_report(rows, config):
+    totals, chains, estimates = Counter(), Counter(), Counter()
+    for row in rows:
+        seat = 1 + (config ^ int(row["swap"]))
+        report = row["knights"]
+        summary = report["seats"][seat - 1]
+        if summary["recruited"] != row["recruit_mix"][config].get("Knight", 0):
+            raise ValueError("Knight tracking disagrees with committed summons")
+        totals.update({k: v for k, v in summary.items() if k not in {"seat", "max_chain"}})
+        for chain in report["chains"]:
+            if chain["seat"] == seat and chain["complete_turn"] and chain["kills"] >= 2:
+                chains["two" if chain["kills"] == 2 else "three_or_more"] += 1
+        for f in report["forecasts"]:
+            if f["seat"] == seat and f["complete_turn"] and f["predicted"] >= 2:
+                estimates[f'{f["predicted"]}->{f["realized_remaining"]}'] += 1
+    return {**totals, "complete_chains": dict(chains), "multi_kill_forecasts": dict(estimates)}
+
+
 def summarize(rows):
     if not rows or any(r["status"] != "complete" for r in rows):
         raise ValueError("no results or incomplete games")
@@ -108,6 +126,7 @@ def summarize(rows):
                    for _ in range(10000))
     snapshot = [r["snapshot_turn_10"]["players"] for r in rows if not r["snapshot_censored"]]
     return {
+        **({"knights": [knight_report(rows, i) for i in range(2)]} if "knights" in rows[0] else {}),
         **(development(rows) if "tech_turns" in rows[0] else {}),
         **({"matchups": [matchup_report(rows, i) for i in range(2)]}
            if "matchups" in rows[0] else {}),
