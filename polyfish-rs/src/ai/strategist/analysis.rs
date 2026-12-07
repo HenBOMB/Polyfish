@@ -87,6 +87,7 @@ pub(super) struct Analysis {
     candidates: Vec<(i32, usize, usize)>,
     selected: Vec<usize>,
     mobile: Vec<bool>,
+    fog_prefix: Vec<u32>,
 }
 
 impl Analysis {
@@ -226,33 +227,35 @@ impl Analysis {
     }
 
     fn exploration(&mut self, fog: bool) {
-        for idx in 0..self.cells.len() {
-            let (x, y) = ((idx % self.size) as i32, (idx / self.size) as i32);
-            let mut reveal = [0; 2];
-            let mut openness = 0;
-            if fog {
-                for dy in -3i32..=3 {
-                    for dx in -3i32..=3 {
-                        let (nx, ny) = (x + dx, y + dy);
-                        if nx < 0 || ny < 0 || nx >= self.size as i32 || ny >= self.size as i32 {
-                            continue;
-                        }
-                        if !self.cells[ny as usize * self.size + nx as usize].known {
-                            if dx.abs() <= 1 && dy.abs() <= 1 {
-                                reveal[0] += 1;
-                            }
-                            if dx.abs() <= 2 && dy.abs() <= 2 {
-                                reveal[1] += 1;
-                            }
-                            if dx != 0 || dy != 0 {
-                                openness += 1;
-                            }
-                        }
-                    }
-                }
+        if !fog {
+            return;
+        }
+        // A summed-area table gives the three vision windows in constant time per cell.
+        let stride = self.size + 1;
+        self.fog_prefix.clear();
+        self.fog_prefix.resize(stride * stride, 0);
+        let prefix = &mut self.fog_prefix;
+        for y in 0..self.size {
+            let mut row = 0;
+            for x in 0..self.size {
+                row += u32::from(!self.cells[y * self.size + x].known);
+                prefix[(y + 1) * stride + x + 1] = prefix[y * stride + x + 1] + row;
             }
-            self.cells[idx].reveal = reveal;
-            self.cells[idx].openness = openness;
+        }
+        for y in 0..self.size {
+            for x in 0..self.size {
+                let count = |radius| {
+                    let (l, r) = (x.saturating_sub(radius), (x + radius + 1).min(self.size));
+                    let (t, b) = (
+                        y.saturating_sub(radius) * stride,
+                        (y + radius + 1).min(self.size) * stride,
+                    );
+                    ((prefix[b + r] - prefix[b + l]) - (prefix[t + r] - prefix[t + l])) as u8
+                };
+                let cell = &mut self.cells[y * self.size + x];
+                cell.reveal = [count(1), count(2)];
+                cell.openness = count(3) - u8::from(!cell.known);
+            }
         }
     }
 
@@ -481,6 +484,33 @@ impl Analysis {
             -1.0
         } else {
             score.min(94.0)
+        }
+    }
+}
+
+#[test]
+fn fog_windows_match_clipped_neighborhoods() {
+    let mut analysis = Analysis::default();
+    for size in [1, 3, 7, 11, 18] {
+        analysis.size = size;
+        analysis.cells = (0..size * size)
+            .map(|idx| Cell {
+                known: idx % 5 < 3,
+                ..Default::default()
+            })
+            .collect();
+        analysis.exploration(true);
+        for (idx, cell) in analysis.cells.iter().enumerate() {
+            let count = |radius| {
+                analysis
+                    .cells
+                    .iter()
+                    .enumerate()
+                    .filter(|(j, c)| !c.known && analysis.distance(idx, *j) <= radius)
+                    .count() as u8
+            };
+            assert_eq!(cell.reveal, [count(1), count(2)]);
+            assert_eq!(cell.openness, count(3) - u8::from(!cell.known));
         }
     }
 }
