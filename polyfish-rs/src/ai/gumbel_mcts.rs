@@ -524,10 +524,7 @@ impl<'a> GumbelMctsAgent<'a> {
         let results = self.evaluator.evaluate(vec![features]);
         let (root_value, _progress, ref policy_row) = results[0];
 
-        let mut legal_moves = game.legal_moves();
-        if let Some(live) = live {
-            crate::ai::strategist_input::retain_live(&mut legal_moves, live);
-        }
+        let mut legal_moves = crate::ai::strategist_input::search_root_moves(game, live);
         let map_size = game.state.settings.size as usize;
 
         let mut root = GumbelNode::new(0.0, 0.0, None);
@@ -1110,7 +1107,7 @@ impl<'a> GumbelMctsAgent<'a> {
         let root = self.search_and_extract(game, live);
         if root.children.is_empty() {
             self.invalidate_tree();
-            return Some(Box::new(EndTurnMove));
+            return live.is_none().then(|| Box::new(EndTurnMove) as Box<dyn Move>);
         }
         let best_idx = self.recommend_final_move(&root);
         let best_move = clone_child_move(&root, best_idx);
@@ -1139,7 +1136,8 @@ impl<'a> GumbelMctsAgent<'a> {
         let root = self.search_and_extract(game, live);
         if root.children.is_empty() {
             self.invalidate_tree();
-            return (Some(Box::new(EndTurnMove)), Vec::new());
+            let end_turn = live.is_none().then(|| Box::new(EndTurnMove) as Box<dyn Move>);
+            return (end_turn, Vec::new());
         }
         let move_visits = self.extract_policy_targets(&root);
 
@@ -1275,10 +1273,7 @@ fn reused_children_match_legal(
     children: &[GumbelNode],
     live: Option<&[Box<dyn Move>]>,
 ) -> bool {
-    let mut legal = game.legal_moves();
-    if let Some(live) = live {
-        crate::ai::strategist_input::retain_live(&mut legal, live);
-    }
+    let mut legal = crate::ai::strategist_input::search_root_moves(game, live);
     let has_other = legal.iter().any(|m| m.move_type() != MoveType::EndTurn);
     if has_other {
         legal.retain(|m| m.move_type() != MoveType::EndTurn);

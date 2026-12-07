@@ -128,6 +128,17 @@ pub(crate) fn retain_live(observed: &mut Vec<Box<dyn Move>>, live: &[Box<dyn Mov
     observed.retain(|mv| allowed.contains(&key(mv.as_ref()).expect("generated search command")));
 }
 
+pub(crate) fn search_root_moves(
+    game: &Game,
+    live: Option<&[Box<dyn Move>]>,
+) -> Vec<Box<dyn Move>> {
+    let mut moves = game.legal_moves();
+    if let Some(live) = live {
+        retain_live(&mut moves, live);
+    }
+    moves
+}
+
 impl Input {
     pub fn new(decision: &Decision<'_>) -> Result<Self> {
         let game = decision.game();

@@ -6,6 +6,7 @@ use crate::ai::mcts_common::{
     extract_leaf_data, get_node_by_path, get_node_by_path_mut,
 };
 use crate::ai::network::RawPolicyOutput;
+use crate::ai::strategist_input::{retain_live, search_root_moves};
 use crate::game::Game;
 use crate::moves::EndTurnMove;
 use crate::moves::Move;
@@ -149,26 +150,40 @@ impl<'a> ZeroMctsAgent<'a> {
         self
     }
 
-    pub fn select_move(&self, game: &mut Game) -> Option<Box<dyn Move>> {
-        // 1. Check Opening Book
-        use crate::ai::book::Book;
+    fn select_book_move(
+        &self,
+        game: &Game,
+        live: Option<&[Box<dyn Move>]>,
+    ) -> Option<Box<dyn Move>> {
         use rand::seq::SliceRandom;
-        // recommend returns Vec<Box<dyn Move>>.
-        // We can't use .choose() because that returns &Box<dyn Move> which we can't clone.
-        // Instead, we shuffle and pop.
-        let mut book_moves = Book::recommend(game);
+
+        let mut book_moves = crate::ai::book::Book::recommend(game);
+        if let Some(live) = live {
+            retain_live(&mut book_moves, live);
+        }
         if !book_moves.is_empty() {
-            let mut rng = self.rng.borrow_mut();
-            book_moves.shuffle(&mut *rng);
-            if let Some(m) = book_moves.pop() {
-                return Some(m);
-            }
+            book_moves.shuffle(&mut *self.rng.borrow_mut());
+        }
+        book_moves.pop()
+    }
+
+    pub fn select_move(&self, game: &mut Game) -> Option<Box<dyn Move>> {
+        self.select_move_at_root(game, None)
+    }
+
+    pub(crate) fn select_move_at_root(
+        &self,
+        game: &mut Game,
+        live: Option<&[Box<dyn Move>]>,
+    ) -> Option<Box<dyn Move>> {
+        if let Some(book_move) = self.select_book_move(game, live) {
+            return Some(book_move);
         }
 
         let start_turn = game.state.settings.turn;
         let mut root = ZeroNode::new(1.0, None);
         // Initial expansion (single)
-        self.expand_node_single(&mut root, game, false);
+        self.expand_node_single(&mut root, game, live);
 
         let mut iteration = 0;
         while iteration < self.iterations {
@@ -183,7 +198,11 @@ impl<'a> ZeroMctsAgent<'a> {
             .max_by(|a, b| a.visits.partial_cmp(&b.visits).unwrap())
             .and_then(|n| n.move_to_here);
 
-        move_or_end_turn(best_move)
+        if live.is_some() {
+            best_move
+        } else {
+            move_or_end_turn(best_move)
+        }
     }
 
     pub fn select_move_with_stats(&self, game: &mut Game) -> (Option<Box<dyn Move>>, Vec<f32>) {
@@ -200,7 +219,7 @@ impl<'a> ZeroMctsAgent<'a> {
                 // To return correct policy vector, we must know the legal moves order.
                 // So we expand the root node once.
                 let mut root = ZeroNode::new(1.0, None);
-                self.expand_node_single(&mut root, game, false);
+                self.expand_node_single(&mut root, game, None);
 
                 // Find the index of the book move in the children
                 let num_children = root.children.len();
@@ -232,7 +251,7 @@ impl<'a> ZeroMctsAgent<'a> {
 
         let start_turn = game.state.settings.turn;
         let mut root = ZeroNode::new(1.0, None);
-        self.expand_node_single(&mut root, game, false);
+        self.expand_node_single(&mut root, game, None);
 
         let mut iteration = 0;
         while iteration < self.iterations {
@@ -294,36 +313,36 @@ impl<'a> ZeroMctsAgent<'a> {
         game: &mut Game,
         move_count: usize,
     ) -> (Option<Box<dyn Move>>, Vec<crate::ai::mcts_types::MoveVisit>) {
+        self.select_visits_at_root(game, move_count, None)
+    }
+
+    pub(crate) fn select_visits_at_root(
+        &self,
+        game: &mut Game,
+        move_count: usize,
+        live: Option<&[Box<dyn Move>]>,
+    ) -> (Option<Box<dyn Move>>, Vec<crate::ai::mcts_types::MoveVisit>) {
         use crate::ai::mcts_types::MoveVisit;
 
-        // 1. Check Opening Book
-        use crate::ai::book::Book;
-        use rand::seq::SliceRandom;
-
-        let mut book_moves = Book::recommend(game);
-        if !book_moves.is_empty() {
-            let mut rng = self.rng.borrow_mut();
-            book_moves.shuffle(&mut *rng);
-            if let Some(selected_move) = book_moves.pop() {
-                // Create MoveVisit for this move with 100% probability (iterations count)
-                let move_info = MoveVisit {
-                    move_type: selected_move.move_type(),
-                    visits: self.iterations as f32,
-                    source_idx: selected_move.source_idx().ok(),
-                    target_idx: selected_move.target_idx().ok(),
-                    structure_type: selected_move.structure_type().ok(),
-                    unit_type: selected_move.unit_type().ok(),
-                    tech_type: selected_move.tech_type().ok(),
-                    ability_type: selected_move.ability_type().ok(),
-                    reward_type: selected_move.reward_type().ok(),
-                };
-                return (Some(selected_move), vec![move_info]);
-            }
+        if let Some(selected_move) = self.select_book_move(game, live) {
+            // Create MoveVisit for this move with 100% probability (iterations count)
+            let move_info = MoveVisit {
+                move_type: selected_move.move_type(),
+                visits: self.iterations as f32,
+                source_idx: selected_move.source_idx().ok(),
+                target_idx: selected_move.target_idx().ok(),
+                structure_type: selected_move.structure_type().ok(),
+                unit_type: selected_move.unit_type().ok(),
+                tech_type: selected_move.tech_type().ok(),
+                ability_type: selected_move.ability_type().ok(),
+                reward_type: selected_move.reward_type().ok(),
+            };
+            return (Some(selected_move), vec![move_info]);
         }
 
         let start_turn = game.state.settings.turn;
         let mut root = ZeroNode::new(1.0, None);
-        self.expand_node_single(&mut root, game, false);
+        self.expand_node_single(&mut root, game, live);
 
         // Add Dirichlet noise to root priors for diverse exploration during training
         if root.children.len() > 1 {
@@ -400,7 +419,12 @@ impl<'a> ZeroMctsAgent<'a> {
             None
         };
 
-        (move_or_end_turn(best_move), move_visits)
+        let best_move = if live.is_some() {
+            best_move
+        } else {
+            move_or_end_turn(best_move)
+        };
+        (best_move, move_visits)
     }
 
     /// Perform a batch of parallel searches using virtual loss
@@ -607,7 +631,12 @@ impl<'a> ZeroMctsAgent<'a> {
         Some(leaf_data)
     }
 
-    fn expand_node_single(&self, node: &mut ZeroNode, game: &Game, allow_end_turn: bool) {
+    fn expand_node_single(
+        &self,
+        node: &mut ZeroNode,
+        game: &Game,
+        live: Option<&[Box<dyn Move>]>,
+    ) {
         let features = features::state_to_cpu_features(
             &game.state,
             game.state.settings.current_player_turn_id,
@@ -618,29 +647,23 @@ impl<'a> ZeroMctsAgent<'a> {
         let (_value, _progress, ref policy_row) = results[0];
 
         // Expand
-        self.expand_node_from_network_output(node, game, allow_end_turn, policy_row);
+        self.expand_node_from_network_output(node, game, live, policy_row);
     }
 
     fn expand_node_from_network_output(
         &self,
         node: &mut ZeroNode,
         game: &Game,
-        allow_end_turn: bool,
+        live: Option<&[Box<dyn Move>]>,
         policy: &RawPolicyOutput,
     ) {
         if node.is_expanded {
             return;
         }
 
-        let mut legal_moves = game.legal_moves();
-
-        if !allow_end_turn {
-            let has_other_moves = legal_moves
-                .iter()
-                .any(|m| m.move_type() != MoveType::EndTurn);
-            if has_other_moves {
-                legal_moves.retain(|m| m.move_type() != MoveType::EndTurn);
-            }
+        let mut legal_moves = search_root_moves(game, live);
+        if legal_moves.iter().any(|m| m.move_type() != MoveType::EndTurn) {
+            legal_moves.retain(|m| m.move_type() != MoveType::EndTurn);
         }
 
         if legal_moves.is_empty() {
@@ -649,7 +672,7 @@ impl<'a> ZeroMctsAgent<'a> {
         }
 
         let map_size = game.state.settings.size as usize;
-        self.expand_node_from_precomputed(node, legal_moves, map_size, allow_end_turn, policy);
+        self.expand_node_from_precomputed(node, legal_moves, map_size, false, policy);
     }
 
     /// Expand a node using pre-computed legal moves and heuristic scores.

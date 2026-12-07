@@ -125,10 +125,19 @@ impl<'a> SearchAgent<'a> {
         }
     }
 
-    pub fn select_study_move(&mut self, game: &mut Game, decision: &crate::Decision<'_>) -> Option<Box<dyn Move>> {
+    pub fn select_study_move(
+        &mut self,
+        game: &mut Game,
+        decision: &crate::Decision<'_>,
+    ) -> Option<Box<dyn Move>> {
+        let live = Some(decision.search_moves());
         match self {
-            Self::Gumbel(a) => a.select_move_at_root(game, Some(decision.search_moves())),
-            _ => self.select_move(game),
+            Self::Zero(a) => a.select_move_at_root(game, live),
+            Self::Gumbel(a) => a.select_move_at_root(game, live),
+            Self::Heuristic(a) => a.select_visits_at_root(game, usize::MAX, live).0,
+            Self::Greedy(a) => a.select_visits_at_root(game, usize::MAX, live).0,
+            Self::StateDiffGreedy(a) => a.select_move_at_root(game, live),
+            Self::Random(a) => a.select_visits_at_root(game, live).0,
         }
     }
 
@@ -421,9 +430,17 @@ impl<'a> Brain<'a> {
             agent.arm_trace();
         }
         let mut view = game.clone_for_mcts(game.current_player_id());
+        if !study {
+            return agent.select_move_with_decomposed_visits(&mut view, move_count);
+        }
+        let live = Some(moves);
         match agent {
-            SearchAgent::Gumbel(a) if study => a.select_visits_at_root(&mut view, move_count, Some(moves)),
-            _ => agent.select_move_with_decomposed_visits(&mut view, move_count),
+            SearchAgent::Zero(a) => a.select_visits_at_root(&mut view, move_count, live),
+            SearchAgent::Gumbel(a) => a.select_visits_at_root(&mut view, move_count, live),
+            SearchAgent::Heuristic(a) => a.select_visits_at_root(&mut view, move_count, live),
+            SearchAgent::Greedy(a) => a.select_visits_at_root(&mut view, move_count, live),
+            SearchAgent::StateDiffGreedy(a) => (a.select_move_at_root(&mut view, live), Vec::new()),
+            SearchAgent::Random(a) => a.select_visits_at_root(&mut view, live),
         }
     }
 
@@ -512,3 +529,7 @@ pub const MAX_TURNS_AHEAD: i32 = 5;
 pub fn max_turns_ahead(current_turn: i32, max_turns: i32) -> i32 {
     (max_turns - current_turn).clamp(MIN_TURNS_AHEAD, MAX_TURNS_AHEAD)
 }
+
+#[cfg(test)]
+#[path = "brain_study_tests.rs"]
+mod study_tests;
