@@ -1066,6 +1066,10 @@ fn play_single_game(
                     next_milestone += 1;
                 }
             }
+        } else if study.is_some() {
+            eprintln!("[Game {game_idx}] no legal learner move for player {pov} in study");
+            aborted_games.fetch_add(1, Ordering::Relaxed);
+            return None;
         } else {
             break;
         }
