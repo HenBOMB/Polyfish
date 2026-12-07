@@ -1049,7 +1049,7 @@ fn research_turn_limit_is_a_truncation() {
 }
 
 #[test]
-fn a_stale_territory_list_does_not_duplicate_build_actions() {
+fn a_stale_territory_list_does_not_duplicate_economy_actions() {
     use polyfish::states::TechnologyState;
     use polyfish::types::{MoveType, StructureType, TechnologyType};
 
@@ -1085,6 +1085,31 @@ fn a_stale_territory_list_does_not_duplicate_build_actions() {
         })
         .count();
     assert_eq!(builds, 1);
+
+    game.state
+        .tribes
+        .get_mut(&1)
+        .unwrap()
+        .tech_vanilla
+        .push(TechnologyState {
+            tech_type: TechnologyType::FreeSpirit,
+            discovered: true,
+            discovered_turn: 0,
+        });
+    let _ = create_structure(&mut game.state, target, StructureType::LumberHut, 1);
+    let destroy = polyfish::Action::Ability {
+        source: None,
+        target: Some(target),
+        ability: polyfish::types::AbilityType::Destroy,
+    };
+    assert_eq!(
+        game.legal_actions()
+            .iter()
+            .filter(|action| **action == destroy)
+            .count(),
+        1
+    );
+    assert!(game.play(&destroy).is_ok());
 }
 
 #[test]
