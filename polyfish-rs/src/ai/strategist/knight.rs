@@ -38,6 +38,9 @@ fn targets(analysis: &Analysis, source: usize) -> [usize; 8] {
 fn projected_kill(analysis: &Analysis, idx: usize) -> bool {
     let enemy = analysis.cells[idx].unit.unwrap();
     let cell = analysis.cells[idx];
+    if matches!(enemy.kind, UnitType::Centipede | UnitType::Segment) {
+        return false;
+    }
     let setting = get_unit_setting(enemy.kind);
     let bonus = if cell.structure == Some(StructureType::Village)
         && setting.skills.contains(&SkillType::Fortify)
@@ -74,6 +77,7 @@ fn land(analysis: &Analysis, idx: usize) -> bool {
 fn projected_chain(
     analysis: &Analysis,
     choices: &[usize; 8],
+    killable: u8,
     from: usize,
     used: u8,
     depth: u8,
@@ -88,11 +92,20 @@ fn projected_chain(
             || used & (1 << slot) != 0
             || analysis.distance(from, idx) != 1
             || !land(analysis, idx)
-            || !projected_kill(analysis, idx)
+            || killable & (1 << slot) == 0
         {
             continue;
         }
-        best = best.max(1 + projected_chain(analysis, choices, idx, used | (1 << slot), depth + 1));
+        best = best.max(
+            1 + projected_chain(
+                analysis,
+                choices,
+                killable,
+                idx,
+                used | (1 << slot),
+                depth + 1,
+            ),
+        );
         branches += 1;
         if branches == 2 || best == 3 - depth {
             break;
@@ -106,12 +119,13 @@ pub(super) fn opportunity(analysis: &Analysis, source: usize) -> u8 {
         return 0;
     }
     let choices = targets(analysis, source);
-    if choices
-        .iter()
-        .filter(|&&idx| idx != MISSING && projected_kill(analysis, idx))
-        .count()
-        < 2
-    {
+    let mut killable = 0u8;
+    for (slot, &idx) in choices.iter().enumerate() {
+        if idx != MISSING && land(analysis, idx) && projected_kill(analysis, idx) {
+            killable |= 1 << slot;
+        }
+    }
+    if killable.count_ones() < 2 {
         return 0;
     }
     // Recruitment needs an accessible cluster, rather than a distance-only promise.
@@ -121,7 +135,7 @@ pub(super) fn opportunity(analysis: &Analysis, source: usize) -> u8 {
     while head < tail {
         let (from, distance) = queue[head];
         head += 1;
-        best = best.max(projected_chain(analysis, &choices, from, 0, 0));
+        best = best.max(projected_chain(analysis, &choices, killable, from, 0, 0));
         if best == 3 {
             return best;
         }
@@ -157,7 +171,9 @@ fn exact_kill(view: &Game, attacker: &UnitState, target: usize) -> bool {
     else {
         return false;
     };
-    !crate::functions::is_at_peace(&view.state, attacker.owner, defender.owner)
+    defender.child_unit_idx.is_none()
+        && defender.parent_unit_idx.is_none()
+        && !crate::functions::is_at_peace(&view.state, attacker.owner, defender.owner)
         && crate::actions::units::calculate_combat(
             get_unit_attack(&view.state, attacker),
             attacker.health,
@@ -204,6 +220,7 @@ fn chain(
     analysis: &Analysis,
     attacker: &UnitState,
     choices: &[usize; 8],
+    killable: u8,
     from: usize,
     used: u8,
     depth: u8,
@@ -217,7 +234,7 @@ fn chain(
         if idx == MISSING
             || used & (1 << slot) != 0
             || analysis.distance(from, idx) != 1
-            || !exact_kill(view, attacker, idx)
+            || killable & (1 << slot) == 0
         {
             continue;
         }
@@ -227,6 +244,7 @@ fn chain(
                 analysis,
                 attacker,
                 choices,
+                killable,
                 next,
                 used | (1 << slot),
                 depth + 1,
@@ -276,6 +294,12 @@ pub(super) fn projected(view: &Game, analysis: &Analysis, action: &dyn Move) -> 
         return 0;
     }
     let choices = targets(analysis, target);
+    let mut killable = 0u8;
+    for (slot, &idx) in choices.iter().enumerate() {
+        if idx != MISSING && exact_kill(view, attacker, idx) {
+            killable |= 1 << slot;
+        }
+    }
     if action.move_type() == MoveType::Attack {
         if analysis.distance(source, target) != 1
             || !exact_kill(view, attacker, target)
@@ -293,13 +317,13 @@ pub(super) fn projected(view: &Game, analysis: &Analysis, action: &dyn Move) -> 
             .position(|&idx| idx == target)
             .map_or(0, |slot| 1 << slot);
         1 + continuation_origin(view, attacker, target, source).map_or(0, |next| {
-            chain(view, analysis, attacker, &choices, next, used, 1)
+            chain(view, analysis, attacker, &choices, killable, next, used, 1)
         })
     } else {
         if attacker.moved || !land(analysis, target) || analysis.holds_defense(source) {
             return 0;
         }
-        chain(view, analysis, attacker, &choices, target, 0, 0)
+        chain(view, analysis, attacker, &choices, killable, target, 0, 0)
     }
 }
 
