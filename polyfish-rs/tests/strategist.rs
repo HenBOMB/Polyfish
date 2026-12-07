@@ -467,3 +467,72 @@ fn report_goal_adherence() {
 
 #[path = "strategist/tech_saving.rs"]
 mod tech_saving;
+
+#[test]
+fn advanced_research_gets_used_in_complete_games_under_fog() {
+    use polyfish::mapgen::{MapGenSettings, generate};
+    use polyfish::{MapType, ModeType, TechnologyType, UnitType};
+    for (seed, tribes, seat, tech, recruit) in [
+        (
+            1_617_002,
+            vec![TribeType::Bardur, TribeType::Oumaji],
+            1,
+            TechnologyType::Smithery,
+            UnitType::Swordsman,
+        ),
+        (
+            1_616_004,
+            vec![TribeType::Hoodrick, TribeType::Yadakk],
+            2,
+            TechnologyType::Chivalry,
+            UnitType::Knight,
+        ),
+    ] {
+        let mut game = Game::new();
+        game.state = generate(MapGenSettings {
+            size: MapSize::Tiny,
+            map_type: MapType::Drylands,
+            tribes,
+            seed,
+            symmetric: true,
+            ..Default::default()
+        });
+        game.state.settings.mode = ModeType::Domination;
+        game.state.settings.max_turns = 45;
+        game.post_load();
+        assert!(game.state.settings._fow);
+        let mut strategist = Strategist::new(Variant::Full);
+        let mut opponent = Strategist::new(Variant::Control);
+        let mut used = false;
+        for _ in 0..90 {
+            if polyfish::functions::is_game_over(&game.state) {
+                break;
+            }
+            if game.current_player_id() != seat {
+                directed_turn(&mut game, &mut opponent, None);
+                continue;
+            }
+            let turn = directed_turn(&mut game, &mut strategist, None);
+            if let Some(buy) = turn
+                .iter()
+                .position(|a| matches!(a,Action::Research{technology} if *technology==tech))
+            {
+                assert_eq!(turn.last(), Some(&Action::EndTurn));
+                used = turn[buy + 1..]
+                    .iter()
+                    .any(|a| matches!(a,Action::Summon{unit,..} if *unit==recruit));
+                if tech == TechnologyType::Smithery {
+                    assert!(turn[buy + 1..].iter().any(|a| matches!(
+                        a,
+                        Action::Build {
+                            structure: polyfish::StructureType::Forge,
+                            ..
+                        }
+                    )));
+                }
+                break;
+            }
+        }
+        assert!(used, "{tech:?} should enable {recruit:?} on seed {seed}");
+    }
+}
