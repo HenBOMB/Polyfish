@@ -75,7 +75,7 @@ fn game(seed: i64, args: &Args) -> Result<Game> {
 }
 
 // Positions enter the corpus only when the entire acting-player turn completes.
-fn corpus(args: &Args) -> Result<Vec<Game>> {
+fn corpus(args: &Args) -> Result<Vec<(usize, Game)>> {
     let mut positions = Vec::new();
     for offset in 0..args.seeds {
         let seed = args
@@ -89,7 +89,8 @@ fn corpus(args: &Args) -> Result<Vec<Game>> {
         while !polyfish::functions::is_game_over(&g.state) && count < 2000 {
             let seat = g.current_player_id();
             let turn = g.state.settings.turn;
-            pending.push(g.clone());
+            // Ruin rewards advance the live RNG seed without starting another game.
+            pending.push((offset, g.clone()));
             let decision = g.decision();
             let input = Input::new(&decision)?;
             let index = agents[(seat - 1) as usize]
@@ -155,18 +156,18 @@ fn main() -> Result<()> {
     let mut cpu_available = true;
     let mut agreement = 0;
     let mut turns = BTreeMap::<i32, usize>::new();
-    for state in &corpus {
+    for (_, state) in &corpus {
         *turns.entry(state.turn()).or_default() += 1;
     }
     for repeat in 0..args.repeats {
-        let mut previous = corpus[0].state.settings.seed;
+        let mut previous = corpus[0].0;
         let mut full_agents = agents_for_game();
         let mut policy_agents = agents_for_game();
-        for (pos, state) in corpus.iter().enumerate() {
-            if previous != state.state.settings.seed {
+        for (pos, (game_id, state)) in corpus.iter().enumerate() {
+            if previous != *game_id {
                 full_agents = agents_for_game();
                 policy_agents = agents_for_game();
-                previous = state.state.settings.seed;
+                previous = *game_id;
             }
             let seat = (state.current_player_id() - 1) as usize;
             let mut observed = state.clone();
@@ -232,4 +233,20 @@ fn main() -> Result<()> {
     });
     println!("{}", serde_json::to_string_pretty(&report)?);
     Ok(())
+}
+
+#[test]
+fn history_resets_only_between_corpus_games() {
+    let mut args = Args::parse_from(["bench"]);
+    args.seeds = 2;
+    args.max_turns = 12;
+    args.positions = usize::MAX;
+    let positions = corpus(&args).unwrap();
+    assert_eq!(positions.first().unwrap().0, 0);
+    assert_eq!(positions.last().unwrap().0, 1);
+    let boundaries = positions
+        .windows(2)
+        .filter(|pair| pair[0].0 != pair[1].0)
+        .count();
+    assert_eq!(boundaries, 1);
 }
