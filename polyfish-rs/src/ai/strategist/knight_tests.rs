@@ -205,3 +205,64 @@ fn kill_advance_uses_bridges_and_stops_persist_on_embark() {
     analysis.prepare(&game, &[]);
     assert_eq!(projected(&game, &analysis, &AttackMove::new(22, 23)), 1);
 }
+#[cfg(frozen_strategist)]
+#[test]
+fn compare_clustered_archers_with_the_frozen_policy() {
+    use crate::ai::incumbent;
+    let mut chains = [0; 2];
+    for orientation in 0..8 {
+        for revision in 0..2 {
+            let mut game = board();
+            for tribe in game.state.tribes.values_mut() {
+                for u in &mut tribe.units {
+                    if u.owner == 2 {
+                        u.unit_type = UnitType::Archer;
+                    }
+                    let i = u.coords.idx;
+                    let (mut x, mut y) = (i % 7, i / 7);
+                    if orientation & 1 != 0 {
+                        x = 6 - x;
+                    }
+                    if orientation & 2 != 0 {
+                        y = 6 - y;
+                    }
+                    if orientation & 4 != 0 {
+                        std::mem::swap(&mut x, &mut y);
+                    }
+                    u.coords = Coords::from_index(7 * y + x, 7);
+                }
+            }
+            for (_, tile) in &mut game.state.tiles {
+                tile._unit_owner_id = None;
+            }
+            game.post_load();
+            let mut old = incumbent::Strategist::new(incumbent::Variant::Full);
+            let mut new = Strategist::new(Variant::Full);
+            let mut completed = false;
+            for _ in 0..32 {
+                let moves = generate_legal_moves(&game.state);
+                let index = if revision == 0 {
+                    old.choose(&game, &moves)
+                } else {
+                    new.choose(&game, &moves)
+                }
+                .unwrap();
+                let action = &moves[index];
+                if action.move_type() == MoveType::EndTurn {
+                    completed = true;
+                    break;
+                }
+                let _undo = action
+                    .execute(&mut game.state, MoveExecution::INTERNAL)
+                    .unwrap();
+            }
+            assert!(completed);
+            if game.state.tribes[&2].units.len() <= 1 {
+                chains[revision] += 1;
+            }
+        }
+    }
+    eprintln!("Three-kill turns on eight orientations: {chains:?}");
+    assert_eq!(chains[1], 8);
+    assert!(chains[1] > chains[0]);
+}
