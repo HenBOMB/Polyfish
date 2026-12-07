@@ -62,9 +62,11 @@ In direct games, purchased Knights alone produced these results.
 | Lost before a useful action | 6 | 13 |
 | Two-kill turns | 2 | 10 |
 | Three-or-more-kill turns | 3 | 16 |
-| Eliminations | 16 | 101 |
-| Enemy unit star cost eliminated | 53 | 600 |
-| Enemy star cost eliminated per recruit | 3.12 | 10.00 |
+| Eliminations | 16 | 104 |
+| Enemy unit star cost eliminated | 53 | 614 |
+| Enemy star cost eliminated per recruit | 3.12 | 10.23 |
+
+A review found that changing home cities on capture split a Knight’s record. We reran all 4,096 direct games and both 512-game Greedy comparisons using the original code at `b089d189` with the tracker correction from `4b1f61d5`. All recorded fields outside timing and Knight tracking matched game by game. The correction credited three more eliminations worth 14 stars to V2 recruits in direct play. Multi-kill counts stayed the same. The tracker also closes a turn when the game ends before EndTurn.
 
 An action counts as useful if it caused damage, eliminated a unit, captured a target or healed. A surviving unused Knight is counted separately from a loss. Killed star cost uses unit prices, excludes research, and undervalues free units. It is not net economic return. The 26 V2 multi-kill turns came from 23 recruits in 22 games. A chain groups a single Knight's kills within one completed player turn, even with other actions between attacks.
 
@@ -135,7 +137,7 @@ The primary 25% mixed, ten-turn workload retained **99.64%** of learner throughp
 
 ## Recommendation
 
-Keep v2 available as the single opt-in Strategist. The evidence supports improved counters with comparable playing strength, expansion and throughput. It does not show an overall win-rate improvement. No curriculum or network change follows from this study.
+Keep v2 available as the single opt-in Strategist. The evidence supports improved counters with comparable playing strength and expansion. The throughput gate was tested on the ten-turn mixed workload. The two longer mixed blocks are exploratory and do not establish a 45-turn throughput pass. The head-to-head results do not show an overall win-rate improvement. No curriculum or network change follows from this study.
 
 The [machine-readable measurements](strategist-v2-metrics.json) include Git tree identifiers, executable and learner hashes, per-matchup scores, calibration, timing and recruited-only Knight outcomes. The frozen policy comes from commit `bd80f1a8`. Both builds include the shared Persist fix at `7df4df42`. The qualification results above apply to the production policy at `d48dc460`.
 

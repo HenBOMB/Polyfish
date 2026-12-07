@@ -5,6 +5,7 @@
   "candidate_commit": "d48dc460c6552cf8da82304fee2071d117bcf3f2",
   "candidate_policy_tree": "f11b660fc235d058278a49b5beaa591305e3b9a7",
   "sha256": {
+    "knight_tracking_recheck": "a37cd110de7e6ea35bf6f281406acf6c1c2cbe100db2e57e4340f92e863fffcb",
     "study": "aff6bfec7e125c80094fdbc642926042f5d5551fd874b0f832b5f975c1e3fce6",
     "benchmark": "9d90f422d4d9248852bbaec936389d4233f1fad360752b37b2531ccf43c64d6f",
     "candidate_arena": "10b7347f4423e587d56c10ea9acab15a2e4534334998c925176b3c70130e8585",
@@ -200,8 +201,8 @@
         "count": 60,
         "used": 40,
         "lost_before_use": 13,
-        "kills": 101,
-        "eliminated_stars": 600,
+        "kills": 104,
+        "eliminated_stars": 614,
         "two": 10,
         "three_or_more": 16
       },
