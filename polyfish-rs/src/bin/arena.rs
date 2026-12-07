@@ -554,10 +554,15 @@ fn main() -> anyhow::Result<()> {
     if args.adversarial {
         polyfish::game::set_adversarial_search(true);
     }
-    // Select best available device: CUDA (NVIDIA) > Metal (macOS) > CPU
-    let device = match Device::cuda_if_available(0) {
-        Ok(Device::Cpu) | Err(_) => Device::metal_if_available(0).unwrap_or(Device::Cpu),
-        Ok(d) => d,
+    let device = if args.fixed_opponent.is_some()
+        && matches!(std::env::var("POLYFISH_DEVICE").as_deref(), Ok("cpu"))
+    {
+        Device::Cpu
+    } else {
+        match Device::cuda_if_available(0) {
+            Ok(Device::Cpu) | Err(_) => Device::metal_if_available(0).unwrap_or(Device::Cpu),
+            Ok(d) => d,
+        }
     };
 
     println!("Loading models...");
@@ -868,6 +873,11 @@ fn main() -> anyhow::Result<()> {
     }
 
     let results = results_mutex.into_inner().unwrap();
+    anyhow::ensure!(
+        args.fixed_opponent.is_none() || results.len() == total_games,
+        "fixed-opponent arena incomplete: {}/{total_games} games completed",
+        results.len()
+    );
 
     let arena_elapsed = arena_start.elapsed();
 
