@@ -29,6 +29,21 @@ fn score(recruitment: &Recruitment, analysis: &Analysis, kind: UnitType) -> f32 
 }
 
 #[test]
+fn knight_rejects_lethal_sequential_archer_replies() {
+    let mut analysis = board(Some(UnitType::Archer));
+    analysis.cells[59].unit = analysis.cells[63].unit.take();
+    analysis.enemies = vec![59, 62];
+    analysis.cells[59].unit.as_mut().unwrap().health = 4.0;
+    let mut recruitment = Recruitment::default();
+    recruitment.prepare_turn(&analysis, 1, 4);
+    assert_eq!(score(&recruitment, &analysis, UnitType::Knight), -1.0);
+
+    analysis.cells[59].unit.as_mut().unwrap().health = 3.0;
+    recruitment.prepare_turn(&analysis, 1, 4);
+    assert!(score(&recruitment, &analysis, UnitType::Knight) > 0.0);
+}
+
+#[test]
 fn tracking_stage_preserves_v1_scores() {
     let analysis = board(Some(UnitType::Rider));
     let mut old = Recruitment::default();

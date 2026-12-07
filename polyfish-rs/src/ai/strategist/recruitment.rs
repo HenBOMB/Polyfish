@@ -15,6 +15,49 @@ struct Job {
     knight_chain: u8,
 }
 
+#[derive(Clone, Copy, Default)]
+struct KnightReply {
+    attack: f32,
+    health: f32,
+    max_health: f32,
+    certainty: f32,
+}
+
+fn lethal_knight_replies(
+    replies: &[KnightReply],
+    health: f32,
+    defense: f32,
+    fortification: f32,
+) -> bool {
+    let mut remaining = [health; 16];
+    for used in 0..(1 << replies.len()) {
+        for (index, reply) in replies.iter().enumerate() {
+            let bit = 1 << index;
+            if used & bit != 0 {
+                continue;
+            }
+            let damage = crate::actions::units::calculate_combat(
+                reply.attack,
+                reply.health,
+                reply.max_health,
+                defense,
+                remaining[used],
+                health,
+                fortification,
+            )
+            .attack_damage
+                * reply.certainty;
+            let after = remaining[used] - damage;
+            if after <= 0.0 {
+                return true;
+            }
+            // With the same attackers left, lower health cannot improve survival.
+            remaining[used | bit] = remaining[used | bit].min(after);
+        }
+    }
+    false
+}
+
 #[derive(Clone, Default)]
 pub(super) struct Recruitment {
     jobs: Vec<Job>,
@@ -224,7 +267,13 @@ impl Recruitment {
                     .min(20.0)
                 + self.preference(job, kind);
         }
-        let mut incoming = 0.0;
+        let fortification = if unit.skills.contains(&SkillType::Fortify) {
+            1.5
+        } else {
+            1.0
+        };
+        let mut replies = [KnightReply::default(); 4];
+        let mut replies_len = 0;
         let mut contribution = 0.0;
         let mut count = 0;
         for &enemy_idx in &job.enemies {
@@ -243,11 +292,6 @@ impl Recruitment {
                 maximum,
                 1.0,
             );
-            let fortification = if unit.skills.contains(&SkillType::Fortify) {
-                1.5
-            } else {
-                1.0
-            };
             let defense = crate::actions::units::calculate_combat(
                 settings.attack,
                 enemy.health,
@@ -260,16 +304,24 @@ impl Recruitment {
             let survival = (unit.health - defense.attack_damage).max(0.0) / unit.health.max(1.0);
             let reach = analysis.distance(source, enemy_idx);
             if kind == UnitType::Knight && self.stage >= 4 {
-                // The recruit must survive a reply. A Dash approach may be obstructed.
-                if reach <= settings.range {
-                    incoming += defense.attack_damage;
+                let certainty = if reach <= settings.range {
+                    1.0
                 } else if reach <= settings.range + settings.movement
                     && settings.skills.contains(&SkillType::Dash)
                 {
-                    incoming += 0.5 * defense.attack_damage;
-                }
-                if incoming >= unit.health {
-                    return -1.0;
+                    // A Dash approach may be obstructed.
+                    0.5
+                } else {
+                    0.0
+                };
+                if certainty > 0.0 {
+                    replies[replies_len] = KnightReply {
+                        attack: settings.attack,
+                        health: enemy.health,
+                        max_health: maximum,
+                        certainty,
+                    };
+                    replies_len += 1;
                 }
             }
             let arrival = if unit.movement + unit.range >= reach {
@@ -296,6 +348,16 @@ impl Recruitment {
             };
             contribution += value / (cost + 2.0);
             count += 1;
+        }
+        if replies_len > 0
+            && lethal_knight_replies(
+                &replies[..replies_len],
+                unit.health,
+                unit.defense,
+                fortification,
+            )
+        {
+            return -1.0;
         }
         let urgent = job.nearest <= 2 && cell.support <= 1;
         let support = if kind == UnitType::Archer {
