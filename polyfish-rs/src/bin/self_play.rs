@@ -2,6 +2,9 @@
 // recursively per field and EXP_ARCH_001 added value-composition fields.
 #![recursion_limit = "256"]
 
+#[path = "self_play/fixed.rs"]
+mod fixed;
+
 use candle_core::{Device, Tensor};
 use polyfish::TribeType;
 use polyfish::ai::brain::{Brain, SearchBackend, SearchBackendArg};
@@ -221,6 +224,7 @@ struct DecomposedPolicyData {
 /// the TD bootstrap target used by whichever *earlier* step's label lands on
 /// this step as its "next decision" horizon.
 struct HistoryStep {
+    mirror_index: usize,
     features: GameFeatures,
     policy: DecomposedPolicyData,
     player_id: PlayerId,
@@ -364,6 +368,8 @@ struct GameResult {
     /// Index within this run's game batch; games 2k/2k+1 form a mirror pair.
     game_idx: usize,
     history: Vec<HistoryStep>,
+    mirror_len: usize,
+    fixed_seat: Option<PlayerId>,
     scores: HashMap<i32, i32>,
     final_cities: HashMap<i32, i32>,
     total_cities: i32,
@@ -612,6 +618,7 @@ fn play_single_game(
     decay_last_iter: usize,
     gamemode: u8,
     preset_opponent: Option<(polyfish::research::OpponentPreset, PlayerId)>,
+    study: Option<fixed::StudyGame<'_>>,
     backend1: SearchBackend,
     backend2: SearchBackend,
     value_trust: Option<f32>,
@@ -701,6 +708,17 @@ fn play_single_game(
         .with_policy_target_q_weight(q_target_w)
         .with_tree_q_weight(q_target_w);
 
+    let fixed = study.and_then(|s| s.opponent);
+    let fixed_goal = study.and_then(|s| s.goal);
+    let pace = study.and_then(|s| s.pace);
+    let mut budget = pace.map(|n| polyfish::ai::strategist::TechnologyBudget::new(n).expect("validated saving pace"));
+    let mut fixed_agent = fixed.map(|(kind, seat)| (kind.agent(), seat));
+    if study.is_some() {
+        let stream = (seed as u64).wrapping_mul(0x9e3779b97f4a7c15);
+        agent1 = agent1.with_search_seed(stream ^ 1);
+        agent2 = agent2.with_search_seed(stream ^ 2);
+    }
+
     if let Some(b) = leaf_batch {
         agent1 = agent1.with_leaf_batch(b);
         agent2 = agent2.with_leaf_batch(b);
@@ -716,6 +734,7 @@ fn play_single_game(
 
     // Game Loop
     let mut game_history: Vec<HistoryStep> = Vec::new();
+    let mut mirror_len = 0;
     let mut action_counts: HashMap<polyfish::types::MoveType, usize> = HashMap::new();
     let mut moves_by_turn: HashMap<i32, HashMap<polyfish::types::MoveType, usize>> = HashMap::new();
 
@@ -750,6 +769,11 @@ fn play_single_game(
     while !polyfish::functions::is_game_over(&game.state) {
         record_spt_at_turn_start(&game.state, &mut spt_at_turn, &mut next_spt_milestone);
 
+        if study.is_some() && move_count >= 2000 {
+            eprintln!("[Game {game_idx}] incomplete study game at 2000 actions");
+            aborted_games.fetch_add(1, Ordering::Relaxed);
+            return None;
+        }
         if move_count > 50000 {
             // Reduced for safety
             eprintln!(
@@ -763,7 +787,23 @@ fn play_single_game(
 
         let decision = game.decision();
         let before = decision.game();
-        let (best_move, sample) = if let Some((preset, _)) =
+        let (best_move, sample) = if let Some((agent, _)) =
+            fixed_agent.as_mut().filter(|(_, seat)| *seat == pov)
+        {
+            let action = match polyfish::ai::strategist_input::select_for_study(agent, &decision, fixed_goal, budget.as_mut()) {
+                Ok(action) => action,
+                Err(err) => {
+                    eprintln!("[Game {game_idx}] fixed opponent selection failed: {err}");
+                    aborted_games.fetch_add(1, Ordering::Relaxed);
+                    return None;
+                }
+            };
+            // Brain omits forced roots. Count other opponent decisions without encoding them.
+            if decision.moves().iter().filter(|m| m.move_type() != polyfish::MoveType::Resign).take(2).count() > 1 {
+                mirror_len += 1;
+            }
+            (Some(action), None)
+        } else if let Some((preset, _)) =
             preset_opponent.filter(|(_, seat)| *seat == pov)
         {
             let action = polyfish::research::choose_from_decision(&decision, preset);
@@ -795,8 +835,11 @@ fn play_single_game(
                 current_agent.request_trace();
             }
 
-            let (best_move, move_visits) =
-                current_agent.think_decomposed_from_decision(&decision, move_count);
+            let (best_move, move_visits) = if study.is_some() {
+                current_agent.think_study(&decision, move_count)
+            } else {
+                current_agent.think_decomposed_from_decision(&decision, move_count)
+            };
             // The search that just ran was for the CURRENT (pre-move) state, so
             // this is that state's own root value — the TD bootstrap target for
             // whichever earlier step's label lands here as its "next decision".
@@ -996,6 +1039,7 @@ fn play_single_game(
             flat_recap.push((turn_now, pov, replay_command));
             if let Some((state_t, policy_data, root_value)) = sample {
                 game_history.push(HistoryStep {
+                    mirror_index: mirror_len,
                     features: state_t,
                     policy: policy_data,
                     player_id: pov,
@@ -1006,6 +1050,7 @@ fn play_single_game(
                     turn: turn_now,
                     root_value,
                 });
+                mirror_len += 1;
             }
 
             if progress == ProgressMode::Periodic {
@@ -1121,7 +1166,14 @@ fn play_single_game(
             players: replay_players,
             source_diagnostics: preset_opponent.map(|(preset, bot_seat)| {
                 json!({ "preset": preset, "presetVersion": polyfish::research::PRESET_VERSION, "botSeat": bot_seat, "seed": seed })
-            }),
+            }).or_else(|| fixed.map(|(kind, seat)| {
+                let mut info = json!({"fixedOpponent": kind.name(), "botSeat": seat, "seed": seed});
+                if let Some(goal) = fixed_goal {
+                    info["goal"] = json!(goal);
+                    if let Some(n) = pace { info["savePerTurn"] = json!(n); }
+                }
+                info
+            })),
         },
         initial_state,
         turns: group_recap(flat_recap),
@@ -1148,6 +1200,8 @@ fn play_single_game(
         game_idx,
         score_drift: polyfish::score::max_abs_score_drift(&game.state),
         history: game_history,
+        mirror_len,
+        fixed_seat: fixed.map(|(_, seat)| seat),
         scores,
         final_cities,
         total_cities,
@@ -1277,6 +1331,8 @@ fn main() -> anyhow::Result<()> {
     #[derive(Parser, Debug)]
     #[command(author, version, about, long_about = None)]
     struct Args {
+        #[command(flatten)]
+        study: fixed::Study,
         #[arg(long, default_value_t = 2)]
         gamemode: u8,
 
@@ -1502,6 +1558,7 @@ fn main() -> anyhow::Result<()> {
         return Ok(());
     }
 
+    args.study.validate(args.num_games, args.anchor_frac, args.gamemode)?;
     if args.anchor_frac > 0.0 && args.opponent_preset.is_some() {
         anyhow::bail!("--anchor-frac and --opponent-preset are mutually exclusive");
     }
@@ -1557,7 +1614,8 @@ fn main() -> anyhow::Result<()> {
     // Load models (P1, and P2 defaulting to P1 when no opponent is given)
     let (network1, network2) = load_networks(&device, args.opponent.as_deref())?;
 
-    let base_seed = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs();
+    let base_seed = args.study.study_seed.unwrap_or(SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs());
+    let study_dir = args.study.output(base_seed)?;
 
     // Pool of tribes to draw from when tribe1/tribe2 aren't pinned via CLI args.
     // Each game in this run independently samples its own pair from this pool
@@ -1718,7 +1776,7 @@ fn main() -> anyhow::Result<()> {
     // --anchor-probe-frac at --anchor-graduate-winrate; probe games keep the
     // win rate measured so the anchor comes back on regression. Iteration is
     // EFF_ITER, the same clock as the other curriculum gates.
-    let anchor_winrate = rolling_anchor_winrate(args.iteration);
+    let anchor_winrate = if study_dir.is_none() { rolling_anchor_winrate(args.iteration) } else { None };
     let anchor_frac = if args.anchor_frac <= 0.0
         || args.opponent.is_some()
         || args.iteration <= args.anchor_hold_iters
@@ -1784,6 +1842,10 @@ fn main() -> anyhow::Result<()> {
 
     let match_label = match &args.opponent {
         Some(opp) => format!("league vs {opp}"),
+        None if args.study.fixed_opponent.is_some() => format!(
+            "fixed opponent {} ({:.1}% of pairs)",
+            args.study.fixed_opponent.unwrap().name(), args.study.share() * 100.0
+        ),
         None if args.opponent_preset.is_some() => {
             format!("learner vs {:?} preset", args.opponent_preset.unwrap())
         }
@@ -1899,6 +1961,7 @@ fn main() -> anyhow::Result<()> {
                             decay_last_iter,
                             args.gamemode,
                             args.opponent_preset.map(|preset| (preset, if swap_players { 1 } else { 2 })),
+                            args.study.game(i),
                             backend_seat1,
                             backend_seat2,
                             args.value_trust,
@@ -1959,6 +2022,14 @@ fn main() -> anyhow::Result<()> {
     };
 
     let games_duration = games_start.elapsed();
+    let completed_games = results.len();
+    let fixed_games = results.iter().filter(|r| r.fixed_seat.is_some()).count();
+    let fixed_wins = results.iter().filter(|r| r.fixed_seat == Some(r.winner_id)).count();
+    let learner_rows: usize = results.iter().map(|r| r.history.len()).sum();
+    if study_dir.is_some() {
+        anyhow::ensure!(completed_games == args.num_games, "study incomplete: {completed_games}/{} games", args.num_games);
+        anyhow::ensure!(learner_rows > 0, "study yielded no learner rows");
+    }
     println!(
         "🚀 Game generation completed in: {:.2}s ({} games)",
         games_duration.as_secs_f32(),
@@ -2244,7 +2315,7 @@ fn main() -> anyhow::Result<()> {
         let z_p1 = outcome_for(&result, 1, args.reward_shaping);
         let z_p2 = outcome_for(&result, 2, args.reward_shaping);
         let partner_outcomes = pair_outcomes.get(&(result.game_idx ^ 1)).copied();
-        let hist_len = result.history.len();
+        let hist_len = result.mirror_len;
         // Env-tunable so the win/loss tail vs dense score-shaping mix can be
         // swept without a recompile (default = const TD_W).
         let td_w: f32 = std::env::var("TD_W")
@@ -2254,6 +2325,7 @@ fn main() -> anyhow::Result<()> {
 
         for (step_idx, step) in result.history.into_iter().enumerate() {
             let HistoryStep {
+                mirror_index,
                 features,
                 policy: policy_data,
                 player_id: p_id,
@@ -2289,13 +2361,7 @@ fn main() -> anyhow::Result<()> {
             let final_outcome = match partner_outcomes {
                 Some((pz1, pz2)) => {
                     let z_counterpart = if p_id == 1 { pz2 } else { pz1 };
-                    let pair_mean = 0.5 * (own_outcome + z_counterpart);
-                    let u = if hist_len > 1 {
-                        step_idx as f32 / (hist_len - 1) as f32
-                    } else {
-                        1.0
-                    };
-                    (1.0 - u) * pair_mean + u * own_outcome
+                    fixed::relative_outcome(own_outcome, z_counterpart, mirror_index, hist_len)
                 }
                 None => own_outcome,
             };
@@ -2413,7 +2479,9 @@ fn main() -> anyhow::Result<()> {
         // Trace runs are diagnostics, not training data: quarantine their
         // games under a prefix the training loop's games_* glob won't match
         // (stray trace games previously leaked into training — see notes.md).
-        if args.trace_villages {
+        if let Some(dir) = &study_dir {
+            dir.join(format!("games_{timestamp}.safetensors")).display().to_string()
+        } else if args.trace_villages {
             format!("trace_games_{timestamp}.safetensors")
         } else {
             format!("games_{timestamp}.safetensors")
@@ -2503,10 +2571,10 @@ fn main() -> anyhow::Result<()> {
 
         // Save BEST game as replay
         if let Some(recap) = best_recap {
-            let replay_filename = format!(
-                "replays/high_scores/best_game_score_{}_{}.replay.json",
-                max_score, timestamp
-            );
+            let replay_filename = match &study_dir {
+                Some(dir) => dir.join("best.replay.json").display().to_string(),
+                None => format!("replays/high_scores/best_game_score_{max_score}_{timestamp}.replay.json"),
+            };
             if let Ok(json) = serde_json::to_string_pretty(&recap) {
                 if let Ok(mut file) = File::create(&replay_filename) {
                     let _ = file.write_all(json.as_bytes());
@@ -2618,10 +2686,24 @@ fn main() -> anyhow::Result<()> {
             "base_seed": base_seed,
         });
     }
-    std::fs::write(
-        ".last_self_play_metrics.json",
-        serde_json::to_string(&metrics)?,
-    )?;
+    let metrics_path = if let Some(dir) = &study_dir {
+        metrics["study"] = json!({
+            "opponent": args.study.fixed_opponent.unwrap().name(),
+            "requested_share": args.study.share(), "base_seed": base_seed,
+            "completed_games": completed_games, "fixed_games": fixed_games, "fixed_wins": fixed_wins,
+            "learner_rows": learner_rows, "generation_seconds": wall_s,
+            "learner_rows_per_second": learner_rows as f64 / wall_s,
+            "games_per_hour": completed_games as f64 * 3600.0 / wall_s,
+        });
+        if let Some(goal) = &args.study.fixed_goal {
+            metrics["study"]["goal"] = json!(goal);
+            if let Some(n) = args.study.fixed_save_per_turn { metrics["study"]["save_per_turn"] = json!(n); }
+        }
+        dir.join("metrics.json")
+    } else {
+        ".last_self_play_metrics.json".into()
+    };
+    std::fs::write(metrics_path, serde_json::to_string(&metrics)?)?;
 
     if args.anchor_frac > 0.0 && args.opponent.is_none() {
         append_anchor_record(args.iteration, anchor_games_n, anchor_model_wins);

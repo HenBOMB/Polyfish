@@ -4,6 +4,8 @@ use polyfish::ai::brain::{SearchBackend, SearchBackendArg, make_search_agent};
 use polyfish::ai::curriculum::{CONVERGED_PRIOR_HEURISTIC_W, CONVERGED_Q_WEIGHT};
 use polyfish::ai::eval_server::{Evaluator, InlineEvalHandle};
 use polyfish::ai::network::PolyZeroNet;
+use polyfish::ai::strategist::MacroGoal;
+use polyfish::ai::strategist_input::{self, FixedOpponent};
 use polyfish::game::Game;
 use polyfish::mapgen::{MapGenSettings, generate};
 use polyfish::settings::units::get_unit_setting;
@@ -26,8 +28,19 @@ struct Args {
     model1: String,
 
     /// Path to configuration 2's model.
-    #[arg(long)]
-    model2: String,
+    #[arg(long, required_unless_present = "fixed_opponent")]
+    model2: Option<String>,
+
+    /// Evaluate configuration 1 against a deterministic opponent on either seat.
+    #[arg(long, value_enum, conflicts_with_all = ["model2", "backend2", "mcts2"])]
+    fixed_opponent: Option<FixedOpponent>,
+
+    /// Optional JSON goal for the Strategist seat, held for the study.
+    #[arg(long, requires = "fixed_opponent")]
+    fixed_goal: Option<MacroGoal>,
+    /// Bank this many more stars each turn and allow recruitment from the surplus.
+    #[arg(long, requires = "fixed_goal")]
+    fixed_save_per_turn: Option<i32>,
 
     /// Number of seeds (each played twice with swapped sides = 2 * games).
     #[arg(long, default_value_t = 10)]
@@ -259,6 +272,9 @@ fn play_match(
     symmetric: bool,
     tribes: [TribeType; 2],
     tuning: SearchTuning,
+    fixed_opponent: Option<FixedOpponent>,
+    fixed_goal: Option<&MacroGoal>,
+    fixed_save_per_turn: Option<i32>,
     mut samples: Option<&mut Vec<TurnSample>>,
 ) -> anyhow::Result<MatchResult> {
     // Tribes are a property of the seat, not the configuration: seed N always
@@ -292,18 +308,30 @@ fn play_match(
     };
     // p1_config / p2_config map each seat to its configuration so timing and
     // scores attribute to the right config when sides are swapped.
+    let mut fixed = fixed_opponent.map(FixedOpponent::agent);
+    let mut budget = fixed_save_per_turn.map(polyfish::ai::strategist::TechnologyBudget::new)
+        .transpose().map_err(anyhow::Error::msg)?;
+    let learner = || {
+        let a = agent(backend1, eval1, mcts1);
+        if fixed.is_some() {
+            a.with_search_seed((seed as u64).wrapping_mul(0x9e3779b97f4a7c15) ^ if swap { 2 } else { 1 })
+        } else {
+            a
+        }
+    };
+    let opponent = || fixed.is_none().then(|| agent(backend2, eval2, mcts2));
     let (mut agent_p1, p1_config, mut agent_p2, p2_config) = if swap {
         (
-            agent(backend2, eval2, mcts2),
+            opponent(),
             2u8,
-            agent(backend1, eval1, mcts1),
+            Some(learner()),
             1u8,
         )
     } else {
         (
-            agent(backend1, eval1, mcts1),
+            Some(learner()),
             1u8,
-            agent(backend2, eval2, mcts2),
+            opponent(),
             2u8,
         )
     };
@@ -315,7 +343,8 @@ fn play_match(
     let mut moves_config2: u64 = 0;
 
     let mut last_sampled_turn = i32::MIN;
-    while !polyfish::functions::is_game_over(&game.state) && moves < 500 {
+    let action_limit = if fixed.is_some() { 2000 } else { 500 };
+    while !polyfish::functions::is_game_over(&game.state) && moves < action_limit {
         let current_pid = game.state.settings.current_player_turn_id;
 
         if current_pid == 1 && game.state.settings.turn != last_sampled_turn {
@@ -330,12 +359,22 @@ fn play_match(
         // trained agent never gets.
         let decision = game.decision();
         let game = decision.game();
-        let mut search_view = game.clone_for_mcts(current_pid);
-        let t0 = Instant::now();
-        let best_move = if current_pid == 1 {
-            agent_p1.select_move(&mut search_view)
+        let player = if current_pid == 1 { &mut agent_p1 } else { &mut agent_p2 };
+        let start = Instant::now();
+        let (best_move, t0) = if let Some(agent) = player {
+            let mut search_view = game.clone_for_mcts(current_pid);
+            let t0 = if fixed.is_some() { start } else { Instant::now() };
+            let selected = if fixed.is_some() {
+                agent.select_study_move(&mut search_view, &decision)
+            } else {
+                agent.select_move(&mut search_view)
+            };
+            (selected, t0)
         } else {
-            agent_p2.select_move(&mut search_view)
+            let chosen = strategist_input::select_for_study(
+                fixed.as_mut().unwrap(), &decision, fixed_goal, budget.as_mut(),
+            )?;
+            (Some(chosen), start)
         };
         let dt = t0.elapsed().as_nanos() as u64;
 
@@ -381,6 +420,8 @@ fn play_match(
         moves += 1;
     }
 
+    anyhow::ensure!(fixed.is_none() || polyfish::functions::is_game_over(&game.state),
+        "incomplete fixed-opponent game after {moves} actions");
     let p1_score = game.state.tribes.get(&1).map(|t| t.score).unwrap_or(0);
     let p2_score = game.state.tribes.get(&2).map(|t| t.score).unwrap_or(0);
     let is_alive = |pid: i32| {
@@ -500,6 +541,14 @@ fn backend_from_arg(arg: SearchBackendArg, k: usize) -> SearchBackend {
 
 fn main() -> anyhow::Result<()> {
     let args = Args::parse();
+    anyhow::ensure!(
+        args.fixed_goal.is_none() || args.fixed_opponent == Some(FixedOpponent::Strategist),
+        "--fixed-goal requires --fixed-opponent strategist"
+    );
+    strategist_input::check_saving_pace(args.fixed_goal.as_ref(), args.fixed_save_per_turn)?;
+    anyhow::ensure!(args.fixed_opponent.is_none() || args.gamemode == 2,
+        "fixed opponents support Domination only");
+    let model2 = args.model2.as_ref().unwrap_or(&args.model1);
     // Before the model load: a bad tribe name should cost a parse, not a minute.
     let tribes = [parse_tribe(&args.tribe1)?, parse_tribe(&args.tribe2)?];
     if args.adversarial {
@@ -521,22 +570,24 @@ fn main() -> anyhow::Result<()> {
 
     // When both configs use the same model file, share one GPU copy instead of
     // loading a second — doubles GPU memory otherwise (Metal faults under load).
-    let same_model = args.model1 == args.model2;
+    let same_model = &args.model1 == model2;
     println!(
         "Config 2: {} (GPU: {:?})",
-        args.model2,
+        args.fixed_opponent.map(FixedOpponent::name).unwrap_or(model2),
         !matches!(device, Device::Cpu)
     );
     let net2 = if same_model {
         net1.clone()
     } else {
-        Arc::new(load_model(&args.model2, &device)?)
+        Arc::new(load_model(model2, &device)?)
     };
 
     let mcts1 = args.mcts1.unwrap_or(args.mcts);
-    let mcts2 = args.mcts2.unwrap_or(args.mcts);
+    let mcts2 = if args.fixed_opponent.is_some() { 0 } else { args.mcts2.unwrap_or(args.mcts) };
     let backend1 = backend_from_arg(args.backend1, args.gumbel_k);
     let backend2 = backend_from_arg(args.backend2, args.gumbel_k);
+    let backend2_label = args.fixed_opponent.map(|kind| kind.name().to_owned())
+        .unwrap_or_else(|| format!("{backend2:?}"));
 
     // No iteration in hand, so fall back to the converged end of self-play's
     // ramps rather than mirroring their values. Early in a run the real knobs
@@ -551,8 +602,8 @@ fn main() -> anyhow::Result<()> {
     };
 
     println!(
-        "Config 1 backend: {:?} (mcts={}), Config 2 backend: {:?} (mcts={}), max_turns={}",
-        backend1, mcts1, backend2, mcts2, args.max_turns
+        "Config 1 backend: {:?} (mcts={}), Config 2 backend: {} (mcts={}), max_turns={}",
+        backend1, mcts1, backend2_label, mcts2, args.max_turns
     );
     println!(
         "Search tuning: prior_heuristic={} policy_target_q={} tree_q={}",
@@ -682,7 +733,7 @@ fn main() -> anyhow::Result<()> {
                     n1.clone()
                 } else {
                     Arc::new(
-                        load_model(&args.model2, &device)
+                        load_model(model2, &device)
                             .expect("failed to load per-thread model2"),
                     )
                 };
@@ -730,6 +781,9 @@ fn main() -> anyhow::Result<()> {
                     args.symmetric,
                     tribes,
                     tuning,
+                    args.fixed_opponent,
+                    args.fixed_goal.as_ref(),
+                    args.fixed_save_per_turn,
                     sink,
                 )
             }))
@@ -825,7 +879,8 @@ fn main() -> anyhow::Result<()> {
         let name2 = args
             .name2
             .clone()
-            .unwrap_or_else(|| player_name(backend2, &args.model2, mcts2));
+            .or_else(|| args.fixed_opponent.map(|kind| kind.name().to_owned()))
+            .unwrap_or_else(|| player_name(backend2, model2, mcts2));
         let played_at = SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)?
             .as_secs();
@@ -841,7 +896,7 @@ fn main() -> anyhow::Result<()> {
                 3 => "dropped",
                 _ => "draw",
             };
-            let line = serde_json::json!({
+            let mut line = serde_json::json!({
                 "player1": name1,
                 "player2": name2,
                 "result": result,
@@ -850,7 +905,7 @@ fn main() -> anyhow::Result<()> {
                 "model1": args.model1,
                 "model2": args.model2,
                 "backend1": format!("{:?}", backend1),
-                "backend2": format!("{:?}", backend2),
+                "backend2": backend2_label,
                 "mcts1": mcts1,
                 "mcts2": mcts2,
                 "max_turns": args.max_turns,
@@ -860,6 +915,12 @@ fn main() -> anyhow::Result<()> {
                 "swap": r.swap,
                 "played_at": played_at,
             });
+            if let Some(goal) = &args.fixed_goal {
+                line["fixed_goal"] = serde_json::json!(goal);
+                if let Some(pace) = args.fixed_save_per_turn {
+                    line["fixed_save_per_turn"] = serde_json::json!(pace);
+                }
+            }
             writeln!(out, "{line}")?;
         }
         println!(
@@ -972,8 +1033,8 @@ fn main() -> anyhow::Result<()> {
         ms_per_move1, moves1_total, backend1, mcts1
     );
     println!(
-        "Avg ms/move Config 2: {:.2}  ({} moves, backend={:?}, mcts={})",
-        ms_per_move2, moves2_total, backend2, mcts2
+        "Avg ms/move Config 2: {:.2}  ({} moves, backend={}, mcts={})",
+        ms_per_move2, moves2_total, backend2_label, mcts2
     );
     if ms_per_move1 > 0.0 && ms_per_move2 > 0.0 {
         let ratio = ms_per_move1 / ms_per_move2;

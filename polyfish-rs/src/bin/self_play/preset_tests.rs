@@ -25,6 +25,7 @@ fn preset_games_store_only_the_learner_seat_but_replay_both() {
             usize::MAX,
             2,
             Some((OpponentPreset::Normal, bot_seat)),
+            None,
             SearchBackend::Greedy,
             SearchBackend::Greedy,
             None,
