@@ -536,3 +536,96 @@ fn advanced_research_gets_used_in_complete_games_under_fog() {
         assert!(used, "{tech:?} should enable {recruit:?} on seed {seed}");
     }
 }
+#[test]
+fn identical_observed_histories_ignore_hidden_changes_for_both_seats() {
+    let mut game = game(42);
+    let mut policies = [(); 2].map(|_| [(); 2].map(|_| Strategist::new(Variant::Full)));
+    let mut turns = 0;
+    for _ in 0..500 {
+        let player = game.current_player_id();
+        let mut other = game.clone();
+        for (_, tile) in &mut other.state.tiles {
+            if !tile.explorers.contains(&player) {
+                tile.has_road = !tile.has_road;
+            }
+        }
+        let decision = game.decision();
+        let alt = other.decision();
+        let a = Input::new(&decision).unwrap();
+        let b = Input::new(&alt).unwrap();
+        assert_eq!(
+            serde_json::to_value(&a.view.state).unwrap(),
+            serde_json::to_value(&b.view.state).unwrap()
+        );
+        assert_eq!(actions(&a), actions(&b));
+        let [left, right] = &mut policies[(player - 1) as usize];
+        let action = a.action(left.choose(&a.view, &a.moves).unwrap()).unwrap();
+        assert_eq!(
+            action,
+            b.action(right.choose(&b.view, &b.moves).unwrap()).unwrap()
+        );
+        let _undo = decision.play(&action).unwrap();
+        if action == Action::EndTurn {
+            turns += 1;
+            if turns == 12 {
+                return;
+            }
+        }
+    }
+    panic!("did not finish twelve player turns");
+}
+
+#[cfg(feature = "strategist-study")]
+#[test]
+fn four_income_plan_still_recruits_from_surplus() {
+    use polyfish::mapgen::{MapGenSettings, generate};
+    use polyfish::{MapType, ModeType};
+    let mut game = Game::new();
+    game.state = generate(MapGenSettings {
+        size: MapSize::Tiny,
+        map_type: MapType::Drylands,
+        tribes: vec![TribeType::Hoodrick, TribeType::Yadakk],
+        seed: 1_633_006,
+        symmetric: true,
+        ..Default::default()
+    });
+    game.state.settings.mode = ModeType::Domination;
+    game.state.settings.max_turns = 45;
+    game.post_load();
+    let mut agent = Strategist::new(Variant::Full);
+    let mut opponent = Strategist::new(Variant::Control);
+    let mut floors = vec![];
+    let mut recruited = false;
+    for _ in 0..500 {
+        if game.current_player_id() != 1 {
+            directed_turn(&mut game, &mut opponent, None);
+            continue;
+        }
+        let turn = game.turn();
+        let decision = game.decision();
+        let input = Input::new(&decision).unwrap();
+        let action = input
+            .action(agent.choose(&input.view, &input.moves).unwrap())
+            .unwrap();
+        if (9..=13).contains(&turn) {
+            let d = agent.diagnostics(&input.view, &input.moves);
+            let floor = d["growth"]["protected_floor"].as_i64().unwrap();
+            if floor > 0 && matches!(action, Action::Summon { .. }) {
+                recruited = true;
+            }
+            if action == Action::EndTurn {
+                if turn < 13 {
+                    assert_eq!(d["growth"]["deadline"], 13);
+                }
+                assert!(d["stars"].as_i64().unwrap() >= floor);
+                floors.push(floor);
+            }
+        }
+        let _undo = decision.play(&action).unwrap();
+        if turn == 13 && action == Action::EndTurn {
+            break;
+        }
+    }
+    assert!(recruited);
+    assert_eq!(floors, [0, 2, 7, 12, 0]);
+}
