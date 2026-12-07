@@ -89,6 +89,7 @@ def matchup_report(rows, seat):
 
 def knight_report(rows, config):
     totals, chains, estimates = Counter(), Counter(), Counter()
+    purchased = Counter()
     for row in rows:
         seat = 1 + (config ^ int(row["swap"]))
         report = row["knights"]
@@ -96,13 +97,29 @@ def knight_report(rows, config):
         if summary["recruited"] != row["recruit_mix"][config].get("Knight", 0):
             raise ValueError("Knight tracking disagrees with committed summons")
         totals.update({k: v for k, v in summary.items() if k not in {"seat", "max_chain"}})
+        bought_ids = set()
+        for life in report["lifetimes"]:
+            if life["seat"] != seat or not life["recruited"]:
+                continue
+            bought_ids.add(life["id"])
+            purchased["count"] += 1
+            purchased["used"] += int(life["first_useful_turn"] is not None)
+            purchased["lost_before_use"] += int(life["first_useful_turn"] is None
+                                                and life["lost_turn"] is not None
+                                                and life["loss_reason"] != "disband")
+            purchased["kills"] += life["kills"]
+            purchased["eliminated_stars"] += life["enemy_value_killed"]
         for chain in report["chains"]:
             if chain["seat"] == seat and chain["complete_turn"] and chain["kills"] >= 2:
-                chains["two" if chain["kills"] == 2 else "three_or_more"] += 1
+                length = "two" if chain["kills"] == 2 else "three_or_more"
+                chains[length] += 1
+                if chain["knight_id"] in bought_ids:
+                    purchased[length] += 1
         for f in report["forecasts"]:
             if f["seat"] == seat and f["complete_turn"] and f["predicted"] >= 2:
                 estimates[f'{f["predicted"]}->{f["realized_remaining"]}'] += 1
-    return {**totals, "complete_chains": dict(chains), "multi_kill_forecasts": dict(estimates)}
+    return {**totals, "complete_chains": dict(chains), "multi_kill_forecasts": dict(estimates),
+            "recruited_only": dict(purchased)}
 
 
 def summarize(rows):

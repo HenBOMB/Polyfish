@@ -41,6 +41,35 @@ class StudyTests(unittest.TestCase):
         self.assertEqual(first["follow_through"]["Archery"]["used"], 0)
         self.assertEqual(second["recruits_near_rider_groups"], {})
 
+    def test_multiple_unlocks_credit_first_use_once_per_purchase(self):
+        rows = [game(False), game(True)]
+        for row in rows:
+            row["matchups"] = [[
+                [1, "Smithery", 3, 2, 0, 0, 0, None],
+                [1, "Swordsman", 3, 2, 3, 2, 0, 60], [1, "EndTurn"],
+                [2, "Forge"], [2, "EndTurn"]], []]
+        report = summarize(rows)["matchups"][0]
+        self.assertEqual(report["follow_through"]["Smithery"]["used"], 2)
+        self.assertEqual(report["first_use"], {"Swordsman": 2})
+
+    def test_knights_are_attributed_to_the_right_policy(self):
+        rows = [game(False), game(True)]
+        for row in rows:
+            seat = 2 if row["swap"] else 1
+            row["recruit_mix"][0]["Knight"] = 1
+            row["knights"] = {
+                "seats": [{"recruited": int(i == seat)} for i in [1, 2]],
+                "lifetimes": [{"id": 0, "seat": seat, "recruited": True, "first_useful_turn": 5,
+                               "kills": 3, "enemy_value_killed": 9}],
+                "chains": [{"seat": seat, "complete_turn": True, "kills": 3, "knight_id": 0}],
+                "forecasts": [{"seat": seat, "complete_turn": True, "predicted": 2,
+                               "realized_remaining": 3}]}
+        a, b = summarize(rows)["knights"]
+        self.assertEqual(a["recruited_only"]["three_or_more"], 2)
+        self.assertEqual(a["recruited_only"]["eliminated_stars"], 18)
+        self.assertEqual(a["multi_kill_forecasts"], {"2->3": 2})
+        self.assertFalse(b["complete_chains"])
+
     def test_bootstrap_keeps_seats_together_and_counts_censored_games(self):
         results = summarize([game(False), game(True)])
         self.assertEqual(results["ci95"], [0.5, 0.5])
