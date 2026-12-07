@@ -1,4 +1,4 @@
-use polyfish::{Action, Game, UnitType};
+use polyfish::{Action, Game, StructureType, UnitType, functions::get_structure_at};
 use serde::Serialize;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
@@ -105,6 +105,7 @@ pub(super) struct Pending {
     turn: i32,
     action: Action,
     actor: Option<usize>,
+    capture_home: Option<i32>,
     victim: Option<Victim>,
     prediction: Option<u8>,
 }
@@ -160,6 +161,16 @@ impl KnightStats {
                 })
                 .map(|life| life.id)
         });
+        let capture_home = match action {
+            Action::Capture { source, .. }
+                if get_structure_at(&game.state, *source).is_some_and(|structure| {
+                    structure.structure_type == StructureType::Village
+                }) =>
+            {
+                Some(*source)
+            }
+            _ => None,
+        };
         let victim = if let Action::Attack { target, .. } = action {
             polyfish::functions::get_enemy_at(&game.state, *target, seat).map(|u| Victim {
                 owner: u.owner,
@@ -179,6 +190,7 @@ impl KnightStats {
             turn: game.turn(),
             action: action.clone(),
             actor,
+            capture_home,
             victim,
             prediction,
         }
@@ -193,8 +205,13 @@ impl KnightStats {
             let Some(old) = &life.live else {
                 continue;
             };
-            let moved = pending.actor == Some(life.id);
-            let wanted = moved.then(|| target(&pending.action)).flatten();
+            let is_actor = pending.actor == Some(life.id);
+            let wanted = is_actor.then(|| target(&pending.action)).flatten();
+            let home = if is_actor {
+                pending.capture_home.or(old.home)
+            } else {
+                old.home
+            };
             let found = wanted
                 .and_then(|tile| {
                     after
@@ -218,7 +235,7 @@ impl KnightStats {
                                 && unit.owner == old.owner
                                 && unit.tile == old.tile
                                 && unit.created == old.created
-                                && unit.home == old.home
+                                && unit.home == home
                         })
                         .map(|(i, _)| i)
                 });
@@ -232,7 +249,9 @@ impl KnightStats {
             let Some(old) = &life.live else {
                 continue;
             };
-            if matches[life.id].is_some() {
+            if matches[life.id].is_some()
+                || (pending.actor == Some(life.id) && pending.capture_home.is_some())
+            {
                 continue;
             }
             let candidates: Vec<_> = after
@@ -347,7 +366,7 @@ impl KnightStats {
                 self.add(unit, pending.turn, recruited);
             }
         }
-        if matches!(pending.action, Action::EndTurn) {
+        if matches!(pending.action, Action::EndTurn) || game.is_game_over() {
             self.complete(pending.seat, pending.turn);
         }
     }
@@ -414,3 +433,7 @@ impl KnightStats {
         })
     }
 }
+
+#[cfg(test)]
+#[path = "knight_stats_tests.rs"]
+mod tests;
