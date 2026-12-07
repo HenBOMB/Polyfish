@@ -224,6 +224,7 @@ impl Recruitment {
                     .min(20.0)
                 + self.preference(job, kind);
         }
+        let mut incoming = 0.0;
         let mut contribution = 0.0;
         let mut count = 0;
         for &enemy_idx in &job.enemies {
@@ -258,6 +259,19 @@ impl Recruitment {
             );
             let survival = (unit.health - defense.attack_damage).max(0.0) / unit.health.max(1.0);
             let reach = analysis.distance(source, enemy_idx);
+            if kind == UnitType::Knight && self.stage >= 4 {
+                // The recruit must survive a reply. A Dash approach may be obstructed.
+                if reach <= settings.range {
+                    incoming += defense.attack_damage;
+                } else if reach <= settings.range + settings.movement
+                    && settings.skills.contains(&SkillType::Dash)
+                {
+                    incoming += 0.5 * defense.attack_damage;
+                }
+                if incoming >= unit.health {
+                    return -1.0;
+                }
+            }
             let arrival = if unit.movement + unit.range >= reach {
                 1.0
             } else {

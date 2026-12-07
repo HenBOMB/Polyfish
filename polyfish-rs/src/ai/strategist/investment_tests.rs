@@ -193,7 +193,14 @@ fn research_score(game: &Game, technology: TechnologyType, stage: u8) -> (f32, G
 
 #[test]
 fn knight_research_needs_clustered_ranged_targets_and_stage_four() {
-    let game = military_board(UnitType::Archer);
+    let mut game = military_board(UnitType::Archer);
+    assert!(
+        research_score(&game, TechnologyType::Chivalry, 4).0 <= 0.0,
+        "city exposed to lethal fire"
+    );
+    for u in &mut game.state.tribes.get_mut(&2).unwrap().units {
+        u.health = 5.0;
+    }
     let (score, growth) = research_score(&game, TechnologyType::Chivalry, 4);
     assert!(score > 0.0, "candidates={}", growth.investments.len());
     assert!(
