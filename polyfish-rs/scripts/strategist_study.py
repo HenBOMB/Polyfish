@@ -3,6 +3,7 @@ import argparse
 from collections import Counter, defaultdict
 from concurrent.futures import ThreadPoolExecutor
 import json
+import hashlib
 from pathlib import Path
 import random
 import statistics
@@ -44,6 +45,10 @@ def matchup_report(rows, seat):
     benefits = {"Forestry": "LumberHut", "Mathematics": "Sawmill",
                 "Mining": "Mine", "Farming": "Farm", "Construction": "Windmill",
                 "Smithery": "Forge", "Archery": "Archer", "Strategy": "Defender"}
+    benefits.update(Chivalry="Knight", Riding="Rider")
+    extra = {"Smithery": "Swordsman", "Mathematics": "Catapult"}
+    delays = defaultdict(list)
+    first_use = Counter()
     purchases, used, used_next, under_pressure = Counter(), Counter(), Counter(), Counter()
     for row in rows:
         records = row["matchups"][seat]
@@ -54,6 +59,10 @@ def matchup_report(rows, seat):
                 continue
             if name in pending:
                 tech, bought = pending.pop(name)
+                pending.pop(benefits[tech], None)
+                pending.pop(extra.get(tech), None)
+                delays[tech].append(turn - bought)
+                first_use[name] += 1
                 used[tech] += 1
                 if turn <= bought + 1:
                     used_next[tech] += 1
@@ -64,11 +73,15 @@ def matchup_report(rows, seat):
                 if name in benefits:
                     purchases[name] += 1
                     pending[benefits[name]] = (name, turn)
+                    if name in extra:
+                        pending[extra[name]] = (name, turn)
             elif riders >= 2 and riders * 2 >= nearby:
                 under_pressure[name] += 1
     return {
+        "first_use": dict(first_use),
         "recruits_near_rider_groups": dict(under_pressure),
-        "follow_through": {tech: {"purchases": purchases[tech], "action": action,
+        "follow_through": {tech: {"purchases": purchases[tech], "action": action, "alternate": extra.get(tech),
+                                  "mean_delay": statistics.mean(delays[tech]) if delays[tech] else None,
                                   "used": used[tech], "by_next_turn": used_next[tech]}
                            for tech, action in benefits.items()},
     }
@@ -99,6 +112,8 @@ def summarize(rows):
         **({"matchups": [matchup_report(rows, i) for i in range(2)]}
            if "matchups" in rows[0] else {}),
         "games": len(rows),
+        "mean_turns": statistics.mean(r["turn"] for r in rows) if "turn" in rows[0] else None,
+        "score_wins": [sum(not r["decisive"] and r["winner_config"] == v for r in rows) for v in [1, 2]],
         "wins": sum(r["winner_config"] == 1 for r in rows),
         "draws": sum(r["draw"] for r in rows),
         "eliminations": [sum(r["decisive"] and r["winner_config"] == v for r in rows)
@@ -140,7 +155,13 @@ def main():
     p.add_argument("--seeds", type=int, default=32, help="seeds per tribe pair")
     p.add_argument("--seed-start", type=int, default=710001)
     p.add_argument("--turns", type=int, default=45)
+    p.add_argument("--stage", type=int, choices=range(1, 7))
+    p.add_argument("--incumbent", action="store_true")
+    p.add_argument("--forecast", action="store_true")
+    p.add_argument("--trace", action="store_true")
     args = p.parse_args()
+    flags = ["--stage", str(args.stage)] if args.stage else []
+    flags += [f"--{key}" for key in ("incumbent", "forecast", "trace") if getattr(args, key)]
     if not 1 <= args.seeds <= 1000:
         p.error("expected 1 to 1000 seeds per pair")
     args.output.mkdir(parents=True, exist_ok=False)
@@ -151,7 +172,7 @@ def main():
         subprocess.run([args.binary, "--variant1", args.variant, "--variant2", args.opponent,
                         "--tribe1", a, "--tribe2", b, "--seed-start", str(args.seed_start+i*1000),
                         "--seeds", str(args.seeds), "--max-turns", str(args.turns),
-                        "--output", path], check=True)
+                        "--output", path, *flags], check=True)
         data = [json.loads(line) for line in path.read_text().splitlines()]
         if len(data) != 2 * args.seeds:
             raise ValueError(f"missing games for {a}/{b}")
@@ -159,7 +180,9 @@ def main():
 
     with ThreadPoolExecutor(args.workers) as pool:
         result = summarize([row for batch in pool.map(run, range(len(PAIRS))) for row in batch])
-    result.update(variant=args.variant, opponent=args.opponent, seed_start=args.seed_start,
+    result.update(variant=args.variant, opponent="incumbent" if args.incumbent else args.opponent,
+                  binary_sha256=hashlib.sha256(args.binary.read_bytes()).hexdigest(),
+                  stage=args.stage, seed_start=args.seed_start,
                   seeds_per_pair=args.seeds, turns=args.turns)
     summary = json.dumps(result, indent=2)
     (args.output / "summary.json").write_text(summary + "\n")

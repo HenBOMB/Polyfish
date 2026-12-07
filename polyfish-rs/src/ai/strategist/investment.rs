@@ -406,14 +406,26 @@ impl Growth {
     }
 
     #[cfg(feature = "strategist-study")]
-    pub fn diagnostics(&self) -> serde_json::Value {
+    pub fn diagnostics(&self, view: &Game, analysis: &Analysis) -> serde_json::Value {
         serde_json::json!({"protected_floor": self.savings.floor, "saving_reason": self.savings.reason,
-            "deadline": self.savings.deadline(), "investments": self.investments.iter().map(|candidate| serde_json::json!({
+            "deadline": self.savings.deadline(), "selected":self.investment.map(|p|format!("{:?}",p.key)),
+            "investments": self.investments.iter().map(|candidate| {
+                let route = view.state.tribes.get(&analysis.player).and_then(|tribe| Route::new(tribe,candidate.key.technology));
+                let shortfall = (candidate.cost - analysis.stars).max(0);
+                let delay = if shortfall == 0 { Some(0) } else if analysis.income > 0 { Some((shortfall+analysis.income-1)/analysis.income) } else {None};
+                let economic = if candidate.population == 0 {0.0} else if candidate.unit.is_none() {candidate.benefit} else {
+                    self.investments.iter().find(|e|e.unit.is_none() && e.population==candidate.population
+                        && e.key.technology==candidate.key.technology && e.key.city==candidate.key.city && e.key.giant==candidate.key.giant && e.cost + get_unit_setting(candidate.unit.unwrap()).cost == candidate.cost)
+                        .map_or(0.0,|e|e.benefit)
+                };
+                serde_json::json!({
+                "research_cost": route.map(|r|r.cost), "path": route.map(|r|r.technologies[..r.len].iter().rev().map(|t|format!("{t:?}")).collect::<Vec<_>>()),
+                "economic":economic,"military":candidate.benefit-economic,"income_turns":delay,"utility":candidate.utility(analysis),
                 "key": format!("{:?}", candidate.key), "cost": candidate.cost, "benefit": candidate.benefit,
                 "population": candidate.population, "source": candidate.source,
                 "technology": candidate.technology.map(|tech| format!("{:?}", tech)),
                 "unit": candidate.unit.map(|unit| format!("{:?}", unit)),
-            })).collect::<Vec<_>>()})
+            })}).collect::<Vec<_>>()})
     }
 }
 

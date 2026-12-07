@@ -69,8 +69,19 @@ impl Strategist {
     }
 
     #[cfg(feature = "strategist-study")]
-    pub fn diagnostics(&self) -> serde_json::Value {
-        serde_json::json!({"stage":self.stage,"pressure":self.recruitment.diagnostics(),"growth":self.growth.diagnostics()})
+    pub fn diagnostics(&self, view: &Game, moves: &[Box<dyn Move>]) -> serde_json::Value {
+        let recruits:Vec<_>=moves.iter().filter(|m|m.move_type()==MoveType::Summon).map(|m|{
+            let source = m.source_idx().unwrap();
+            serde_json::json!({"city":source,"unit":format!("{:?}",m.unit_type().unwrap()),"score":self.recruitment.score(&self.analysis,m.as_ref()),
+                "pressure":self.recruitment.pressure(&self.analysis,source),"chain":self.recruitment.knight_chain(&self.analysis,source)})
+        }).collect();
+        serde_json::json!({"stage":self.stage,"stars":self.analysis.stars,"income":self.analysis.income,
+            "pressure":self.recruitment.diagnostics(),"recruitment":recruits,"growth":self.growth.diagnostics(view,&self.analysis)})
+    }
+
+    #[cfg(feature = "strategist-study")]
+    pub fn projected_kills(&self, view: &Game, action: &dyn Move) -> u8 {
+        knight::projected(view, &self.analysis, action)
     }
 
     /// Select from observer-filtered moves in stable semantic order.

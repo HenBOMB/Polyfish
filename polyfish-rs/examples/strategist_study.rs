@@ -38,6 +38,14 @@ struct Args {
     symmetric: bool,
     #[arg(long)]
     output: PathBuf,
+    #[arg(long)]
+    incumbent: bool,
+    #[arg(long, default_value_t=6, value_parser=clap::value_parser!(u8).range(1..=6))]
+    stage: u8,
+    #[arg(long)]
+    trace: bool,
+    #[arg(long)]
+    forecast: bool,
 }
 
 fn snapshot(game: &Game, swap: bool) -> Value {
@@ -123,6 +131,15 @@ fn play(seed: i64, swap: bool, tribes: [TribeType; 2], args: &Args) -> Value {
         Strategist::new(args.variant1),
         Strategist::new(args.variant2),
     ];
+    #[cfg(feature = "strategist-study")]
+    {
+        agents[0] = Strategist::new(args.variant1).with_study_stage(args.stage);
+    }
+    #[cfg(frozen_strategist)]
+    let mut frozen =
+        polyfish::ai::incumbent::Strategist::new(polyfish::ai::incumbent::Variant::Full);
+    let mut trace = Vec::<Value>::new();
+    let mut observations = Vec::<Value>::new();
     let mut actions = 0usize;
     let mut matchups: [Vec<Value>; 2] = Default::default();
     let mut ns = [0u128; 2];
@@ -151,10 +168,60 @@ fn play(seed: i64, swap: bool, tribes: [TribeType; 2], args: &Args) -> Value {
         let decision = game.decision();
         let attempt = (|| -> Result<_> {
             let input = Input::new(&decision).context("input")?;
-            let index = agents[config]
-                .choose(&input.view, &input.moves)
-                .context("policy returned no move")?;
+            let index = if args.incumbent && config == 1 {
+                #[cfg(frozen_strategist)]
+                {
+                    frozen.choose(&input.view, &input.moves)
+                }
+                #[cfg(not(frozen_strategist))]
+                {
+                    None
+                }
+            } else {
+                agents[config].choose(&input.view, &input.moves)
+            }
+            .context("policy returned no move")?;
             let action = input.action(index).context("selected action identity")?;
+            if args.forecast && config == 0 {
+                use polyfish::UnitType::*;
+                let v = &input.view;
+                let mut counts = [0u16; 4];
+                let mut local = std::collections::BTreeMap::new();
+                for city in &v.state.tribes[&seat].cities {
+                    local.insert(city.idx, 0u16);
+                }
+                for enemy in v
+                    .state
+                    .tribes
+                    .values()
+                    .filter(|t| t.id != seat)
+                    .flat_map(|t| &t.units)
+                {
+                    counts[match enemy.unit_type {
+                        Rider | Knight => 0,
+                        Archer | Catapult => 1,
+                        Warrior | Swordsman | Defender => 2,
+                        _ => 3,
+                    }] += 1;
+                    for (city, n) in &mut local {
+                        let idx = enemy.coords.idx;
+                        let w = v.map_size();
+                        if (*city % w - idx % w).abs().max((*city / w - idx / w).abs()) <= 4 {
+                            *n += 1;
+                        }
+                    }
+                }
+                observations.push(json!([v.turn(), counts, local]));
+            }
+            if args.trace {
+                let mut row =
+                    json!({"seat":seat,"turn":input.view.turn(),"action":format!("{action:?}")});
+                #[cfg(feature = "strategist-study")]
+                if config == 0 {
+                    row["reason"] = agents[0].diagnostics(&input.view, &input.moves);
+                }
+                trace.push(row);
+            }
             let record = matchup(&input.view, &action);
             Ok((action, record))
         })();
@@ -251,7 +318,8 @@ fn play(seed: i64, swap: bool, tribes: [TribeType; 2], args: &Args) -> Value {
     json!({
         "seed": seed, "swap": swap,
         "variant1": format!("{:?}", args.variant1).to_lowercase(),
-        "variant2": format!("{:?}", args.variant2).to_lowercase(),
+        "variant2": if args.incumbent {"incumbent".to_string()} else {format!("{:?}", args.variant2).to_lowercase()},
+        "stage":args.stage, "trace":trace, "observations":observations,
         "tribe_seats": [&args.tribe1, &args.tribe2], "symmetric": args.symmetric,
         "max_turns": args.max_turns, "status": status, "failure": failure,
         "failure_turn": (!finished).then_some(game.state.settings.turn),
@@ -272,6 +340,12 @@ fn main() -> Result<()> {
     let args = Args::parse();
     if args.max_turns < 1 || args.seeds == 0 {
         bail!("--max-turns and --seeds must be positive");
+    }
+    if args.incumbent && !cfg!(frozen_strategist) {
+        bail!("build with --features strategist-study and fetch bd80f1a8");
+    }
+    if args.stage != 6 && !cfg!(feature = "strategist-study") {
+        bail!("stages require --features strategist-study");
     }
     let tribes = [
         polyfish::research::research_tribe(&args.tribe1).context("unsupported tribe1")?,
