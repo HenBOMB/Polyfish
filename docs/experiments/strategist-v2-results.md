@@ -137,4 +137,6 @@ The primary 25% mixed, ten-turn workload retained **99.64%** of learner throughp
 
 Keep v2 available as the single opt-in Strategist. The evidence supports improved counters with comparable playing strength, expansion and throughput. It does not show an overall win-rate improvement. No curriculum or network change follows from this study.
 
-The [machine-readable measurements](strategist-v2-metrics.json) include Git tree identifiers, executable and learner hashes, per-matchup scores, calibration, timing and recruited-only Knight outcomes. The frozen policy comes from commit `bd80f1a8`. Both builds include the shared Persist fix at `7df4df42`. The evaluated production policy was complete at `d48dc460`. Later changes covered the harness, tests and documentation.
+The [machine-readable measurements](strategist-v2-metrics.json) include Git tree identifiers, executable and learner hashes, per-matchup scores, calibration, timing and recruited-only Knight outcomes. The frozen policy comes from commit `bd80f1a8`. Both builds include the shared Persist fix at `7df4df42`. The qualification results above apply to the production policy at `d48dc460`.
+
+PR review through `c7e6a891` tightened Knight recruitment under consecutive attacks, transport kills, stale orders, ability spending, embassy handling and arena reporting. A separate 256-game check against the frozen incumbent (16 seeds per matchup starting at 1,610,001, both seats) finished with 127 wins, 129 losses and no draws. This smaller check does not repeat the strength or throughput qualification.
