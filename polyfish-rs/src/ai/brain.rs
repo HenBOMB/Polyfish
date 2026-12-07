@@ -85,6 +85,7 @@ pub struct Brain<'a> {
     /// Set by `request_trace`; consumed (and cleared) by the next
     /// `think_decomposed` call, which arms the underlying agent's tracer.
     pending_trace: bool,
+    search_seed: Option<u64>,
 }
 
 /// Internal enum wrapping whichever concrete agent the configured backend
@@ -102,6 +103,17 @@ pub enum SearchAgent<'a> {
 }
 
 impl<'a> SearchAgent<'a> {
+    pub fn with_search_seed(self, seed: u64) -> Self {
+        match self {
+            Self::Zero(a) => Self::Zero(a.with_search_seed(seed)),
+            Self::Gumbel(a) => Self::Gumbel(a.with_search_seed(seed)),
+            Self::Heuristic(a) => Self::Heuristic(a.with_search_seed(seed)),
+            Self::Greedy(a) => Self::Greedy(a.with_search_seed(seed)),
+            Self::Random(a) => Self::Random(a.with_search_seed(seed)),
+            Self::StateDiffGreedy(_) => self,
+        }
+    }
+
     pub fn select_move(&mut self, game: &mut Game) -> Option<Box<dyn Move>> {
         match self {
             SearchAgent::Zero(a) => a.select_move(game),
@@ -110,6 +122,22 @@ impl<'a> SearchAgent<'a> {
             SearchAgent::Greedy(a) => a.select_move(game),
             SearchAgent::StateDiffGreedy(a) => a.select_move(game),
             SearchAgent::Random(a) => a.select_move(game),
+        }
+    }
+
+    pub fn select_study_move(
+        &mut self,
+        game: &mut Game,
+        decision: &crate::Decision<'_>,
+    ) -> Option<Box<dyn Move>> {
+        let live = Some(decision.search_moves());
+        match self {
+            Self::Zero(a) => a.select_move_at_root(game, live),
+            Self::Gumbel(a) => a.select_move_at_root(game, live),
+            Self::Heuristic(a) => a.select_visits_at_root(game, usize::MAX, live).0,
+            Self::Greedy(a) => a.select_visits_at_root(game, usize::MAX, live).0,
+            Self::StateDiffGreedy(a) => a.select_move_at_root(game, live),
+            Self::Random(a) => a.select_visits_at_root(game, live).0,
         }
     }
 
@@ -245,6 +273,7 @@ impl<'a> Brain<'a> {
             policy_target_q_weight: None,
             tree_q_weight: None,
             pending_trace: false,
+            search_seed: None,
         }
     }
 
@@ -263,7 +292,14 @@ impl<'a> Brain<'a> {
             policy_target_q_weight: None,
             tree_q_weight: None,
             pending_trace: false,
+            search_seed: None,
         }
+    }
+
+    /// Pin the agent's stream before its first search, independent of actor scheduling.
+    pub fn with_search_seed(mut self, seed: u64) -> Self {
+        self.search_seed = Some(seed);
+        self
     }
 
     /// Override the per-game virtual-loss mini-batch size (see `--leaf-batch`
@@ -322,7 +358,7 @@ impl<'a> Brain<'a> {
         }
 
         if self.agent.is_none() {
-            self.agent = Some(make_search_agent(
+            let agent = make_search_agent(
                 self.backend,
                 self.evaluator,
                 self.max_iterations,
@@ -330,7 +366,11 @@ impl<'a> Brain<'a> {
                 self.prior_heuristic_weight,
                 self.policy_target_q_weight,
                 self.tree_q_weight,
-            ));
+            );
+            self.agent = Some(match self.search_seed {
+                Some(seed) => agent.with_search_seed(seed),
+                None => agent,
+            });
         }
         self.agent.as_mut()
     }
@@ -341,7 +381,7 @@ impl<'a> Brain<'a> {
         move_count: usize,
     ) -> (Option<Box<dyn Move>>, Vec<MoveVisit>) {
         let moves = generate_legal_moves(&game.state);
-        self.think_decomposed_with_root(game, &moves, move_count)
+        self.think_decomposed_with_root(game, &moves, move_count, false)
     }
 
     pub fn think_decomposed_from_decision(
@@ -349,7 +389,15 @@ impl<'a> Brain<'a> {
         decision: &crate::Decision<'_>,
         move_count: usize,
     ) -> (Option<Box<dyn Move>>, Vec<MoveVisit>) {
-        self.think_decomposed_with_root(decision.game(), decision.search_moves(), move_count)
+        self.think_decomposed_with_root(decision.game(), decision.search_moves(), move_count, false)
+    }
+
+    pub fn think_study(
+        &mut self,
+        decision: &crate::Decision<'_>,
+        move_count: usize,
+    ) -> (Option<Box<dyn Move>>, Vec<MoveVisit>) {
+        self.think_decomposed_with_root(decision.game(), decision.search_moves(), move_count, true)
     }
 
     fn think_decomposed_with_root(
@@ -357,6 +405,7 @@ impl<'a> Brain<'a> {
         game: &Game,
         moves: &[Box<dyn Move>],
         move_count: usize,
+        study: bool,
     ) -> (Option<Box<dyn Move>>, Vec<MoveVisit>) {
         // Read-and-clear before `self.think` below, which mutably borrows
         // `self.agent` for the rest of this call — `self` can't be touched
@@ -380,7 +429,19 @@ impl<'a> Brain<'a> {
         if want_trace {
             agent.arm_trace();
         }
-        agent.select_move_with_decomposed_visits(&mut game.clone_for_mcts(game.current_player_id()), move_count)
+        let mut view = game.clone_for_mcts(game.current_player_id());
+        if !study {
+            return agent.select_move_with_decomposed_visits(&mut view, move_count);
+        }
+        let live = Some(moves);
+        match agent {
+            SearchAgent::Zero(a) => a.select_visits_at_root(&mut view, move_count, live),
+            SearchAgent::Gumbel(a) => a.select_visits_at_root(&mut view, move_count, live),
+            SearchAgent::Heuristic(a) => a.select_visits_at_root(&mut view, move_count, live),
+            SearchAgent::Greedy(a) => a.select_visits_at_root(&mut view, move_count, live),
+            SearchAgent::StateDiffGreedy(a) => (a.select_move_at_root(&mut view, live), Vec::new()),
+            SearchAgent::Random(a) => a.select_visits_at_root(&mut view, live),
+        }
     }
 
     /// Request that the next `think_decomposed` call capture a decision
@@ -468,3 +529,7 @@ pub const MAX_TURNS_AHEAD: i32 = 5;
 pub fn max_turns_ahead(current_turn: i32, max_turns: i32) -> i32 {
     (max_turns - current_turn).clamp(MIN_TURNS_AHEAD, MAX_TURNS_AHEAD)
 }
+
+#[cfg(test)]
+#[path = "brain_study_tests.rs"]
+mod study_tests;

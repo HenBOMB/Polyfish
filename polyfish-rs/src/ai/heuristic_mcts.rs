@@ -1,5 +1,6 @@
 use crate::ai::evaluator;
 use crate::ai::mcts::{MctsAnalysis, MctsNodeData, MoveEvaluation};
+use crate::ai::strategist_input::{retain_live, search_root_moves};
 use crate::game::Game;
 use crate::moves::{EndTurnMove, Move};
 use crate::states::PlayerId;
@@ -22,7 +23,11 @@ struct Node {
 }
 
 impl Node {
-    fn new(move_to_here: Option<Box<dyn Move>>, game: &mut Game) -> Self {
+    fn new(
+        move_to_here: Option<Box<dyn Move>>,
+        game: &mut Game,
+        live: Option<&[Box<dyn Move>]>,
+    ) -> Self {
         let is_end_turn = move_to_here
             .as_ref()
             .map_or(false, |m| m.move_type() == MoveType::EndTurn);
@@ -30,14 +35,13 @@ impl Node {
         let untried = if game.state.settings._game_over || is_end_turn {
             None
         } else {
-            let book_moves = crate::ai::book::Book::recommend(game);
-
-            let mut filtered = if !book_moves.is_empty() {
-                // If we have book recommendations, strictly follow them
-                book_moves
-            } else {
-                game.legal_moves()
-            };
+            let mut filtered = crate::ai::book::Book::recommend(game);
+            if let Some(live) = live {
+                retain_live(&mut filtered, live);
+            }
+            if filtered.is_empty() {
+                filtered = search_root_moves(game, live);
+            }
 
             // Move Ordering: Sort by heuristic score ascending (best moves at the end for .pop())
             filtered.sort_by(|a, b| {
@@ -135,16 +139,26 @@ impl GreedyHeuristicAgent {
         game: &mut Game,
         move_count: usize,
     ) -> (Option<Box<dyn Move>>, Vec<crate::ai::mcts_types::MoveVisit>) {
+        self.select_visits_at_root(game, move_count, None)
+    }
+
+    pub(crate) fn select_visits_at_root(
+        &self,
+        game: &mut Game,
+        move_count: usize,
+        live: Option<&[Box<dyn Move>]>,
+    ) -> (Option<Box<dyn Move>>, Vec<crate::ai::mcts_types::MoveVisit>) {
         use crate::ai::mcts_types::MoveVisit;
 
-        let mut moves = game.legal_moves();
+        let mut moves = search_root_moves(game, live);
         // Mirror the search backends' root EndTurn suppression.
         let has_other = moves.iter().any(|m| m.move_type() != MoveType::EndTurn);
         if has_other {
             moves.retain(|m| m.move_type() != MoveType::EndTurn);
         }
         if moves.is_empty() {
-            return (Some(Box::new(EndTurnMove)), Vec::new());
+            let end_turn = live.is_none().then(|| Box::new(EndTurnMove) as Box<dyn Move>);
+            return (end_turn, Vec::new());
         }
 
         let scores: Vec<f32> = moves
@@ -240,16 +254,25 @@ impl RandomAgent {
         game: &mut Game,
         _move_count: usize,
     ) -> (Option<Box<dyn Move>>, Vec<crate::ai::mcts_types::MoveVisit>) {
+        self.select_visits_at_root(game, None)
+    }
+
+    pub(crate) fn select_visits_at_root(
+        &self,
+        game: &mut Game,
+        live: Option<&[Box<dyn Move>]>,
+    ) -> (Option<Box<dyn Move>>, Vec<crate::ai::mcts_types::MoveVisit>) {
         use crate::ai::mcts_types::MoveVisit;
         use rand::Rng;
 
-        let mut moves = game.legal_moves();
+        let mut moves = search_root_moves(game, live);
         let has_other = moves.iter().any(|m| m.move_type() != MoveType::EndTurn);
         if has_other {
             moves.retain(|m| m.move_type() != MoveType::EndTurn);
         }
         if moves.is_empty() {
-            return (Some(Box::new(EndTurnMove)), Vec::new());
+            let end_turn = live.is_none().then(|| Box::new(EndTurnMove) as Box<dyn Move>);
+            return (end_turn, Vec::new());
         }
 
         let p = 1.0 / moves.len() as f32;
@@ -301,16 +324,22 @@ impl HeuristicMctsAgent {
     /// Build the root (EndTurn filtered out when other moves exist, to
     /// encourage acting before passing) and run the configured number of
     /// search iterations. Returns (root, filtered_end_turn).
-    fn run_root_search(&self, game: &mut Game) -> (Node, bool) {
+    fn run_root_search(
+        &self,
+        game: &mut Game,
+        live: Option<&[Box<dyn Move>]>,
+    ) -> (Node, bool) {
         let player_id = game.state.settings.current_player_turn_id;
-        let mut root = Node::new(None, game);
+        let mut root = Node::new(None, game, live);
 
         let mut filtered_end_turn = false;
         if let Some(moves) = &mut root.untried_moves {
             let has_other_moves = moves.iter().any(|m| m.move_type() != MoveType::EndTurn);
             if has_other_moves {
                 moves.retain(|m| m.move_type() != MoveType::EndTurn);
-                filtered_end_turn = true;
+                filtered_end_turn = live.is_none_or(|moves| {
+                    moves.iter().any(|m| m.move_type() == MoveType::EndTurn)
+                });
             }
         }
 
@@ -329,9 +358,18 @@ impl HeuristicMctsAgent {
         game: &mut Game,
         move_count: usize,
     ) -> (Option<Box<dyn Move>>, Vec<crate::ai::mcts_types::MoveVisit>) {
+        self.select_visits_at_root(game, move_count, None)
+    }
+
+    pub(crate) fn select_visits_at_root(
+        &self,
+        game: &mut Game,
+        move_count: usize,
+        live: Option<&[Box<dyn Move>]>,
+    ) -> (Option<Box<dyn Move>>, Vec<crate::ai::mcts_types::MoveVisit>) {
         use crate::ai::mcts_types::MoveVisit;
 
-        let (root, filtered_end_turn) = self.run_root_search(game);
+        let (root, filtered_end_turn) = self.run_root_search(game, live);
 
         let visits: Vec<MoveVisit> = root
             .children
@@ -389,7 +427,7 @@ impl HeuristicMctsAgent {
         &self,
         game: &mut Game,
     ) -> (Option<Box<dyn Move>>, MctsAnalysis) {
-        let (root, filtered_end_turn) = self.run_root_search(game);
+        let (root, filtered_end_turn) = self.run_root_search(game, None);
 
         // Analysis extraction
         let mut evaluations: Vec<MoveEvaluation> = root
@@ -499,7 +537,7 @@ impl HeuristicMctsAgent {
             if !untried.is_empty() {
                 let m = untried.pop().unwrap();
                 if let Some(undo) = game.simulate_generated(m.as_ref()) {
-                    let mut child = Node::new(Some(m), game);
+                    let mut child = Node::new(Some(m), game, None);
                     let val = self.simulate_to_turn_end(game, pov);
                     undo(&mut game.state);
 
@@ -636,16 +674,19 @@ pub struct StateDiffGreedyAgent;
 
 impl StateDiffGreedyAgent {
     pub fn select_move(&self, game: &mut Game) -> Option<Box<dyn Move>> {
-        let mut moves = game.legal_moves();
-        if moves.is_empty() {
-            return Some(Box::new(crate::moves::EndTurnMove));
-        }
+        self.select_move_at_root(game, None)
+    }
 
-        let has_other = moves
-            .iter()
-            .any(|m| m.move_type() != crate::types::MoveType::EndTurn);
-        if has_other {
-            moves.retain(|m| m.move_type() != crate::types::MoveType::EndTurn);
+    pub(crate) fn select_move_at_root(
+        &self,
+        game: &mut Game,
+        live: Option<&[Box<dyn Move>]>,
+    ) -> Option<Box<dyn Move>> {
+        let mut moves = search_root_moves(game, live);
+        let can_end_turn =
+            live.is_none() || moves.iter().any(|m| m.move_type() == MoveType::EndTurn);
+        if moves.iter().any(|m| m.move_type() != MoveType::EndTurn) {
+            moves.retain(|m| m.move_type() != MoveType::EndTurn);
         }
 
         let pid = game.state.settings.current_player_turn_id;
@@ -667,7 +708,7 @@ impl StateDiffGreedyAgent {
             }
         }
 
-        best_move.or_else(|| Some(Box::new(crate::moves::EndTurnMove)))
+        best_move.or_else(|| can_end_turn.then(|| Box::new(EndTurnMove) as Box<dyn Move>))
     }
 
     pub fn select_move_with_decomposed_visits(

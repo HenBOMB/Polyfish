@@ -39,6 +39,7 @@ apple-metal = { version = "0.8.8", optional = true }
 
 [features]
 default = []
+strategist-study = []
 cuda = ["candle-core/cuda", "candle-nn/cuda"]
 cudnn = ["cuda", "candle-core/cudnn"]
 metal = ["candle-core/metal", "candle-nn/metal"]
@@ -46,6 +47,7 @@ accelerate = ["candle-core/accelerate", "candle-nn/accelerate"]
 metal-eval = ["dep:apple-mpsgraph", "dep:apple-metal"]
 
 [dev-dependencies]
+libc = "0.2"
 pretty_assertions = "1.4"
 
 [profile.release]

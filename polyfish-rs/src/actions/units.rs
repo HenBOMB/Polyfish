@@ -1442,16 +1442,19 @@ pub fn attack_unit(
             let old_moved = unit.moved;
             let old_attacks_performed = unit.attacks_performed;
 
-            // Persist: If attacker has Persist skill and killed the defender, don't set attacked=true
             let killed_defender = defender_health_after <= 0.0;
-            let has_persist = crate::functions::has_skill(unit, SkillType::Persist);
+            // A transport cannot inherit a passenger's Persist on embark or disembark.
+            let has_persist = atk_skills.contains(&SkillType::Persist)
+                && crate::settings::units::has_skill(unit.unit_type, SkillType::Persist);
             let has_double_attack = crate::functions::has_skill(unit, SkillType::DoubleAttack);
 
             // Increment attack counter for DoubleAttack tracking
             unit.attacks_performed += 1;
 
-            // Set attacked flag based on skill interactions
-            if !(killed_defender && has_persist) {
+            if killed_defender && has_persist {
+                // A kill advance uses the push path, which exhausts the unit from v115 onward.
+                unit.attacked = false;
+            } else {
                 // DoubleAttack allows 2 attacks, so only set attacked=true after 2nd attack
                 if has_double_attack && unit.attacks_performed < 2 {
                     // Don't set attacked yet, allow second attack
