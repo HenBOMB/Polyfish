@@ -243,3 +243,81 @@ fn sword_research_requires_repeated_mobile_pressure() {
         .0 <= 0.0
     );
 }
+#[test]
+fn distant_smithery_cannot_displace_an_affordable_response() {
+    let mut game = military_board(UnitType::Rider);
+    let tribe = game.state.tribes.get_mut(&1).unwrap();
+    tribe.tech_vanilla.clear();
+    tribe.tech_vanilla.push(TechnologyState {
+        tech_type: TechnologyType::Organization,
+        discovered: true,
+        ..Default::default()
+    });
+    let cheap = Route::new(tribe, TechnologyType::Strategy).unwrap();
+    let expensive = Route::new(tribe, TechnologyType::Smithery).unwrap();
+    assert_eq!((cheap.len, expensive.len), (1, 3));
+    tribe.stars = cheap.cost + get_unit_setting(UnitType::Defender).cost;
+    assert!(tribe.stars < expensive.cost);
+    let moves: Vec<Box<dyn Move>> = vec![
+        Box::new(crate::moves::EndTurnMove),
+        Box::new(crate::moves::ResearchMove::new(TechnologyType::Strategy)),
+        Box::new(crate::moves::ResearchMove::new(TechnologyType::Climbing)),
+    ];
+    let mut agent = crate::ai::strategist::Strategist::new(crate::ai::strategist::Variant::Full);
+    assert_eq!(agent.choose(&game, &moves), Some(1));
+}
+
+#[test]
+fn smithery_forge_and_sword_share_a_single_research_bill() {
+    let mut game = military_board(UnitType::Rider);
+    let mut analysis = Analysis::default();
+    let moves: Vec<Box<dyn Move>> = vec![
+        Box::new(crate::moves::EndTurnMove),
+        Box::new(crate::moves::ResearchMove::new(TechnologyType::Smithery)),
+    ];
+    let price = Route::new(&game.state.tribes[&1], TechnologyType::Smithery)
+        .unwrap()
+        .cost;
+    let forge = get_structure_setting(StructureType::Forge).cost.unwrap();
+    let sword = get_unit_setting(UnitType::Swordsman).cost;
+    for spare in [-1, 0] {
+        game.state.tribes.get_mut(&1).unwrap().stars = price + forge + sword + spare;
+        analysis.prepare(&game, &moves);
+        analysis.income = 0;
+        let mut recruitment = Recruitment::default();
+        recruitment.prepare_turn(&analysis, 1, 4);
+        recruitment.prepare_turn(&analysis, 2, 4);
+        let mut growth = Growth::default();
+        growth.stage = 4;
+        growth.investments.push(Investment {
+            key: Key {
+                technology: TechnologyType::Smithery,
+                city: 24,
+                unit: None,
+                giant: true,
+            },
+            cost: price + forge,
+            benefit: 28.,
+            action: None,
+            technology: Some(TechnologyType::Smithery),
+            source: 24,
+            unit: None,
+            population: 6,
+        });
+        growth.prepare_investments(&game, &analysis, &moves, &recruitment, false);
+        let military = growth
+            .investments
+            .iter()
+            .find(|p| p.unit == Some(UnitType::Swordsman) && p.population == 0)
+            .unwrap();
+        let combined = growth
+            .investments
+            .iter()
+            .find(|p| p.unit == Some(UnitType::Swordsman) && p.population == 6);
+        assert_eq!(combined.is_some(), spare == 0);
+        if let Some(combined) = combined {
+            assert_eq!(combined.cost, price + forge + sword);
+            assert_eq!(combined.benefit, military.benefit + 28.);
+        }
+    }
+}
