@@ -1,5 +1,7 @@
 # Strategist v2
 
+[Qualification results and limits](strategist-v2-results.md) · [Machine-readable measurements](strategist-v2-metrics.json)
+
 Strategist remains an opt-in, deterministic fixed opponent. Use `--fixed-opponent strategist` in an isolated arena or self-play study. The metadata label is `strategist-v2`. Omit the flags for normal training. The fixed seat generates no learner rows. This change adds no network features, policy targets or reward terms.
 
 ## Decision contract

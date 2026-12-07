@@ -1,0 +1,545 @@
+{
+  "compiler": "rustc 1.96.1 aarch64-apple-darwin release LTO",
+  "frozen_commit": "bd80f1a80e65e05852146df9bd718ff92ef9e085",
+  "frozen_policy_tree": "774f47ae3e66d30698daabd97696bab040f821a6",
+  "candidate_commit": "d48dc460c6552cf8da82304fee2071d117bcf3f2",
+  "candidate_policy_tree": "f11b660fc235d058278a49b5beaa591305e3b9a7",
+  "sha256": {
+    "study": "aff6bfec7e125c80094fdbc642926042f5d5551fd874b0f832b5f975c1e3fce6",
+    "benchmark": "9d90f422d4d9248852bbaec936389d4233f1fad360752b37b2531ccf43c64d6f",
+    "candidate_arena": "10b7347f4423e587d56c10ea9acab15a2e4534334998c925176b3c70130e8585",
+    "candidate_self_play": "59d4123c8f882cf5bf479f0c1a94b8009e9fd643ead4a8aa578e8642384bbdbb",
+    "old_arena": "d8f326e133278b3e98f507bdb74297d7dda2b4ccbfb9ccc93c94f6bad5154eea",
+    "old_self_play": "d35ac032ee5955e31bde2e26c43be222670f323655390d15e47b5ed4e6d0f32f",
+    "learner": "114c705ad9fed09809323b5c2d13221c6773fc70f0cdb04e2dbd82bc3ea5db32"
+  },
+  "arms": {
+    "greedyOld": {
+      "config": 2,
+      "seed": 2410001,
+      "games": 512,
+      "wins": 480,
+      "draws": 0,
+      "mean_turns": 19.44921875,
+      "elimination_wins": 471,
+      "score_wins": 9,
+      "turn_10_samples": 494,
+      "turn_10": {
+        "cities": 2.672,
+        "units": 5.854,
+        "spt": 10.287,
+        "upgrades_held": 4.478
+      },
+      "giants": {
+        "total": 921,
+        "games": 381,
+        "games_by_ten": 120,
+        "super_unit_choices": 921,
+        "first_turn_if_made": 11
+      },
+      "recruits": {
+        "Warrior": 3358,
+        "Archer": 512,
+        "Catapult": 767,
+        "Rider": 1230,
+        "Defender": 144,
+        "Swordsman": 8
+      },
+      "purchases": {
+        "Archery": 166,
+        "Chivalry": 1,
+        "Climbing": 150,
+        "Construction": 180,
+        "Farming": 287,
+        "Fishing": 9,
+        "Forestry": 465,
+        "FreeSpirit": 1,
+        "Hunting": 395,
+        "Mathematics": 389,
+        "Mining": 90,
+        "Organization": 366,
+        "Philosophy": 2,
+        "Riding": 331,
+        "Sailing": 14,
+        "Smithery": 34,
+        "Strategy": 59
+      },
+      "recruitment_under_rider_pressure": {
+        "Warrior": 215,
+        "Defender": 138,
+        "Swordsman": 4
+      },
+      "knights": {}
+    },
+    "greedyNew": {
+      "config": 1,
+      "seed": 2410001,
+      "games": 512,
+      "wins": 479,
+      "draws": 0,
+      "mean_turns": 19.3515625,
+      "elimination_wins": 473,
+      "score_wins": 6,
+      "turn_10_samples": 495,
+      "turn_10": {
+        "cities": 2.673,
+        "units": 5.826,
+        "spt": 10.347,
+        "upgrades_held": 4.505
+      },
+      "giants": {
+        "total": 940,
+        "games": 379,
+        "games_by_ten": 118,
+        "super_unit_choices": 940,
+        "first_turn_if_made": 11
+      },
+      "recruits": {
+        "Archer": 565,
+        "Catapult": 663,
+        "Rider": 1256,
+        "Warrior": 3419,
+        "Defender": 149,
+        "Swordsman": 80,
+        "Knight": 9
+      },
+      "purchases": {
+        "Archery": 167,
+        "Chivalry": 5,
+        "Climbing": 162,
+        "Construction": 183,
+        "Farming": 286,
+        "Fishing": 9,
+        "Forestry": 459,
+        "FreeSpirit": 5,
+        "Hunting": 394,
+        "Mathematics": 377,
+        "Mining": 112,
+        "Organization": 363,
+        "Philosophy": 2,
+        "Riding": 332,
+        "Sailing": 15,
+        "Smithery": 67,
+        "Strategy": 68
+      },
+      "recruitment_under_rider_pressure": {
+        "Warrior": 212,
+        "Defender": 129,
+        "Knight": 3,
+        "Swordsman": 7
+      },
+      "knights": {
+        "count": 9,
+        "used": 6,
+        "lost_before_use": 1,
+        "kills": 17,
+        "eliminated_stars": 49,
+        "three_or_more": 3,
+        "two": 1
+      }
+    },
+    "headNew": {
+      "config": 1,
+      "seed": 2510001,
+      "games": 4096,
+      "wins": 2055,
+      "draws": 0,
+      "mean_turns": 21.635498046875,
+      "elimination_wins": 2002,
+      "score_wins": 53,
+      "turn_10_samples": 4043,
+      "turn_10": {
+        "cities": 2.389,
+        "units": 5.09,
+        "spt": 9.26,
+        "upgrades_held": 4.048
+      },
+      "giants": {
+        "total": 7101,
+        "games": 2935,
+        "games_by_ten": 872,
+        "super_unit_choices": 7101,
+        "first_turn_if_made": 12
+      },
+      "recruits": {
+        "Archer": 8866,
+        "Catapult": 10189,
+        "Rider": 18186,
+        "Warrior": 30377,
+        "Defender": 316,
+        "Swordsman": 328,
+        "Knight": 60
+      },
+      "purchases": {
+        "Archery": 1977,
+        "Chivalry": 42,
+        "Climbing": 1095,
+        "Construction": 1296,
+        "Farming": 2108,
+        "Fishing": 108,
+        "Forestry": 3695,
+        "FreeSpirit": 41,
+        "Hunting": 3250,
+        "Mathematics": 2990,
+        "Mining": 610,
+        "Organization": 2731,
+        "Philosophy": 47,
+        "Riding": 3133,
+        "Sailing": 173,
+        "Smithery": 301,
+        "Strategy": 167
+      },
+      "recruitment_under_rider_pressure": {
+        "Warrior": 1065,
+        "Defender": 300,
+        "Rider": 99,
+        "Swordsman": 89,
+        "Knight": 2
+      },
+      "knights": {
+        "count": 60,
+        "used": 40,
+        "lost_before_use": 13,
+        "kills": 101,
+        "eliminated_stars": 600,
+        "two": 10,
+        "three_or_more": 16
+      },
+      "ci95": [
+        0.494384765625,
+        0.509033203125
+      ],
+      "ci97_5": [
+        0.493408203125,
+        0.51025390625
+      ],
+      "points_by_pair": {
+        "imperius/bardur": 0.498046875,
+        "oumaji/xinxi": 0.505859375,
+        "imperius/imperius": 0.505859375,
+        "kickoo/zebasi": 0.5,
+        "aimo/vengir": 0.50390625,
+        "luxidoor/quetzali": 0.5078125,
+        "hoodrick/yadakk": 0.5,
+        "bardur/oumaji": 0.4921875
+      },
+      "incumbent_knights": {
+        "count": 17,
+        "used": 11,
+        "lost_before_use": 6,
+        "kills": 16,
+        "eliminated_stars": 53,
+        "two": 2,
+        "three_or_more": 3
+      }
+    },
+    "learnedOld": {
+      "games": 512,
+      "learner_win": 9,
+      "learner_win_elimination": 2,
+      "learner_win_score": 7,
+      "strategist_win": 503,
+      "strategist_win_elimination": 502,
+      "strategist_win_score": 1,
+      "lengths": 512,
+      "mean_turns": 16.22265625
+    },
+    "learnedNew": {
+      "games": 512,
+      "learner_win": 10,
+      "learner_win_elimination": 2,
+      "learner_win_score": 8,
+      "strategist_win": 502,
+      "strategist_win_elimination": 498,
+      "strategist_win_score": 4,
+      "lengths": 512,
+      "mean_turns": 16.384765625
+    }
+  },
+  "forecast": {
+    "next_mobile": {
+      "n": 8451,
+      "frequency": 0.541711040113596,
+      "current": {
+        "brier": 0.11465007819914073,
+        "calibration_error": 0.020977277470520368
+      },
+      "memory": {
+        "brier": 0.1066602266224618,
+        "calibration_error": 0.018538880733916966
+      }
+    },
+    "next_ranged": {
+      "n": 8451,
+      "frequency": 0.06555437226363744,
+      "current": {
+        "brier": 0.019723371311935693,
+        "calibration_error": 0.0020273532083349903
+      },
+      "memory": {
+        "brier": 0.01745701409636319,
+        "calibration_error": 0.003366252724013914
+      }
+    },
+    "next_infantry": {
+      "n": 8451,
+      "frequency": 0.6173233936812211,
+      "current": {
+        "brier": 0.13193561868856568,
+        "calibration_error": 0.021250581016465552
+      },
+      "memory": {
+        "brier": 0.12846430312691198,
+        "calibration_error": 0.01801746220655441
+      }
+    },
+    "next_other": {
+      "n": 8451,
+      "frequency": 0.1473198438054668,
+      "current": {
+        "brier": 0.02414806131668998,
+        "calibration_error": 0.0058087578187650145
+      },
+      "memory": {
+        "brier": 0.02358303799560962,
+        "calibration_error": 0.0036277815522716404
+      }
+    },
+    "repeat_riders": {
+      "n": 8419,
+      "frequency": 0.1273310369402542,
+      "current": {
+        "brier": 0.10741745019951622,
+        "calibration_error": 0.01573969562444333
+      },
+      "memory": {
+        "brier": 0.10713628769522163,
+        "calibration_error": 0.01641059981614917
+      }
+    },
+    "repeat_ranged": {
+      "n": 8419,
+      "frequency": 0.0042760422853070435,
+      "current": {
+        "brier": 0.004386455160547905,
+        "calibration_error": 0.002085023468698874
+      },
+      "memory": {
+        "brier": 0.00431566972324244,
+        "calibration_error": 0.0015891562789835001
+      }
+    },
+    "local_return": {
+      "n": 20191,
+      "frequency": 0.6402357486008617,
+      "current": {
+        "brier": 0.1367627726892972,
+        "calibration_error": 0.009090530115078658
+      },
+      "memory": {
+        "brier": 0.1332559403252153,
+        "calibration_error": 0.01349266055825049
+      }
+    },
+    "switch": {
+      "n": 6200,
+      "frequency": 0.15725806451612903,
+      "current": {
+        "brier": 0.12551528982018137,
+        "calibration_error": 0.010053530787350582
+      },
+      "memory": {
+        "brier": 0.12534700713378605,
+        "calibration_error": 0.0170821727345906
+      }
+    }
+  },
+  "fixed": {
+    "cpu_ns": [
+      2130436000,
+      2039360000
+    ],
+    "late": [
+      {
+        "mean_ns": 136922.12723404256,
+        "n": 7050,
+        "p50_ns": 65959,
+        "p95_ns": 642041,
+        "p99_ns": 905291
+      },
+      {
+        "mean_ns": 133185.41787234042,
+        "n": 7050,
+        "p50_ns": 61250,
+        "p95_ns": 633708,
+        "p99_ns": 897125
+      }
+    ],
+    "positions": 2500,
+    "ratio": 0.9572500652448607,
+    "repeats": 10,
+    "wall": [
+      {
+        "mean_ns": 84761.24892,
+        "n": 25000,
+        "p50_ns": 52125,
+        "p95_ns": 266209,
+        "p99_ns": 719417
+      },
+      {
+        "mean_ns": 81107.87176,
+        "n": 25000,
+        "p50_ns": 45125,
+        "p95_ns": 270625,
+        "p99_ns": 712583
+      }
+    ]
+  },
+  "sequential": {
+    "cpu_ns": [
+      4900101000,
+      4736314000
+    ],
+    "late": [
+      {
+        "mean_ns": 123940.06218926086,
+        "n": 24136,
+        "p50_ns": 82750,
+        "p95_ns": 332917,
+        "p99_ns": 692541
+      },
+      {
+        "mean_ns": 121474.09686774942,
+        "n": 24136,
+        "p50_ns": 76792,
+        "p95_ns": 331250,
+        "p99_ns": 692042
+      }
+    ],
+    "positions": 7503,
+    "ratio": 0.9665747706016672,
+    "repeats": 7,
+    "wall": [
+      {
+        "mean_ns": 93181.0431256069,
+        "n": 52521,
+        "p50_ns": 61500,
+        "p95_ns": 266750,
+        "p99_ns": 527958
+      },
+      {
+        "mean_ns": 89954.95099103216,
+        "n": 52521,
+        "p50_ns": 55334,
+        "p95_ns": 266833,
+        "p99_ns": 540792
+      }
+    ]
+  },
+  "timings": {
+    "mix10": {
+      "blocks": 10,
+      "ratio": {
+        "estimate": 0.9963899117235899,
+        "ci95": [
+          0.988835481338529,
+          1.0040020558734981
+        ]
+      },
+      "old": {
+        "learner_rows": 5574,
+        "score_drift_games": 0,
+        "rows_sec": 76.9743254004275,
+        "cpu_per_k": 25.163736590948524,
+        "games_hour": 3993.597199089435,
+        "max_rss_bytes": 169446604.8
+      },
+      "new": {
+        "learner_rows": 5581,
+        "score_drift_games": 0,
+        "rows_sec": 76.70336670283945,
+        "cpu_per_k": 25.244137253982547,
+        "games_hour": 3973.2677271815837,
+        "max_rss_bytes": 170888396.8
+      }
+    },
+    "onlyShort": {
+      "blocks": 2,
+      "ratio": {
+        "estimate": 1.0157652343252421,
+        "ci95": [
+          0.7654174863852107,
+          1.3479950871471884
+        ]
+      },
+      "old": {
+        "learner_rows": 718,
+        "score_drift_games": 0,
+        "rows_sec": 73.783276027504,
+        "cpu_per_k": 26.216,
+        "games_hour": 5919.104037861046,
+        "max_rss_bytes": 121610240
+      },
+      "new": {
+        "learner_rows": 718,
+        "score_drift_games": 0,
+        "rows_sec": 74.96843204185012,
+        "cpu_per_k": 25.918253481894148,
+        "games_hour": 6014.1806206275305,
+        "max_rss_bytes": 123174912
+      }
+    },
+    "mix45": {
+      "blocks": 2,
+      "ratio": {
+        "estimate": 0.9955920713619468,
+        "ci95": [
+          0.8866522667114328,
+          1.1179169216305245
+        ]
+      },
+      "old": {
+        "learner_rows": 7022,
+        "score_drift_games": 0,
+        "rows_sec": 94.83547359299678,
+        "cpu_per_k": 20.67161042177751,
+        "games_hour": 796.5798349075081,
+        "max_rss_bytes": 857407488
+      },
+      "new": {
+        "learner_rows": 7024,
+        "score_drift_games": 0,
+        "rows_sec": 94.42360673401748,
+        "cpu_per_k": 20.756015183847808,
+        "games_hour": 794.0536955127216,
+        "max_rss_bytes": 859750400
+      }
+    },
+    "onlyLong": {
+      "blocks": 2,
+      "ratio": {
+        "estimate": 0.992117564925665,
+        "ci95": [
+          0.6418299984252066,
+          1.5335793980479284
+        ]
+      },
+      "old": {
+        "learner_rows": 979,
+        "score_drift_games": 0,
+        "rows_sec": 78.48967301677308,
+        "cpu_per_k": 24.880556043176053,
+        "games_hour": 4787.563627788461,
+        "max_rss_bytes": 151265280
+      },
+      "new": {
+        "learner_rows": 1071,
+        "score_drift_games": 0,
+        "rows_sec": 77.92094941445853,
+        "cpu_per_k": 24.90705539319376,
+        "games_hour": 4449.500066009915,
+        "max_rss_bytes": 162873344
+      }
+    }
+  }
+}

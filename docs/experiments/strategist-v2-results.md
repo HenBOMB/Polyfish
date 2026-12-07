@@ -112,3 +112,29 @@ The normal Rust suite passed 319 tests with nine ignored. Three additional goal 
 * On seed 1633006, Hoodrick vs Yadakk, the autonomous plan set turn 13 as its deadline on turn 9. The protected floor progressed through 0, 2, 7 and 12. On turn 12 the policy spent two of 16 stars on a Warrior, leaving 14. On turn 13 it repriced and switched to a Farm, Construction and Windmill route. This demonstrates surplus recruitment and reconsideration, not guaranteed completion of a specific autonomous technology.
 
 All 6,144 final match games completed. No illegal actions, missing pairs or unexplained mismatches were observed in the checked runs. Tests probe hidden-state invariance and replay determinism on sampled histories. They cannot prove all possible games safe.
+
+## CPU and self-play
+
+Timing used a release build on Apple silicon. Each pair ran on the same machine. Arrows run from frozen to V2. The decision benchmark alternates the first policy, warms up once, resets both seats per game and replays consecutive observations. It includes legal move generation, the fogged view, filtering, scoring and action conversion. It excludes dataset construction, the outer position copy and diagnostic serialization.
+
+| Corpus | Decisions per policy | Mean CPU, µs | CPU change | Wall p95, µs |
+|---|---:|---:|---:|---:|
+| Fixed positions | 25,000 | 85.22 → 81.57 | -4.27% | 266.21 → 270.63 |
+| Complete histories | 52,521 | 93.30 → 90.18 | -3.34% | 266.75 → 266.83 |
+
+The fixed corpus covered 2,500 positions over 10 passes. The second corpus covered 7,503 positions from 12 complete control games over 7 passes. Counting fog windows with a summed-area table offset the added work from memory and investment scoring. P95 is elapsed latency. The 3% gate applies to mean decision CPU.
+
+| Self-play workload | Paired blocks | Learner rows/s | Paired ratio | Games/hour | CPU s/1,000 rows | Mean peak RSS, MiB |
+|---|---:|---:|---:|---:|---:|---:|
+| 10 turns, 25% fixed | 10 | 76.97 → 76.70 | 99.64% | 3994 → 3973 | 25.16 → 25.24 | 161.6 → 163.0 |
+| 10 turns, 100% fixed | 2 | 73.78 → 74.97 | 101.58% | 5919 → 6014 | 26.22 → 25.92 | 116.0 → 117.5 |
+| 45 turns, 25% fixed | 2 | 94.84 → 94.42 | 99.56% | 797 → 794 | 20.67 → 20.76 | 817.7 → 819.9 |
+| 45 turns, 100% fixed | 2 | 78.49 → 77.92 | 99.21% | 4788 → 4450 | 24.88 → 24.91 | 144.3 → 155.3 |
+
+The primary 25% mixed, ten-turn workload retained **99.64%** of learner throughput. Its paired 95% interval was 98.88–100.40%. The gate was 97%. Each block ran eight games per binary in alternating order. Rates use end-to-end process wall time. The paired ratio is the geometric mean of within-block ratios. The remaining three workloads were short stress checks with only two blocks each. All 256 timed games completed. Saved tensor row counts agreed with learner metrics, and the score checks found no drift. In the all-fixed long games V2 produced fewer games per hour and used more peak memory. The learner rows per second stayed above the target.
+
+## Recommendation
+
+Keep v2 available as the single opt-in Strategist. The evidence supports improved counters with comparable playing strength, expansion and throughput. It does not show an overall win-rate improvement. No curriculum or network change follows from this study.
+
+The [machine-readable measurements](strategist-v2-metrics.json) include Git tree identifiers, executable and learner hashes, per-matchup scores, calibration, timing and recruited-only Knight outcomes. The frozen policy comes from commit `bd80f1a8`. Both builds include the shared Persist fix at `7df4df42`. The evaluated production policy was complete at `d48dc460`. Later changes covered the harness, tests and documentation.
