@@ -1450,8 +1450,10 @@ pub fn attack_unit(
             // Increment attack counter for DoubleAttack tracking
             unit.attacks_performed += 1;
 
-            // Set attacked flag based on skill interactions
-            if !(killed_defender && has_persist) {
+            if killed_defender && has_persist {
+                // A kill advance uses the push path, which exhausts the unit from v115 onward.
+                unit.attacked = false;
+            } else {
                 // DoubleAttack allows 2 attacks, so only set attacked=true after 2nd attack
                 if has_double_attack && unit.attacks_performed < 2 {
                     // Don't set attacked yet, allow second attack

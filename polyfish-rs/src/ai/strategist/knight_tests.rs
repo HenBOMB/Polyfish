@@ -17,6 +17,7 @@ fn unit(owner: i32, kind: UnitType, idx: i32, health: f32) -> UnitState {
 fn board() -> Game {
     let mut game = Game::new();
     game.state.settings.size = 7;
+    game.state.settings.version = crate::mapgen::MapGenSettings::default().version;
     game.state.settings.current_player_turn_id = 1;
     game.state.settings._fow = false;
     game.state.tiles = Default::default();
