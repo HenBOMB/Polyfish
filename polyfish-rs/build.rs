@@ -9,7 +9,7 @@ fn main() {
     // Compile the exact pre-upgrade policy in the same engine for paired studies only.
     let tree = "bd80f1a80e65e05852146df9bd718ff92ef9e085:polyfish-rs/src/ai/strategist";
     let Ok(list) = Command::new("git")
-        .args(["ls-tree", "--name-only", tree])
+        .args(["ls-tree", "--full-tree", "--name-only", tree])
         .output()
     else {
         return;
