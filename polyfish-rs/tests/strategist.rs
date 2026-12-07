@@ -115,11 +115,12 @@ fn mandatory_city_rewards_are_chosen_and_committed() {
 }
 
 fn play_turns(mut g: Game, opponent: FixedOpponent) -> Vec<Action> {
-    let mut agent = opponent.agent();
+    let mut seats = [opponent.agent(), opponent.agent()];
     let mut sequence = Vec::new();
     let mut ended_turns = 0;
     for _ in 0..300 {
         let before = serde_json::to_value(&g.state).unwrap();
+        let agent = &mut seats[(g.current_player_id() - 1) as usize];
         let decision = g.decision();
         let input = Input::new(&decision).unwrap();
         let index = agent
@@ -332,10 +333,14 @@ fn optional_goal_controls_the_whole_opening_and_can_be_removed() {
 fn goal_reaches_a_visible_village_and_captures_on_the_next_turn() {
     use polyfish::types::StructureType;
     let mut checked = 0;
-    let mut agent = FixedOpponent::Strategist.agent();
     for seed in 42..58 {
         let mut g = game(seed);
+        let mut seats = [
+            FixedOpponent::Strategist.agent(),
+            FixedOpponent::Strategist.agent(),
+        ];
         for _ in 0..12 {
+            let agent = &mut seats[(g.current_player_id() - 1) as usize];
             let input = Input::new(&g.decision()).unwrap();
             let village = actions(&input).into_iter().find_map(|action| {
                 let Action::Step { target, .. } = action else {
@@ -353,7 +358,7 @@ fn goal_reaches_a_visible_village_and_captures_on_the_next_turn() {
                     ..Default::default()
                 };
                 let player = g.current_player_id();
-                let approach = directed_turn(&mut g, &mut agent, Some(&goal));
+                let approach = directed_turn(&mut g, agent, Some(&goal));
                 assert!(
                     approach
                         .iter()
@@ -366,7 +371,7 @@ fn goal_reaches_a_visible_village_and_captures_on_the_next_turn() {
                     player
                 );
                 let _undo = g.decision().play(&Action::EndTurn).unwrap();
-                let follow = directed_turn(&mut g, &mut agent, Some(&goal));
+                let follow = directed_turn(&mut g, agent, Some(&goal));
                 assert!(
                     follow
                         .iter()
@@ -376,7 +381,7 @@ fn goal_reaches_a_visible_village_and_captures_on_the_next_turn() {
                 checked += 1;
                 break;
             }
-            directed_turn(&mut g, &mut agent, None);
+            directed_turn(&mut g, agent, None);
         }
     }
     assert!(checked >= 8, "only {checked} eligible maps");

@@ -158,7 +158,6 @@ fn unreachable_target_does_not_freeze_spending_and_backward_research_works() {
 #[test]
 #[ignore = "paired 32-map technology purchase diagnostic"]
 fn report_technology_saving() {
-    let mut agent = FixedOpponent::Strategist.agent();
     let targets = [Riding, Forestry, Mathematics];
     let mut baseline = [0; 3];
     let mut bought = [0; 3];
@@ -169,6 +168,8 @@ fn report_technology_saving() {
         for experiment in std::iter::once(None).chain(targets.into_iter().enumerate().map(Some)) {
             let goal = experiment.map(|(_, tech)| save_for(tech));
             let mut g = game(seed);
+            let mut agent = FixedOpponent::Strategist.agent();
+            let mut opponent = FixedOpponent::Strategist.agent();
             for turn in 1..=15 {
                 if polyfish::functions::is_game_over(&g.state) {
                     break;
@@ -212,7 +213,7 @@ fn report_technology_saving() {
                 if polyfish::functions::is_game_over(&g.state) {
                     break;
                 }
-                directed_turn(&mut g, &mut agent, None);
+                directed_turn(&mut g, &mut opponent, None);
             }
         }
     }
@@ -284,6 +285,7 @@ fn report_paced_saving() {
         for seed in 801..833 {
             let mut g = game(seed);
             let mut agent = FixedOpponent::Strategist.agent();
+            let mut opponent = FixedOpponent::Strategist.agent();
             let mut budget = pace.map(|n| TechnologyBudget::new(n).unwrap());
             let mut count = 0;
             let previous = purchases.len();
@@ -323,7 +325,7 @@ fn report_paced_saving() {
                     break;
                 }
                 assert_eq!(g.current_player_id(), 2);
-                directed_turn(&mut g, &mut agent, None);
+                directed_turn(&mut g, &mut opponent, None);
             }
             if purchases.len() == previous {
                 println!(
