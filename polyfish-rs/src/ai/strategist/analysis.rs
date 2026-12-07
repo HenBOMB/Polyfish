@@ -19,6 +19,7 @@ pub(super) struct Cell {
     pub city: usize,
     pub unit: Option<UnitInfo>,
     pub capital: bool,
+    pub walls: bool,
     pub danger: i32,
     pub support: i32,
     pub reveal: [u8; 2],
@@ -36,6 +37,7 @@ impl Default for Cell {
             city: MISSING,
             unit: None,
             capital: false,
+            walls: false,
             danger: 0,
             support: 0,
             reveal: [0; 2],
@@ -165,6 +167,7 @@ impl Analysis {
                     .iter()
                     .find(|other| other.idx as usize == city.idx)
                 {
+                    self.cells[city.idx].walls = original.has_walls();
                     for &tile in &original._territory {
                         if let Some(cell) = self.cells.get_mut(tile as usize) {
                             cell.city = city_index;

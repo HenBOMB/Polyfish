@@ -268,7 +268,11 @@ impl Recruitment {
                 + self.preference(job, kind);
         }
         let fortification = if unit.skills.contains(&SkillType::Fortify) {
-            1.5
+            if self.stage >= 4 && kind == UnitType::Knight && cell.walls {
+                4.0
+            } else {
+                1.5
+            }
         } else {
             1.0
         };

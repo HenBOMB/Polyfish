@@ -38,6 +38,11 @@ fn knight_rejects_lethal_sequential_archer_replies() {
     recruitment.prepare_turn(&analysis, 1, 4);
     assert_eq!(score(&recruitment, &analysis, UnitType::Knight), -1.0);
 
+    analysis.cells[60].walls = true;
+    recruitment.prepare_turn(&analysis, 1, 4);
+    assert!(score(&recruitment, &analysis, UnitType::Knight) > 0.0);
+
+    analysis.cells[60].walls = false;
     analysis.cells[59].unit.as_mut().unwrap().health = 3.0;
     recruitment.prepare_turn(&analysis, 1, 4);
     assert!(score(&recruitment, &analysis, UnitType::Knight) > 0.0);
