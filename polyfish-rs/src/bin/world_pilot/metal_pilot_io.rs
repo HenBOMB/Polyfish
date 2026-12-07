@@ -74,6 +74,7 @@ impl MetalPilot {
         }
         let shape = Shape {
             graph_nodes: 0,
+            sequence_width: 0,
             states: (plan_offset
                 + if self.compact_states {
                     plans.len()
@@ -304,6 +305,14 @@ impl MetalPilot {
     ) -> Result<Pending, String> {
         let started = Instant::now();
         let packed = self.pack(plans, actors)?;
+        self.submit_packed(packed, started)
+    }
+
+    pub(super) fn submit_packed(
+        &self,
+        packed: Packed,
+        started: Instant,
+    ) -> Result<Pending, String> {
         let shape = packed.shape;
         let set = self
             .pool
@@ -344,8 +353,14 @@ impl MetalPilot {
             .outputs
             .iter()
             .zip(output_specs.iter())
-            .map(|(buffer, dims)| {
-                TensorData::from_buffer(buffer, dims, data_type::FLOAT32)
+            .enumerate()
+            .map(|(index, (buffer, dims))| {
+                let dtype = if shape.sequence_width > 0 && index < 2 {
+                    data_type::INT32
+                } else {
+                    data_type::FLOAT32
+                };
+                TensorData::from_buffer(buffer, dims, dtype)
                     .ok_or("Metal pilot output TensorData failed".to_string())
             })
             .collect::<Result<_, _>>()?;

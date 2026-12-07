@@ -647,6 +647,9 @@ mod native {
         if args.mode == Mode::GraphMoveForks {
             return comparison::move_forks::run(args);
         }
+        if args.mode == Mode::GraphActorSearchProbe {
+            return comparison::actor_search_probe::run(args);
+        }
         if args.mode == Mode::GraphReplay {
             return comparison::replay(args);
         }

@@ -23,6 +23,15 @@ impl MetalPilot {
         plans: Vec<PlanInput>,
         actors: Vec<ActorInput>,
     ) -> Result<Packed, String> {
+        self.pack_structured_with_sequence(plans, actors, 0)
+    }
+
+    pub(in super::super) fn pack_structured_with_sequence(
+        &self,
+        plans: Vec<PlanInput>,
+        actors: Vec<ActorInput>,
+        sequence_width: usize,
+    ) -> Result<Packed, String> {
         let inputs: Vec<Input> = plans
             .iter()
             .map(|p| &p.obs)
@@ -33,7 +42,7 @@ impl MetalPilot {
         let move_offsets = offsets(actors.iter().map(|row| row.legal.len()));
         let goals = *goal_offsets.last().unwrap();
         let moves = *move_offsets.last().unwrap();
-        let shape = Shape {
+        let mut shape = Shape {
             states: inputs.len().next_power_of_two(),
             graph_nodes: (inputs
                 .iter()
@@ -64,7 +73,29 @@ impl MetalPilot {
             },
             spatial_moves: 0,
             shared_boards: false,
+            sequence_width,
         };
+        if sequence_width > 0 {
+            shape.states = shape.states.max(8);
+            shape.actor_states = shape.states;
+            shape.graph_nodes = shape.graph_nodes.next_power_of_two().max(128);
+            shape.moves = moves.next_power_of_two().max(shape.states * 32);
+            // Reuse a warm graph for batch tails when the extra padding is small.
+            let cached = self.executable.borrow();
+            if let Some(warm) = cached
+                .keys()
+                .filter(|candidate| {
+                    candidate.sequence_width == sequence_width
+                        && (shape.states..=shape.states * 2).contains(&candidate.states)
+                        && (shape.graph_nodes..=shape.graph_nodes * 2)
+                            .contains(&candidate.graph_nodes)
+                        && (shape.moves..=shape.moves * 2).contains(&candidate.moves)
+                })
+                .min_by_key(|candidate| (candidate.states, candidate.moves, candidate.graph_nodes))
+            {
+                shape = *warm;
+            }
+        }
         let mut feeds = self.structured_boards(&inputs, shape);
         if shape.plan() {
             let mut goal_features = Vec::with_capacity(shape.goals * 49);

@@ -32,6 +32,7 @@ enum Mode {
     StrategistReplay,
     GraphForkPanel,
     GraphMoveForks,
+    GraphActorSearchProbe,
     GraphMirror,
     GraphReplay,
     GraphParity,

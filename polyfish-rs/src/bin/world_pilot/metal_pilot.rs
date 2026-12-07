@@ -39,6 +39,7 @@ struct Shape {
     spatial_moves: usize,
     shared_boards: bool,
     graph_nodes: usize,
+    sequence_width: usize,
 }
 
 #[derive(Default)]
@@ -91,6 +92,7 @@ struct BufferSet {
 
 pub(super) struct MetalPilot {
     weights: HashMap<String, (Vec<usize>, Vec<f32>)>,
+    proposal: Option<sequence::Proposal>,
     obs_dim: usize,
     pub(crate) structured: bool,
     compact_states: bool,
@@ -188,6 +190,15 @@ impl MetalPilot {
                 }
             }
         }
+        let proposal = std::env::var_os("POLYFISH_LATENT_PROPOSAL")
+            .map(|path| {
+                if !structured {
+                    return Err("Metal sequence search requires a units256 checkpoint".into());
+                }
+                sequence::validate_transition(&weights)?;
+                sequence::Proposal::load(Path::new(&path), &mut weights)
+            })
+            .transpose()?;
         let device = MetalDevice::system_default().ok_or("Metal device unavailable")?;
         let queue = device
             .new_command_queue()
@@ -199,6 +210,7 @@ impl MetalPilot {
             .map_err(|e| format!("Metal async: {e:?}"))?;
         Ok(Self {
             weights,
+            proposal,
             obs_dim: manifest.obs_dim,
             structured,
             compact_states: std::env::var("POLYFISH_PILOT_COMPACT_STATES")
@@ -249,7 +261,7 @@ impl MetalPilot {
                 json!({"states":shape.states,"actor_states":shape.actor_states,
                     "goals":shape.goals,"moves":shape.moves,
                     "spatial_moves":shape.spatial_moves,"shared_boards":shape.shared_boards,
-                    "graph_nodes":shape.graph_nodes,
+                    "graph_nodes":shape.graph_nodes,"sequence_width":shape.sequence_width,
                     "dispatches":profile.dispatches,
                     "real_states":profile.real_states,"padded_states":profile.padded_states,
                     "real_actor_states":profile.real_actor_states,
@@ -818,3 +830,7 @@ mod structured;
 
 #[path = "metal_pilot_io.rs"]
 mod io;
+
+#[path = "metal_pilot_sequence.rs"]
+mod sequence;
+pub(crate) use sequence::SequencePath;

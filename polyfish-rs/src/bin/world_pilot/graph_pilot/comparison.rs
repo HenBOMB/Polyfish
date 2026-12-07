@@ -12,6 +12,8 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
+#[path = "actor_search_probe.rs"]
+pub(super) mod actor_search_probe;
 #[path = "fork_panel.rs"]
 mod fork_panel;
 #[path = "move_forks.rs"]

@@ -136,10 +136,16 @@ pub(super) fn input_shapes(s: Shape) -> Vec<(Vec<usize>, u32)> {
             i32_dims(&[s.moves]),
         ]);
     }
+    if s.sequence_width > 0 {
+        dims.extend(super::sequence::input_shapes(s));
+    }
     dims
 }
 
 pub(super) fn output_shapes(s: Shape) -> Vec<Vec<usize>> {
+    if s.sequence_width > 0 {
+        return super::sequence::output_shapes(s);
+    }
     let mut outputs = Vec::new();
     if s.plan() {
         outputs.push(vec![s.goals, LATENT + 3]);
@@ -344,6 +350,9 @@ impl MetalPilot {
 
     pub(super) fn graph_outputs(&self, g: &Graph, s: Shape, x: &[Tensor]) -> Vec<Tensor> {
         let (tiles, z) = self.encode_structured(g, s, x);
+        if s.sequence_width > 0 {
+            return self.sequence_outputs(g, s, &tiles, &z, &x[12..]);
+        }
         let mut outputs = Vec::new();
         let mut x = &x[12..];
         if s.plan() {

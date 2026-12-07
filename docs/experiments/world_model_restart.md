@@ -1760,3 +1760,233 @@ and this benchmark does not measure learned actor or GPU throughput.
 
 The command and per-run counts are saved in
 `polyfish-rs/diagnostics/reach_sequence_20261207/throughput/`.
+
+## Five-action learned actor search
+
+`world_pilot_actor_search.py` tests the frozen `units256` EMA checkpoint
+from `slow_joint_sigreg_20261121/run400/ema.pt`. The planner chooses the
+goal and target once per turn. At every actual move the actor proposes up
+to five distinct first moves in score order and gives each path its
+highest-scored follow-up actions. The fast predictor advances both the
+spatial and strategic state in a batch at each depth. EndTurn freezes the
+path at the pre-EndTurn state. One batch decodes the endpoints and scores
+win value. Reach prioritizes target occupancy then nearest friendly unit
+distance, Defend prioritizes ownership with a garrison, and Bank
+prioritizes meeting the reserve. Win value breaks ties in goal progress.
+The actor commits the selected first move and replans with fresh inputs.
+
+The diagnostic Rust bridge checks the archive root and supplies legal
+moves for each imagined path from an observation-only simulation. The
+actor sees these legal action codes and its own predictions at deeper
+levels. The bridge's endpoint measure is used only for analysis. Real
+turns and fixed Strategist continuations are played in the Rust engine.
+The diagnostic uses the existing integrated actor checkpoint with its
+own fast predictor. It does not combine the separate later unit-token
+and settlement experiments with this actor.
+
+The three-map validation smoke completed all 36 attempted turns. On
+the 38 held-out maps, the three arms played the same 144 roots with
+the same starting goals (136 Reach, three Defend, five Bank).
+
+| Actor | Reach fulfilled | Kept after reply | Terminal wins (of 144) | CPU seconds |
+| --- | ---: | ---: | ---: | ---: |
+| One-move actor | 9/136 | 9/136 | 71 | 10.71 |
+| Five paths, depth 3 | 10/136 | 9/136 | 70 | 19.61 |
+| Five paths, depth 5 | 9/136 | 8/136 | 71 | 23.06 |
+
+At depth five, three Reach targets were newly met and three were lost
+versus one-move execution. The map-mean delta was +0.2 percentage points
+with a paired 95% interval of −3.1 to +3.7 points. Both search arms
+proposed a completing path at 20 of 136 Reach starts and chose one at
+11 of those starts. Nineteen starts had a completing proposal at both
+depths. On Reach starts, the depth-five model predicted completion on
+seven chosen paths. Three were correct, four were false positives, and
+eight additional chosen paths completed in the engine without the
+model anticipating it. At least one path actually advanced five actions
+at 107 Reach starts. The limited Defend and Bank counts are insufficient
+for a separate conclusion.
+
+The CPU timings include the observed-board legality bridge, exact
+continuations, and data transport. MPS was unavailable in this session.
+The probe measures learned search with engine-assisted action proposals
+and a frozen one-step transition. Production GPU performance and learned
+action availability remain separate tests.
+
+Reproduce with `world_pilot_actor_search.py --paths 5 --depths 0 3 5`,
+the existing `diagnostics/goal_execution_20261207/test_seeds.json`
+manifest, and the `diagnostics/strategist_20261207/fresh_training_panel/`
+archive. The reports and per-root selections are in
+`polyfish-rs/diagnostics/latent_actor_search_20261207/`.
+
+### MPS access and rerun
+
+The workspace-restricted process reported that PyTorch 2.12.1 was built
+with MPS, but found zero Metal devices. Its allocation error mentioned
+macOS 14 even though the host runs macOS 26.5 on an M3 Max. The same
+interpreter and wheel with direct GPU access found one device and
+computed a tensor result on `mps:0`. No runtime installation changed.
+The probe now defaults to MPS and stops before preparation if the device
+is unreachable. A CPU run requires `--device cpu`.
+
+The direct-access rerun used MPS with PyTorch CPU fallback disabled.
+All 144 per-root result records matched the CPU run at each depth.
+End-to-end times for the one-move actor and depths three and five were
+17.61, 36.95, and 47.72 seconds. The probe reads actor scores back to
+the CPU at each depth and waits for legal moves from the Rust bridge.
+Those times cover the serial Python/Rust probe and its continuations.
+The rerun is recorded in `report_mps.json` alongside the original
+`report.json`. The Python suite ran 128 tests with one skip, including
+the check that an inaccessible MPS device requires explicit CPU selection.
+
+### Depth-five CPU and MPS profile
+
+The profile replays the same saved turns on CPU and MPS using five
+paths of depth five, the frozen EMA checkpoint, and the same Rust
+legality bridge. CPU PyTorch used four threads. The M3 Max was on AC
+power. The wall-clock counters measure model calls, tensor preparation,
+blocking score readback, Python bookkeeping, and calls to Rust. Rust
+also logs legality and shadow simulation inside each request. Those
+inner timers explain the waits and should not be added to outer totals.
+Opponent replies and terminal continuations are included in the
+end-to-end result and timed separately.
+
+At a cap of 16 boards, the first MPS pass took 46.86 seconds against
+23.60 on CPU. Model calls accounted for 20.89 versus 2.05 seconds.
+The second MPS pass in the same process fell to 27.71 seconds, with
+2.53 seconds in model calls. CPU repeated in 24.03 seconds. Matched
+first-pass Rust round trips took 21.13 seconds on MPS and 20.95 on CPU.
+Within the MPS imagined-move wait of 11.65 seconds, Rust spent 7.05
+seconds generating legal moves, 3.33 seconds cloning/simulating paths,
+and the remainder preparing observations, replies, and transport.
+
+The first MPS pass spent 1.32 seconds in 1,073 blocking readbacks
+totalling 1.62 MiB. A separate pass drained MPS before reading and
+observed 0.48 seconds in those readback calls, including allocation and
+transfer. Explicit drains added barriers and isolate readback from
+queued model work. The wall-clock profile preserves the original
+ordering for measuring throughput. Follow-up actor scoring accounted
+for 11.11 seconds of first-pass model call time versus 0.54 when
+replaying the same batch shapes in the same Python process.
+
+| Concurrent board cap | Saved turns processed | CPU first pass | MPS first pass | MPS readbacks | Mean fast-predictor batch |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 16 | 144 | 23.60 s | 46.86 s | 1,073 | 32 paths |
+| 64 | 144 | 21.98 s | 36.21 s | 391 | 87 paths |
+| 144 | 144 | 21.19 s | 25.77 s | 142 | 236 paths |
+| 512 | 576 | 87.33 s | 101.23 s | 273 | 498 paths |
+
+The largest load repeats the same 144 starts four times as independent
+boards. It processes the same 4,720 real moves on both devices, with
+identical per-turn results. Imagined-move waits were 47.38 seconds on
+CPU and 47.32 on MPS, of which about 28.7 seconds per arm were legal
+move generation. The latter runs serially in each Rust request.
+The GPU-to-CPU time ratio improved from 1.99 at 16 to 1.16 at 512.
+Throughput on MPS nearly levelled between the 144 and 512 caps,
+at 5.59 and 5.69 saved turns per second.
+
+Per-stage timings, result parity records, and the sequential runner
+are in `polyfish-rs/diagnostics/latent_actor_search_20261207/profiling/`.
+The separate short native host trace showed 1,077 samples inside
+`MPSGraph compileWithDevice` and five additional samples in Metal
+pipeline compilation, out of 6,257 Python stack samples. This confirms
+compilation in the first-pass workload. The stack counts describe the
+short trace and the wall timings above describe the full matched panel.
+Rust pilot tests and the CLI contract passed, and the Python suite
+ran 128 tests with one skip.
+
+## Native latent action proposals and 512-game benchmark
+
+The proposal head trains on the observed tactical legal lists and
+chosen moves from the 116 training maps of the Strategist corpus.
+Each forecast starts from the frozen EMA `units256` encoder and
+uses teacher actions for training latents up to four moves ahead.
+The tactical code table has 6,506 entries for Step, Attack, Capture
+and EndTurn. All real legal move families remain available at the
+first move. The tactical restriction applies to imagined follow-ups.
+Validation selected update 1,600. On 5,145 held-out rolled
+observations, the top proposal was legal 80.1% of the time and
+at least one of the top five was legal in 93.3%. The frozen integrated
+EMA checkpoint supplies the actor and fast transition.
+
+The Metal sequence executable chooses up to five distinct exact legal
+first moves, rolls each path forward five actions inside the same
+MPSGraph submission, and computes the endpoint goal progress and
+win value. The proposal head shortlists seven tactical follow-ups,
+plus EndTurn, and the existing actor ranks the shortlist.
+EndTurn holds the pre-EndTurn latent. A real execution uses the
+winning candidate and stops after an illegal suffix, a non-Step
+action, a fog reveal, or the end of the own turn. Native input batches
+use cached shapes and permit three submissions in flight. Only the
+endpoint scores and proposed codes leave the graph.
+
+The held-out native audit replays all five paths at the same 144
+saved starts and selected goals. The Torch predictor reproduced
+all 720 goal-progress scores and differed by under 0.000001 on
+endpoint win value. Rust accepted 40 of 720 entire sequences, including
+34 of 680 Reach attempts. Two of 136 Reach starts offered a completely
+legal sequence that finished on the target. Twenty starts offered a
+prefix that reached the target before the first illegal move or sequence
+completion. In 117 of the 680 broken paths, the first illegal action
+repeated a move code that had already been played in the same path.
+
+The full-game benchmark uses both seats on 256 fresh maps starting
+at seed 92370000, a 30-turn cap, and the same fixed Strategist opponent.
+The goal-directed no-search control uses the frozen planner and
+Strategist to carry out the selected goal. The present engine-assisted
+arm checks each imagined prefix with Rust and commits one actual move
+per decision. The native arm uses the learned proposal head and executes
+the verified prefix of the winning path. The current engine-assisted
+control uses parallel shadow branches, compact observation messages,
+and padded MPS action batches. The native arms use the optimized Rust
+build and 12 engine workers with a GPU batch cap of 64.
+
+| Arena arm | Complete games | Elapsed | Wins against fixed Strategist | Actor actions |
+| --- | ---: | ---: | ---: | ---: |
+| Plain Strategist | 512 | 2.15 s | 256 | 81,855 |
+| Frozen planner with goal-directed Strategist | 512 | 3.10 s | 28 | 47,805 |
+| Engine-assisted search, PyTorch MPS | 512 | 257.31 s | 24 | 42,483 |
+| Engine-assisted search, PyTorch CPU | 512 | 63.56 s | 24 | 42,512 |
+| Latent-only imagined search, native MPSGraph | 512 | 19.26 s | 38 | 50,341 |
+
+The engine-assisted control proposed 677 of 680 fully legal Reach
+sequences when replayed on the same real held-out starts. Twenty of
+the 136 Reach starts offered an entirely legal completing path, and
+the engine-assisted actor chose one at 11 starts. For the native arm,
+43,204 of 46,259 winning real prefixes executed one action, 2,266
+executed two, 590 executed three, 160 executed four, and 39 executed
+five. The 13.36× gain against the engine-assisted MPS implementation
+includes both the native backend and the changed search scheduling.
+The optimized exact arm spent 6.96 seconds inside Rust's imagined
+action handlers, so Rust simulation alone accounts for a small share
+of the old implementation's full wall time in this benchmark.
+The same engine-assisted search ran on CPU in 63.56 seconds with
+the same overall win count. Native MPSGraph was 3.30× faster than
+that control.
+
+Native games stopped on elimination or after turn 30. Of 512 games,
+486 ended by elimination, with the learned side eliminated in 463.
+The other 26 reached the cap and were decided by score. The median
+terminal turn was 16. The engine-assisted MPS arm ended at median
+turn 15, with 494 eliminations and 18 score decisions.
+
+The native arm's +2.73-point paired win-rate difference against the
+engine-assisted MPS arm has a 95% map-bootstrap interval of
+−0.005 to +5.66 points. The native and
+engine-assisted arms use the same frozen planner as the goal-directed
+Strategist control. The plain Strategist arm generates its own strategy.
+This benchmark records terminal outcomes and counters, and each game
+has one experimental side. Historical self-play collection numbers
+include different opponents and records.
+
+Run `python scripts/run_latent_actor_benchmark.py --part full` from
+`polyfish-rs` using the training environment and optimized Metal
+collector. Use `--output-dir` for a fresh run or `--part postflight
+--exact-device cpu` for the standalone Strategist and CPU comparisons.
+By default the runner reads the saved checkpoint, Metal export, and
+replay panel described above and writes to
+`polyfish-rs/diagnostics/latent_only_20261207/`. The proposal head's
+training metrics and serialized artifacts are in
+`polyfish-rs/diagnostics/latent_actor_search_20261207/learned_proposals/`.
+The native Rust suite passed 14 tests with two local profiler cases
+ignored. The Python suite ran 128 tests with one skip. The CLI contract
+passed.
