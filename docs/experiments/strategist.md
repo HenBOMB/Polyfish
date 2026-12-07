@@ -78,7 +78,13 @@ The release timings were measured on Apple silicon. Decision CPU includes observ
 
 The experiments support keeping Strategist opt-in as an opponent. They measured decisions, match play and learner throughput. An equal-budget training comparison is still needed to measure learning gains. The [machine-readable results](strategist-metrics.json) include the detailed metrics, identifiers and hashes.
 
-The interface cleanup was checked on 256 games against matched Greedy across eight pairings, 16 seeds per pairing starting at 1,880,001 and both seats. All 76,465 committed actions, including 9,833 EndTurns, and every gameplay outcome matched the pre-cleanup build. Strategist won 240 games. This check measured replay equivalence.
+## Post-review checks
+
+Earlier technology diagnostics shared an agent between seats, resetting its history on player changes. With a separate agent per seat on seeds 801–832, Strategist bought all 96 requested technologies by turn 15. Autonomous purchases were 22/32 for Riding, 30/32 for Forestry and 21/32 for Mathematics. With a two-star saving pace it recruited before buying Mathematics in 17 games and bought it in all 32. With a one-star pace it recruited early in 31 games and bought Mathematics in 31, doing both in 30.
+
+The Knight safety check now accounts for distinct open firing tiles after a one-step Dash and considers attackers beyond the four used for ordinary recruitment scoring. It checks attack orders in groups of up to eight, carrying damage forward. Longer Dash routes remain estimates.
+
+The interface cleanup and subsequent Knight fixes through `552aa069` were checked on 256 games against matched Greedy across eight pairings, 16 seeds per pairing starting at 1,880,001 and both seats. All 76,465 committed actions, including 9,833 EndTurns, and every gameplay outcome matched the pre-cleanup build. Strategist won 240 games. This check measured replay equivalence.
 
 ## Reproduce the study
 

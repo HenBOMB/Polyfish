@@ -1582,7 +1582,50 @@
       }
     }
   },
+  "independent_seat_check": {
+    "policy_commit": "552aa06961ba99473139dd475a7c3047d67ecc81",
+    "seed_first": 801,
+    "seed_last": 832,
+    "own_turn_limit": 15,
+    "independent_agents_per_seat": true,
+    "autonomous_purchases": {
+      "Riding": 22,
+      "Forestry": 30,
+      "Mathematics": 21
+    },
+    "directed_purchases": {
+      "Riding": 32,
+      "Forestry": 32,
+      "Mathematics": 32
+    },
+    "missed_affordable_endings": 0,
+    "mathematics": [
+      {
+        "stars_per_turn": null,
+        "purchases": 32,
+        "games_recruiting_before_target_or_end": 0,
+        "recruited_and_purchased": 0,
+        "total_early_recruits": 0
+      },
+      {
+        "stars_per_turn": 1,
+        "purchases": 31,
+        "games_recruiting_before_target_or_end": 31,
+        "recruited_and_purchased": 30,
+        "total_early_recruits": 87
+      },
+      {
+        "stars_per_turn": 2,
+        "purchases": 32,
+        "games_recruiting_before_target_or_end": 17,
+        "recruited_and_purchased": 17,
+        "total_early_recruits": 25
+      }
+    ]
+  },
   "interface_cleanup_check": {
+    "verified_policy_commit": "552aa06961ba99473139dd475a7c3047d67ecc81",
+    "verified_binary_sha256": "f1ca66bffbab3f93cf13267509af037cdc0346df988da0aa99b397c57a065f4c",
     "compared_to_commit": "9e4a09cbcdbd978e4852699303e9ee2a75ecd4c9",
     "opponent": "matched Greedy",
     "seed_base": 1880001,
