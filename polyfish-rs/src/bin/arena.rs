@@ -889,7 +889,10 @@ fn main() -> anyhow::Result<()> {
         let name2 = args
             .name2
             .clone()
-            .or_else(|| args.fixed_opponent.map(|kind| kind.name().to_owned()))
+            .or_else(|| args.fixed_opponent.map(|kind| match kind {
+                FixedOpponent::Greedy => "greedy-control".to_owned(),
+                FixedOpponent::Strategist => kind.name().to_owned(),
+            }))
             .unwrap_or_else(|| player_name(backend2, model2, mcts2));
         let played_at = SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)?
