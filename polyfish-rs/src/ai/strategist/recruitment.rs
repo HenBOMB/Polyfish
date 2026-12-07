@@ -23,6 +23,8 @@ struct KnightReply {
     certainty: f32,
 }
 
+const REPLY_BATCH: usize = 8;
+
 fn remaining_after_replies(
     replies: &[KnightReply],
     initial: f32,
@@ -30,7 +32,7 @@ fn remaining_after_replies(
     defense: f32,
     fortification: f32,
 ) -> f32 {
-    let mut remaining = [initial; 16];
+    let mut remaining = [initial; 1 << REPLY_BATCH];
     for used in 0..(1 << replies.len()) {
         for (index, reply) in replies.iter().enumerate() {
             let bit = 1 << index;
@@ -62,9 +64,9 @@ fn remaining_after_replies(
 fn lethal_knight_replies(analysis: &Analysis, source: usize, fortification: f32) -> bool {
     let knight = get_unit_setting(UnitType::Knight);
     let mut health = knight.health;
-    let mut replies = [KnightReply::default(); 4];
+    let mut replies = [KnightReply::default(); REPLY_BATCH];
     let mut count = 0;
-    let mut reserved = 0u64;
+    let mut slots = [0u64; 64];
     for &idx in &analysis.enemies {
         let enemy = analysis.cells[idx].unit.unwrap();
         let settings = get_unit_setting(enemy.kind);
@@ -77,18 +79,19 @@ fn lethal_knight_replies(analysis: &Analysis, source: usize, fortification: f32)
         } else if !settings.skills.contains(&SkillType::Dash) {
             continue;
         } else if steps == 1 {
-            let Some(tile) = analysis.neighbors[idx].iter().copied().find(|&tile| {
-                if tile == MISSING || analysis.distance(source, tile) > settings.range {
-                    return false;
-                }
-                let cell = analysis.cells[tile];
-                cell.unit.is_none()
+            let mut options = 0;
+            for tile in analysis.neighbors[idx] {
+                if tile != MISSING
+                    && analysis.distance(source, tile) <= settings.range
+                    && analysis.cells[tile].unit.is_none()
                     && super::knight::land(analysis, tile)
-                    && reserved & firing_slot(analysis, tile) == 0
-            }) else {
+                {
+                    options |= firing_slot(analysis, tile);
+                }
+            }
+            if !assign_slot(&mut slots, options, &mut 0) {
                 continue;
-            };
-            reserved |= firing_slot(analysis, tile);
+            }
             1.0
         } else {
             // Longer Dash routes remain uncertain without the opponent's movement permissions.
@@ -101,7 +104,7 @@ fn lethal_knight_replies(analysis: &Analysis, source: usize, fortification: f32)
             certainty,
         };
         count += 1;
-        // Bound attack-order search to four at a time, carrying damage into later groups.
+        // Bound attack-order search even in crowds, carrying damage into later groups.
         if count == replies.len() {
             health = remaining_after_replies(
                 &replies,
@@ -124,6 +127,20 @@ fn lethal_knight_replies(analysis: &Analysis, source: usize, fortification: f32)
             knight.defense,
             fortification,
         ) <= 0.0
+}
+
+// Reassign an earlier attacker if its chosen tile is the only approach for this one.
+fn assign_slot(slots: &mut [u64; 64], options: u64, seen: &mut u64) -> bool {
+    while options & !*seen != 0 {
+        let slot = (options & !*seen).trailing_zeros() as usize;
+        *seen |= 1 << slot;
+        let previous = slots[slot];
+        if previous == 0 || assign_slot(slots, previous, seen) {
+            slots[slot] = options;
+            return true;
+        }
+    }
+    false
 }
 
 fn firing_slot(analysis: &Analysis, tile: usize) -> u64 {

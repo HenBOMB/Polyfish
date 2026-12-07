@@ -155,8 +155,39 @@ fn knight_survival_includes_attackers_outside_the_four_scored_matchups() {
     }
     recruitment.prepare_turn(&analysis, 1);
     assert_eq!(score(&recruitment, &analysis, UnitType::Knight), -1.0);
+    analysis.cells[61].unit.as_mut().unwrap().health = 3.0;
+    recruitment.prepare_turn(&analysis, 1);
+    assert_eq!(score(&recruitment, &analysis, UnitType::Knight), -1.0);
     analysis.enemies.pop();
     analysis.cells[61].unit = None;
+    recruitment.prepare_turn(&analysis, 1);
+    assert!(score(&recruitment, &analysis, UnitType::Knight) > 0.0);
+}
+
+#[test]
+fn knight_reassigns_contested_dash_tiles_without_double_counting() {
+    let mut analysis = board(Some(UnitType::Archer));
+    analysis.cells[25].unit = analysis.cells[62].unit.take();
+    analysis.cells[35].unit = analysis.cells[63].unit.take();
+    analysis.enemies = vec![25, 35];
+    analysis.neighbors[25][..2].copy_from_slice(&[36, 37]);
+    analysis.neighbors[35][..2].copy_from_slice(&[36, 47]);
+    for idx in [36, 37, 47] {
+        analysis.cells[idx].known = true;
+        analysis.cells[idx].terrain = crate::types::TerrainType::Field;
+    }
+    let blocker = Some(UnitInfo {
+        owner: 1,
+        kind: UnitType::Warrior,
+        health: 10.0,
+        veteran: false,
+    });
+    analysis.cells[47].unit = blocker;
+    let mut recruitment = Recruitment::default();
+    recruitment.prepare_turn(&analysis, 1);
+    assert_eq!(score(&recruitment, &analysis, UnitType::Knight), -1.0);
+
+    analysis.cells[37].unit = blocker;
     recruitment.prepare_turn(&analysis, 1);
     assert!(score(&recruitment, &analysis, UnitType::Knight) > 0.0);
 }
