@@ -6,13 +6,14 @@ from pathlib import Path
 
 from verify import capture, check_proof, check_toolchain, compile_model, mutate, parse_gate_args, require, run
 from verify_completion import record_completion
-from verify_village_placement import COLLECT_THEOREMS, PRUNING_THEOREMS, compile_proof
+from verify_village_placement import BOARD_THEOREMS, COLLECT_THEOREMS, PRUNING_THEOREMS, RULE_THEOREMS, compile_proof
 
 
 PROOFS = Path(__file__).parent
 SOURCE = Path('polyfish-rs/src/mapgen/village_eligibility.rs')
 PLACEMENT = Path('polyfish-rs/src/mapgen/placement.rs')
 GENERATOR = Path('polyfish-rs/src/mapgen.rs')
+WRITES = SOURCE.with_name('village_writes.rs')
 DEPENDENCIES = (
     Path('polyfish-rs/src/types.rs'),
     Path('polyfish-rs/src/functions.rs'),
@@ -23,12 +24,6 @@ DEPENDENCIES = (
 TARGET = 'crate::mapgen::village_eligibility::collect'
 PRUNE = 'crate::mapgen::placement::MapgenProfile::prune_village_candidates'
 MODEL = 'VillagePruning'
-RULE_THEOREMS = tuple(f'VillageEligibility.{name}' for name in (
-    'edge_exact', 'blocks_exact', 'clearance_exact', 'candidate_exact', 'candidate_matches_callback',
-))
-BOARD_THEOREMS = tuple(f'VillageEligibility.{name}' for name in (
-    'collect_board_exact', 'collected_clearance', 'collected_capital_clearance',
-))
 
 
 def prepare(args, repo, dest, rust_env):
@@ -45,9 +40,10 @@ def prepare(args, repo, dest, rust_env):
 def main():
     args = parse_gate_args('Check the production village eligibility rules and candidate list')
     commit = run(['git', 'rev-parse', 'HEAD'], args.repo)
-    sources = {path: (args.repo / path).read_bytes() for path in (SOURCE, PLACEMENT, GENERATOR, *DEPENDENCIES)}
-    call = b'village_eligibility::collect(tile_count, size, profile, &map, &is_land, &village_map);'
-    require(sources[GENERATOR].count(call) == 1, 'Expected one production eligibility call')
+    sources = {path: (args.repo / path).read_bytes() for path in (SOURCE, PLACEMENT, GENERATOR, WRITES, *DEPENDENCIES)}
+    call = b'village_eligibility::collect(tile_count, width, profile, map, land, settlements);'
+    require(sources[WRITES].count(call) == 1 and sources[GENERATOR].count(b'village_writes::place_post_terrain(') == 1,
+            'Expected one production eligibility call')
     rust_env, versions = check_toolchain(args)
     (args.out / 'provenance.txt').write_text(
         f'Git commit: {commit}\nBuild: pinned Cargo development configuration\n'

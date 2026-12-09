@@ -21,18 +21,34 @@ sys.path.insert(0, str(RANGE_PIPELINE))
 from audit_range_llbc import audit_capture, named, tag
 from map_range_slice import main as render_range
 
-SOURCE = Path('polyfish-rs/src/mapgen/village_placement.rs')
+SOURCE = Path('polyfish-rs/src/mapgen/village_writes.rs')
+COLLECTOR = SOURCE.with_name('village_placement.rs')
 ELIGIBILITY = Path('polyfish-rs/src/mapgen/village_eligibility.rs')
 GENERATOR = Path('polyfish-rs/src/mapgen.rs')
 RNG_SOURCE = Path('polyfish-rs/src/dotnet_rng.rs')
-TARGET = 'crate::mapgen::village_placement'
-MODEL = 'VillagePlacement'
+DEPENDENCIES = (
+    Path('polyfish-rs/src/types.rs'),
+    Path('polyfish-rs/src/functions.rs'),
+    SOURCE.with_name('placement.rs'),
+    SOURCE.with_name('village_candidates.rs'),
+    SOURCE.parent / 'placement/village_spacing.rs',
+)
+TARGET = 'crate::mapgen::village_writes::place_post_terrain'
+MODEL = 'VillagePruning'
 PRUNING_THEOREMS = tuple(f'PolyfishVillagePruning.{name}' for name in (
     'distance_spec', 'prune_exact', 'prune_shrinks', 'pruning_trace',
 ))
-PLACE_THEOREMS = ('OuterVillage.place_terminates',)
+RULE_THEOREMS = tuple(f'VillageEligibility.{name}' for name in (
+    'edge_exact', 'blocks_exact', 'clearance_exact', 'candidate_exact', 'candidate_matches_callback',
+))
+BOARD_THEOREMS = tuple(f'VillageEligibility.{name}' for name in (
+    'collect_board_exact', 'collected_clearance', 'collected_capital_clearance',
+))
 COLLECT_THEOREMS = ('OuterVillage.collect_exact', 'OuterVillage.collect_bounds')
-DRAW_THEOREMS = ('OuterVillage.nextIndex_valid', 'OuterVillage.place_with_seeded_draws')
+DRAW_THEOREMS = ('OuterVillage.nextIndex_valid',)
+WRITE_THEOREMS = ('VillageWrites.mark_exact', 'VillageWrites.finish_exact')
+PLACE_THEOREMS = ('BoardVillagePlacement.place_on_board_exact', 'BoardVillagePlacement.place_post_terrain_exact')
+SEEDED_THEOREMS = ('BoardVillagePlacement.place_post_terrain_seeded',)
 
 
 def render_index(raw, llbc, source):
@@ -143,15 +159,14 @@ def main():
     for directory in (args.pruning, args.rng, args.range):
         require(json.loads((directory / MARKER).read_text()) == completion_record(commit),
                 f'Expected current-run proof prerequisites at {directory}')
-    source_bytes = {path: (args.repo / path).read_bytes() for path in (SOURCE, ELIGIBILITY, GENERATOR, RNG_SOURCE)}
+    source_bytes = {path: (args.repo / path).read_bytes()
+                    for path in (SOURCE, COLLECTOR, ELIGIBILITY, GENERATOR, RNG_SOURCE, *DEPENDENCIES)}
     require(source_bytes[ELIGIBILITY].count(b'village_placement::collect(tile_count, |index| {') == 1,
             'Missing the production row-major collection call')
-    for text in (
-        b'village_eligibility::collect(tile_count, size, profile, &map, &is_land, &village_map);',
-        b'village_placement::place(\n            candidates,\n            &mut |len| rng.next_index(len),',
-        b'profile.prune_village_candidates(&mut candidates, idx, size);',
-    ):
-        require(source_bytes[GENERATOR].count(text) == 1, 'Missing the production village placement call')
+    call = (b'village_writes::place_post_terrain(\n            tile_count,\n            size,\n            profile,'
+            b'\n            &mut map,\n            &is_land,\n            &mut village_map,'
+            b'\n            &mut |len| rng.next_index(len),\n            &|| "village".to_string(),\n        );')
+    require(source_bytes[GENERATOR].count(call) == 1, 'Missing the production village placement call')
     rust_env, versions = check_toolchain(args)
     env = dict(rust_env, CARGO_PROFILE_DEV_DEBUG='0', CARGO_PROFILE_DEV_INCREMENTAL='false')
     (args.out / 'provenance.txt').write_text(
@@ -164,22 +179,47 @@ def main():
     with tempfile.TemporaryDirectory(prefix='cargo-target-', dir=args.out) as target:
         env['CARGO_TARGET_DIR'] = target
         baseline = args.out / 'baseline'
-        dependencies = (args.pruning / 'baseline', args.rng / 'baseline', args.range, args.range / 'float-proof')
+        dependencies = (args.rng / 'baseline', args.range, args.range / 'float-proof')
         baseline_env = prepare(args, args.repo, baseline, env, dependencies)
         shutil.copyfile(index / 'NextIndexSlice.lean', baseline / 'NextIndexSlice.lean')
+        (baseline / 'VillagePlacement.lean').write_text('import VillagePruning\n')
+        compile_proof(args, baseline, baseline_env, 'VillagePlacement', ())
         compile_proof(args, baseline, baseline_env, 'VillagePruningProof', PRUNING_THEOREMS)
         compile_proof(args, baseline, baseline_env, 'NextIndexSlice', ())
-        compile_proof(args, baseline, baseline_env, 'OuterVillageProof', PLACE_THEOREMS)
         compile_proof(args, baseline, baseline_env, 'InitialCandidatesProof', COLLECT_THEOREMS)
+        compile_proof(args, baseline, baseline_env, 'VillageEligibilityProof', RULE_THEOREMS)
+        compile_proof(args, baseline, baseline_env, 'BoardEligibilityProof', BOARD_THEOREMS)
+        compile_proof(args, baseline, baseline_env, 'VillageWritesProof', WRITE_THEOREMS)
+        compile_proof(args, baseline, baseline_env, 'BoardVillagePlacementProof', PLACE_THEOREMS)
         compile_proof(args, baseline, baseline_env, 'OuterVillageRng', DRAW_THEOREMS)
+        compile_proof(args, baseline, baseline_env, 'BoardVillagePlacementRng', SEEDED_THEOREMS)
 
-        mutated = args.out / 'mutation-source'
-        mutate(args.repo, commit, mutated, source_bytes[SOURCE], args.out, source_path=SOURCE,
-               boundary=b'candidates[draw(candidates.len())]', replacement=b'candidates[draw(candidates.len()) + 1]')
-        mutation = args.out / 'mutation'
-        mutation_env = prepare(args, mutated, mutation, env, (baseline, *dependencies))
-        check_proof(mutation, 'OuterVillageProof.lean', (PROOFS / 'OuterVillageProof.lean').read_text(),
-                    mutation_env, args, expected_errors=("'change' tactic failed", '+ 1#usize'))
+        for name, boundary, replacement, module, errors in (
+            ('draw-mutation', b'candidates[draw(candidates.len())]', b'candidates[draw(candidates.len()) + 1]',
+             'BoardVillagePlacementProof', ("'change' tactic failed", '+ 1#usize')),
+            ('mark-mutation', b'settlements[index as usize] = 1;', b'settlements[index as usize] = 2;',
+             'VillageWritesProof', ('unsolved goals', 'settlements.update i 2#i32')),
+        ):
+            mutated = args.out / f'{name}-source'
+            mutate(args.repo, commit, mutated, source_bytes[SOURCE], args.out, source_path=SOURCE,
+                   boundary=boundary, replacement=replacement)
+            for path, data in source_bytes.items():
+                if path != SOURCE:
+                    require((mutated / path).read_bytes() == data, f'Commit and production source differ: {path}')
+            mutation = args.out / name
+            mutation_env = prepare(args, mutated, mutation, env, dependencies)
+            filename = f'{module}.lean'
+            if name == 'draw-mutation':
+                # Recompile dependents against the mutant model in this module search path.
+                for dependency, audits in (
+                    ('VillagePlacement', ()), ('VillagePruningProof', PRUNING_THEOREMS),
+                    ('InitialCandidatesProof', COLLECT_THEOREMS), ('VillageEligibilityProof', RULE_THEOREMS),
+                    ('BoardEligibilityProof', BOARD_THEOREMS), ('VillageWritesProof', WRITE_THEOREMS),
+                ):
+                    shutil.copyfile(baseline / f'{dependency}.lean', mutation / f'{dependency}.lean')
+                    compile_proof(args, mutation, mutation_env, dependency, audits)
+            check_proof(mutation, filename, (PROOFS / filename).read_text(), mutation_env, args,
+                        expected_errors=errors)
     for path, data in source_bytes.items():
         require((args.repo / path).read_bytes() == data, f'Production source changed during verification: {path}')
     record_completion(args.out, commit)

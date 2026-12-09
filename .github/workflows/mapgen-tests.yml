@@ -35,3 +35,6 @@ jobs:
 
       - name: Test village eligibility and capital clearance
         run: 'cargo test --locked --lib mapgen::village_eligibility::tests::'
+
+      - name: Test post-terrain village writes
+        run: 'cargo test --locked --lib mapgen::village_writes::tests::'
