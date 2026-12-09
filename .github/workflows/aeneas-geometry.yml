@@ -50,6 +50,9 @@ jobs:
           python3 "$gate/verify_capital.py" --repo "$GITHUB_WORKSPACE" \
             --out "$RUNNER_TEMP/aeneas-capital-evidence" --aeneas "$tools/aeneas" \
             --lean "$tools/lean/bin/lean" --mathlib "$tools/mathlib"
+          python3 "$gate/verify_placement.py" --repo "$GITHUB_WORKSPACE" \
+            --out "$RUNNER_TEMP/aeneas-placement-evidence" --aeneas "$tools/aeneas" \
+            --lean "$tools/lean/bin/lean" --mathlib "$tools/mathlib"
 
       - name: Verify the production RNG bounds
         shell: bash
@@ -77,6 +80,9 @@ jobs:
             ${{ runner.temp }}/aeneas-capital-evidence/baseline/*.log
             ${{ runner.temp }}/aeneas-capital-evidence/mutation/*.lean
             ${{ runner.temp }}/aeneas-capital-evidence/mutation/*.log
+            ${{ runner.temp }}/aeneas-placement-evidence/provenance.txt
+            ${{ runner.temp }}/aeneas-placement-evidence/*/*.lean
+            ${{ runner.temp }}/aeneas-placement-evidence/*/*.log
             ${{ runner.temp }}/aeneas-geometry-tools/aeneas-import-cache.log
           if-no-files-found: ignore
 
