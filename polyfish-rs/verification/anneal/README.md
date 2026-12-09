@@ -1,0 +1,47 @@
+# Anneal pilot
+
+Polyfish checks candidate push destinations before converting them to tile indices.
+[Spec.lean](Spec.lean) describes the map bounds rule over every `i32` input.
+Both coordinates must belong to the half-open interval `[0, size)`.
+[Proof.lean](Proof.lean) proves that the captured Rust function returns a
+Boolean matching that rule. A zero or negative size therefore accepts no
+coordinates.
+
+The [verification request](request.json) points directly at the
+[production Rust source](../../src/functions/map_bounds.rs). Anneal captures
+that file as a dependency-free crate and checks the selected function with its
+pinned compiler. The receipt covers this function under the reported
+compilation settings. Anneal is alpha software.
+The proof follows the captured short-circuit paths, so a change to the
+function's control flow may require a proof update.
+
+## Run on x86-64 Linux
+
+Use the **Anneal pilot** workflow in GitHub Actions, or run these commands
+from the repository root on x86-64 Linux with glibc (for example, Ubuntu 24.04).
+The published toolchain requires x86-64 Linux, and its capture rejects the
+Rosetta executable mapping in Docker Desktop's translated containers on
+Apple Silicon. A full x86-64 Linux guest can run the verifier.
+
+```sh
+cargo install --locked cargo-anneal@0.2.0-alpha.16
+cargo anneal setup </dev/null
+cargo anneal verify \
+  --request polyfish-rs/verification/anneal/request.json \
+  --lean-memory-mb 3072 \
+  --receipt-out /tmp/polyfish-anneal-receipt.json
+```
+
+Look for `[SCOPED]` and receipt status `selected_unit_verified`. The 3 GiB
+Lean cap gives symbolic execution room to evaluate all short-circuit paths.
+For proof debugging, pass `--artifacts` with a fresh directory path to retain
+the captured Rust MIR, generated Lean claim, and diagnostics.
+
+## Try a regression
+
+In a disposable copy of the checkout, change `x < size` to `x <= size` in
+`map_bounds.rs` and rerun verification with the same Lean files. This change
+admits `(11, 0)` on an 11×11 board. A successful demonstration produces a
+`proof_failed` receipt for the changed code after the original verifies.
+
+[Anneal alpha guide](https://github.com/google/anneal/blob/anneal-v0.2.0-alpha.16/docs/alpha.md)

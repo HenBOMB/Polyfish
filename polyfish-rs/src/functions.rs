@@ -26,6 +26,9 @@ use crate::settings::has_technology;
 use crate::states::*;
 use crate::types::*;
 
+mod map_bounds;
+pub use map_bounds::is_in_bounds;
+
 /// Get the current player's tribe (POV = Point of View)
 pub fn get_pov_tribe(state: &GameState) -> Option<&TribeState> {
     state.tribes.get(&state.settings.current_player_turn_id)
@@ -627,11 +630,6 @@ pub fn count_frozen_tiles(state: &GameState) -> i32 {
         }
     }
     count
-}
-
-/// Check if coordinate is in bounds
-pub fn is_in_bounds(x: i32, y: i32, size: i32) -> bool {
-    x >= 0 && x < size && y >= 0 && y < size
 }
 
 /// Check if a tile is occupied by a unit
