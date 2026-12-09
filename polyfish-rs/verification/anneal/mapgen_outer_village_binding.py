@@ -14,7 +14,11 @@ OUTER_VILLAGE_CLAIM = (
     "tile was eligible on input, including at least 3 tiles of Chebyshev clearance from status-2 "
     "capital markers. Selected pairs meet the profile spacing threshold. The phase sets each selected "
     "settlement status to 1, sets its tile tag to village, and converts its Forest terrain to Field. "
-    "Other tile fields and all unselected tile and settlement entries retain their input values."
+    "Other tile fields and all unselected tile and settlement entries retain their input values. "
+    "For every profile and the same width range, the lighthouse corner helper returns the top-left, top-right, "
+    "bottom-left and bottom-right row-major indices, all within the board. The post-terrain placement phase "
+    "selects none of these indices and preserves the tile and settlement entries at each one. "
+    "The generator's lighthouse pass uses those indices at version 114 and above."
 )
 OUTER_VILLAGE_INVOCATION = (
     'python3 "$gate/verify_village_placement.py" --repo "$GITHUB_WORKSPACE" '
@@ -30,6 +34,10 @@ AUDITS = {
     "VillageWritesProof.lean": ("VillageWrites", ("mark_exact", "finish_exact")),
     "BoardVillagePlacementProof.lean": ("BoardVillagePlacement", ("place_on_board_exact", "place_post_terrain_exact")),
     "BoardVillagePlacementRng.lean": ("BoardVillagePlacement", ("place_post_terrain_seeded",)),
+    "LighthouseCornersProof.lean": ("LighthouseCorners", (
+        "corners_exact", "corners_exclude_village_edges", "eligible_disjoint_from_corners",
+        "placement_excludes_lighthouse_corners",
+    )),
 }
 COLLECT_INPUTS = (
     "(tileCount : I32) (eligible : Int → Bool) (htiles : 0 ≤ tileCount.val ∧ tileCount.val ≤ 900) "
@@ -62,6 +70,7 @@ REVIEWED_WRITE_PROOFS = {
     "VillageWritesProof.lean": "2868095b4e5345fc706292a60877719563ef0a0346d3e5cba2ef044b2a5d6fc9",
     "BoardVillagePlacementProof.lean": "ea83a963ae78422a18563bc44f14bf3fdc6ddbe3e9f9016214168c4ad1e85f6a",
     "BoardVillagePlacementRng.lean": "52609f952ba183d9c6e8691e754705c066a6dcf61a263cb00024d83d92baba94",
+    "LighthouseCornersProof.lean": "69a00aaa251ecce8ba02f77873a3352ab006c05ad6ecd4690b79860733ec1836",
 }
 
 
@@ -88,6 +97,7 @@ def check_outer_village_binding(
     source = repo / "polyfish-rs/src/mapgen/village_placement.rs"
     eligibility = source.with_name("village_eligibility.rs")
     writes = source.with_name("village_writes.rs")
+    corners = source.with_name("lighthouses.rs")
     rng = repo / "polyfish-rs/src/dotnet_rng.rs"
     generator = repo / "polyfish-rs/src/mapgen.rs"
     geometry = gate.parent
@@ -103,6 +113,9 @@ def check_outer_village_binding(
         ("`BoardVillagePlacement.place_on_board_exact`", geometry / "BoardVillagePlacementProof.lean"),
         ("`BoardVillagePlacement.place_post_terrain_exact`", geometry / "BoardVillagePlacementProof.lean"),
         ("`BoardVillagePlacement.place_post_terrain_seeded`", geometry / "BoardVillagePlacementRng.lean"),
+        ("`lighthouses::corners`", corners),
+        *((f"`LighthouseCorners.{name}`", geometry / "LighthouseCornersProof.lean")
+          for name in AUDITS["LighthouseCornersProof.lean"][1]),
         ("`generate_map` call sites", generator),
         ("Aeneas gate", gate),
         ("CI workflow", workflow),
@@ -123,7 +136,8 @@ def check_outer_village_binding(
         raise ValueError("The village loop claim requires the production next_index wrapper")
     scan = "village_placement::collect(tile_count, |index| {"
     writes_text = writes.read_text(encoding="utf-8")
-    if (not production_phase_is_bound(generator.read_text(encoding="utf-8"), writes_text)
+    generator_text = generator.read_text(encoding="utf-8")
+    if (not production_phase_is_bound(generator_text, writes_text)
             or eligibility.read_text(encoding="utf-8").count(scan) != 1):
         raise ValueError("The village loop claim requires the production scan and placement call sites")
     writer_steps = (
@@ -135,6 +149,17 @@ def check_outer_village_binding(
     )
     if any(" ".join(writes_text.split()).count(step) != 1 for step in writer_steps):
         raise ValueError("The village loop claim requires the production tile and settlement writes")
+    lighthouse_pass = (
+        '    if settings.version >= 114 {\n'
+        '        let corners = lighthouses::corners(size);\n'
+        '        for &idx in &corners {\n'
+        '            map[idx as usize].above = Some("lighthouse".to_string());\n'
+        '        }\n'
+        '    }\n'
+    )
+    if (generator_text.count(lighthouse_pass) != 1
+            or hashlib.sha256(corners.read_bytes()).hexdigest() != "15fd7ccb16b37aa963db69edc518211743884638f6d6be70c84267c6265aaefb"):
+        raise ValueError("The village loop claim requires the production lighthouse corner targets and call site")
 
     for file, (namespace, names) in AUDITS.items():
         proof = geometry / file

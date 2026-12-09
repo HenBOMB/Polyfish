@@ -132,7 +132,12 @@ from the shared capital ranges directly.
   threshold. The phase sets each selected settlement status to 1, sets its
   tile tag to village, and converts its Forest terrain to Field. Other tile
   fields and all unselected tile and settlement entries retain their input
-  values.
+  values. For every profile and the same width range, the lighthouse corner
+  helper returns the top-left, top-right, bottom-left and bottom-right
+  row-major indices, all within the board. The post-terrain placement phase
+  selects none of these indices and preserves the tile and settlement entries
+  at each one. The generator's lighthouse pass uses those indices at version
+  114 and above.
   [`village_placement::collect`](../polyfish-rs/src/mapgen/village_placement.rs) ·
   [`OuterVillage.collect_exact`](../polyfish-rs/verification/aeneas/geometry/InitialCandidatesProof.lean) ·
   [`OuterVillage.collect_bounds`](../polyfish-rs/verification/aeneas/geometry/InitialCandidatesProof.lean) ·
@@ -144,6 +149,11 @@ from the shared capital ranges directly.
   [`BoardVillagePlacement.place_on_board_exact`](../polyfish-rs/verification/aeneas/geometry/BoardVillagePlacementProof.lean) ·
   [`BoardVillagePlacement.place_post_terrain_exact`](../polyfish-rs/verification/aeneas/geometry/BoardVillagePlacementProof.lean) ·
   [`BoardVillagePlacement.place_post_terrain_seeded`](../polyfish-rs/verification/aeneas/geometry/BoardVillagePlacementRng.lean) ·
+  [`lighthouses::corners`](../polyfish-rs/src/mapgen/lighthouses.rs) ·
+  [`LighthouseCorners.corners_exact`](../polyfish-rs/verification/aeneas/geometry/LighthouseCornersProof.lean) ·
+  [`LighthouseCorners.corners_exclude_village_edges`](../polyfish-rs/verification/aeneas/geometry/LighthouseCornersProof.lean) ·
+  [`LighthouseCorners.eligible_disjoint_from_corners`](../polyfish-rs/verification/aeneas/geometry/LighthouseCornersProof.lean) ·
+  [`LighthouseCorners.placement_excludes_lighthouse_corners`](../polyfish-rs/verification/aeneas/geometry/LighthouseCornersProof.lean) ·
   [`generate_map` call sites](../polyfish-rs/src/mapgen.rs) ·
   [Aeneas gate](../polyfish-rs/verification/aeneas/geometry/verify_village_placement.py) ·
   [CI workflow](../.github/workflows/aeneas-geometry.yml)
