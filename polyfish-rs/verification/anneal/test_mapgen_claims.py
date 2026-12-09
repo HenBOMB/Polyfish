@@ -17,7 +17,10 @@ DEVELOPMENT_OUTPUTS = (
     'aeneas-village-pruning-evidence', 'aeneas-range-model-evidence', 'aeneas-village-placement-evidence',
     'aeneas-village-eligibility-evidence',
 )
-RELEASE_OUTPUTS = ('aeneas-rng-release-evidence', 'aeneas-range-release-evidence', 'aeneas-capital-release-evidence')
+RELEASE_OUTPUTS = (
+    'aeneas-rng-release-evidence', 'aeneas-range-release-evidence', 'aeneas-capital-release-evidence',
+    'aeneas-village-release-evidence',
+)
 AENEAS_OUTPUTS = DEVELOPMENT_OUTPUTS + RELEASE_OUTPUTS
 WORKFLOW = Path('.github/workflows/aeneas-geometry.yml')
 SETUP = Path('.github/actions/setup-aeneas/action.yml')
@@ -268,6 +271,7 @@ class ClaimsTest(unittest.TestCase):
             '            --out "$RUNNER_TEMP/aeneas-geometry-evidence"',
             'verify_capital.py" --repo "$GITHUB_WORKSPACE"',
             'verify_capital_release.py" --repo "$GITHUB_WORKSPACE"',
+            'verify_village_release.py" --repo "$GITHUB_WORKSPACE"',
             'verify_placement.py" --repo "$GITHUB_WORKSPACE"',
             'verify_village_pruning.py" --repo "$GITHUB_WORKSPACE"',
             'verify_village_placement.py" --repo "$GITHUB_WORKSPACE"',
@@ -288,7 +292,7 @@ class ClaimsTest(unittest.TestCase):
     def test_requires_completion_check_for_each_gate(self):
         for lane, groups in ((DEVELOPMENT_OUTPUTS, (DEVELOPMENT_OUTPUTS[:4], DEVELOPMENT_OUTPUTS[4:7],
                                                      DEVELOPMENT_OUTPUTS[7:])),
-                             (RELEASE_OUTPUTS, (RELEASE_OUTPUTS,))):
+                             (RELEASE_OUTPUTS, (RELEASE_OUTPUTS[:3], RELEASE_OUTPUTS[3:]))):
             outputs = ' \\\n            '.join(' '.join(group) for group in groups)
             for name in lane:
                 with self.subTest(output=name):
@@ -372,6 +376,7 @@ class ClaimsTest(unittest.TestCase):
         for path in (
             'aeneas/geometry/verify.py', 'aeneas/geometry/verify_capital.py',
             'aeneas/geometry/verify_capital_release.py',
+            'aeneas/geometry/verify_village_release.py',
             'aeneas/geometry/verify_placement.py', 'aeneas/geometry/verify_village_pruning.py',
             'aeneas/geometry/verify_village_placement.py',
             'aeneas/geometry/verify_village_eligibility.py',

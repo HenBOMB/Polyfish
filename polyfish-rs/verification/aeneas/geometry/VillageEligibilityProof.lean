@@ -2,6 +2,7 @@ import VillagePruningProof
 
 open Aeneas Aeneas.Std Result ControlFlow
 open polyfish.mapgen.placement polyfish.types PolyfishVillagePruning
+open VillageArithmetic
 
 namespace VillageEligibility
 
@@ -65,31 +66,57 @@ theorem edge_exact (profile : MapgenProfile) (index width : I32)
   have hyb : 0 ≤ y.val ∧ y.val < width.val := by
     rw [hy]
     exact ⟨Int.ediv_nonneg hi.1 (by omega), Int.ediv_lt_of_lt_mul hw.1 hi.2⟩
-  simp only [lift, bind_ok]
-  have hone : (1#i32 : I32).val = 1 := by decide
-  apply WP.spec_bind (I32.sub_spec (x := width) (y := 1#i32)
-    (by rw [I32.min_eq, hone]; omega) (by rw [I32.max_eq, hone]; omega))
-  intro bound hbound
-  rw [hone] at hbound
-  apply WP.spec_bind (I32.sub_spec (x := bound) (y := x)
-    (by rw [I32.min_eq]; omega) (by rw [I32.max_eq]; omega))
-  intro dx hdx
-  apply WP.spec_bind (I32.sub_spec (x := bound) (y := y)
-    (by rw [I32.min_eq]; omega) (by rw [I32.max_eq]; omega))
-  intro dy hdy
-  let edge := core.cmp.impls.OrdI32.min (core.cmp.impls.OrdI32.min (core.cmp.impls.OrdI32.min x y) dx) dy
-  have heq : edge.val = edgeDistance index.val width.val := by
-    simp [edge, edgeDistance, hx, hy, hdx, hdy, hbound]
-  change (match profile with
+  let rest (dx dy : I32) : Result Bool :=
+    let edge := core.cmp.impls.OrdI32.min (core.cmp.impls.OrdI32.min (core.cmp.impls.OrdI32.min x y) dx) dy
+    match profile with
     | .Legacy => if edge ≥ 2#i32 then ok (edge != 3#i32) else ok false
     | .DrylandsEdge => ok (edge ≥ 1#i32)
     | .DrylandsSpacing => if edge ≥ 2#i32 then ok (edge != 3#i32) else ok false
-    | .DenseDrylands => ok (edge ≥ 1#i32)) ⦃ result =>
-      result = edgePolicy profile (edgeDistance index.val width.val) ⦄
-  rw [← heq]
-  cases profile <;> by_cases h : 2 ≤ edge.val <;>
-    simp [IScalar.le_equiv, h, edgePolicy, WP.spec_ok] <;>
-    rw [Bool.eq_iff_iff] <;> simp [bne_iff_ne, IScalar.eq_equiv]
+    | .DenseDrylands => ok (edge ≥ 1#i32)
+  have policy (dx dy : I32) (hdx : dx.val = width.val - 1 - x.val)
+      (hdy : dy.val = width.val - 1 - y.val) :
+      rest dx dy ⦃ result => result = edgePolicy profile (edgeDistance index.val width.val) ⦄ := by
+    unfold rest
+    let edge := core.cmp.impls.OrdI32.min (core.cmp.impls.OrdI32.min (core.cmp.impls.OrdI32.min x y) dx) dy
+    have heq : edge.val = edgeDistance index.val width.val := by
+      simp [edge, edgeDistance, hx, hy, hdx, hdy]
+    change (match profile with
+      | .Legacy => if edge ≥ 2#i32 then ok (edge != 3#i32) else ok false
+      | .DrylandsEdge => ok (edge ≥ 1#i32)
+      | .DrylandsSpacing => if edge ≥ 2#i32 then ok (edge != 3#i32) else ok false
+      | .DenseDrylands => ok (edge ≥ 1#i32)) ⦃ result =>
+        result = edgePolicy profile (edgeDistance index.val width.val) ⦄
+    rw [← heq]
+    cases profile <;> by_cases h : 2 ≤ edge.val <;>
+      simp [IScalar.le_equiv, h, edgePolicy, WP.spec_ok] <;>
+      rw [Bool.eq_iff_iff] <;> simp [bne_iff_ne, IScalar.eq_equiv]
+  have hone : (1#i32 : I32).val = 1 := by decide
+  have hlo : I32.min ≤ width.val - (1#i32).val := by rw [I32.min_eq, hone]; omega
+  have hhi : width.val - (1#i32).val ≤ I32.max := by rw [I32.max_eq, hone]; omega
+  simp only [lift, bind_ok]
+  first
+  | apply WP.spec_bind (I32.sub_spec hlo hhi)
+    intro bound hbound
+    rw [hone] at hbound
+    apply WP.spec_bind (I32.sub_spec (x := bound) (y := x)
+      (by rw [I32.min_eq]; omega) (by rw [I32.max_eq]; omega))
+    intro dx hdx
+    apply WP.spec_bind (I32.sub_spec (x := bound) (y := y)
+      (by rw [I32.min_eq]; omega) (by rw [I32.max_eq]; omega))
+    intro dy hdy
+    exact policy dx dy (by omega) (by omega)
+    done
+  | let bound := I32.wrapping_sub width 1#i32
+    have hbound : bound.val = width.val - 1 := by
+      unfold bound
+      rw [sub_val hlo hhi, hone]
+    let dx := I32.wrapping_sub bound x
+    let dy := I32.wrapping_sub bound y
+    have hdx : dx.val = bound.val - x.val :=
+      sub_val (by rw [I32.min_eq]; omega) (by rw [I32.max_eq]; omega)
+    have hdy : dy.val = bound.val - y.val :=
+      sub_val (by rw [I32.min_eq]; omega) (by rw [I32.max_eq]; omega)
+    exact policy dx dy (by omega) (by omega)
 
 theorem blocks_exact (profile : MapgenProfile) (index settlement width : I32) (capital : Bool)
     (hw : 0 < width.val ∧ width.val ≤ 30) (hi : on_board width index) (hs : on_board width settlement) :
@@ -110,6 +137,8 @@ def clearAt (profile : MapgenProfile) (index width : I32) (settlements : Slice I
 def clearance (profile : MapgenProfile) (index width : I32) (settlements : Slice I32) : Prop :=
   ∀ j, clearAt profile index width settlements j
 
+set_option linter.unusedTactic false in
+set_option linter.unreachableTactic false in
 theorem clearance_exact (profile : MapgenProfile) (index width : I32) (settlements : Slice I32)
     (hw : 0 < width.val ∧ width.val ≤ 30) (hi : on_board width index)
     (hsize : (settlements.length : Int) = width.val * width.val) :
@@ -146,9 +175,11 @@ theorem clearance_exact (profile : MapgenProfile) (index width : I32) (settlemen
     by_cases hz : status = 0#i32
     · have hclear : clearAt profile index width settlements current := Or.inl (hcurrent ▸ hz)
       simp only [hz, bne_self_eq_false, Bool.false_eq_true, ite_false]
-      apply WP.spec_bind (Usize.add_spec hsafe)
-      intro n' heq
-      exact (WP.spec_ok _).mpr (advance hclear n' heq)
+      first
+      | apply WP.spec_bind (bump_wp false hsafe)
+        intro n' heq
+        exact (WP.spec_ok _).mpr (advance hclear n' heq)
+      | simpa only [lift, bind_ok, WP.spec_ok] using advance hclear _ (bump_val hsafe)
     · have hstatusCast : (UScalar.hcast .I32 n).val = (n.val : Int) := by
         have hwidth := widthSquared width hw
         have hfit : (n.val : Int) ≤ IScalar.max .I32 := by rw [IScalar.max_I32_eq]; omega
@@ -158,12 +189,17 @@ theorem clearance_exact (profile : MapgenProfile) (index width : I32) (settlemen
         rw [hstatusCast, ← hsize]
         exact ⟨by omega, by omega⟩
       simp only [bne_iff_ne.mpr hz, ite_true, lift, bind_ok]
-      change (do
-        let b ← MapgenProfile.blocks_village profile index (UScalar.hcast .I32 n) width (status = 2#i32)
-        if b then ok (ControlFlow.done (α := Usize) false)
-        else
-          let n' ← n + 1#usize
-          ok (ControlFlow.cont (β := Bool) n')) ⦃ _ ⦄
+      first
+      | change (do
+          let b ← MapgenProfile.blocks_village profile index (UScalar.hcast .I32 n) width (status = 2#i32)
+          if b then ok (ControlFlow.done (α := Usize) false)
+          else
+            let n' ← n + 1#usize
+            ok (ControlFlow.cont (β := Bool) n')) ⦃ _ ⦄
+      | change (do
+          let b ← MapgenProfile.blocks_village profile index (UScalar.hcast .I32 n) width (status = 2#i32)
+          if b then ok (ControlFlow.done (α := Usize) false)
+          else ok (ControlFlow.cont (β := Bool) (Usize.wrapping_add n 1#usize))) ⦃ _ ⦄
       apply WP.spec_bind (blocks_exact profile index (UScalar.hcast .I32 n) width (status = 2#i32) hw hi hindex)
       intro blocked hblocked
       rw [hstatusCast] at hblocked
@@ -181,9 +217,11 @@ theorem clearance_exact (profile : MapgenProfile) (index width : I32) (settlemen
           rw [← hcurrent]
           exact le_of_not_gt hnear
         simp only [hblocked', Bool.false_eq_true, ite_false]
-        apply WP.spec_bind (Usize.add_spec hsafe)
-        intro n' heq
-        exact (WP.spec_ok _).mpr (advance hclear n' heq)
+        first
+        | apply WP.spec_bind (bump_wp false hsafe)
+          intro n' heq
+          exact (WP.spec_ok _).mpr (advance hclear n' heq)
+        | simpa only [bump, ite_true, bind_ok, WP.spec_ok] using advance hclear _ (bump_val hsafe)
   · have hcondition : ¬ n < settlements.len := by simpa [UScalar.lt_equiv, Slice.len_val] using hn'
     simp only [hcondition, ite_false, WP.spec_ok, post, true_iff]
     intro j

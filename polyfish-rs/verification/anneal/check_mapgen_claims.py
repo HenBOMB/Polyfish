@@ -10,7 +10,8 @@ from typing import Optional
 
 from mapgen_aeneas_completion import check_parallel_completion
 from mapgen_outer_village_binding import (
-    OUTER_VILLAGE_CLAIM, OUTER_VILLAGE_INVOCATION, check_outer_village_binding, production_phase_is_bound,
+    OUTER_VILLAGE_CLAIM, OUTER_VILLAGE_INVOCATION, RELEASE_VILLAGE_INVOCATION,
+    check_outer_village_binding, production_phase_is_bound,
 )
 from mapgen_range_binding import RANGE_INVOCATION, RELEASE_RANGE_CLAIM, RELEASE_RANGE_INVOCATION, check_range_binding
 from mapgen_release_capital_binding import CAPITAL_RELEASE_CLAIM, CAPITAL_RELEASE_INVOCATION, check_release_capital_binding
@@ -879,6 +880,7 @@ def check_claims(requests: dict[Path, Request]) -> None:
          ELIGIBILITY_GATE),
     )
     check_workflow_gate(OUTER_VILLAGE_GATE, OUTER_VILLAGE_INVOCATION)
+    check_workflow_gate(GEOMETRY / "verify_village_release.py", RELEASE_VILLAGE_INVOCATION)
     check_workflow_gate(ELIGIBILITY_GATE, ELIGIBILITY_INVOCATION)
     mapgen_requests = {
         path: request
