@@ -17,6 +17,7 @@ mod capital_geometry;
 mod lighthouses;
 mod placement;
 mod quadrants;
+mod ruins;
 mod symmetry;
 mod village_candidates;
 mod village_eligibility;
@@ -1369,28 +1370,18 @@ fn generate_map(settings: MapGenSettings, profile: MapgenProfile) -> GameState {
             break;
         }
         let idx = rng.next_range(0, tile_count);
-        let terrain = map[idx as usize].terrain_type;
-        let is_water = terrain == TerrainType::Water || terrain == TerrainType::Ocean;
-
-        if map[idx as usize].above.is_some() || village_map[idx as usize] > 0 {
-            continue;
-        }
-
-        // Water ruins only on Lakes, and only up to max_water_ruins
-        if is_water && water_ruins >= max_water_ruins {
-            continue;
-        }
-
-        // Adjacency check
-        let mut neighbors_ok = true;
-        for n in get_square(idx, RUIN_SETTLEMENT_CLEARANCE, size) {
-            if map[n as usize].above.as_deref() == Some("ruin") || village_map[n as usize] > 0 {
-                neighbors_ok = false;
-                break;
-            }
-        }
-        if neighbors_ok {
-            map[idx as usize].above = Some("ruin".to_string());
+        if let Some(is_water) = ruins::try_place(
+            &mut map,
+            &village_map,
+            idx,
+            water_ruins < max_water_ruins,
+            &|map, settlements, index| {
+                get_square(index, RUIN_SETTLEMENT_CLEARANCE, size)
+                    .into_iter()
+                    .all(|n| map[n as usize].above.as_deref() != Some("ruin") && settlements[n as usize] <= 0)
+            },
+            &|| "ruin".to_string(),
+        ) {
             placed += 1;
             if is_water {
                 water_ruins += 1;
