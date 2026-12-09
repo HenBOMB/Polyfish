@@ -30,6 +30,19 @@ checks it.
   [`Proof.verify`](../polyfish-rs/verification/anneal/capital-axis-end/Proof.lean) ·
   [Request](../polyfish-rs/verification/anneal/capital-axis-end/request.json)
 
+- For all supported widths, every valid tile index, and every `usize` player
+  count, the capital classifier terminates and returns the quadrant determined
+  by its half-open axis windows, or `None` when either coordinate belongs to no
+  window. Given coordinates inside a selected pair of windows, checked index
+  arithmetic succeeds and the classifier recovers that quadrant.
+  [`capital_spawn_quadrant`](../polyfish-rs/src/mapgen.rs) ·
+  [`CapitalBinding.classifier_returns`](../polyfish-rs/verification/aeneas/geometry/CapitalBinding.lean) ·
+  [`CapitalBinding.axisDecoder_eq`](../polyfish-rs/verification/aeneas/geometry/CapitalBinding.lean) ·
+  [`CapitalBinding.sampled_window_roundtrip`](../polyfish-rs/verification/aeneas/geometry/CapitalBinding.lean) ·
+  [`CapitalBinding.sampled_checked_construction`](../polyfish-rs/verification/aeneas/geometry/CapitalBinding.lean) ·
+  [Aeneas gate](../polyfish-rs/verification/aeneas/geometry/verify_capital.py) ·
+  [CI workflow](../.github/workflows/aeneas-geometry.yml)
+
 - For a square board of width 1 through 30, rotating any valid row-major tile
   index by 180 degrees returns a valid index whose row and column are reversed.
   A second rotation returns the original index. Both calls terminate. The
@@ -69,6 +82,8 @@ These are function-level claims. The generator's selection of inputs, use of
 results, random sampling, and final board have separate proof obligations.
 The capital interval claims range over widths 11, 14, 16, 18, 20 and 30,
 grid sides 2, 3 and 4, and every region on an axis.
+The capital roundtrip takes interval membership as a premise. The RNG draw,
+selection of a quadrant, and later capital moves have separate proof obligations.
 The [capital](../polyfish-rs/tests/capital_quadrants.rs) and
 [Drylands village](../polyfish-rs/tests/drylands_placement.rs) integration
 tests exercise those connections on fixed seeds.
@@ -78,6 +93,7 @@ records receipts. Anneal is an alpha verifier. Its receipts identify compilation
 settings, selected scope, and assumptions.
 
 The [Aeneas workflow](../.github/workflows/aeneas-geometry.yml) translates the
-production geometry helper and checks the resulting Lean model against the
-geometry theorems. Its evidence records the pinned translation and proof
-toolchains, the axiom audit, and the rejection of a right-edge mutation.
+production geometry helpers and checks the resulting Lean models. Applying
+these results to Rust relies on the pinned translation and standard-library
+models. The artifacts record toolchain versions, axiom audits, and the
+rejected boundary mutations.
