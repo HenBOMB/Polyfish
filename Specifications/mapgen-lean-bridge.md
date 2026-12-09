@@ -59,3 +59,9 @@ translated production helper, a theorem about its output, and a negative proof
 run against the source mutation. Whole-generator proof additionally needs
 supported or proved semantics for floating-point operations, RNG, collection
 operations and the composition into the returned `GameState`.
+
+The [geometry gate](../polyfish-rs/verification/aeneas/geometry/README.md)
+now checks the translated helper and this concrete right-edge theorem using
+the pinned Lean and Mathlib environment. It also checks that the original
+theorem fails on the mutation while the mutant's result is proved. This is a
+single-input bridge check and depends on the Aeneas translation boundary.
