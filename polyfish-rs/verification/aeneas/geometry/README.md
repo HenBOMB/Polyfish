@@ -161,10 +161,11 @@ collector with the loop's draw, mark, prune, and finish operations.
 The [writer proof](VillageWritesProof.lean) checks the indexed writes.
 The [RNG composition](BoardVillagePlacementRng.lean) uses the bound
 [`next_index` proof](OuterVillageRng.lean), whose wrapper is matched against
-the checked binary64 range model. The phase requires valid RNG state,
-width 1 through 30, tile count `width²`, tile, land-flag, and settlement-status
-slices of that length in row-major order, and a successful return of the
-literal village tag from the allocation callback.
+the checked binary64 range model. The phase uses `|len| rng.next_index(len)`
+as the draw callback from a valid initial RNG state. It requires width 1 through
+30, tile count `width²`, tile, land-flag, and settlement-status slices of that
+length in row-major order, and a tag callback that successfully returns
+`"village"` on each call.
 
 The phase exhausts the eligible list and returns valid RNG state. Each
 selected tile was eligible on input and selected pairs meet the profile's
@@ -245,8 +246,9 @@ the differences used for Chebyshev distance and the eligibility scan counters.
 
 The [composed theorem](BoardVillagePlacementRng.lean) checks an entire invocation
 of this phase given width 1 through 30, equal row-major arrays of length
-`width²`, a valid RNG state, and a successful village tag callback. It checks
-exact row-major eligibility including capital clearance, termination of
+`width²`, the draw callback `|len| rng.next_index(len)` from a valid initial
+RNG state, and a tag callback that successfully returns `"village"` on each
+call. It checks exact row-major eligibility including capital clearance, termination of
 selection with profile spacing, the village marker and forest-to-field writes,
 preservation of the rest of the supplied arrays, and validity of the returned
 RNG state. Earlier terrain and settlement construction, later village, ruin,
