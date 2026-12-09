@@ -1,8 +1,9 @@
 # Map generation specifications
 
-The claims below cover production functions used during map generation. Each
-links to the Rust entry point, its Lean claim, and the verification unit that
-checks it.
+The claims below cover production map geometry, integer sampling, and replay-map
+classification. Each links to its Rust entry point, Lean claim, and verification
+unit. The capital classifier is used by replay analysis; map generation samples
+from the shared capital ranges directly.
 
 ## Verified claims
 
