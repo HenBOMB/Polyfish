@@ -63,7 +63,7 @@ def main():
         mutation = args.out / 'mutation'
         mutation_env = prepare(mutated, mutation, env, args)
         check_proof(mutation, PROOF, proof, mutation_env, args,
-                    expected_errors=('Type mismatch', 'index_mut_back 0#i32'))
+                    expected_errors=('unsolved goals', 'index_mut_back 0#i32'))
 
     for path, data in sources.items():
         require((args.repo / path).read_bytes() == data, f'Production source changed during verification: {path}')
