@@ -1,0 +1,19 @@
+{
+  "schema_version": 1,
+  "compilation": {
+    "source_root": "../../../src/mapgen/placement",
+    "crate_root": "village_spacing.rs",
+    "crate_name": "polyfish_village_spacing",
+    "edition": "2024",
+    "target": "x86_64-unknown-linux-gnu",
+    "source_files": ["village_spacing.rs"]
+  },
+  "scope": { "kind": "selected_unit", "roots": ["blocks_village_at_distance"] },
+  "proof": {
+    "source_root": ".",
+    "sources": [
+      { "module": "Spec", "path": "Spec.lean", "role": "specification" },
+      { "module": "Proof", "path": "Proof.lean", "role": "proof" }
+    ]
+  }
+}

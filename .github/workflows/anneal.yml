@@ -7,9 +7,18 @@ permissions:
   contents: read
 
 jobs:
-  map-bounds:
+  verify:
+    name: Verify ${{ matrix.proof.name }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        proof:
+          - name: map-bounds
+            request: polyfish-rs/verification/anneal/request.json
+          - name: village-spacing
+            request: polyfish-rs/verification/anneal/village-spacing/request.json
     steps:
       - uses: actions/checkout@v4
 
@@ -18,16 +27,18 @@ jobs:
           cargo install --locked cargo-anneal@0.2.0-alpha.16
           cargo anneal setup </dev/null
 
-      - name: Verify the map bounds check
+      - name: Run Anneal
+        env:
+          ANNEAL_REQUEST: ${{ matrix.proof.request }}
         run: |
           cargo anneal verify \
-            --request polyfish-rs/verification/anneal/request.json \
+            --request "$ANNEAL_REQUEST" \
             --lean-memory-mb 3072 \
             --receipt-out "$RUNNER_TEMP/anneal-receipt.json"
 
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: anneal-receipt
+          name: anneal-${{ matrix.proof.name }}-receipt
           path: ${{ runner.temp }}/anneal-receipt.json
           if-no-files-found: ignore

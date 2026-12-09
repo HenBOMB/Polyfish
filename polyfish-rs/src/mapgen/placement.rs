@@ -2,6 +2,8 @@ use crate::functions::get_chebyshev_distance;
 use crate::{MapType, TerrainType};
 use serde::{Deserialize, Serialize};
 
+mod village_spacing;
+
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum MapgenProfile {
@@ -35,10 +37,7 @@ impl MapgenProfile {
     }
 
     pub fn settlement_spacing(self, capital: bool) -> i32 {
-        match (self, capital) {
-            (Self::DrylandsSpacing | Self::DenseDrylands, false) => 2,
-            _ => 3,
-        }
+        village_spacing::required_spacing(self.relaxes_village_spacing(), capital)
     }
 
     pub fn blocks_village(
@@ -48,7 +47,15 @@ impl MapgenProfile {
         width: i32,
         capital: bool,
     ) -> bool {
-        get_chebyshev_distance(candidate, settlement, width) < self.settlement_spacing(capital)
+        village_spacing::blocks_village_at_distance(
+            get_chebyshev_distance(candidate, settlement, width),
+            self.relaxes_village_spacing(),
+            capital,
+        )
+    }
+
+    fn relaxes_village_spacing(self) -> bool {
+        matches!(self, Self::DrylandsSpacing | Self::DenseDrylands)
     }
 
     /// Initial occupancy given eligible terrain and no capital within its clearance.

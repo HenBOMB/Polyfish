@@ -233,3 +233,155 @@ fn capturing_a_city_transfers_only_its_claimed_territory() {
         );
     }
 }
+
+fn distance(a: i32, b: i32, width: i32) -> i32 {
+    (a / width - b / width)
+        .abs()
+        .max((a % width - b % width).abs())
+}
+
+fn edge_allowed(profile: MapgenProfile, index: i32, width: i32) -> bool {
+    let (row, col) = (index / width, index % width);
+    let edge = row.min(col).min(width - 1 - row).min(width - 1 - col);
+    match profile {
+        MapgenProfile::Legacy | MapgenProfile::DrylandsSpacing => edge >= 2 && edge != 3,
+        MapgenProfile::DrylandsEdge | MapgenProfile::DenseDrylands => edge >= 1,
+    }
+}
+
+#[test]
+fn placement_spacing_boundaries_use_board_coordinates() {
+    for profile in [
+        MapgenProfile::Legacy,
+        MapgenProfile::DrylandsEdge,
+        MapgenProfile::DrylandsSpacing,
+        MapgenProfile::DenseDrylands,
+    ] {
+        for capital in [false, true] {
+            let clearance = if !capital
+                && matches!(
+                    profile,
+                    MapgenProfile::DrylandsSpacing | MapgenProfile::DenseDrylands
+                ) {
+                2
+            } else {
+                3
+            };
+            assert_eq!(profile.settlement_spacing(capital), clearance);
+            for d in 0..=4 {
+                for (a, b) in [(55, 55 + d), (55, 55 + d * 11), (55, 55 + d * 12)] {
+                    assert_eq!(distance(a, b, 11), d);
+                    assert_eq!(
+                        profile.blocks_village(a, b, 11, capital),
+                        d < clearance,
+                        "{profile:?} capital={capital} ({}, {}) to ({}, {})",
+                        a / 11,
+                        a % 11,
+                        b / 11,
+                        b % 11
+                    );
+                }
+            }
+            assert_eq!(distance(10, 11, 11), 10);
+            assert!(
+                !profile.blocks_village(10, 11, 11, capital),
+                "{profile:?} capital={capital} row crossing"
+            );
+        }
+    }
+}
+
+#[test]
+fn generated_drylands_villages_obey_placement_rules() {
+    use TribeType::*;
+    use polyfish::TerrainType;
+    for profile in [
+        MapgenProfile::Legacy,
+        MapgenProfile::DrylandsEdge,
+        MapgenProfile::DrylandsSpacing,
+        MapgenProfile::DenseDrylands,
+    ] {
+        for size in polyfish::research::BOARD_SIZES {
+            for seed in [-999, -5, 0, 1, 19, 42, 115, 2026] {
+                for tribes in [[Imperius, Bardur], [Oumaji, Oumaji], [Kickoo, Aquarion]] {
+                    let board = generate_with_profile(
+                        MapGenSettings {
+                            size,
+                            map_type: MapType::Drylands,
+                            seed,
+                            tribes: tribes.to_vec(),
+                            symmetric: false,
+                            ..Default::default()
+                        },
+                        profile,
+                    )
+                    .unwrap();
+                    let width = board.settings.size;
+                    let fixture =
+                        format!("profile={profile:?} width={width} seed={seed} tribes={tribes:?}");
+                    let capitals: Vec<i32> = board
+                        .tiles
+                        .iter()
+                        .filter_map(|(&i, tile)| (tile.capital_of != 0).then_some(i))
+                        .collect();
+                    let villages: Vec<i32> = board
+                        .tiles
+                        .iter()
+                        .filter_map(|(&i, tile)| {
+                            (tile.capital_of == 0
+                                && get_structure_type_at(&board, i) == Some(StructureType::Village))
+                            .then_some(i)
+                        })
+                        .collect();
+                    assert_eq!(capitals.len(), 2, "{fixture}");
+                    let clearance = if matches!(
+                        profile,
+                        MapgenProfile::DrylandsSpacing | MapgenProfile::DenseDrylands
+                    ) {
+                        2
+                    } else {
+                        3
+                    };
+                    for (n, &v) in villages.iter().enumerate() {
+                        let pos = (v / width, v % width);
+                        assert!(
+                            edge_allowed(profile, v, width),
+                            "{fixture} village {pos:?} on forbidden ring"
+                        );
+                        assert_eq!(
+                            board.tiles[&v].terrain_type,
+                            TerrainType::Field,
+                            "{fixture} village {pos:?}"
+                        );
+                        for &c in &capitals {
+                            assert!(
+                                distance(v, c, width) >= 3,
+                                "{fixture} village {pos:?} capital {:?}",
+                                (c / width, c % width)
+                            );
+                        }
+                        for &other in &villages[n + 1..] {
+                            assert!(
+                                distance(v, other, width) >= clearance,
+                                "{fixture} villages {pos:?} and {:?}",
+                                (other / width, other % width)
+                            );
+                        }
+                    }
+                    for (&i, tile) in &board.tiles {
+                        if matches!(tile.terrain_type, TerrainType::Field | TerrainType::Forest)
+                            && edge_allowed(profile, i, width)
+                            && capitals.iter().all(|&c| distance(i, c, width) >= 3)
+                        {
+                            assert!(
+                                villages.iter().any(|&v| distance(i, v, width) < clearance),
+                                "{fixture} uncovered eligible tile {:?}",
+                                (i / width, i % width)
+                            );
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
