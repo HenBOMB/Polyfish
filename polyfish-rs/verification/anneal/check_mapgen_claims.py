@@ -10,6 +10,7 @@ from typing import Optional
 
 from mapgen_outer_village_binding import OUTER_VILLAGE_CLAIM, OUTER_VILLAGE_INVOCATION, check_outer_village_binding
 from mapgen_range_binding import RANGE_AUDITS, RANGE_CONTRACTS, check_range_pipeline
+from mapgen_release_rng import RELEASE_CLAIM, RELEASE_INVOCATION, check_release_rng_gate
 from mapgen_verification_scope import check_aeneas_development_profile, check_anneal_compilation, check_scope_text
 
 
@@ -42,6 +43,7 @@ PRUNING_THEOREMS = tuple(
 )
 RNG = ANNEAL.parent / "aeneas/rng"
 RNG_GATE = RNG / "verify.py"
+RNG_RELEASE_GATE = RNG / "verify_release.py"
 RANGE = ANNEAL.parent / "aeneas/range_sampling"
 RANGE_GATE = RANGE / "verify_model.py"
 RNG_METHODS = ("new", "internal_sample")
@@ -127,6 +129,7 @@ CLAIM_TEXT = {
         "Starting from `DotNetRandom::new(seed)` for any signed 32-bit seed, every finite sequence of "
         "calls to `internal_sample` completes, yielding one integer in `[0, 2147483647)` per call."
     ),
+    RNG_RELEASE_GATE: RELEASE_CLAIM,
     RANGE_GATE: (
         "In the gate's checked Cargo development configuration, for ordered signed 32-bit endpoints "
         "`lo < hi` and a valid RNG state, `next_range` completes, "
@@ -610,11 +613,11 @@ def rng_gate_contract() -> None:
         raise ValueError("The RNG gate must audit the axioms reported by Lean")
 
 
-def check_rng_claim(links: list[tuple[str, Path]]) -> Path:
+def check_rng_claim(links: list[tuple[str, Path]], gate: Path) -> Path:
     source = REPO / "polyfish-rs/src/dotnet_rng.rs"
     expected = [(f"`DotNetRandom::{name}`", source) for name in RNG_METHODS]
     expected += [(f"`{theorem}`", RNG / f"{module}.lean") for module, theorem in RNG_PROOFS]
-    expected += [("Aeneas gate", RNG_GATE), ("CI workflow", GEOMETRY_WORKFLOW)]
+    expected += [("Aeneas gate", gate), ("CI workflow", GEOMETRY_WORKFLOW)]
     if links != expected:
         raise ValueError("The RNG claim must link both production methods, the three bound theorems, the gate and CI")
 
@@ -648,8 +651,12 @@ def check_rng_claim(links: list[tuple[str, Path]]) -> Path:
     if claim not in normalized or draws not in normalized:
         raise ValueError("The RNG sequence theorem must cover every i32 seed and finite draw count from the translated methods")
 
-    check_workflow_gate(RNG_GATE)
-    return RNG_GATE
+    if gate == RNG_RELEASE_GATE:
+        check_workflow_gate(gate, RELEASE_INVOCATION)
+        check_release_rng_gate(gate, RNG_GATE)
+    else:
+        check_workflow_gate(gate)
+    return gate
 
 
 def check_placement_claim(links: list[tuple[str, Path]]) -> Path:
@@ -914,8 +921,9 @@ def check_claims(requests: dict[Path, Request]) -> None:
             links = [(match[1], repo_file(SHEET.parent / match[2])) for match in matches]
             if len(links) >= 3 and links[-2:] == [("Aeneas gate", CAPITAL_GATE), ("CI workflow", GEOMETRY_WORKFLOW)]:
                 path = check_capital_claim(links)
-            elif links[-2:] == [("Aeneas gate", RNG_GATE), ("CI workflow", GEOMETRY_WORKFLOW)]:
-                path = check_rng_claim(links)
+            elif any(links[-2:] == [("Aeneas gate", gate), ("CI workflow", GEOMETRY_WORKFLOW)]
+                     for gate in (RNG_GATE, RNG_RELEASE_GATE)):
+                path = check_rng_claim(links, links[-2][1])
             elif links[-2:] == [("Aeneas gate", PLACEMENT_GATE), ("CI workflow", GEOMETRY_WORKFLOW)]:
                 path = check_placement_claim(links)
             elif links[-2:] == [("Aeneas gate", PRUNING_GATE), ("CI workflow", GEOMETRY_WORKFLOW)]:
