@@ -3,6 +3,8 @@ import re
 import sys
 from pathlib import Path
 
+from audit_range_llbc import INTEGER_MODE
+
 
 SCALAR = {'i32': 'I32', 'i64': 'I64', 'f64': 'Float', 'bool': 'Bool'}
 CAST = {
@@ -13,12 +15,11 @@ CAST = {
     ('f64', 'i64'): 'f64ToI64',
 }
 BINOP = {
-    ('panic.-', 'i64'): ('i64', True, lambda a, b: f'{a} - {b}'),
-    ('panic.+', 'i64'): ('i64', True, lambda a, b: f'{a} + {b}'),
     ('<=', 'i64'): ('bool', False, lambda a, b: f'I64Le {a} {b}'),
     ('wrap.*', 'f64'): ('f64', False, lambda a, b: f'{a} * {b}'),
     ('ub./', 'f64'): ('f64', False, lambda a, b: f'{a} / {b}'),
 }
+INTEGER_OPS = {'-': 'rangeSub', '+': 'rangeAdd'}
 
 
 def must(test, message):
@@ -55,7 +56,8 @@ def capture(source, name, args, result):
     return types, body
 
 
-def translate(body, types, declared, call_name, call_result, outcome, indent='  ', receiver=False):
+def translate(body, types, declared, call_name, call_result, outcome, indent='  ', receiver=False,
+              *, integer_mode):
     lines = []
     aliases = set()
     has_return = False
@@ -78,10 +80,10 @@ def translate(body, types, declared, call_name, call_result, outcome, indent='  
             return '0#i64', 'i64'
         raise ValueError(f'unsupported operand {text}')
 
-    def bind(target, value, ty, checked=False):
+    def bind(target, value, ty, monadic=False):
         must(types.get(target) == ty and target not in declared, f'wrong destination type for {target}')
         declared.add(target)
-        emit(f'let v{target} : {SCALAR[ty]} {"←" if checked else ":="} {value}')
+        emit(f'let v{target} : {SCALAR[ty]} {"←" if monadic else ":="} {value}')
 
     pending_unwind = False
     for line in body.splitlines():
@@ -116,7 +118,9 @@ def translate(body, types, declared, call_name, call_result, outcome, indent='  
             bind(target, f'{CAST[(from_type, to_type)]} {value}', to_type)
             if operand == 'read MBIG' and to_type == 'f64':
                 reciprocal_divisor = target
-        elif match := re.fullmatch(r'(\w+) = ((?:copy|move|const) \w+) (panic\.\+|panic\.-|<=|wrap\.\*|ub\./) (.*)', line):
+        elif match := re.fullmatch(
+            r'(\w+) = ((?:copy|move|const) \w+) ((?:panic|wrap)\.[+-]|<=|wrap\.\*|ub\./) (.*)', line
+        ):
             target, lhs, operator, rhs = match.groups()
             left, left_type = atom(lhs)
             right, right_type = atom(rhs)
@@ -124,8 +128,13 @@ def translate(body, types, declared, call_name, call_result, outcome, indent='  
             must(operator != 'ub./' or (lhs == 'const 1f64' and call_name == 'internal_sample' and
                  rhs == f'move {reciprocal_divisor}'),
                  f"division outside sample's reciprocal {line}")
-            ty, checked, expression = BINOP[(operator, left_type)]
-            bind(target, expression(left, right), ty, checked)
+            mode, _, symbol = operator.partition('.')
+            if symbol in INTEGER_OPS:
+                must(mode == integer_mode and left_type == 'i64', f'unexpected integer operation {line}')
+                bind(target, f'{INTEGER_OPS[symbol]} rangeWraps {left} {right}', 'i64', monadic=True)
+            else:
+                ty, monadic, expression = BINOP[(operator, left_type)]
+                bind(target, expression(left, right), ty, monadic)
         elif match := re.fullmatch(r'(\w+) = (.*)', line):
             target, operand = match.groups()
             value, ty = atom(operand)
@@ -136,28 +145,32 @@ def translate(body, types, declared, call_name, call_result, outcome, indent='  
     return lines, has_return
 
 
-def main(source, certified):
-    must(rng_surface(source) == rng_surface(certified), 'range and checked RNG captures differ')
+def main(source, certified, *, profile='development'):
+    integer_mode = INTEGER_MODE[profile].lower()
+    must(rng_surface(source) == rng_surface(certified), 'range and verified RNG captures differ')
     must('_0 = const 2147483647i32\n    return' in rng_surface(source)[0][0],
          'expected the positive reciprocal denominator')
     types, sample = capture(source, 'sample', '', 'f64')
     samp, returns = translate(sample, types, set(), 'internal_sample', 'i32',
-                             'DotNetRandom.internal_sample', receiver=True)
+                             'DotNetRandom.internal_sample', receiver=True, integer_mode=integer_mode)
     must(returns, 'sample has no return')
     types, next_range = capture(source, 'next_range', ', min: i32, max: i32', 'i32')
     shape = re.fullmatch(r'(.*?)\n    if move (\w+) \{\n    \} else \{\n(.*?)\n    \}\n(.*)', next_range, re.S)
     must(shape is not None, 'unsupported range control flow')
     pre, condition, positive, degenerate = shape.groups()
     env = {'min', 'max'}
-    setup, returns = translate(pre, types, env, None, None, None)
+    setup, returns = translate(pre, types, env, None, None, None, integer_mode=integer_mode)
     must(not returns and condition in env and types[condition] == 'bool', 'invalid condition')
-    no_draw, no_draw_returns = translate(degenerate, types, env.copy(), None, None, None, '    ')
-    draw, draw_returns = translate(positive, types, env.copy(), 'sample', 'f64', 'sample', '    ', True)
+    no_draw, no_draw_returns = translate(degenerate, types, env.copy(), None, None, None, '    ',
+                                         integer_mode=integer_mode)
+    draw, draw_returns = translate(positive, types, env.copy(), 'sample', 'f64', 'sample', '    ', True,
+                                   integer_mode=integer_mode)
     must(no_draw_returns and draw_returns, 'missing branch return')
     print('\n'.join([
         'import Rng', 'import FloatRangePrimitives', '', 'open Aeneas Aeneas.Std Result',
         'open polyfish.dotnet_rng', '', 'set_option backward.do.legacy true', '',
         'namespace CapturedFloatRange', '',
+        f'def rangeWraps : Bool := {str(profile == "release").lower()}', '',
         'def I64Le (a b : I64) : Bool := decide (a ≤ b)', '',
         'def sample (rng : DotNetRandom) : Result (Float × DotNetRandom) := do',
         *samp, '', 'def nextRange (rng : DotNetRandom) (vmin vmax : I32) : Result (I32 × DotNetRandom) := do',

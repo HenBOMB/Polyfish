@@ -22,7 +22,9 @@ THEOREMS = {
         'first_rounded_bounds', 'normal_round_result', 'unpack_ofNat_positive_exact',
     )),
     'FloatPositiveRange': ('PolyfishBinary64.offset_bounds',),
-    'CertifiedRange': ('PolyfishBinary64.captured_offset', 'PolyfishBinary64.nextRange_positive'),
+    'CertifiedRange': tuple(f'PolyfishBinary64.{name}' for name in (
+        'captured_offset', 'nextRange_positive', 'seeded_nextRange_positive',
+    )),
     'CertifiedCapital': (
         'CapturedFloatRange.drawClassify_recovers_quadrant', 'CapturedFloatRange.from_seed_recovers_quadrant',
     ),
@@ -37,11 +39,12 @@ def pretty(args, llbc, dest):
     return output
 
 
-def generate(args, dest, llbc, source, rng_llbc, relative_to=None):
-    audit_capture(llbc, source, relative_to=relative_to)
+def generate(args, dest, llbc, source, rng_llbc, relative_to=None, *,
+             profile='development', target=None, crate_name=None):
+    audit_capture(llbc, source, relative_to=relative_to, profile=profile, target=target, crate_name=crate_name)
     output = StringIO()
     with contextlib.redirect_stdout(output):
-        render(pretty(args, llbc, dest), rng_llbc)
+        render(pretty(args, llbc, dest), rng_llbc, profile=profile)
     (dest / 'CapturedFloatRange.lean').write_text(output.getvalue())
 
 
@@ -73,7 +76,10 @@ def mutation_witness(source):
     return prefix + 'theorem seeded_mutated_next_range' + witness
 
 
-def check_float_proof(args, lean_env, source, llbc, mutated_source, mutant_llbc):
+def check_float_proof(args, lean_env, source, llbc, mutated_source, mutant_llbc, *,
+                      profile='development', target=None, crate_name=None):
+    if profile == 'release':
+        require(target is not None and crate_name is not None, 'Release range proof requires an explicit target and crate')
     base = args.out / 'float-proof'
     mutation = args.out / 'float-mutation'
     base.mkdir()
@@ -82,11 +88,14 @@ def check_float_proof(args, lean_env, source, llbc, mutated_source, mutant_llbc)
     # Keep the separately captured and compared RNG body as evidence.
     (base / 'capture.llbc.txt').rename(base / 'rng.llbc.txt')
     (mutation / 'source-sha256.txt').write_text(hashlib.sha256(mutated_source.read_bytes()).hexdigest() + '\n')
-    generate(args, base, llbc, source, rng_llbc)
-    generate(args, mutation, mutant_llbc, mutated_source, rng_llbc, relative_to=mutated_source.parent.parent)
+    config = dict(profile=profile, target=target, crate_name=crate_name)
+    generate(args, base, llbc, source, rng_llbc, relative_to=source.parent.parent, **config)
+    generate(args, mutation, mutant_llbc, mutated_source, rng_llbc, relative_to=mutated_source.parent.parent, **config)
 
     baseline_env = dict(lean_env, LEAN_PATH=f'{base}{os.pathsep}{lean_env["LEAN_PATH"]}')
     for name, theorems in THEOREMS.items():
+        if profile == 'release' and name == 'CertifiedCapital':
+            continue
         if name != 'CapturedFloatRange':
             (base / f'{name}.lean').write_bytes((DIRECTORY / f'{name}.lean').read_bytes())
         compile_module(args, baseline_env, base, name, theorems)
