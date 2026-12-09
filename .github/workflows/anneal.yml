@@ -1,0 +1,33 @@
+name: Anneal pilot
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  map-bounds:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Anneal
+        run: |
+          cargo install --locked cargo-anneal@0.2.0-alpha.16
+          cargo anneal setup </dev/null
+
+      - name: Verify the map bounds check
+        run: |
+          cargo anneal verify \
+            --request polyfish-rs/verification/anneal/request.json \
+            --lean-memory-mb 3072 \
+            --receipt-out "$RUNNER_TEMP/anneal-receipt.json"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: anneal-receipt
+          path: ${{ runner.temp }}/anneal-receipt.json
+          if-no-files-found: ignore
