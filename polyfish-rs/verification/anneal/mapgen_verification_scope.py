@@ -4,7 +4,7 @@ from pathlib import Path
 
 
 AENEAS_SCOPE = (
-    "The integer RNG release claim applies to the pinned Cargo release configuration on x86-64 Linux. "
+    "The integer RNG and floating range release claims apply to the pinned Cargo release configuration on x86-64 Linux. "
     "The other Aeneas claims apply to the pinned Cargo development configuration on x86-64 Linux. "
     "Deployed binaries require separate verification."
 )
