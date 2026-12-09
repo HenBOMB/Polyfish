@@ -1,5 +1,6 @@
 """Check the mapgen claim links and emit the Anneal CI matrix as JSON."""
 
+import ast
 import json
 import re
 import sys
@@ -11,6 +12,11 @@ ANNEAL = Path(__file__).resolve().parent
 REPO = ANNEAL.parents[2]
 SHEET = REPO / "Specifications/mapgen.md"
 MAPGEN = REPO / "polyfish-rs/src/mapgen"
+GEOMETRY = ANNEAL.parent / "aeneas/geometry"
+GEOMETRY_WORKFLOW = REPO / ".github/workflows/aeneas-geometry.yml"
+GEOMETRY_NAMESPACE = "PolyfishGeometry"
+GEOMETRY_THEOREM = f"{GEOMETRY_NAMESPACE}.square_indices_correct"
+LEAN_STANDARD_AXIOMS = {"propext", "Classical.choice", "Quot.sound"}
 LINK = r"\[([^\[\]\n]+)\]\(([^()\s]+)\)"
 BULLET = r"^(?:[-+*]|\d+[.)]) +"
 
@@ -81,14 +87,17 @@ def lean_source(path: Path) -> str:
     return re.sub(r"/-.*?-/|--[^\n]*", "", source, flags=re.DOTALL)
 
 
-def check_claim(bullet: str, requests: dict[Path, Request]) -> Path:
-    links = re.findall(LINK, bullet)
+def check_rust_entry(source: Path, entry: str) -> None:
+    entry_pattern = rf"^\s*(?:pub(?:\([^)]*\))?\s+)?fn\s+{re.escape(entry)}\s*\("
+    if not re.search(entry_pattern, source.read_text(encoding="utf-8"), re.MULTILINE):
+        raise ValueError(f"{source.relative_to(REPO)} does not declare {entry}")
+
+
+def check_anneal_claim(links: list[tuple[str, Path]], requests: dict[Path, Request]) -> Path:
     if len(links) != 4:
         raise ValueError("Expected links to the Rust entry, Lean property, proof and request")
     labels = [label for label, _ in links]
-    source, spec, proof, request_path = (
-        repo_file(SHEET.parent / path) for _, path in links
-    )
+    source, spec, proof, request_path = (path for _, path in links)
     if request_path not in requests:
         raise ValueError("Request must be a mapgen request under verification/anneal")
     request = requests[request_path]
@@ -104,9 +113,7 @@ def check_claim(bullet: str, requests: dict[Path, Request]) -> Path:
             "Use the Rust function name, Spec property, Proof.verify and Request as link labels"
         )
 
-    entry_pattern = rf"^\s*(?:pub(?:\([^)]*\))?\s+)?fn\s+{request.entry}\s*\("
-    if not re.search(entry_pattern, source.read_text(encoding="utf-8"), re.MULTILINE):
-        raise ValueError(f"{source.relative_to(REPO)} does not declare {request.entry}")
+    check_rust_entry(source, request.entry)
 
     prop = property_label.group(1)
     spec_text = lean_source(spec)
@@ -125,6 +132,116 @@ def check_claim(bullet: str, requests: dict[Path, Request]) -> Path:
     return request_path
 
 
+def python_assignments(statements: list[ast.stmt]) -> dict[str, ast.expr]:
+    return {
+        statement.targets[0].id: statement.value
+        for statement in statements
+        if isinstance(statement, ast.Assign)
+        and len(statement.targets) == 1
+        and isinstance(statement.targets[0], ast.Name)
+    }
+
+
+def python_calls(node: ast.AST, name: str) -> list[ast.Call]:
+    return [
+        call for call in ast.walk(node)
+        if isinstance(call, ast.Call) and isinstance(call.func, ast.Name) and call.func.id == name
+    ]
+
+
+def geometry_contract(gate: Path, proof: Path) -> tuple[Path, str, set[str]]:
+    try:
+        script = ast.parse(gate.read_text(encoding="utf-8"))
+        settings = python_assignments(script.body)
+        source_setting = settings["SOURCE"]
+        if ast.unparse(source_setting.func) != "Path":
+            raise ValueError("Expected SOURCE to be a literal Path in the Aeneas gate")
+        source = repo_file(REPO / ast.literal_eval(source_setting.args[0]))
+        target = ast.literal_eval(settings["TARGET"])
+        theorems = ast.literal_eval(settings["UNIVERSAL_THEOREMS"])
+        axioms = ast.literal_eval(settings["ALLOWED_AXIOMS"])
+        functions = {item.name: item for item in script.body if isinstance(item, ast.FunctionDef)}
+        main = functions["main"]
+        check_proof = functions["check_proof"]
+    except (AttributeError, IndexError, KeyError, SyntaxError, TypeError) as exc:
+        raise ValueError("Could not read the Aeneas gate's Rust target and axiom audit") from exc
+
+    if source != REPO / "polyfish-rs/src/functions.rs" or target != "crate::functions::get_square_indices":
+        raise ValueError("The Aeneas gate must capture get_square_indices from src/functions.rs")
+    if not isinstance(axioms, set) or not axioms <= LEAN_STANDARD_AXIOMS:
+        raise ValueError("The Aeneas gate may only allow Lean's standard axioms")
+    if not isinstance(theorems, set) or GEOMETRY_THEOREM not in theorems:
+        raise ValueError(f"The Aeneas gate must audit {GEOMETRY_THEOREM}")
+
+    entry = target.rsplit("::", 1)[1]
+    proof_input = f"Path(__file__).with_name({proof.name!r}).read_text()"
+    baseline_checks = [
+        call for call in python_calls(main, "check_proof")
+        if len(call.args) == 6 and not call.keywords
+        and ast.unparse(call.args[0]) == "baseline"
+        and ast.unparse(call.args[1]) == repr(proof.name)
+        and ast.unparse(call.args[5]) == "UNIVERSAL_THEOREMS"
+    ]
+    if len(baseline_checks) != 1:
+        raise ValueError("The Aeneas gate must check and audit the universal proof on the baseline")
+    proof_arg = ast.unparse(baseline_checks[0].args[2])
+    proof_assignment = python_assignments(main.body).get(proof_arg)
+    if proof_assignment is None or ast.unparse(proof_assignment) != proof_input:
+        raise ValueError("The Aeneas gate must load the linked universal proof")
+    if not any(
+        [ast.unparse(arg) for arg in call.args] == ["output", "expected_theorems"]
+        for call in python_calls(check_proof, "check_axioms")
+    ):
+        raise ValueError("The Aeneas gate must audit the axioms reported by Lean")
+    return source, entry, theorems
+
+
+def check_geometry_claim(links: list[tuple[str, Path]]) -> Path:
+    if len(links) < 4:
+        raise ValueError("Expected links to the Rust entry, Lean theorems, Aeneas gate and CI workflow")
+    (entry_label, source), *theorem_links, gate_link, workflow_link = links
+    gate = GEOMETRY / "verify.py"
+    proof = GEOMETRY / "GeometryUniversal.lean"
+    if gate_link != ("Aeneas gate", gate) or workflow_link != ("CI workflow", GEOMETRY_WORKFLOW):
+        raise ValueError("Geometry claim must link to the Aeneas gate and CI workflow")
+    gate_source, entry, theorems = geometry_contract(gate, proof)
+    if (source, entry_label) != (gate_source, f"`{entry}`"):
+        raise ValueError("Geometry claim must link to the Rust entry named in the Aeneas gate")
+    check_rust_entry(source, entry)
+    linked_theorems = [label for label, path in theorem_links if path == proof]
+    if (
+        len(linked_theorems) != len(theorem_links)
+        or linked_theorems[0] != f"`{GEOMETRY_THEOREM}`"
+        or sorted(linked_theorems) != sorted(f"`{name}`" for name in theorems)
+    ):
+        raise ValueError("Geometry claim must link the primary theorem and every audited corollary")
+
+    proof_text = lean_source(proof)
+    namespace = re.search(
+        rf"^namespace {GEOMETRY_NAMESPACE}\n(.*?)^end {GEOMETRY_NAMESPACE}$",
+        proof_text, re.MULTILINE | re.DOTALL,
+    )
+    declarations = (
+        re.findall(r"^theorem (\w+)\b", namespace.group(1), re.MULTILINE) if namespace else []
+    )
+    if sorted(f"{GEOMETRY_NAMESPACE}.{name}" for name in declarations) != sorted(theorems):
+        raise ValueError("Audited geometry theorems must match the public Lean declarations")
+    audits = re.findall(r"^#print axioms ([\w.]+)[ \t]*$", proof_text, re.MULTILINE)
+    if sorted(audits) != sorted(theorems):
+        raise ValueError("Every geometry theorem must have exactly one Lean axiom audit")
+
+    workflow = GEOMETRY_WORKFLOW.read_text(encoding="utf-8")
+    gate_dir = gate.parent.relative_to(REPO).as_posix()
+    required_workflow = (
+        r'^  pull_request:[ \t]*$',
+        rf'^\s*gate="\$GITHUB_WORKSPACE/{re.escape(gate_dir)}"[ \t]*$',
+        r'^\s*python3 "\$gate/verify\.py"(?:[ \t]|$)',
+    )
+    if not all(re.search(pattern, workflow, re.MULTILINE) for pattern in required_workflow):
+        raise ValueError("The Aeneas geometry workflow must run the linked gate on pull requests")
+    return GEOMETRY_WORKFLOW
+
+
 def check_claims(requests: dict[Path, Request]) -> None:
     mapgen_requests = {
         path: request
@@ -134,7 +251,13 @@ def check_claims(requests: dict[Path, Request]) -> None:
     documented = set()
     for number, bullet in enumerate(claim_bullets(), start=1):
         try:
-            path = check_claim(bullet, mapgen_requests)
+            links = [
+                (label, repo_file(SHEET.parent / path)) for label, path in re.findall(LINK, bullet)
+            ]
+            if links and links[-1][1] == GEOMETRY_WORKFLOW:
+                path = check_geometry_claim(links)
+            else:
+                path = check_anneal_claim(links, mapgen_requests)
             if path in documented:
                 raise ValueError(f"Duplicate claim for {path.relative_to(REPO)}")
             documented.add(path)
@@ -145,6 +268,8 @@ def check_claims(requests: dict[Path, Request]) -> None:
     )
     if missing:
         raise ValueError(f"Mapgen requests missing from the claim sheet: {', '.join(missing)}")
+    if GEOMETRY_WORKFLOW not in documented:
+        raise ValueError("Aeneas geometry verification is missing from the claim sheet")
 
 
 def matrix_entry(path: Path) -> dict[str, str]:
