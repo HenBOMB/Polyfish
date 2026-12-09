@@ -5,9 +5,6 @@ open polyfish.dotnet_rng
 
 namespace PolyfishRandom
 
-set_option linter.unusedTactic false
-set_option linter.unreachableTactic false
-
 private theorem returned {α : Type} (r : Result α) (expected : α) (h : r ⦃ x => x = expected ⦄) :
     r = ok expected := by
   cases r with
@@ -37,6 +34,20 @@ private theorem diff : ((1440537475#i32) - (2028425576#i32)) = ok (-587888101)#i
   intro x hx
   exact IScalar.eq_of_val_eq hx
 
+private def store (rng : DotNetRandom) (value : I32) : Result (I32 × DotNetRandom) := do
+  let updated ← rng.seed_array.update 1#usize value
+  ok (value, { inext := 1#usize, inextp := 22#usize, seed_array := updated })
+
+private theorem store_spec (rng : DotNetRandom) (value : I32) :
+    store rng value ⦃ outcome => outcome.1.val = value.val ⦄ := by
+  unfold store
+  apply WP.spec_bind (Std.Array.update_spec rng.seed_array 1#usize value (by simp))
+  intro _ _
+  simp
+
+-- The two proof paths check the production sampler and the mutant.
+set_option linter.unusedTactic false in
+set_option linter.unreachableTactic false in
 private theorem sampleFromZero (rng : DotNetRandom)
     (hr : rng.inext = 0#usize ∧ rng.inextp = 21#usize ∧
       rng.seed_array.index_usize 1#usize = ok 1440537475#i32 ∧
@@ -47,17 +58,23 @@ private theorem sampleFromZero (rng : DotNetRandom)
     ite_eq_right (show ¬ 1#usize ≥ 56#usize by decide),
     ite_eq_right (show ¬ 22#usize ≥ 56#usize by decide), ha, hb, diff,
     ite_eq_right (show (-587888101)#i32 ≠ MBIG by unfold MBIG; decide)]
-  try rw [ite_eq_left (show (-587888101)#i32 < 0#i32 by decide)]
-  try
+  first
+  | change store rng (-587888101)#i32 ⦃ outcome => _ ⦄
+    apply WP.spec_mono (store_spec rng (-587888101)#i32)
+    intro _ hv
+    rw [hv]
+    decide
+  | rw [ite_eq_left (show (-587888101)#i32 < 0#i32 by decide)]
+    change (do let value ← (-587888101)#i32 + MBIG; store rng value) ⦃ outcome => _ ⦄
     have hb : MBIG.val = 2147483647 := by unfold MBIG; decide
     have hlo : I32.min ≤ ((-587888101)#i32).val + MBIG.val := by rw [hb]; scalar_tac
     have hhi : ((-587888101)#i32).val + MBIG.val ≤ I32.max := by rw [hb]; scalar_tac
     apply WP.spec_bind (I32.add_spec hlo hhi)
     intro value hv
-  apply WP.spec_bind (Std.Array.update_spec rng.seed_array 1#usize _ (by simp))
-  intro _ _
-  simp only [WP.spec_ok]
-  first | simpa [hb] using hv | decide
+    apply WP.spec_mono (store_spec rng value)
+    intro _ hstore
+    rw [hstore, hv, hb]
+    decide
 
 private theorem takeOne : (do
     let rng ← DotNetRandom.new 0#i32
