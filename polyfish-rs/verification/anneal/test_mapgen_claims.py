@@ -32,6 +32,7 @@ PLACEMENT = Path('polyfish-rs/verification/aeneas/geometry/PlacementProof.lean')
 PRUNING = PLACEMENT.with_name('VillagePruningProof.lean')
 PRUNING_GATE = PLACEMENT.with_name('verify_village_pruning.py')
 OUTER_VILLAGE_GATE = PLACEMENT.with_name('verify_village_placement.py')
+RELEASE_VILLAGE_GATE = PLACEMENT.with_name('verify_village_release.py')
 ELIGIBILITY_GATE = PLACEMENT.with_name('verify_village_eligibility.py')
 ELIGIBILITY_RULES = PLACEMENT.with_name('VillageEligibilityProof.lean')
 ELIGIBILITY_BOARD = PLACEMENT.with_name('BoardEligibilityProof.lean')
@@ -687,6 +688,55 @@ class ClaimsTest(unittest.TestCase):
         )
         self.assert_rejected(
             proof, '#print axioms from_seed_recovers_quadrant', '', 'Every release capital theorem',
+        )
+
+    def test_release_village_requires_its_profile_inputs_and_intermediate_scope(self):
+        for original, replacement in (
+            ('with default features, the post-terrain village', 'with any features, the post-terrain village'),
+            ('for every profile and width 1 through 30. It requires a tile',
+             'for every profile and positive width. It requires a tile'),
+            ('that length, a valid input RNG state', 'any length, any input RNG state'),
+            ('This claim ends at the phase\'s returned arrays.', 'These statements hold for the final board.'),
+            ('Whether that branch executes\n  with these inputs is a separate proof obligation.',
+             'The generator always executes this branch with these inputs.'),
+        ):
+            with self.subTest(replacement=replacement):
+                self.assert_rejected(SHEET, original, replacement, 'reviewed wording')
+        self.assert_rejected(
+            SHEET, '[Aeneas gate](../polyfish-rs/verification/aeneas/geometry/verify_village_release.py)',
+            '[Aeneas gate](../polyfish-rs/verification/aeneas/geometry/verify_village_placement.py)',
+            'must link',
+        )
+
+    def test_release_village_requires_the_reviewed_capture_and_negative_controls(self):
+        for original, replacement in (
+            ("'--locked', '--release', '--target', RELEASE_TARGET",
+             "'--locked', '--target', RELEASE_TARGET"),
+            ('== source_bytes[path].decode(\'utf-8\')', 'is not None'),
+            ('dependencies = require_dependencies(args, commit)', 'dependencies = []'),
+            ('check_mutations(args, commit, source_bytes, env, dependencies, scratch)\n    require',
+             'pass\n    require'),
+        ):
+            with self.subTest(replacement=replacement):
+                self.assert_rejected(RELEASE_VILLAGE_GATE, original, replacement, 'Reviewed release village capture')
+        self.assert_rejected(
+            GEOMETRY.with_name('verify.py'), "require(rc == 0, f'Generated model failed to check:",
+            "require(True, f'Generated model failed to check:", 'Reviewed release village toolchain',
+        )
+
+    def test_release_village_requires_same_attempt_release_completion(self):
+        self.assert_rejected(
+            WORKFLOW_COMPLETION, "        'aeneas-village-release-evidence',\n", '',
+            'requires current-attempt release completion evidence',
+        )
+        self.assert_rejected(
+            WORKFLOW_COMPLETION, 'if records[name] != expected:', 'if False:',
+            'requires current-attempt release completion evidence',
+        )
+        self.assert_rejected(
+            WORKFLOW, 'verify_village_release.py" --repo "$GITHUB_WORKSPACE"',
+            'verify_village_placement.py" --repo "$GITHUB_WORKSPACE"',
+            'geometry/verify_village_release.py in an unconditional bash step',
         )
 
     def test_release_range_rejects_broader_wording_and_wrong_theorem_links(self):
