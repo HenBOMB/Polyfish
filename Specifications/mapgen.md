@@ -92,6 +92,30 @@ from the shared capital ranges directly.
   [Aeneas gate](../polyfish-rs/verification/aeneas/geometry/verify_village_pruning.py) ·
   [CI workflow](../.github/workflows/aeneas-geometry.yml)
 
+- In the gate's checked Cargo development configuration on x86-64 Linux, for
+  a tile count from 0 to 900 and an eligibility callback that returns the
+  specified Boolean on each index, the candidate scan terminates and returns
+  exactly the accepted indices in row-major order. Given a valid initial RNG
+  state, width 1 through 30, at most 900 in-bounds initial candidates, and mark
+  and finish callbacks whose initial states satisfy their respective empty-history
+  relations and whose calls succeed and extend those histories by the selected
+  index, the placement loop terminates with no remaining candidates and a valid
+  RNG state. It selects only initial candidates, at most the initial count, and
+  every pair of selected villages meets the profile's Chebyshev spacing threshold.
+  The eligibility check, including clearance from existing capitals, and the
+  board writes remain separate proof obligations.
+  [`village_placement::collect`](../polyfish-rs/src/mapgen/village_placement.rs) ·
+  [`OuterVillage.collect_exact`](../polyfish-rs/verification/aeneas/geometry/InitialCandidatesProof.lean) ·
+  [`OuterVillage.collect_bounds`](../polyfish-rs/verification/aeneas/geometry/InitialCandidatesProof.lean) ·
+  [`DotNetRandom::next_index`](../polyfish-rs/src/dotnet_rng.rs) ·
+  [`OuterVillage.nextIndex_valid`](../polyfish-rs/verification/aeneas/geometry/OuterVillageRng.lean) ·
+  [`village_placement::place`](../polyfish-rs/src/mapgen/village_placement.rs) ·
+  [`OuterVillage.place_terminates`](../polyfish-rs/verification/aeneas/geometry/OuterVillageProof.lean) ·
+  [`OuterVillage.place_with_seeded_draws`](../polyfish-rs/verification/aeneas/geometry/OuterVillageRng.lean) ·
+  [`generate_map` call sites](../polyfish-rs/src/mapgen.rs) ·
+  [Aeneas gate](../polyfish-rs/verification/aeneas/geometry/verify_village_placement.py) ·
+  [CI workflow](../.github/workflows/aeneas-geometry.yml)
+
 - For every signed 32-bit board size from 1 to 30, radius from 0 to 30, and
   center index from 0 to `size² − 1`, the square-neighborhood helper returns
   exactly the in-bounds cells whose coordinates differ from the center by at
