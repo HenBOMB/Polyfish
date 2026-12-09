@@ -114,10 +114,8 @@ same Rust helper source as a standalone checked Rust 2024 library.
 The [collection proof](InitialCandidatesProof.lean) assumes that the eligibility
 callback returns the specified Boolean for each index. With a tile count from
 0 through 900, the loop terminates with the exact row-major list of accepted
-indices, all in bounds and with length at most the tile count. The callback's
-land, terrain, edge, and existing settlement checks remain separate proof
-obligations. In particular its capital clearance check crosses the iterator
-`all` call and the board data that is supplied by earlier phases.
+indices, all in bounds and with length at most the tile count. The board
+eligibility gate below composes this result with the actual callback.
 
 The [placement proof](OuterVillageProof.lean) checks the loop's draw, index,
 mark, prune, and finish order. The [RNG composition](OuterVillageRng.lean)
@@ -136,3 +134,32 @@ run attempt. It rejects the original proof when a disposable Rust mutation
 uses the sampled index plus one. The map generation test workflow exercises
 the original seed fixtures and compares the extracted scan and placement order
 with the previous Rust operations.
+
+## Post-terrain village eligibility
+
+The [eligibility gate](verify_village_eligibility.py) captures the actual
+`village_eligibility::collect` entry and its callback in the pinned Cargo
+development configuration on x86-64 Linux. The proof assumes a square board
+with width from 1 to 30. The terrain, land, and settlement slices must each
+contain exactly `width²` entries and the collector must scan that many indices.
+
+The [rule proof](VillageEligibilityProof.lean) covers the land and empty-tile
+checks, Legacy's Mountain exclusion, and the Field-or-Forest rule for the
+other profiles. The edge rule starts at ring 1 for DrylandsEdge and DenseDrylands.
+For Legacy and DrylandsSpacing it starts at ring 2 and skips ring 3.
+The clearance scan treats status zero as empty, status 2 as a capital, and
+every other nonzero status as an ordinary settlement. Capitals require
+Chebyshev distance at least 3. Ordinary settlements require 2 for
+DrylandsSpacing and DenseDrylands, and 3 for the other profiles.
+
+The [board callback proof](BoardEligibilityProof.lean) establishes the array
+reads and composes the rule with the row-major collector. It returns exactly
+the eligible indices in row-major order. Every returned index respects the
+existing settlement clearances, including distance at least 3 from every
+capital marker in the supplied slice. The earlier creation of those arrays,
+the two placement write callbacks, and later map phases are separate proof
+obligations. Release builds require separate verification.
+
+The gate requires the original proof to fail after changing the capital marker
+test from 2 to 1 in a disposable copy. The Rust tests compare candidate lists
+with the previous filter and check the ordinary and capital distance boundary.

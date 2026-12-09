@@ -18,6 +18,7 @@ mod placement;
 mod quadrants;
 mod symmetry;
 mod village_candidates;
+mod village_eligibility;
 mod village_placement;
 mod water;
 pub use placement::{MapgenProfile, village_terrain_allows};
@@ -1034,21 +1035,8 @@ fn generate_map(settings: MapGenSettings, profile: MapgenProfile) -> GameState {
             MapType::Drylands | MapType::Lakes | MapType::Archipelago | MapType::WaterWorld
         )
     {
-        let candidates = village_placement::collect(tile_count, |i| {
-            let terrain = map[i as usize].terrain_type;
-            let legal_terrain = if profile.is_legacy() {
-                terrain != TerrainType::Mountain
-            } else {
-                village_terrain_allows(terrain)
-            };
-            is_land[i as usize]
-                && village_map[i as usize] == 0
-                && legal_terrain
-                && profile.village_edge_allows(i, size)
-                && village_map.iter().enumerate().all(|(v_idx, &v)| {
-                    v == 0 || !profile.blocks_village(i, v_idx as i32, size, v == 2)
-                })
-        });
+        let candidates =
+            village_eligibility::collect(tile_count, size, profile, &map, &is_land, &village_map);
 
         village_placement::place(
             candidates,

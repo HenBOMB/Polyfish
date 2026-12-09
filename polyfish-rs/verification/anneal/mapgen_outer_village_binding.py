@@ -96,7 +96,7 @@ CONTRACTS = {
 }
 
 # The gate validates and renders next_index and composes the checked prerequisite captures.
-REVIEWED_GATE_SHA256 = "9cd0a04fdbd4773f246dbc47c5256dc940197d082d815bf9be9ddac3ab0e659c"
+REVIEWED_GATE_SHA256 = "9318a8ef6cd649360ba5cbe816a0e5f90cb6987a0e6f7f657793eda9b6bc0852"
 
 
 def check_outer_village_binding(
@@ -104,6 +104,7 @@ def check_outer_village_binding(
     lean_source: Callable[[Path], str], check_lean_audits: Callable[[Path, str, set[str], str], None],
 ) -> None:
     source = repo / "polyfish-rs/src/mapgen/village_placement.rs"
+    eligibility = source.with_name("village_eligibility.rs")
     rng = repo / "polyfish-rs/src/dotnet_rng.rs"
     generator = repo / "polyfish-rs/src/mapgen.rs"
     geometry = gate.parent
@@ -139,14 +140,16 @@ def check_outer_village_binding(
         generator.read_text(encoding="utf-8"), re.MULTILINE | re.DOTALL,
     )
     calls = " ".join(implementation[1].split()) if implementation else ""
-    collect = "let candidates = village_placement::collect(tile_count, |i| {"
+    collect = "let candidates = village_eligibility::collect(tile_count, size, profile, &map, &is_land, &village_map);"
     place = (
         "village_placement::place( candidates, &mut |len| rng.next_index(len), &mut |idx| village_map[idx as usize] = 1, "
         "|mut candidates, idx| { profile.prune_village_candidates(&mut candidates, idx, size); candidates }, "
         "&mut |idx| { if map[idx as usize].terrain_type == TerrainType::Forest { "
         "map[idx as usize].terrain_type = TerrainType::Field; } map[idx as usize].above = Some(\"village\".to_string()); }, );"
     )
-    if calls.count(collect) != 1 or calls.count(place) != 1 or calls.index(collect) > calls.index(place):
+    scan = "village_placement::collect(tile_count, |index| {"
+    if (calls.count(collect) != 1 or calls.count(place) != 1 or calls.index(collect) > calls.index(place)
+            or eligibility.read_text(encoding="utf-8").count(scan) != 1):
         raise ValueError("The village loop claim requires the production scan and placement call sites")
 
     for file, names in AUDITS.items():

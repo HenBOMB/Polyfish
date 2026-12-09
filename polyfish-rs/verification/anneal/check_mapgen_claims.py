@@ -906,9 +906,11 @@ def check_claims(requests: dict[Path, Request]) -> None:
     check_scope_text(SHEET.read_text(encoding="utf-8"))
     check_aeneas_development_profile(
         GEOMETRY_WORKFLOW,
-        (GEOMETRY_GATE, CAPITAL_GATE, PLACEMENT_GATE, PRUNING_GATE, RNG_GATE, RANGE_GATE, OUTER_VILLAGE_GATE),
+        (GEOMETRY_GATE, CAPITAL_GATE, PLACEMENT_GATE, PRUNING_GATE, RNG_GATE, RANGE_GATE, OUTER_VILLAGE_GATE,
+         GEOMETRY / "verify_village_eligibility.py"),
     )
     check_workflow_gate(OUTER_VILLAGE_GATE, OUTER_VILLAGE_INVOCATION)
+    check_workflow_gate(GEOMETRY / "verify_village_eligibility.py")
     mapgen_requests = {
         path: request
         for path, request in requests.items()

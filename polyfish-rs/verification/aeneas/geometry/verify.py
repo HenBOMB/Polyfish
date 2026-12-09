@@ -59,14 +59,15 @@ def check_axioms(output, expected_theorems):
 
 
 def capture(crate, dest, env, args, *, model='Geometry', target=TARGET, source_path=SOURCE,
-            generated_target=None):
+            generated_target=None, additional_targets=()):
     dest.mkdir()
     llbc = dest / f'{model}.llbc'
     manifest_options = ['--lib', '--locked']
     if args.offline:
         manifest_options.append('--offline')
+    roots = [argument for entry in (target, *additional_targets) for argument in ('--start-from', entry)]
     rc, _ = run([args.aeneas / 'charon', 'cargo', '--preset=aeneas', '--sysroot', 'default',
-                 '--start-from', target, '--dest-file', llbc, '--', *manifest_options],
+                 *roots, '--dest-file', llbc, '--', *manifest_options],
                 crate, env, dest / 'charon.log')
     require(rc == 0 and llbc.is_file(), f'Production capture failed: {dest / "charon.log"}')
     rc, _ = run([args.aeneas / 'aeneas', '-backend', 'lean', '-dest', dest, '-no-progress-bar',
