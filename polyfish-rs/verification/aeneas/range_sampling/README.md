@@ -24,11 +24,13 @@ outside the composition. [Map generator](../../../src/mapgen.rs)
 ## Translation and proof boundary
 
 The pinned Charon CLI captures `sample` and `next_range` from the exact
-production source included by path in the focused Cargo crate. The gate
-matches the Rust bytes embedded in the capture and validates the serialized
-statement and operator shapes. It then maps the admitted, typed printed LLBC
-instructions to Lean and rejects every unrecognized instruction. It matches
-the RNG type, `MBIG` definition and complete `internal_sample` body against
+production source in the Cargo development configuration, with debug assertions
+and checked overflow enabled. Release-only paths are not captured and release
+behavior is a separate proof obligation. The gate matches the Rust bytes embedded in the capture and validates the serialized
+statement and operator shapes. It maps the admitted, typed printed executable
+LLBC instructions to Lean and rejects unrecognized printed instructions. The renderer
+erases storage-lifetime markers; their well-formedness and borrow ordering are
+trusted to Rust and Charon. The gate matches the RNG type, `MBIG` definition and complete `internal_sample` body against
 the separately captured RNG slice. [Production RNG source](../../../src/dotnet_rng.rs)
 
 The local Python validator and translator, Charon and its pretty printer,
