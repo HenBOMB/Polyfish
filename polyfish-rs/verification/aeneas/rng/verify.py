@@ -22,7 +22,9 @@ METHODS = ('new', 'internal_sample')
 MODULES = {
     'RngState': set(),
     'RngSampleProof': {'PolyfishRandom.internal_sample_bounds'},
-    'RngConstructorProof': {'PolyfishRandom.new_valid', 'PolyfishRandom.seed_zero_inputs'},
+    'RngConstructorProof': {
+        'PolyfishRandom.new_valid', 'PolyfishRandom.seed_zero_inputs', 'PolyfishRandom.guarded_negation',
+    },
     'RngSequenceProof': {'PolyfishRandom.seeded_samples_bounds'},
     'RngSeedZero': {'PolyfishRandom.seed_zero_sample'},
 }

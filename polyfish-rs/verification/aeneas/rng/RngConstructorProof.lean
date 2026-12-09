@@ -4,6 +4,7 @@ open Aeneas Aeneas.Std Result ControlFlow
 open polyfish.dotnet_rng
 
 namespace PolyfishRandom
+open Arithmetic
 
 private abbrev SeedArray := Std.Array I32 56#usize
 private abbrev modulus : Int := 2147483647
@@ -20,18 +21,19 @@ private def mixedInt (x y : Int) : Int :=
   let word := (x - y).bmod modulusWord
   if word < 0 then word + modulus else word
 
-private def mix (x y : I32) : Result I32 := do
+private def mix (wrap : Bool) (x y : I32) : Result I32 := do
   let word ← lift (core.num.I32.wrapping_sub x y)
-  if word < 0#i32 then word + MBIG else ok word
+  if word < 0#i32 then iadd wrap word MBIG else ok word
 
-private theorem mix_spec (x y : I32) : mix x y ⦃ z => z.val = mixedInt x.val y.val ⦄ := by
+private theorem mix_spec (wrap : Bool) (x y : I32) :
+    mix wrap x y ⦃ z => z.val = mixedInt x.val y.val ⦄ := by
   unfold mix
   simp only [lift, bind_ok]
   generalize hw : core.num.I32.wrapping_sub x y = w
   have hwv : w.val = (x.val - y.val).bmod modulusWord := by
     rw [← hw, core.num.I32.wrapping_sub_val_eq]
     rfl
-  change (if w.val < 0 then w + MBIG else ok w) ⦃ z => _ ⦄
+  change (if w.val < 0 then iadd wrap w MBIG else ok w) ⦃ z => _ ⦄
   by_cases hn : w.val < 0
   · rw [ite_eq_left hn]
     have hb : I32.min ≤ w.val + MBIG.val ∧ w.val + MBIG.val ≤ I32.max := by
@@ -40,7 +42,7 @@ private theorem mix_spec (x y : I32) : mix x y ⦃ z => z.val = mixedInt x.val y
       rw [I32.min_eq, I32.max_eq]
       change -(2147483648 : Int) ≤ w.val + 2147483647 ∧ w.val + 2147483647 ≤ 2147483647
       omega
-    apply WP.spec_mono (I32.add_spec hb.1 hb.2)
+    apply WP.spec_mono (iadd_spec wrap hb.1 hb.2)
     intro _ hv
     simp only [mixedInt, ← hwv, ite_eq_left hn, mbig_val] at hv ⊢
     exact hv
@@ -125,6 +127,17 @@ private def warmRoundsInt : Nat → List Int → List Int
   | 0, a => a
   | n + 1, a => warmRoundsInt n (warmInt 55 1 a)
 
+private def fillStep (wrap : Bool) (a : SeedArray) (x y : I32) (i : Usize) :
+    Result (ControlFlow (SeedArray × I32 × I32 × Usize) SeedArray) := do
+  if i < 55#usize then
+    let prod ← umul wrap 21#usize i
+    let j ← prod % 55#usize
+    let updated ← Std.Array.update a j y
+    let z ← mix wrap x y
+    let next ← uadd wrap i 1#usize
+    ok (cont (updated, y, z, next))
+  else ok (done a)
+
 private theorem fill_spec (a : SeedArray) (x y : I32) (index : Usize) (hb : index.val ≤ 55) :
     DotNetRandom.new_loop0 a x y index ⦃ r =>
       words r = fillInt (55 - index.val) index.val (words a) x.val y.val ⦄ := by
@@ -138,14 +151,22 @@ private theorem fill_spec (a : SeedArray) (x y : I32) (index : Usize) (hb : inde
   rintro ⟨a, x, y, i⟩ ⟨hib, hinv⟩
   change i.val ≤ 55 at hib
   change fillInt (55 - i.val) i.val (words a) x.val y.val = target at hinv
-  simp only [DotNetRandom.new_loop0.body]
+  have hshape : ∃ wrap, DotNetRandom.new_loop0.body a x y i = fillStep wrap a x y i := by
+    first
+    | refine ⟨false, ?_⟩
+      simp [DotNetRandom.new_loop0.body, fillStep, mix, umul, iadd, uadd]
+      done
+    | refine ⟨true, ?_⟩
+      simp [DotNetRandom.new_loop0.body, fillStep, mix, umul, iadd, uadd, lift]
+  obtain ⟨wrap, hshape⟩ := hshape
+  simp only [hshape, fillStep]
   change (if i.val < 55 then _ else _) ⦃ _ => _ ⦄
   split
   · rename_i hi
     have hmul : (21#usize).val * i.val ≤ Usize.max := by
       change 21 * i.val ≤ Usize.max
       scalar_tac
-    apply WP.spec_bind (Usize.mul_spec hmul)
+    apply WP.spec_bind (umul_spec wrap hmul)
     intro prod hp
     change prod.val = 21 * i.val at hp
     apply WP.spec_bind (Usize.rem_spec prod (y := 55#usize) (by decide))
@@ -159,13 +180,10 @@ private theorem fill_spec (a : SeedArray) (x y : I32) (index : Usize) (hb : inde
     apply WP.spec_bind (Std.Array.update_spec _ j y hjb)
     intro updated ha
     have ha' : words updated = (words a).set ((21 * i.val) % 55) y.val := by simp [words, ha, hj]
-    simp only [lift, bind_ok]
-    have hm := mix_spec x y
-    simp only [mix, lift, bind_ok] at hm
-    apply WP.spec_bind hm
+    apply WP.spec_bind (mix_spec wrap x y)
     intro z hz
     have hadd : i.val + (1#usize).val ≤ Usize.max := by scalar_tac
-    apply WP.spec_bind (Usize.add_spec hadd)
+    apply WP.spec_bind (uadd_spec wrap hadd)
     intro next hn
     change next.val = i.val + 1 at hn
     simp only [WP.spec_ok]
@@ -175,6 +193,20 @@ private theorem fill_spec (a : SeedArray) (x y : I32) (index : Usize) (hb : inde
   · rename_i hi
     simp only [WP.spec_ok]
     simpa [show 55 - i.val = 0 by omega, fillInt] using hinv
+
+private def warmStep (wrap : Bool) (a : SeedArray) (i : Usize) :
+    Result (ControlFlow (SeedArray × Usize) SeedArray) := do
+  if i < 56#usize then
+    let offset ← uadd wrap i 30#usize
+    let mod ← offset % 55#usize
+    let j ← uadd wrap 1#usize mod
+    let x ← Std.Array.index_usize a i
+    let y ← Std.Array.index_usize a j
+    let z ← mix wrap x y
+    let updated ← Std.Array.update a i z
+    let next ← uadd wrap i 1#usize
+    ok (cont (updated, next))
+  else ok (done a)
 
 private theorem warm_spec (a : SeedArray) (index : Usize) (hb : 1 ≤ index.val ∧ index.val ≤ 56) :
     DotNetRandom.new_loop1_loop0 a index ⦃ r =>
@@ -189,12 +221,20 @@ private theorem warm_spec (a : SeedArray) (index : Usize) (hb : 1 ≤ index.val 
   change 1 ≤ i.val at hil
   change i.val ≤ 56 at hib
   change warmInt (56 - i.val) i.val (words a) = target at hinv
-  simp only [DotNetRandom.new_loop1_loop0.body]
+  have hshape : ∃ wrap, DotNetRandom.new_loop1_loop0.body a i = warmStep wrap a i := by
+    first
+    | refine ⟨false, ?_⟩
+      simp [DotNetRandom.new_loop1_loop0.body, warmStep, mix, iadd, uadd]
+      done
+    | refine ⟨true, ?_⟩
+      simp [DotNetRandom.new_loop1_loop0.body, warmStep, mix, iadd, uadd, lift]
+  obtain ⟨wrap, hshape⟩ := hshape
+  simp only [hshape, warmStep]
   change (if i.val < 56 then _ else _) ⦃ _ => _ ⦄
   split
   · rename_i hi
     have hadd : i.val + (30#usize).val ≤ Usize.max := by scalar_tac
-    apply WP.spec_bind (Usize.add_spec hadd)
+    apply WP.spec_bind (uadd_spec wrap hadd)
     intro offset ho
     change offset.val = i.val + 30 at ho
     apply WP.spec_bind (Usize.rem_spec offset (y := 55#usize) (by decide))
@@ -203,7 +243,7 @@ private theorem warm_spec (a : SeedArray) (index : Usize) (hb : 1 ≤ index.val 
     rw [ho] at hm
     have hmod : mod.val < 55 := by rw [hm]; exact Nat.mod_lt _ (by decide)
     have hadd' : (1#usize).val + mod.val ≤ Usize.max := by scalar_tac
-    apply WP.spec_bind (Usize.add_spec hadd')
+    apply WP.spec_bind (uadd_spec wrap hadd')
     intro j hj
     change j.val = 1 + mod.val at hj
     rw [hm] at hj
@@ -227,17 +267,14 @@ private theorem warm_spec (a : SeedArray) (index : Usize) (hb : 1 ≤ index.val 
       have hm : j.val < (words a).length := by simpa [words] using h
       rw [getElem!_pos (words a) j.val hm]
       simp only [words, List.getElem_map]
-    simp only [lift, bind_ok]
-    have hmix := mix_spec x y
-    simp only [mix, lift, bind_ok] at hmix
-    apply WP.spec_bind hmix
+    apply WP.spec_bind (mix_spec wrap x y)
     intro z hz
     rw [hx', hy'] at hz
     apply WP.spec_bind (Std.Array.update_spec _ i z hib')
     intro updated ha
     have ha' : words updated = (words a).set i.val z.val := by simp [words, ha]
     have hnext : i.val + (1#usize).val ≤ Usize.max := by scalar_tac
-    apply WP.spec_bind (Usize.add_spec hnext)
+    apply WP.spec_bind (uadd_spec wrap hnext)
     intro next hn
     change next.val = i.val + 1 at hn
     simp only [WP.spec_ok]
@@ -248,6 +285,14 @@ private theorem warm_spec (a : SeedArray) (index : Usize) (hb : 1 ≤ index.val 
   · rename_i hi
     simp only [WP.spec_ok]
     simpa [show 56 - i.val = 0 by omega, warmInt] using hinv
+
+private def roundStep (wrap : Bool) (a : SeedArray) (i : Usize) :
+    Result (ControlFlow (SeedArray × Usize) SeedArray) := do
+  if i < 4#usize then
+    let updated ← DotNetRandom.new_loop1_loop0 a 1#usize
+    let next ← uadd wrap i 1#usize
+    ok (cont (updated, next))
+  else ok (done a)
 
 private theorem rounds_spec (a : SeedArray) (round : Usize) (hb : round.val ≤ 4) :
     DotNetRandom.new_loop1 a round ⦃ r => words r = warmRoundsInt (4 - round.val) (words a) ⦄ := by
@@ -260,7 +305,15 @@ private theorem rounds_spec (a : SeedArray) (round : Usize) (hb : round.val ≤ 
   rintro ⟨a, i⟩ ⟨hib, hinv⟩
   change i.val ≤ 4 at hib
   change warmRoundsInt (4 - i.val) (words a) = target at hinv
-  simp only [DotNetRandom.new_loop1.body]
+  have hshape : ∃ wrap, DotNetRandom.new_loop1.body a i = roundStep wrap a i := by
+    first
+    | refine ⟨false, ?_⟩
+      simp [DotNetRandom.new_loop1.body, roundStep, uadd]
+      done
+    | refine ⟨true, ?_⟩
+      simp [DotNetRandom.new_loop1.body, roundStep, uadd, lift]
+  obtain ⟨wrap, hshape⟩ := hshape
+  simp only [hshape, roundStep]
   change (if i.val < 4 then _ else _) ⦃ _ => _ ⦄
   split
   · rename_i hi
@@ -268,7 +321,7 @@ private theorem rounds_spec (a : SeedArray) (round : Usize) (hb : round.val ≤ 
     intro updated hu
     change words updated = warmInt 55 1 (words a) at hu
     have hnext : i.val + (1#usize).val ≤ Usize.max := by scalar_tac
-    apply WP.spec_bind (Usize.add_spec hnext)
+    apply WP.spec_bind (uadd_spec wrap hnext)
     intro next hn
     change next.val = i.val + 1 at hn
     simp only [WP.spec_ok]
@@ -284,7 +337,28 @@ private def magnitude (seed : Int) : Int :=
 
 private def subtraction (seed : I32) : Result I32 :=
   if seed = core.num.I32.MIN then ok core.num.I32.MAX
-  else if seed < 0#i32 then -. seed else ok seed
+  else if seed < 0#i32 then ok (core.num.I32.wrapping_sub 0#i32 seed) else ok seed
+
+theorem guarded_negation (seed : I32) (h : seed ≠ core.num.I32.MIN) :
+    (-. seed) ⦃ r => r = core.num.I32.wrapping_sub 0#i32 seed ⦄ := by
+  have hlo : I32.min ≤ (0#i32).val - seed.val := by scalar_tac
+  have hm : core.num.I32.MIN.val = -(2147483648 : Int) := by
+    unfold core.num.I32.MIN
+    decide
+  have hmin : seed.val ≠ IScalar.min .I32 := by
+    intro hv
+    apply h
+    apply IScalar.eq_of_val_eq
+    rw [hv, hm, IScalar.min_IScalarTy_I32_eq, I32.min_eq]
+  have hhi : (0#i32).val - seed.val ≤ I32.max := by scalar_tac
+  have hw := isub_spec true hlo hhi
+  change (ok (core.num.I32.wrapping_sub 0#i32 seed)) ⦃ _ => _ ⦄ at hw
+  rw [WP.spec_ok] at hw
+  apply WP.spec_mono (HNeg.hNeg.step seed hmin)
+  intro r hr
+  apply IScalar.eq_of_val_eq
+  rw [hr, hw]
+  scalar_tac
 
 private theorem subtraction_spec (seed : I32) :
     subtraction seed ⦃ r => r.val = magnitude seed.val ∧ 0 ≤ r.val ∧ r.val ≤ 2147483647 ⦄ := by
@@ -304,12 +378,12 @@ private theorem subtraction_spec (seed : I32) :
     have he : seed.val ≠ -(2147483648 : Int) := by
       intro h'
       exact h (IScalar.eq_of_val_eq (h'.trans hmin.symm))
-    change (if seed.val < 0 then -. seed else ok seed) ⦃ r => _ ⦄
+    change (if seed.val < 0 then ok (core.num.I32.wrapping_sub 0#i32 seed) else ok seed) ⦃ r => _ ⦄
     by_cases hn : seed.val < 0
     · rw [ite_eq_left hn]
-      have hnmin : seed.val ≠ IScalar.min .I32 := by
-        simpa [IScalar.min, I32.min_eq] using he
-      apply WP.spec_mono (HNeg.hNeg.step seed hnmin)
+      have hlo : I32.min ≤ (0#i32).val - seed.val := by scalar_tac
+      have hhi : (0#i32).val - seed.val ≤ I32.max := by scalar_tac
+      apply WP.spec_mono (isub_spec true hlo hhi)
       intro r hr
       simp [magnitude, he, hn, hr]
       omega
@@ -320,25 +394,31 @@ private theorem subtraction_spec (seed : I32) :
 private def constructorInt (t : Int) : List Int :=
   warmRoundsInt 4 (fillInt 54 1 ((List.replicate 56 0).set 55 t) t 1)
 
+private def constructorBody (wrap : Bool) (seed : I32) : Result DotNetRandom := do
+  let sub ← subtraction seed
+  let offset ← isub wrap MSEED sub
+  let initial ← Std.Array.update (Std.Array.repeat 56#usize MZ) 55#usize offset
+  let filled ← DotNetRandom.new_loop0 initial offset 1#i32 1#usize
+  let final ← DotNetRandom.new_loop1 filled 0#usize
+  ok { inext := 0#usize, inextp := 21#usize, seed_array := final }
+
+set_option linter.unusedTactic false in
 private theorem new_spec (seed : I32) :
     DotNetRandom.new seed ⦃ rng =>
       rng.inext.val = 0 ∧ rng.inextp.val = 21 ∧
       words rng.seed_array = constructorInt (seedBase - magnitude seed.val) ⦄ := by
-  unfold DotNetRandom.new
-  change (do
-    let sub ← subtraction seed
-    let offset ← MSEED - sub
-    let initial ← Std.Array.update (Std.Array.repeat 56#usize MZ) 55#usize offset
-    let filled ← DotNetRandom.new_loop0 initial offset 1#i32 1#usize
-    let final ← DotNetRandom.new_loop1 filled 0#usize
-    ok ({ inext := 0#usize, inextp := 21#usize, seed_array := final } : DotNetRandom)) ⦃ rng => _ ⦄
+  have hshape : ∃ wrap, DotNetRandom.new seed = constructorBody wrap seed := by
+    first | exact ⟨false, rfl⟩ | exact ⟨true, rfl⟩
+  obtain ⟨wrap, hshape⟩ := hshape
+  rw [hshape]
+  unfold constructorBody
   apply WP.spec_bind (subtraction_spec seed)
   intro sub ⟨hsub, hsub0, hsub1⟩
   have hdiff : I32.min ≤ MSEED.val - sub.val ∧ MSEED.val - sub.val ≤ I32.max := by
     rw [mseed_val, I32.min_eq, I32.max_eq]
     change -(2147483648 : Int) ≤ 161803398 - sub.val ∧ 161803398 - sub.val ≤ 2147483647
     omega
-  apply WP.spec_bind (I32.sub_spec hdiff.1 hdiff.2)
+  apply WP.spec_bind (isub_spec wrap hdiff.1 hdiff.2)
   intro offset hoff
   rw [mseed_val, hsub] at hoff
   apply WP.spec_bind (Std.Array.update_spec _ 55#usize offset (by simp))
@@ -727,3 +807,4 @@ end PolyfishRandom
 
 #print axioms PolyfishRandom.new_valid
 #print axioms PolyfishRandom.seed_zero_inputs
+#print axioms PolyfishRandom.guarded_negation

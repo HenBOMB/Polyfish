@@ -4,20 +4,21 @@ open Aeneas Aeneas.Std Result
 open polyfish.dotnet_rng
 
 namespace PolyfishRandom
+open Arithmetic
 
 private theorem mbig_val : MBIG.val = 2147483647 := by
   unfold MBIG
   decide
 
-private def advance (index : Usize) : Result Usize := do
-  let next ← index + 1#usize
+private def advance (wrap : Bool) (index : Usize) : Result Usize := do
+  let next ← uadd wrap index 1#usize
   if next ≥ 56#usize then ok 1#usize else ok next
 
-private theorem advance_spec (index : Usize) (h : index.val < 56) :
-    advance index ⦃ next => 1 ≤ next.val ∧ next.val < 56 ⦄ := by
+private theorem advance_spec (wrap : Bool) (index : Usize) (h : index.val < 56) :
+    advance wrap index ⦃ next => 1 ≤ next.val ∧ next.val < 56 ⦄ := by
   unfold advance
   have hmax : index.val + (1#usize).val ≤ Usize.max := by scalar_tac
-  apply WP.spec_bind (Usize.add_spec hmax)
+  apply WP.spec_bind (uadd_spec wrap hmax)
   intro next hn
   simp only [UScalar.ofNatCore_val_eq] at hn
   change (if 56 ≤ next.val then ok 1#usize else ok next) ⦃ next => _ ⦄
@@ -32,14 +33,14 @@ private theorem array_update_nonnegative {a : Std.Array I32 56#usize} {i : Usize
   · exact ha y hy'
   · exact hx
 
-private def normalize (diff : I32) : Result I32 := do
-  let clipped ← if diff = MBIG then diff - 1#i32 else ok diff
-  if clipped < 0#i32 then clipped + MBIG else ok clipped
+private def normalize (wrap : Bool) (diff : I32) : Result I32 := do
+  let clipped ← if diff = MBIG then isub wrap diff 1#i32 else ok diff
+  if clipped < 0#i32 then iadd wrap clipped MBIG else ok clipped
 
-private theorem normalize_spec (diff : I32) (hdiff : -2147483647 ≤ diff.val) :
-    normalize diff ⦃ value => 0 ≤ value.val ∧ value.val < 2147483647 ⦄ := by
+private theorem normalize_spec (wrap : Bool) (diff : I32) (hdiff : -2147483647 ≤ diff.val) :
+    normalize wrap diff ⦃ value => 0 ≤ value.val ∧ value.val < 2147483647 ⦄ := by
   unfold normalize
-  have hclip : (if diff = MBIG then diff - 1#i32 else ok diff)
+  have hclip : (if diff = MBIG then isub wrap diff 1#i32 else ok diff)
       ⦃ clipped => -2147483647 ≤ clipped.val ∧ clipped.val < 2147483647 ⦄ := by
     split
     · rename_i h
@@ -47,7 +48,7 @@ private theorem normalize_spec (diff : I32) (hdiff : -2147483647 ≤ diff.val) :
       have hsub : I32.min ≤ MBIG.val - (1#i32).val ∧ MBIG.val - (1#i32).val ≤ I32.max := by
         rw [mbig_val]
         scalar_tac
-      apply WP.spec_mono (I32.sub_spec hsub.1 hsub.2)
+      apply WP.spec_mono (isub_spec wrap hsub.1 hsub.2)
       intro _ hval
       simp [mbig_val] at hval
       omega
@@ -60,41 +61,46 @@ private theorem normalize_spec (diff : I32) (hdiff : -2147483647 ≤ diff.val) :
       omega
   apply WP.spec_bind hclip
   intro clipped hc
-  change (if clipped.val < 0 then clipped + MBIG else ok clipped) ⦃ value => _ ⦄
+  change (if clipped.val < 0 then iadd wrap clipped MBIG else ok clipped) ⦃ value => _ ⦄
   split
   · rename_i hneg
     have hadd : I32.min ≤ clipped.val + MBIG.val ∧ clipped.val + MBIG.val ≤ I32.max := by
       rw [mbig_val]
       scalar_tac
-    apply WP.spec_mono (I32.add_spec hadd.1 hadd.2)
+    apply WP.spec_mono (iadd_spec wrap hadd.1 hadd.2)
     intro _ hv
     rw [mbig_val] at hv
     omega
   · simp only [WP.spec_ok]
     omega
 
-private def sampleImpl (rng : DotNetRandom) : Result (I32 × DotNetRandom) := do
-  let i ← advance rng.inext
-  let j ← advance rng.inextp
+private def sampleImpl (wrap : Bool) (rng : DotNetRandom) : Result (I32 × DotNetRandom) := do
+  let i ← advance wrap rng.inext
+  let j ← advance wrap rng.inextp
   let a ← Std.Array.index_usize rng.seed_array i
   let b ← Std.Array.index_usize rng.seed_array j
-  let diff ← a - b
-  let value ← normalize diff
+  let diff ← isub wrap a b
+  let value ← normalize wrap diff
   let updated ← Std.Array.update rng.seed_array i value
   ok (value, { inext := i, inextp := j, seed_array := updated })
-
-private theorem sampleImpl_eq (rng : DotNetRandom) : sampleImpl rng = rng.internal_sample := by
-  simp [sampleImpl, DotNetRandom.internal_sample, advance, normalize]
 
 theorem internal_sample_bounds (rng : DotNetRandom) (h : Valid rng) :
     rng.internal_sample ⦃ outcome =>
       0 ≤ outcome.1.val ∧ outcome.1.val < 2147483647 ∧ Valid outcome.2 ⦄ := by
-  rw [← sampleImpl_eq]
+  have hshape : ∃ wrap, rng.internal_sample = sampleImpl wrap rng := by
+    first
+    | refine ⟨false, ?_⟩
+      simp [sampleImpl, DotNetRandom.internal_sample, advance, normalize, uadd, isub, iadd]
+      done
+    | refine ⟨true, ?_⟩
+      simp [sampleImpl, DotNetRandom.internal_sample, advance, normalize, uadd, isub, iadd, lift]
+  obtain ⟨wrap, hshape⟩ := hshape
+  rw [hshape]
   unfold sampleImpl
   obtain ⟨hleft, hright, harray⟩ := h
-  apply WP.spec_bind (advance_spec rng.inext hleft)
+  apply WP.spec_bind (advance_spec wrap rng.inext hleft)
   intro i hi
-  apply WP.spec_bind (advance_spec rng.inextp hright)
+  apply WP.spec_bind (advance_spec wrap rng.inextp hright)
   intro j hj
   have hib : i.val < rng.seed_array.length := by simpa using hi.2
   have hjb : j.val < rng.seed_array.length := by simpa using hj.2
@@ -110,10 +116,10 @@ theorem internal_sample_bounds (rng : DotNetRandom) (h : Valid rng) :
   have hb' : b.val ≤ 2147483647 := by scalar_tac
   have hsub : I32.min ≤ a.val - b.val ∧ a.val - b.val ≤ I32.max := by
     scalar_tac
-  apply WP.spec_bind (I32.sub_spec hsub.1 hsub.2)
+  apply WP.spec_bind (isub_spec wrap hsub.1 hsub.2)
   intro diff hd
   have hdiff : -2147483647 ≤ diff.val := by omega
-  apply WP.spec_bind (normalize_spec diff hdiff)
+  apply WP.spec_bind (normalize_spec wrap diff hdiff)
   intro value hv
   apply WP.spec_bind (Std.Array.update_spec _ i value hib)
   intro updated hu
