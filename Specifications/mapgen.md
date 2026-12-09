@@ -76,14 +76,27 @@ checks it.
   [Aeneas gate](../polyfish-rs/verification/aeneas/geometry/verify.py) ·
   [CI workflow](../.github/workflows/aeneas-geometry.yml)
 
+- Starting from `DotNetRandom::new(seed)` for any signed 32-bit seed, every
+  finite sequence of calls to `internal_sample` completes, yielding one integer
+  in `[0, 2147483647)` per call.
+  [`DotNetRandom::new`](../polyfish-rs/src/dotnet_rng.rs) ·
+  [`DotNetRandom::internal_sample`](../polyfish-rs/src/dotnet_rng.rs) ·
+  [`PolyfishRandom.new_valid`](../polyfish-rs/verification/aeneas/rng/RngConstructorProof.lean) ·
+  [`PolyfishRandom.internal_sample_bounds`](../polyfish-rs/verification/aeneas/rng/RngSampleProof.lean) ·
+  [`PolyfishRandom.seeded_samples_bounds`](../polyfish-rs/verification/aeneas/rng/RngSequenceProof.lean) ·
+  [Aeneas gate](../polyfish-rs/verification/aeneas/rng/verify.py) ·
+  [CI workflow](../.github/workflows/aeneas-geometry.yml)
+
 ## Scope and verification
 
-These are function-level claims. The generator's selection of inputs, use of
-results, random sampling, and final board have separate proof obligations.
+The claims cover the linked helpers and the seeded integer sample sequence.
+The generator's selection of inputs, floating-point and ranged draws, and final
+boards have separate proof obligations.
 The capital interval claims range over widths 11, 14, 16, 18, 20 and 30,
 grid sides 2, 3 and 4, and every region on an axis.
-The capital roundtrip takes interval membership as a premise. The RNG draw,
-selection of a quadrant, and later capital moves have separate proof obligations.
+The capital roundtrip assumes the coordinates belong to the selected windows.
+The quadrant choice, generation of those coordinates from RNG draws, and later
+capital moves have separate proof obligations.
 The [capital](../polyfish-rs/tests/capital_quadrants.rs) and
 [Drylands village](../polyfish-rs/tests/drylands_placement.rs) integration
 tests exercise those connections on fixed seeds.
@@ -93,7 +106,7 @@ records receipts. Anneal is an alpha verifier. Its receipts identify compilation
 settings, selected scope, and assumptions.
 
 The [Aeneas workflow](../.github/workflows/aeneas-geometry.yml) translates the
-production geometry helpers and checks the resulting Lean models. Applying
-these results to Rust relies on the pinned translation and standard-library
-models. The artifacts record toolchain versions, axiom audits, and the
+production geometry and RNG methods and checks the resulting Lean models.
+Applying these results to Rust relies on the pinned translation and
+standard-library models. The artifacts record toolchain versions, axiom audits, and the
 rejected boundary mutations.
