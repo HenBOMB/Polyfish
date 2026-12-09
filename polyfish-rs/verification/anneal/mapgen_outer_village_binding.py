@@ -9,16 +9,15 @@ OUTER_VILLAGE_CLAIM = (
     "and an eligibility callback that returns the specified Boolean on each index, the candidate scan "
     "terminates and returns exactly the accepted indices in row-major order. Given a valid initial RNG "
     "state, width 1 through 30, a tile count of width squared, tile, land-flag and settlement-status "
-    "slices of that length in row-major order, and successful allocation of the village tag, the post-terrain "
-    "placement phase exhausts its eligible candidate list and leaves a valid RNG state. Each selected "
-    "tile was eligible on input, including at least 3 tiles of Chebyshev clearance from status-2 "
+    'slices of that length in row-major order, and a tag callback that successfully returns `"village"`, '
+    "`village_writes::place_post_terrain` exhausts its eligible candidate list and leaves a valid RNG state. Each selected "
+    "tile was eligible on input, including Chebyshev distance at least 3 from status-2 "
     "capital markers. Selected pairs meet the profile spacing threshold. The phase sets each selected "
     "settlement status to 1, sets its tile tag to village, and converts its Forest terrain to Field. "
     "Other tile fields and all unselected tile and settlement entries retain their input values. "
     "For every profile and the same width range, the lighthouse corner helper returns the top-left, top-right, "
-    "bottom-left and bottom-right row-major indices, all within the board. The post-terrain placement phase "
-    "selects none of these indices and preserves the tile and settlement entries at each one. "
-    "The generator's lighthouse pass uses those indices at version 114 and above."
+    "bottom-left and bottom-right row-major indices, all within the board. The village placement helper "
+    "selects none of these indices and preserves the tile and settlement entries at each one."
 )
 OUTER_VILLAGE_INVOCATION = (
     'python3 "$gate/verify_village_placement.py" --repo "$GITHUB_WORKSPACE" '

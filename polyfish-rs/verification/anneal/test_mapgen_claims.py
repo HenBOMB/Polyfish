@@ -346,7 +346,8 @@ class ClaimsTest(unittest.TestCase):
         for old, new in (
             ('and an eligibility callback that returns the\n  specified Boolean on each index, the candidate scan',
              'the candidate scan'),
-            ('and successful\n  allocation of the village tag', 'for every final board'),
+            ('and a tag\n  callback that successfully returns `"village"`', 'for every final board'),
+            ('callback that successfully returns `"village"`', 'callback that returns any string'),
             ("gate's checked Cargo development configuration on x86-64 Linux", 'deployed release configuration'),
         ):
             with self.subTest(old=old):
@@ -394,6 +395,9 @@ class ClaimsTest(unittest.TestCase):
             (SHEET, 'selects none of these indices and preserves the tile and settlement entries',
              'preserves every village on the final board and preserves the tile and settlement entries',
              'reviewed wording'),
+            (SHEET, 'at each one.\n  [`village_placement::collect`]',
+             "at each one. The generator's lighthouse pass uses those indices at version\n"
+             '  114 and above.\n  [`village_placement::collect`]', 'reviewed wording'),
             (SHEET, '`LighthouseCorners.placement_excludes_lighthouse_corners`',
              '`LighthouseCorners.corners_only`', 'must link the production entries'),
             (LIGHTHOUSE_PROOF, 'theorem corners_exact (width : I32) (hw : 0 < width.val ∧ width.val ≤ 30)',

@@ -141,8 +141,8 @@ separate output directory.
 
 The [placement loop gate](verify_village_placement.py) captures
 `village_writes::place_post_terrain` and its dependencies in the pinned Cargo
-development configuration on x86-64 Linux. This helper runs in the generator's
-post-terrain placement pass.
+development configuration on x86-64 Linux. A structural source check matches
+the helper's call site in the generator.
 
 The [collection proof](InitialCandidatesProof.lean) assumes that the eligibility
 callback returns the specified Boolean for each index. With a tile count from
@@ -171,9 +171,9 @@ terrain and settlement statuses before final structure materialization.
 
 For asymmetric Drylands, the generator skips the earlier ordinary-village
 passes, Tiny Island Villages and mirroring. The resource and ruin passes
-preserve occupied village tags. The lighthouse pass writes only corners,
-which the [corner proof](LighthouseCornersProof.lean) checks against the
-production edge rule. For width 1 through 30 and every profile, the extracted
+preserve occupied village tags. The generator's lighthouse write block is
+checked by matching its source. For width 1 through 30 and every profile,
+the [corner proof](LighthouseCornersProof.lean) checks that the extracted
 corner indices are disjoint from the post-terrain selections. These results
 identify part of the proof needed to connect the intermediate result to the
 final board. The remaining suffix writes and final structure materialization
