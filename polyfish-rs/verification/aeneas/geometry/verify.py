@@ -18,6 +18,15 @@ MATHLIB_COMMIT = 'fc4f59e577feb1a4956671bc04ac18aaaf8cd842'
 SOURCE = Path('polyfish-rs/src/functions.rs')
 TARGET = 'crate::functions::get_square_indices'
 ALLOWED_AXIOMS = {'propext', 'Classical.choice', 'Quot.sound'}
+UNIVERSAL_THEOREMS = {
+    'PolyfishGeometry.square_indices_correct',
+    'PolyfishGeometry.square_indices_returns',
+    'PolyfishGeometry.mem_squareSites',
+    'PolyfishGeometry.center_mem_squareSites',
+    'PolyfishGeometry.squareSites_index_in_bounds',
+    'PolyfishGeometry.squareSites_sorted',
+}
+EDGE_THEOREM = {'right_edge_neighborhood'}
 
 
 def run(command, cwd, env=None, log=None):
@@ -33,13 +42,18 @@ def require(condition, message):
         raise SystemExit(message)
 
 
-def check_axioms(output):
-    match = re.search(r'depends on axioms: \[(.*?)\]', output)
-    if match is None:
-        require('does not depend on any axioms' in output, 'Missing axiom audit')
-    else:
-        unexpected = set(match.group(1).split(', ')) - ALLOWED_AXIOMS
-        require(not unexpected, f'Unexpected proof assumptions: {sorted(unexpected)}')
+def check_axioms(output, expected_theorems):
+    expected_theorems = set(expected_theorems)
+    audited = set()
+    pattern = r"^'([^']+)' (?:depends on axioms: \[([^\]\n]*)\]|does not depend on any axioms)$"
+    for theorem, axioms in re.findall(pattern, output, re.M):
+        require(theorem not in audited, f'Duplicate axiom audit for {theorem}')
+        audited.add(theorem)
+        unexpected = set(axioms.split(', ') if axioms else ()) - ALLOWED_AXIOMS
+        require(not unexpected, f'Unexpected proof assumptions for {theorem}: {sorted(unexpected)}')
+    require(audited == expected_theorems,
+            f'Axiom audit mismatch. Missing: {sorted(expected_theorems - audited)}. '
+            f'Unexpected: {sorted(audited - expected_theorems)}.')
 
 
 def capture(crate, dest, env, args):
@@ -73,16 +87,16 @@ def compile_model(dest, args):
     return lean_env
 
 
-def check_proof(dest, filename, proof, env, args, expected_failure=False):
+def check_proof(dest, filename, proof, env, args, expected_theorems=(), *, expected_errors=()):
     (dest / filename).write_text(proof)
     log = dest / f'{Path(filename).stem}.log'
     rc, output = run([args.lean, filename], dest, env, log)
-    if expected_failure:
-        require(rc == 1 and 'unsolved goals' in output,
-                f'Mutation must fail the original theorem: {log}')
-    else:
+    if not expected_errors:
         require(rc == 0, f'Lean theorem failed: {log}')
-        check_axioms(output)
+        check_axioms(output, expected_theorems)
+    else:
+        require(rc == 1 and all(error in output for error in expected_errors),
+                f'Mutation must fail the original theorem: {log}')
     print(f'{dest.name} {filename}: Lean exit {rc}', flush=True)
 
 
@@ -131,6 +145,7 @@ def main():
         f'Production source SHA-256: {hashlib.sha256(source_bytes).hexdigest()}\n' +
         ''.join(f'{name}: {version}\n' for name, version in versions.items()))
     proof = Path(__file__).with_name('GeometryGate.lean').read_text()
+    universal = Path(__file__).with_name('GeometryUniversal.lean').read_text()
     mutant_proof = proof.replace('[9#i32, 10#i32, 20#i32, 21#i32]', '[9#i32, 20#i32]')
     require(proof != mutant_proof, 'Mutant witness expectation missing')
 
@@ -138,14 +153,17 @@ def main():
         env = dict(rust_env, CARGO_TARGET_DIR=target_dir)
         baseline = capture(repo / 'polyfish-rs', args.out / 'baseline', env, args)
         baseline_env = compile_model(baseline, args)
-        check_proof(baseline, 'GeometryGate.lean', proof, baseline_env, args)
+        check_proof(baseline, 'GeometryGate.lean', proof, baseline_env, args, EDGE_THEOREM)
+        check_proof(baseline, 'GeometryUniversal.lean', universal, baseline_env, args, UNIVERSAL_THEOREMS)
 
         mutated = args.out / 'mutation-source'
         mutate(repo, commit, mutated, source_bytes, args.out)
         mutant = capture(mutated / 'polyfish-rs', args.out / 'mutation', env, args)
         mutant_env = compile_model(mutant, args)
-        check_proof(mutant, 'GeometryGate.lean', proof, mutant_env, args, expected_failure=True)
-        check_proof(mutant, 'MutantResult.lean', mutant_proof, mutant_env, args)
+        check_proof(mutant, 'GeometryGate.lean', proof, mutant_env, args, expected_errors=('unsolved goals',))
+        check_proof(mutant, 'GeometryUniversal.lean', universal, mutant_env, args,
+                    expected_errors=('unsolved goals', 'size - 1#i32'))
+        check_proof(mutant, 'MutantResult.lean', mutant_proof, mutant_env, args, EDGE_THEOREM)
     require((repo / SOURCE).read_bytes() == source_bytes, 'Production source was modified during verification')
 
 
