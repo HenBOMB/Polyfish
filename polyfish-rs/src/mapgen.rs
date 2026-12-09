@@ -13,6 +13,7 @@ use crate::states::{GameState, TileState, TribeState};
 use crate::types::{MapSize, MapType, TerrainType, TribeType};
 use std::collections::HashSet;
 
+mod capital_geometry;
 mod placement;
 mod quadrants;
 mod water;
@@ -228,11 +229,8 @@ const PRIMARY_RESOURCE_CAP: usize = 3;
 pub const RUIN_SETTLEMENT_CLEARANCE: i32 = 1;
 
 fn capital_axis_range(quadrant: i32, quad_size: i32, size: i32) -> std::ops::Range<i32> {
-    let margin = 2;
-    let start = (quadrant * quad_size + margin).min(size - 3);
-    let end = ((quadrant + 1) * quad_size - margin)
-        .max(start + 1)
-        .min(size - 2);
+    let start = capital_geometry::capital_axis_start(quadrant, quad_size, size);
+    let end = capital_geometry::capital_axis_end(quadrant, quad_size, size, start);
     start..end
 }
 

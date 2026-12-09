@@ -13,6 +13,23 @@ checks it.
   [`Proof.verify`](../polyfish-rs/verification/anneal/capital-quadrants/Proof.lean) ·
   [Request](../polyfish-rs/verification/anneal/capital-quadrants/request.json)
 
+- For every supported width and grid side, each capital spawn interval starts
+  at `region * floor(width / side) + 2`, capped at `width - 3`. The starting
+  coordinate is at least 2 and the function terminates.
+  [`capital_axis_start`](../polyfish-rs/src/mapgen/capital_geometry.rs) ·
+  [`Spec.capitalAxisStart`](../polyfish-rs/verification/anneal/capital-axis-start/Spec.lean) ·
+  [`Proof.verify`](../polyfish-rs/verification/anneal/capital-axis-start/Proof.lean) ·
+  [Request](../polyfish-rs/verification/anneal/capital-axis-start/request.json)
+
+- Given that starting coordinate, the exclusive end is the greater of
+  `(region + 1) * floor(width / side) - 2` and `start + 1`, capped at
+  `width - 2`. The interval is nonempty and ends at or before the next start
+  when there is a neighboring interval. The function terminates.
+  [`capital_axis_end`](../polyfish-rs/src/mapgen/capital_geometry.rs) ·
+  [`Spec.capitalAxisEnd`](../polyfish-rs/verification/anneal/capital-axis-end/Spec.lean) ·
+  [`Proof.verify`](../polyfish-rs/verification/anneal/capital-axis-end/Proof.lean) ·
+  [Request](../polyfish-rs/verification/anneal/capital-axis-end/request.json)
+
 - For every signed 32-bit Chebyshev distance and both spacing and capital flags,
   a capital blocks a village below distance 3. An ordinary village blocks below
   2 with relaxed spacing and below 3 otherwise. A candidate at the threshold is
@@ -41,6 +58,8 @@ checks it.
 
 These are function-level claims. The generator's selection of inputs, use of
 results, random sampling, and final board have separate proof obligations.
+The capital interval claims range over widths 11, 14, 16, 18, 20 and 30,
+grid sides 2, 3 and 4, and every region on an axis.
 The [capital](../polyfish-rs/tests/capital_quadrants.rs) and
 [Drylands village](../polyfish-rs/tests/drylands_placement.rs) integration
 tests exercise those connections on fixed seeds.
