@@ -136,7 +136,19 @@ from the shared capital ranges directly.
   helper returns the top-left, top-right, bottom-left and bottom-right
   row-major indices, all within the board. The village placement helper
   selects none of these indices and preserves the tile and settlement entries
-  at each one.
+  at each one. For a nonnegative signed 32-bit index within the tile and
+  settlement-status slices, the captured `ruins::try_place` helper returns
+  `None` with the original tile slice when the target has a tag or positive
+  settlement status, for any adjacency and tag callbacks. When the adjacency
+  callback successfully returns a Boolean for the supplied slices and index
+  and the tag callback successfully returns a string, one attempt completes,
+  preserves the tile slice length, and leaves every tile outside the target
+  index and every tile with positive settlement status unchanged. Given the
+  checked village placement result's settlement slice and a row-major tile slice of
+  the same board size, an attempt at a recorded selection returns `None`
+  with that tile slice unchanged for any callbacks. For each tribe, the
+  captured `primary_resource` selector returns a tag different from
+  `"village"` and `"capital"`.
   [`village_placement::collect`](../polyfish-rs/src/mapgen/village_placement.rs) ·
   [`OuterVillage.collect_exact`](../polyfish-rs/verification/aeneas/geometry/InitialCandidatesProof.lean) ·
   [`OuterVillage.collect_bounds`](../polyfish-rs/verification/aeneas/geometry/InitialCandidatesProof.lean) ·
@@ -153,6 +165,15 @@ from the shared capital ranges directly.
   [`LighthouseCorners.corners_exclude_village_edges`](../polyfish-rs/verification/aeneas/geometry/LighthouseCornersProof.lean) ·
   [`LighthouseCorners.eligible_disjoint_from_corners`](../polyfish-rs/verification/aeneas/geometry/LighthouseCornersProof.lean) ·
   [`LighthouseCorners.placement_excludes_lighthouse_corners`](../polyfish-rs/verification/aeneas/geometry/LighthouseCornersProof.lean) ·
+  [`ruins::try_place`](../polyfish-rs/src/mapgen/ruins.rs) ·
+  [`RuinTarget.target_excluded_exact`](../polyfish-rs/verification/aeneas/geometry/RuinTargetProof.lean) ·
+  [`RuinTarget.target_excluded_at_positive_status`](../polyfish-rs/verification/aeneas/geometry/RuinTargetProof.lean) ·
+  [`RuinTarget.try_place_preserves_excluded_tile`](../polyfish-rs/verification/aeneas/geometry/RuinTargetProof.lean) ·
+  [`RuinTarget.try_place_preserves_other_tiles`](../polyfish-rs/verification/aeneas/geometry/RuinTargetProof.lean) ·
+  [`RuinTarget.try_place_preserves_all_positive_statuses`](../polyfish-rs/verification/aeneas/geometry/RuinTargetProof.lean) ·
+  [`RuinTarget.selected_villages_reject_ruin_targets`](../polyfish-rs/verification/aeneas/geometry/RuinTargetProof.lean) ·
+  [`primary_resource`](../polyfish-rs/src/mapgen.rs) ·
+  [`PrimaryResource.primary_resource_excludes_settlement_tags`](../polyfish-rs/verification/aeneas/geometry/PrimaryResourceProof.lean) ·
   [`generate_map` call sites](../polyfish-rs/src/mapgen.rs) ·
   [Aeneas gate](../polyfish-rs/verification/aeneas/geometry/verify_village_placement.py) ·
   [CI workflow](../.github/workflows/aeneas-geometry.yml)
