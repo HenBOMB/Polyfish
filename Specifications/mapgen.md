@@ -367,9 +367,32 @@ from the shared capital ranges directly.
   [Village placement Aeneas gate](../polyfish-rs/verification/aeneas/geometry/verify_village_placement.py) ·
   [CI workflow](../.github/workflows/aeneas-geometry.yml)
 
+- In the pinned Cargo release capture of the production library for
+  `x86_64-unknown-linux-gnu` with default features, `DotNetRandom::next_float`
+  completes from a valid RNG state and returns valid RNG state. Its state
+  projection equals one `internal_sample` call. For the maximum permitted
+  raw integer sample `2147483646`, the binary32 result model yields
+  `0x3f800000` (`1.0f32`). This witness begins with the raw sample value.
+  Its reachability from a seed and the generator's use of the draw are
+  separate proof obligations. The source binding trusts the pinned compiler,
+  Charon and its pretty printer, Aeneas for the RNG dependency, and the local
+  LLBC validators and float models. It relies on the compiler and Charon
+  for well-formed borrows and storage lifetimes.
+  [`DotNetRandom::next_float`](../polyfish-rs/src/dotnet_rng.rs) ·
+  [`DotNetRandom::sample`](../polyfish-rs/src/dotnet_rng.rs) ·
+  [`PolyfishNextFloat.nextFloat_valid`](../polyfish-rs/verification/aeneas/range_sampling/NextFloatProof.lean) ·
+  [`PolyfishNextFloat.exact_state_projection`](../polyfish-rs/verification/aeneas/range_sampling/NextFloatProof.lean) ·
+  [`PolyfishNextFloat.maximum_integer_sample_rounds_to_one`](../polyfish-rs/verification/aeneas/range_sampling/NextFloatProof.lean) ·
+  [Release RNG gate](../polyfish-rs/verification/aeneas/rng/verify_release.py) ·
+  [Release range gate](../polyfish-rs/verification/aeneas/range_sampling/verify_release.py) ·
+  [LLBC validator](../polyfish-rs/verification/aeneas/range_sampling/audit_range_llbc.py) ·
+  [LLBC translator](../polyfish-rs/verification/aeneas/range_sampling/map_range_slice.py) ·
+  [Aeneas gate](../polyfish-rs/verification/aeneas/range_sampling/verify_next_float_release.py) ·
+  [CI workflow](../.github/workflows/aeneas-geometry.yml)
+
 ## Scope and verification
 
-The integer RNG, floating range, capital sampling, and post-terrain village
+The integer RNG, floating range, binary32 draw, capital sampling, and post-terrain village
 release claims apply to the pinned Cargo release configuration on x86-64 Linux. The other Aeneas
 claims apply to the pinned Cargo development configuration on x86-64 Linux.
 Deployed binaries require separate verification.
