@@ -172,9 +172,12 @@ terrain and settlement statuses before final structure materialization.
 For asymmetric Drylands, the generator skips the earlier ordinary-village
 passes, Tiny Island Villages and mirroring. The resource and ruin passes
 preserve occupied village tags. The lighthouse pass writes only corners,
-which the village edge rule excludes for every profile. These observations
-identify the conditions for lifting the intermediate result to a final
-Drylands board. The current proof ends at the intermediate arrays.
+which the [corner proof](LighthouseCornersProof.lean) checks against the
+production edge rule. For width 1 through 30 and every profile, the extracted
+corner indices are disjoint from the post-terrain selections. These results
+identify part of the proof needed to connect the intermediate result to the
+final board. The remaining suffix writes and final structure materialization
+are separate proof obligations.
 
 Symmetric Drylands provides a concrete counterexample to applying the
 intermediate spacing claim to every final board. On Tiny Legacy Drylands
@@ -189,7 +192,8 @@ cargo test --locked --test drylands_placement symmetric_drylands_spacing_counter
 
 The gate checks that every prerequisite completed for the same checkout and
 run attempt. It rejects the original proofs when a disposable Rust mutation
-uses the sampled index plus one or writes settlement status two. The map
+uses the sampled index plus one, writes settlement status two, or produces
+an interior lighthouse index. The map
 generation test workflow exercises the original seed fixtures and compares
 the new phase with the previous Rust operations. The parity test compares
 draw lengths, exact tile fields and settlement statuses.
