@@ -236,16 +236,35 @@ fn capital_axis_range(quadrant: i32, quad_size: i32, size: i32) -> std::ops::Ran
     start..end
 }
 
+fn capital_axis_for_coordinate(
+    coordinate: i32,
+    quads_per_side: i32,
+    quad_size: i32,
+    size: i32,
+) -> Option<i32> {
+    let mut quadrant = 0;
+    while quadrant < quads_per_side {
+        let range = capital_axis_range(quadrant, quad_size, size);
+        if range.start <= coordinate && coordinate < range.end {
+            return Some(quadrant);
+        }
+        quadrant += 1;
+    }
+    None
+}
+
 /// The quadrant that could place a capital on this tile, if any.
 pub fn capital_spawn_quadrant(index: i32, size: i32, player_count: usize) -> Option<i32> {
     let quads_per_side = quadrants_per_side(player_count);
     let quad_size = size / quads_per_side;
     let (x, y) = get_coords(index, size);
-    let quadrant_for = |coordinate| {
-        (0..quads_per_side)
-            .find(|&quadrant| capital_axis_range(quadrant, quad_size, size).contains(&coordinate))
+    let Some(qy) = capital_axis_for_coordinate(y, quads_per_side, quad_size, size) else {
+        return None;
     };
-    Some(quadrant_for(y)? * quads_per_side + quadrant_for(x)?)
+    let Some(qx) = capital_axis_for_coordinate(x, quads_per_side, quad_size, size) else {
+        return None;
+    };
+    Some(qy * quads_per_side + qx)
 }
 
 /// The main generation function

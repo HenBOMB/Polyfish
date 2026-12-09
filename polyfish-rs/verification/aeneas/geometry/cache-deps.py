@@ -33,6 +33,7 @@ def main():
     require(run(['git', 'rev-parse', 'HEAD'], args.mathlib) == MATHLIB_COMMIT, 'Unexpected Mathlib revision')
     roots = import_roots(args.aeneas / 'backends/lean')
     require(bool(roots), 'No external Lean import roots found')
+    roots = sorted(set(roots) | {'Mathlib.Tactic.FinCases'})
     env = dict(os.environ, PATH=f'{args.lean_bin}{os.pathsep}{os.environ["PATH"]}',
                XDG_CACHE_HOME=str(args.mathlib.parent / 'lean-cache'), GIT_TERMINAL_PROMPT='0')
     log = args.mathlib.parent / 'aeneas-import-cache.log'
