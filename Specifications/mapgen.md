@@ -122,7 +122,8 @@ The [Aeneas workflow](../.github/workflows/aeneas-geometry.yml) translates the
 production geometry and RNG methods and checks the resulting Lean models.
 Applying these results to Rust relies on the pinned translation and
 standard-library models. The artifacts record toolchain versions, axiom
-audits, and the rejected mutations.
+audits, and the rejected mutations. The workflow requires a completion record
+from each proof gate for the current checkout and run attempt.
 
 The binding checker compares the claim text with reviewed wording and checks
 its links and the input bounds stated in the Lean declarations. The Lean gates

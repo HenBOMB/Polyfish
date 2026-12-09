@@ -1,4 +1,5 @@
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -9,6 +10,10 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[3]
 CHECKER = Path('polyfish-rs/verification/anneal/check_mapgen_claims.py')
+COMPLETION = Path('polyfish-rs/verification/aeneas/geometry/verify_completion.py')
+AENEAS_OUTPUTS = (
+    'aeneas-geometry-evidence', 'aeneas-capital-evidence', 'aeneas-placement-evidence', 'aeneas-rng-evidence',
+)
 WORKFLOW = Path('.github/workflows/aeneas-geometry.yml')
 SHEET = Path('Specifications/mapgen.md')
 ROTATION = Path('polyfish-rs/verification/anneal/tile-rotation/Spec.lean')
@@ -124,6 +129,76 @@ class ClaimsTest(unittest.TestCase):
             WORKFLOW, placement_call, placement_call.rstrip() + ' || true\n',
             'geometry/verify_placement.py in an unconditional bash step',
         )
+
+    def test_rejects_early_exits_before_each_gate(self):
+        gates = (
+            'verify.py" --repo "$GITHUB_WORKSPACE" \\\n'
+            '            --out "$RUNNER_TEMP/aeneas-geometry-evidence"',
+            'verify_capital.py" --repo "$GITHUB_WORKSPACE"',
+            'verify_placement.py" --repo "$GITHUB_WORKSPACE"',
+            'verify.py" --repo "$GITHUB_WORKSPACE" \\\n'
+            '            --out "$RUNNER_TEMP/aeneas-rng-evidence"',
+        )
+        for gate in gates:
+            with self.subTest(gate=gate):
+                call = f'          python3 "$gate/{gate}'
+                self.assert_rejected(WORKFLOW, call, '          exit 0\n' + call, 'with a later completion check')
+
+    def test_requires_completion_check_for_each_gate(self):
+        outputs = ' '.join(AENEAS_OUTPUTS)
+        for name in AENEAS_OUTPUTS:
+            with self.subTest(output=name):
+                self.assert_rejected(
+                    WORKFLOW, outputs, ' '.join(item for item in AENEAS_OUTPUTS if item != name),
+                    'with a later completion check',
+                )
+        step = '      - name: Require completed proof gates\n        if: always()'
+        self.assert_rejected(WORKFLOW, step, step.replace('always()', 'false'), 'with a later completion check')
+
+    def test_rejects_filtered_pull_requests(self):
+        self.assert_rejected(
+            WORKFLOW, '  pull_request:\n', "  pull_request:\n    paths:\n      - 'docs/**'\n",
+            'must run on unfiltered pull requests',
+        )
+
+    def test_rejects_missing_terminal_writer(self):
+        for path in (
+            'aeneas/geometry/verify.py', 'aeneas/geometry/verify_capital.py',
+            'aeneas/geometry/verify_placement.py', 'aeneas/rng/verify.py',
+        ):
+            with self.subTest(gate=path):
+                self.assert_rejected(
+                    Path('polyfish-rs/verification') / path, '    record_completion(args.out, commit)', '    return',
+                    'must record completion after its proof checks',
+                )
+
+    def test_terminal_check_requires_fresh_evidence_from_each_gate(self):
+        with tempfile.TemporaryDirectory() as output_dir:
+            env = dict(os.environ, GITHUB_RUN_ID='42', GITHUB_RUN_ATTEMPT='2')
+            expected = {'commit': 'correct-sha', 'run_id': '42', 'run_attempt': '2'}
+            markers = [Path(output_dir) / name / 'completion.json' for name in AENEAS_OUTPUTS]
+            for marker in markers:
+                marker.parent.mkdir()
+                marker.write_text(json.dumps(expected), encoding='utf-8')
+            command = [
+                sys.executable, '-B', str(self.repo / COMPLETION), '--run-dir', output_dir,
+                '--commit', 'correct-sha', *AENEAS_OUTPUTS,
+            ]
+            result = subprocess.run(command, env=env, text=True, capture_output=True)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            for marker in markers:
+                with self.subTest(output=marker.parent.name):
+                    marker.unlink()
+                    result = subprocess.run(command, env=env, text=True, capture_output=True)
+                    self.assertEqual(result.returncode, 1, result.stdout)
+                    self.assertIn('Missing or invalid proof completion record', result.stderr)
+                    marker.write_text(json.dumps(expected), encoding='utf-8')
+            for stale in (dict(expected, commit='stale-sha'), dict(expected, run_attempt='1')):
+                with self.subTest(record=stale):
+                    markers[2].write_text(json.dumps(stale), encoding='utf-8')
+                    result = subprocess.run(command, env=env, text=True, capture_output=True)
+                    self.assertEqual(result.returncode, 1, result.stdout)
+                    self.assertIn('different checkout or run attempt', result.stderr)
 
 
 if __name__ == '__main__':

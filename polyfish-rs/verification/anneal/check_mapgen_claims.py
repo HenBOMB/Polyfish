@@ -302,12 +302,41 @@ def check_lean_audits(proof: Path, namespace_name: str, theorems: set[str], kind
         raise ValueError(f"Every {kind} theorem must have exactly one Lean axiom audit")
 
 
+def workflow_script(step: str) -> str:
+    if not re.search(r"^        shell: bash[ \t]*$", step, re.MULTILINE):
+        return ""
+    run = re.search(r"^(?:        )?run: \|[ \t]*\n((?:          .*\n|\n)*)", step, re.MULTILINE)
+    return re.sub(r"\\\n[ \t]+", " ", run.group(1)) if run else ""
+
+
+def required_completion_outputs(step: str) -> set[str]:
+    if not re.search(r"^        if: always\(\)[ \t]*$", step, re.MULTILINE):
+        return set()
+    if re.search(r"^        ['\"]?continue-on-error['\"]?:", step, re.MULTILINE):
+        return set()
+    command = (
+        r'python3 "\$GITHUB_WORKSPACE/polyfish-rs/verification/aeneas/geometry/verify_completion\.py" '
+        r'--run-dir "\$RUNNER_TEMP" --commit "\$GITHUB_SHA" ([\w-]+(?: [\w-]+)*)'
+    )
+    script = re.sub(r"[ \t]+", " ", workflow_script(step).strip())
+    matched = re.fullmatch(command, script)
+    return set(matched[1].split()) if matched else set()
+
+
 def check_workflow_gate(gate: Path) -> None:
     workflow = GEOMETRY_WORKFLOW.read_text(encoding="utf-8")
     gate_dir = gate.parent.relative_to(REPO).as_posix()
     trigger = re.search(r"^on:[ \t]*\n((?:  .+\n)*)", workflow, re.MULTILINE)
-    if not trigger or not re.search(r"^  pull_request:[ \t]*$", trigger.group(1), re.MULTILINE):
-        raise ValueError("The Aeneas workflow must run on pull requests")
+    pull_request = re.search(r"^  pull_request:[ \t]*\n((?:    .+\n)*)",
+                             trigger.group(1), re.MULTILINE) if trigger else None
+    if not pull_request or re.search(r"^    ['\"]?(?:branches(?:-ignore)?|paths(?:-ignore)?|types)['\"]?:",
+                                     pull_request[1], re.MULTILINE):
+        raise ValueError("The Aeneas workflow must run on unfiltered pull requests")
+
+    main = next((node for node in ast.parse(gate.read_text(encoding="utf-8")).body
+                 if isinstance(node, ast.FunctionDef) and node.name == "main"), None)
+    if main is None or ast.unparse(main.body[-1]) != "record_completion(args.out, commit)":
+        raise ValueError(f"{gate.relative_to(REPO)} must record completion after its proof checks")
 
     jobs = re.search(r"^jobs:[ \t]*\n((?:  .+\n|\n)*)", workflow, re.MULTILINE)
     job_blocks = re.split(r"^  [\w-]+:[ \t]*$", jobs.group(1), flags=re.MULTILINE)[1:] if jobs else []
@@ -317,20 +346,23 @@ def check_workflow_gate(gate: Path) -> None:
     for job in job_blocks:
         if re.search(rf"^    {conditional}", job, re.MULTILINE):
             continue
-        for step in re.split(r"^      - ", job, flags=re.MULTILINE)[1:]:
+        steps = re.split(r"^      - ", job, flags=re.MULTILINE)[1:]
+        for number, step in enumerate(steps):
             if re.search(rf"^(?:        )?{conditional}", step, re.MULTILINE):
                 continue
-            if not re.search(r"^        shell: bash[ \t]*$", step, re.MULTILINE):
-                continue
-            run = re.search(r"^(?:        )?run: \|[ \t]*\n((?:          .*\n|\n)*)", step, re.MULTILINE)
-            if not run:
-                continue
-            script = re.sub(r"\\\n[ \t]+", " ", run.group(1))
+            script = workflow_script(step)
             for call in re.finditer(invocation + r"[^\n]*$", script, re.MULTILINE):
-                assignments = re.findall(r"^          gate=(.+)$", script[:call.start()], re.MULTILINE)
-                if assignments and assignments[-1].strip() == expected_gate and not re.search(r"[|;&]", call[0]):
+                prefix = script[:call.start()]
+                assignments = re.findall(r"^          gate=(.+)$", prefix, re.MULTILINE)
+                if not assignments or assignments[-1].strip() != expected_gate:
+                    continue
+                if re.search(r"[|;&]", call[0]) or re.search(r"^[ \t]*(?:exit|return)(?:[ \t]|$)", prefix, re.MULTILINE):
+                    continue
+                output = re.search(r' --out "\$RUNNER_TEMP/([\w-]+)"(?:[ \t]|$)', call[0])
+                if output and any(output[1] in required_completion_outputs(later) for later in steps[number + 1:]):
                     return
-    raise ValueError(f"The Aeneas workflow must run {gate.relative_to(REPO)} in an unconditional bash step")
+    raise ValueError(f"The Aeneas workflow must run {gate.relative_to(REPO)} in an unconditional bash step "
+                     "with a later completion check")
 
 
 def check_geometry_claim(links: list[tuple[str, Path]]) -> Path:

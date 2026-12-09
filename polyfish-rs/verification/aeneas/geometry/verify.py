@@ -7,6 +7,8 @@ import subprocess
 import tempfile
 from pathlib import Path
 
+from verify_completion import record_completion
+
 
 AENEAS_VERSION = 'aeneas nightly-2026.12.09-0a8562f'
 CHARON_VERSION = '0.1.338 (3f69bd9f4c823f77943875ae377a43b7e2c3117a)'
@@ -178,6 +180,7 @@ def main():
                     expected_errors=('unsolved goals', 'size - 1#i32'))
         check_proof(mutant, 'MutantResult.lean', mutant_proof, mutant_env, args, EDGE_THEOREM)
     require((repo / SOURCE).read_bytes() == source_bytes, 'Production source was modified during verification')
+    record_completion(args.out, commit)
 
 
 if __name__ == '__main__':
