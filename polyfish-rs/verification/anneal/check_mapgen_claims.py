@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Optional
 
+from mapgen_aeneas_completion import check_parallel_completion
 from mapgen_outer_village_binding import (
     OUTER_VILLAGE_CLAIM, OUTER_VILLAGE_INVOCATION, check_outer_village_binding, production_phase_is_bound,
 )
@@ -870,8 +871,10 @@ def check_proof_domains(requests: dict[Path, Request]) -> None:
 
 def check_claims(requests: dict[Path, Request]) -> None:
     check_scope_text(SHEET.read_text(encoding="utf-8"))
+    check_parallel_completion(GEOMETRY_WORKFLOW.read_text(encoding="utf-8"))
     check_aeneas_development_profile(
         GEOMETRY_WORKFLOW,
+        REPO / ".github/actions/setup-aeneas/action.yml",
         (GEOMETRY_GATE, CAPITAL_GATE, PLACEMENT_GATE, PRUNING_GATE, RNG_GATE, RANGE_GATE, OUTER_VILLAGE_GATE,
          ELIGIBILITY_GATE),
     )

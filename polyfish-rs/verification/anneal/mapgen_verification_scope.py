@@ -44,10 +44,10 @@ def check_anneal_compilation(request: dict) -> None:
         raise ValueError("Expected the standalone Rust 2024 Anneal compilation with default flags and one source")
 
 
-def check_aeneas_development_profile(workflow: Path, capture_scripts: tuple[Path, ...]) -> None:
-    workflow_text = workflow.read_text(encoding="utf-8")
-    if set(PROFILE_ENVIRONMENT.findall(workflow_text)) - DEV_BUILD_OUTPUT_SETTINGS:
-        raise ValueError("The Aeneas workflow must keep the documented Cargo development configuration")
+def check_aeneas_development_profile(workflow: Path, setup: Path, capture_scripts: tuple[Path, ...]) -> None:
+    for path in (workflow, setup):
+        if set(PROFILE_ENVIRONMENT.findall(path.read_text(encoding="utf-8"))) - DEV_BUILD_OUTPUT_SETTINGS:
+            raise ValueError("The Aeneas workflow must keep the documented Cargo development configuration")
     for path in capture_scripts:
         try:
             script = ast.parse(path.read_text(encoding="utf-8"))

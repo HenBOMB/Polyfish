@@ -11,13 +11,16 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[3]
 CHECKER = Path('polyfish-rs/verification/anneal/check_mapgen_claims.py')
 COMPLETION = Path('polyfish-rs/verification/aeneas/geometry/verify_completion.py')
-AENEAS_OUTPUTS = (
+WORKFLOW_COMPLETION = Path('polyfish-rs/verification/anneal/mapgen_aeneas_completion.py')
+DEVELOPMENT_OUTPUTS = (
     'aeneas-geometry-evidence', 'aeneas-capital-evidence', 'aeneas-placement-evidence', 'aeneas-rng-evidence',
     'aeneas-village-pruning-evidence', 'aeneas-range-model-evidence', 'aeneas-village-placement-evidence',
-    'aeneas-rng-release-evidence', 'aeneas-village-eligibility-evidence', 'aeneas-range-release-evidence',
-    'aeneas-capital-release-evidence',
+    'aeneas-village-eligibility-evidence',
 )
+RELEASE_OUTPUTS = ('aeneas-rng-release-evidence', 'aeneas-range-release-evidence', 'aeneas-capital-release-evidence')
+AENEAS_OUTPUTS = DEVELOPMENT_OUTPUTS + RELEASE_OUTPUTS
 WORKFLOW = Path('.github/workflows/aeneas-geometry.yml')
+SETUP = Path('.github/actions/setup-aeneas/action.yml')
 SHEET = Path('Specifications/mapgen.md')
 ROTATION = Path('polyfish-rs/verification/anneal/tile-rotation/Spec.lean')
 GEOMETRY = Path('polyfish-rs/verification/aeneas/geometry/GeometryUniversal.lean')
@@ -55,7 +58,7 @@ class ClaimsTest(unittest.TestCase):
         cls.repo = Path(workspace.name)
         for path in ('polyfish-rs/src', 'polyfish-rs/verification'):
             shutil.copytree(REPO / path, cls.repo / path)
-        for path in (SHEET, WORKFLOW):
+        for path in (SHEET, WORKFLOW, SETUP):
             (cls.repo / path).parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(REPO / path, cls.repo / path)
 
@@ -199,6 +202,11 @@ class ClaimsTest(unittest.TestCase):
             '          export CARGO_HOME="$tools/cargo"\n          export CARGO_PROFILE_DEV_DEBUG_ASSERTIONS=false',
             'documented Cargo development configuration',
         )
+        self.assert_rejected(
+            SETUP, '        export CARGO_HOME="$tools/cargo"',
+            '        export CARGO_HOME="$tools/cargo"\n        export CARGO_PROFILE_DEV_DEBUG_ASSERTIONS=false',
+            'documented Cargo development configuration',
+        )
 
     def test_rejects_disabled_or_failure_tolerant_steps(self):
         for setting in ('if: ${{ false }}', '"if": ${{ false }}', 'continue-on-error: true'):
@@ -219,10 +227,10 @@ class ClaimsTest(unittest.TestCase):
 
     def test_rejects_disabled_or_failure_tolerant_jobs(self):
         for setting in ('if: ${{ false }}', 'continue-on-error: true'):
-            with self.subTest(setting=setting):
-                self.assert_rejected(
-                    WORKFLOW, '  geometry:\n', f'  geometry:\n    {setting}\n', 'in an unconditional bash step',
-                )
+            for lane in ('development', 'release'):
+                with self.subTest(setting=setting, lane=lane):
+                    job = f'  geometry-{lane}:\n'
+                    self.assert_rejected(WORKFLOW, job, job + f'    {setting}\n', 'in an unconditional bash step')
 
     def test_rejects_a_gate_command_with_a_failure_override(self):
         tail = '            --lean "$tools/lean/bin/lean" --mathlib "$tools/mathlib"\n'
@@ -278,15 +286,79 @@ class ClaimsTest(unittest.TestCase):
                 self.assert_rejected(WORKFLOW, call, '          exit 0\n' + call, 'with a later completion check')
 
     def test_requires_completion_check_for_each_gate(self):
-        outputs = ' \\\n            '.join(' '.join(group) for group in (
-            AENEAS_OUTPUTS[:4], AENEAS_OUTPUTS[4:7], AENEAS_OUTPUTS[7:],
-        ))
-        for name in AENEAS_OUTPUTS:
-            with self.subTest(output=name):
-                self.assert_rejected(
-                    WORKFLOW, outputs, ' '.join(item for item in AENEAS_OUTPUTS if item != name),
-                    'with a later completion check',
-                )
+        for lane, groups in ((DEVELOPMENT_OUTPUTS, (DEVELOPMENT_OUTPUTS[:4], DEVELOPMENT_OUTPUTS[4:7],
+                                                     DEVELOPMENT_OUTPUTS[7:])),
+                             (RELEASE_OUTPUTS, (RELEASE_OUTPUTS,))):
+            outputs = ' \\\n            '.join(' '.join(group) for group in groups)
+            for name in lane:
+                with self.subTest(output=name):
+                    self.assert_rejected(
+                        WORKFLOW, outputs, ' '.join(item for item in lane if item != name),
+                        'with a later completion check',
+                    )
+
+    def test_requires_aggregate_dependencies_and_export(self):
+        for old, new in (
+            ('needs: [geometry-development, geometry-release]', 'needs: [geometry-development]'),
+            ('AENEAS_RELEASE_RESULT: ${{ needs.geometry-release.result }}', 'AENEAS_RELEASE_RESULT: success'),
+            ('AENEAS_RELEASE_MARKERS: ${{ needs.geometry-release.outputs.completions }}',
+             'AENEAS_RELEASE_MARKERS: ${{ needs.geometry-development.outputs.completions }}'),
+            ('check --commit "$GITHUB_SHA"', 'check --commit "unrelated"'),
+        ):
+            with self.subTest(old=old):
+                self.assert_rejected(WORKFLOW, old, new, 'geometry aggregate must require both proof jobs')
+        self.assert_rejected(
+            WORKFLOW, 'export release --run-dir', 'export development --run-dir',
+            'release proof job must export its checked completion records',
+        )
+
+    def test_aggregate_requires_success_and_current_attempt_on_both_lanes(self):
+        with tempfile.TemporaryDirectory() as output_dir:
+            run_dir = Path(output_dir)
+            payload = {'commit': 'correct-sha', 'run_id': '42', 'run_attempt': '2'}
+            runner_output = run_dir / 'job-output.txt'
+            env = dict(os.environ, GITHUB_RUN_ID='42', GITHUB_RUN_ATTEMPT='2', GITHUB_OUTPUT=str(runner_output))
+            script = [sys.executable, '-B', str(self.repo / WORKFLOW_COMPLETION)]
+            for lane, names in (('development', DEVELOPMENT_OUTPUTS), ('release', RELEASE_OUTPUTS)):
+                for name in names:
+                    marker = run_dir / name / 'completion.json'
+                    marker.parent.mkdir()
+                    marker.write_text(json.dumps(payload), encoding='utf-8')
+                runner_output.write_text('', encoding='utf-8')
+                export = [*script, 'export', lane, '--run-dir', output_dir, '--commit', 'correct-sha']
+                result = subprocess.run(export, env=env, text=True, capture_output=True)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                markers = runner_output.read_text(encoding='utf-8').removeprefix('markers=').strip()
+                self.assertEqual(json.loads(markers), {name: payload for name in names})
+                env[f'AENEAS_{lane.upper()}_RESULT'] = 'success'
+                env[f'AENEAS_{lane.upper()}_MARKERS'] = markers
+
+            check = [*script, 'check', '--commit', 'correct-sha']
+            result = subprocess.run(check, env=env, text=True, capture_output=True)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            stale = json.loads(env['AENEAS_RELEASE_MARKERS'])
+            stale[RELEASE_OUTPUTS[0]]['run_attempt'] = '1'
+            for overrides, diagnostic in (
+                ({'GITHUB_RUN_ATTEMPT': '3'}, 'different checkout or run attempt'),
+                ({'GITHUB_RUN_ID': '43'}, 'different checkout or run attempt'),
+                ({'AENEAS_RELEASE_MARKERS': json.dumps(stale)}, 'different checkout or run attempt'),
+                ({'AENEAS_DEVELOPMENT_MARKERS': ''}, 'Missing completion records for development'),
+                ({'AENEAS_DEVELOPMENT_MARKERS': env['AENEAS_RELEASE_MARKERS']}, 'unexpected completion records'),
+                ({'AENEAS_RELEASE_RESULT': 'cancelled'}, 'release proof job must succeed'),
+            ):
+                with self.subTest(overrides=overrides):
+                    result = subprocess.run(check, env=dict(env, **overrides), text=True, capture_output=True)
+                    self.assertEqual(result.returncode, 1, result.stdout)
+                    self.assertIn(diagnostic, result.stderr)
+
+            marker = run_dir / RELEASE_OUTPUTS[-1] / 'completion.json'
+            marker.write_text(json.dumps(dict(payload, commit='stale-sha')), encoding='utf-8')
+            runner_output.write_text('', encoding='utf-8')
+            export_release = [*script, 'export', 'release', '--run-dir', output_dir, '--commit', 'correct-sha']
+            result = subprocess.run(export_release, env=env, text=True, capture_output=True)
+            self.assertEqual(result.returncode, 1, result.stdout)
+            self.assertIn('different checkout or run attempt', result.stderr)
+            self.assertEqual(runner_output.read_text(encoding='utf-8'), '')
         step = '      - name: Require completed proof gates\n        if: always()'
         self.assert_rejected(WORKFLOW, step, step.replace('always()', 'false'), 'with a later completion check')
 
