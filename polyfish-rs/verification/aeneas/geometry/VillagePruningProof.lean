@@ -1,0 +1,304 @@
+import VillagePruning
+
+open Aeneas Aeneas.Std Result ControlFlow Error
+
+namespace PolyfishVillagePruning
+
+private abbrev Candidates := alloc.vec.Vec I32
+private abbrev State := Candidates × Usize × Usize
+
+private theorem take_set_at_end {α : Type} (xs : List α) (a : α) (i : Nat)
+    (hi : i < xs.length) :
+    (xs.set i a).take (i + 1) = xs.take i ++ [a] := by
+  rw [List.take_succ_eq_append_getElem (by simpa using hi), List.getElem_set_self,
+    List.take_set, List.set_eq_of_length_le (by simp)]
+
+private def inv (original : Candidates) (predicate : I32 → Bool) (state : State) : Prop :=
+  let (v, read, write) := state
+  v.length = original.length ∧ read.val ≤ v.length ∧ write.val ≤ read.val ∧
+    v.val.take write.val = (original.val.take read.val).filter predicate ∧
+    v.val.drop read.val = original.val.drop read.val
+
+private theorem loop_spec {T : Type} (inst : core.ops.function.Fn T I32 Bool)
+    (keep : T) (original : Candidates) (predicate : I32 → Bool)
+    (hkeep : ∀ a ∈ original.val, inst.call keep a = .ok (predicate a)) :
+    polyfish.mapgen.village_candidates.retain_loop inst original keep 0#usize 0#usize ⦃ r =>
+      r.2.val ≤ r.1.length ∧ r.1.val.take r.2.val = original.val.filter predicate ⦄ := by
+  unfold polyfish.mapgen.village_candidates.retain_loop
+  refine loop.spec_decr_nat (fun (state : State) => original.length - state.2.1.val)
+    (inv original predicate) _ _ _ ?_ (by simp [inv])
+  rintro ⟨v, read, write⟩ ⟨hlen, hr, hw, hprefix, hsuffix⟩
+  unfold polyfish.mapgen.village_candidates.retain_loop.body
+  by_cases hread : read.val < v.length
+  · have hwrite : write.val < v.length := by omega
+    have hreadOriginal : read.val < original.length := by omega
+    have hcurrent : v.val[read.val] = original.val[read.val] := by
+      have h := congrArg List.head? hsuffix
+      simpa only [List.head?_drop, List.getElem?_eq_getElem hread,
+        List.getElem?_eq_getElem hreadOriginal, Option.some.injEq] using h
+    have hmem : original.val[read.val] ∈ original.val := List.getElem_mem _
+    have hmaxRead : read.val + (1#usize).val ≤ Usize.max := by
+      have hlenMax : v.length ≤ Usize.max := v.len_ineq
+      change read.val + 1 ≤ Usize.max
+      omega
+    have hmaxWrite : write.val + (1#usize).val ≤ Usize.max := by
+      change write.val + 1 ≤ Usize.max
+      change read.val + 1 ≤ Usize.max at hmaxRead
+      omega
+    have hcondition : read < v.len := by simpa [UScalar.lt_equiv] using hread
+    simp only [hcondition, ite_true, alloc.vec.Vec.index_slice_index]
+    apply WP.spec_bind (alloc.vec.Vec.index_usize_spec v read hread)
+    intro a ha
+    have hcall := hkeep original.val[read.val] hmem
+    rw [ha, hcurrent, hcall]
+    simp only [bind_ok]
+    have hnextSuffix : v.val.drop (read.val + 1) = original.val.drop (read.val + 1) := by
+      simpa only [List.drop_add_one_eq_tail_drop] using congrArg List.tail hsuffix
+    have hnextPrefix : original.val.take (read.val + 1) =
+        original.val.take read.val ++ [original.val[read.val]] :=
+      List.take_succ_eq_append_getElem hreadOriginal
+    cases hpred : predicate original.val[read.val]
+    · simp only [Bool.false_eq_true, ite_false, bind_ok]
+      apply WP.spec_bind (UScalar.add_spec (by rwa [UScalar.max_USize_eq]))
+      intro read' hread'
+      change read'.val = read.val + 1 at hread'
+      simp only [WP.spec_ok, inv]
+      refine ⟨⟨hlen, by omega, by omega, ?_, ?_⟩, ?_⟩
+      · rw [hread', hnextPrefix, List.filter_append]
+        simpa [hpred] using hprefix
+      · simpa only [hread'] using hnextSuffix
+      · omega
+    · simp only [ite_true, alloc.vec.Vec.index_mut_slice_index]
+      have hstep : (do
+          let (_, setBack) ← v.index_mut_usize write
+          let write' ← write + 1#usize
+          ok (setBack original.val[read.val], write')) ⦃ r =>
+            r.1 = v.set write original.val[read.val] ∧ r.2.val = write.val + 1 ⦄ := by
+        apply WP.spec_bind (alloc.vec.Vec.index_mut_usize_spec v write hwrite)
+        rintro ⟨_, setBack⟩ ⟨_, hsetBack⟩
+        subst setBack
+        apply WP.spec_bind (UScalar.add_spec (by rwa [UScalar.max_USize_eq]))
+        intro write' hwrite'
+        simp only [WP.spec_ok]
+        exact ⟨True.intro, hwrite'⟩
+      refine WP.spec_bind (k := fun (candidates', write') => do
+        let read' ← read + 1#usize
+        ok (ControlFlow.cont (β := Candidates × Usize) (candidates', read', write'))) hstep ?_
+      rintro ⟨v', write'⟩ ⟨hset, hwrite'⟩
+      dsimp only at hset hwrite'
+      subst v'
+      apply WP.spec_bind (UScalar.add_spec (by rwa [UScalar.max_USize_eq]))
+      intro read' hread'
+      change read'.val = read.val + 1 at hread'
+      simp only [WP.spec_ok, inv, alloc.vec.Vec.set_length, alloc.vec.Vec.set_val_eq]
+      refine ⟨⟨hlen, by omega, by omega, ?_, ?_⟩, ?_⟩
+      · rw [hwrite', take_set_at_end _ _ _ hwrite, hprefix, hread', hnextPrefix,
+          List.filter_append]
+        simp [hpred]
+      · rw [hread', List.drop_set_of_lt (by omega), hnextSuffix]
+      · omega
+  · have hcondition : ¬ read < v.len := by simpa [UScalar.lt_equiv] using hread
+    simp only [hcondition, ite_false, WP.spec_ok]
+    refine ⟨by omega, ?_⟩
+    have heq : original.length = read.val := by omega
+    rw [hprefix, ← heq, List.take_length]
+
+theorem retain_exact {T : Type} (inst : core.ops.function.Fn T I32 Bool)
+    (keep : T) (original : Candidates) (predicate : I32 → Bool)
+    (hkeep : ∀ a ∈ original.val, inst.call keep a = .ok (predicate a)) :
+    polyfish.mapgen.village_candidates.retain inst original keep ⦃ result =>
+      result.val = original.val.filter predicate ⦄ := by
+  unfold polyfish.mapgen.village_candidates.retain
+  apply WP.spec_bind (loop_spec inst keep original predicate hkeep)
+  rintro ⟨v, write⟩ ⟨hlen, hprefix⟩
+  apply WP.spec_mono (alloc.vec.Vec.resize_spec _ _ _ _ rfl)
+  intro result hresult
+  dsimp only at hlen hprefix
+  have hsub : write.val - v.val.length = 0 := Nat.sub_eq_zero_of_le hlen
+  simpa [List.resize, hsub, hprefix] using hresult
+
+theorem retain_shrinks {T : Type} (inst : core.ops.function.Fn T I32 Bool)
+    (keep : T) (original : Candidates) (predicate : I32 → Bool) (selected : I32)
+    (hkeep : ∀ a ∈ original.val, inst.call keep a = .ok (predicate a))
+    (hmember : selected ∈ original.val) (hreject : predicate selected = false) :
+    polyfish.mapgen.village_candidates.retain inst original keep ⦃ result =>
+      result.length < original.length ⦄ := by
+  apply WP.spec_mono (retain_exact inst keep original predicate hkeep)
+  intro r heq
+  change r.val.length < original.val.length
+  rw [heq]
+  have hsub : (original.val.filter predicate).Sublist original.val := List.filter_sublist
+  have hne : original.val.filter predicate ≠ original.val := by
+    intro heq
+    have ht := List.filter_eq_self.mp heq selected hmember
+    simp [hreject] at ht
+  exact lt_of_le_of_ne hsub.length_le (fun heq => hne (hsub.eq_of_length heq))
+
+private abbrev Profile := polyfish.mapgen.placement.MapgenProfile
+private abbrev prune := polyfish.mapgen.placement.MapgenProfile.prune_village_candidates
+private abbrev closureInst :=
+  polyfish.mapgen.placement.MapgenProfile.prune_village_candidates.closure.Insts.CoreOpsFunctionFnTupleI32Bool
+
+def distance (a b width : Int) : Int :=
+  max |a % width - b % width| |a / width - b / width|
+
+def spacing : Profile → Int
+  | .DrylandsSpacing | .DenseDrylands => 2
+  | .Legacy | .DrylandsEdge => 3
+
+def on_board (width candidate : I32) : Prop :=
+  0 ≤ candidate.val ∧ candidate.val < width.val * width.val
+
+def stays (profile : Profile) (selected width candidate : I32) : Bool :=
+  decide (spacing profile ≤ distance candidate.val selected.val width.val)
+
+private theorem decide_lt_complement (x y : Int) : decide (x < y) = !decide (y ≤ x) := by
+  by_cases h : x < y
+  · simp [h, show ¬ y ≤ x by omega]
+  · simp [h, show y ≤ x by omega]
+
+private theorem abs_spec (x : I32) (hx : -30 ≤ x.val) :
+    polyfish.functions.get_chebyshev_distance.abs x ⦃ r => r.val = |x.val| ⦄ := by
+  unfold polyfish.functions.get_chebyshev_distance.abs
+  by_cases hn : x.val < 0
+  · have hlt : x < 0#i32 := by simpa [IScalar.lt_equiv] using hn
+    have hne : x ≠ IScalar.min .I32 := by
+      intro heq
+      change x.val = IScalar.min .I32 at heq
+      rw [IScalar.min_I32_eq] at heq
+      omega
+    simp only [hlt, ite_true, abs_of_neg hn]
+    exact HNeg.hNeg.step x hne
+  · have hlt : ¬ x < 0#i32 := by simpa [IScalar.lt_equiv] using hn
+    simp [hlt, abs_of_nonneg (by omega : 0 ≤ x.val), WP.spec_ok]
+
+private theorem modulo_spec (a width : I32) (hw : 0 < width.val)
+    (ha : on_board width a) :
+    (a % width) ⦃ r => r.val = a.val % width.val ∧ 0 ≤ r.val ∧ r.val < width.val ⦄ := by
+  have hnz : width.val ≠ 0 := by omega
+  apply WP.spec_mono (I32.rem_spec a hnz)
+  intro r hr
+  rw [Int.tmod_eq_emod_of_nonneg ha.1] at hr
+  exact ⟨hr, hr ▸ Int.emod_nonneg _ hnz, hr ▸ Int.emod_lt_of_pos _ hw⟩
+
+private theorem divide_spec (a width : I32) (hw : 0 < width.val)
+    (ha : on_board width a) :
+    (a / width) ⦃ r => r.val = a.val / width.val ∧ 0 ≤ r.val ∧ r.val < width.val ⦄ := by
+  have hnz : width.val ≠ 0 := by omega
+  apply WP.spec_mono (I32.div_spec (x := a) (y := width) hnz (by omega))
+  intro r hr
+  rw [Int.tdiv_eq_ediv_of_nonneg ha.1] at hr
+  exact ⟨hr, hr ▸ Int.ediv_nonneg ha.1 (by omega), hr ▸ Int.ediv_lt_of_lt_mul hw ha.2⟩
+
+theorem distance_spec (a b width : I32) (hw : 0 < width.val ∧ width.val ≤ 30)
+    (ha : on_board width a) (hb : on_board width b) :
+    polyfish.functions.get_chebyshev_distance a b width ⦃ r =>
+      r.val = distance a.val b.val width.val ⦄ := by
+  unfold polyfish.functions.get_chebyshev_distance
+  apply WP.spec_bind (modulo_spec a width hw.1 ha)
+  intro ax ⟨hax, haxlo, haxhi⟩
+  apply WP.spec_bind (divide_spec a width hw.1 ha)
+  intro ay ⟨hay, haylo, hayhi⟩
+  apply WP.spec_bind (modulo_spec b width hw.1 hb)
+  intro bx ⟨hbx, hbxlo, hbxhi⟩
+  apply WP.spec_bind (divide_spec b width hw.1 hb)
+  intro by' ⟨hby, hbylo, hbyhi⟩
+  apply WP.spec_bind (I32.sub_spec (x := ax) (y := bx)
+    (by rw [I32.min_eq]; omega) (by rw [I32.max_eq]; omega))
+  intro dx hdx
+  apply WP.spec_bind (abs_spec dx (by omega))
+  intro ax' hax'
+  apply WP.spec_bind (I32.sub_spec (x := ay) (y := by')
+    (by rw [I32.min_eq]; omega) (by rw [I32.max_eq]; omega))
+  intro dy hdy
+  apply WP.spec_bind (abs_spec dy (by omega))
+  intro ay' hay'
+  simp [WP.spec_ok, distance, hax', hay', hdx, hdy, hax, hbx, hay, hby]
+
+private theorem closure_spec (profile : Profile) (selected width candidate : I32)
+    (hw : 0 < width.val ∧ width.val ≤ 30) (hs : on_board width selected)
+    (hc : on_board width candidate) :
+    closureInst.call (profile, selected, width) candidate =
+      .ok (stays profile selected width candidate) := by
+  have h : closureInst.call (profile, selected, width) candidate
+      ⦃ b => b = stays profile selected width candidate ⦄ := by
+    change (do
+      let blocked ← polyfish.mapgen.placement.MapgenProfile.blocks_village
+        profile candidate selected width false
+      ok (!blocked)) ⦃ b => b = stays profile selected width candidate ⦄
+    unfold polyfish.mapgen.placement.MapgenProfile.blocks_village
+    simp only [Aeneas.Std.bind_assoc]
+    apply WP.spec_bind (distance_spec candidate selected width hw hc hs)
+    intro d hd
+    cases profile <;> simp [polyfish.mapgen.placement.MapgenProfile.relaxes_village_spacing,
+      polyfish.mapgen.placement.village_spacing.blocks_village_at_distance,
+      polyfish.mapgen.placement.village_spacing.required_spacing, stays, spacing, WP.spec_ok,
+      IScalar.lt_equiv, hd] <;> exact decide_lt_complement _ _
+  generalize closureInst.call (profile, selected, width) candidate = result at h ⊢
+  cases result using Result.cases with
+  | ret b => exact congrArg Result.ok ((WP.spec_ok b).mp h)
+  | vis effect k => simp at h
+  | div => simp at h
+
+theorem prune_exact (profile : Profile) (candidates : Candidates) (selected width : I32)
+    (hw : 0 < width.val ∧ width.val ≤ 30) (hs : on_board width selected)
+    (hboard : ∀ a ∈ candidates.val, on_board width a) :
+    prune profile candidates selected width ⦃ result =>
+      result.val = candidates.val.filter (stays profile selected width) ⦄ := by
+  unfold prune polyfish.mapgen.placement.MapgenProfile.prune_village_candidates
+  exact retain_exact closureInst _ candidates _ fun a ha =>
+    closure_spec profile selected width a hw hs (hboard a ha)
+
+theorem prune_shrinks (profile : Profile) (candidates : Candidates) (selected width : I32)
+    (hw : 0 < width.val ∧ width.val ≤ 30) (hselected : selected ∈ candidates.val)
+    (hboard : ∀ a ∈ candidates.val, on_board width a) :
+    prune profile candidates selected width ⦃ result => result.length < candidates.length ⦄ := by
+  unfold prune polyfish.mapgen.placement.MapgenProfile.prune_village_candidates
+  apply retain_shrinks closureInst _ _ (stays profile selected width) selected
+  · exact fun a ha => closure_spec profile selected width a hw (hboard selected hselected) (hboard a ha)
+  · exact hselected
+  · cases profile <;> simp [stays, spacing, distance]
+
+inductive PruningTrace (profile : Profile) (width : I32) :
+    Candidates → List I32 → Candidates → Prop where
+  | stop (candidates : Candidates) : PruningTrace profile width candidates [] candidates
+  | select {candidates next remaining : Candidates} {a : I32} {later : List I32}
+      (member : a ∈ candidates.val)
+      (pruning : prune profile candidates a width = .ok next)
+      (rest : PruningTrace profile width next later remaining) :
+      PruningTrace profile width candidates (a :: later) remaining
+
+theorem pruning_trace (profile : Profile) (width : I32)
+    (hw : 0 < width.val ∧ width.val ≤ 30) {candidates remaining : Candidates}
+    {selections : List I32} (trace : PruningTrace profile width candidates selections remaining)
+    (hboard : ∀ a ∈ candidates.val, on_board width a) :
+    selections ⊆ candidates.val ∧
+      selections.length + remaining.length ≤ candidates.length ∧
+      selections.Pairwise (fun a b => spacing profile ≤ distance b.val a.val width.val) := by
+  induction trace with
+  | stop candidates => simp
+  | @select candidates next remaining a later member pruning rest ih =>
+    have hexact := prune_exact profile candidates a width hw (hboard a member) hboard
+    have hshrinks := prune_shrinks profile candidates a width hw member hboard
+    rw [pruning, WP.spec_ok] at hexact hshrinks
+    have hmember : ∀ b ∈ next.val, b ∈ candidates.val ∧ stays profile a width b = true := by
+      intro b hb
+      rw [hexact, List.mem_filter] at hb
+      exact hb
+    obtain ⟨hlater, hbound, hspacing⟩ := ih (fun b hb => hboard b (hmember b hb).1)
+    refine ⟨?_, ?_, List.pairwise_cons.mpr ⟨?_, hspacing⟩⟩
+    · intro b hb
+      rcases List.mem_cons.mp hb with rfl | hb
+      · exact member
+      · exact (hmember b (hlater hb)).1
+    · simp only [List.length_cons]
+      omega
+    · intro b hb
+      exact of_decide_eq_true (hmember b (hlater hb)).2
+
+end PolyfishVillagePruning
+
+#print axioms PolyfishVillagePruning.distance_spec
+#print axioms PolyfishVillagePruning.prune_exact
+#print axioms PolyfishVillagePruning.prune_shrinks
+#print axioms PolyfishVillagePruning.pruning_trace

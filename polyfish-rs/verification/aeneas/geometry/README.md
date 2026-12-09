@@ -78,3 +78,27 @@ the terrain check. The gate separately loosens each rule in a disposable copy,
 requires the original boundary check to fail, and proves the changed result.
 Run `verify_placement.py` with the same toolchain flags and a separate output
 directory.
+
+## Post-terrain village candidate pruning
+
+The [pruning gate](verify_village_pruning.py) captures the actual
+`MapgenProfile::prune_village_candidates` call used after each village selection
+in the post-terrain placement pass. The [Lean proof](VillagePruningProof.lean)
+covers every profile, widths from 1 to 30, and in-bounds candidate and selected
+indices. The returned list preserves the relative order and multiplicity of
+exactly the candidates at or beyond the profile's Chebyshev spacing threshold
+of 2 or 3. If the selected tile was in the candidate list, the list strictly
+shrinks. The proof covers empty candidate lists for the exact filter contract.
+
+For traces in which every selection is drawn from the current candidates and
+each step runs the extracted pruning method, Lean proves pairwise spacing among
+the selections. It also proves that the selection count plus the remaining
+candidate count is bounded by the initial candidate count. The generator's
+initial candidate collection, actual RNG draws, and later board phases are
+separate proof obligations.
+
+The gate requires the universal proof to fail after replacing each retained
+candidate value with zero in a disposable copy. It checks the generated model
+as emitted and audits the distance, exact filter, strict decrease, and trace
+theorems. Run `verify_village_pruning.py` with the same toolchain flags and a
+separate output directory.
