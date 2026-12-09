@@ -68,7 +68,7 @@ jobs:
             --out "$RUNNER_TEMP/aeneas-rng-evidence" --aeneas "$tools/aeneas" \
             --lean "$tools/lean/bin/lean" --mathlib "$tools/mathlib"
 
-      - name: Check capital sampling models and probe float translation
+      - name: Verify the captured floating range and capital sampling
         shell: bash
         run: |
           tools="$RUNNER_TEMP/aeneas-geometry-tools"
@@ -88,7 +88,7 @@ jobs:
           python3 "$GITHUB_WORKSPACE/polyfish-rs/verification/aeneas/geometry/verify_completion.py" \
             --run-dir "$RUNNER_TEMP" --commit "$GITHUB_SHA" \
             aeneas-geometry-evidence aeneas-capital-evidence aeneas-placement-evidence aeneas-rng-evidence \
-            aeneas-village-pruning-evidence
+            aeneas-village-pruning-evidence aeneas-range-model-evidence
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
@@ -124,8 +124,13 @@ jobs:
           name: aeneas-range-model-evidence
           path: |
             ${{ runner.temp }}/aeneas-range-model-evidence/provenance.txt
+            ${{ runner.temp }}/aeneas-range-model-evidence/completion.json
             ${{ runner.temp }}/aeneas-range-model-evidence/*.log
             ${{ runner.temp }}/aeneas-range-model-evidence/translator-probe/*.log
+            ${{ runner.temp }}/aeneas-range-model-evidence/mutation-capture/*.log
+            ${{ runner.temp }}/aeneas-range-model-evidence/float-*/*.lean
+            ${{ runner.temp }}/aeneas-range-model-evidence/float-*/*.log
+            ${{ runner.temp }}/aeneas-range-model-evidence/float-*/*.txt
           if-no-files-found: ignore
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
