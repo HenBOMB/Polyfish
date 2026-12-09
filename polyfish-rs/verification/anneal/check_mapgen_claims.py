@@ -8,6 +8,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Optional
 
+from mapgen_range_binding import RANGE_AUDITS, RANGE_CONTRACTS, check_range_pipeline
+from mapgen_verification_scope import check_aeneas_development_profile, check_anneal_compilation, check_scope_text
+
 
 ANNEAL = Path(__file__).resolve().parent
 REPO = ANNEAL.parents[2]
@@ -37,6 +40,8 @@ PRUNING_THEOREMS = tuple(
 )
 RNG = ANNEAL.parent / "aeneas/rng"
 RNG_GATE = RNG / "verify.py"
+RANGE = ANNEAL.parent / "aeneas/range_sampling"
+RANGE_GATE = RANGE / "verify_model.py"
 RNG_METHODS = ("new", "internal_sample")
 RNG_PROOFS = (
     ("RngConstructorProof", "PolyfishRandom.new_valid"),
@@ -118,6 +123,18 @@ CLAIM_TEXT = {
         "Starting from `DotNetRandom::new(seed)` for any signed 32-bit seed, every finite sequence of "
         "calls to `internal_sample` completes, yielding one integer in `[0, 2147483647)` per call."
     ),
+    RANGE_GATE: (
+        "In the gate's checked Cargo development configuration, for ordered signed 32-bit endpoints "
+        "`lo < hi` and a valid RNG state, `next_range` completes, "
+        "returns a value in `[lo, hi)`, and preserves the RNG invariant. When `hi ≤ lo`, it returns `lo` "
+        "and leaves the state unchanged. For widths 11, 14, 16, 18, 20, and 30, every `usize` player count, "
+        "and an already selected valid quadrant, two axis draws and checked flattening produce an index "
+        "whose replay classification recovers that quadrant. Both draws complete and leave a valid state "
+        "when starting from any valid RNG state, including `DotNetRandom::new(seed)` for every signed "
+        "32-bit seed. The source binding trusts the pinned compiler, Charon and its pretty printer, "
+        "Aeneas, and the local LLBC validator and translator. It relies on the compiler and Charon for "
+        "well-formed borrows and storage lifetimes."
+    ),
 }
 
 
@@ -142,6 +159,7 @@ def read_request(path: Path) -> Request:
         compilation = data["compilation"]
         if compilation["target"] != "x86_64-unknown-linux-gnu":
             raise ValueError("Expected the documented x86-64 Anneal compilation target")
+        check_anneal_compilation(data)
         source_root = path.parent / compilation["source_root"]
         source = repo_file(source_root / compilation["crate_root"])
         sources = {
@@ -311,7 +329,12 @@ def check_lean_audits(proof: Path, namespace_name: str, theorems: set[str], kind
     )
     if sorted(f"{namespace_name}.{name}" for name in declarations) != sorted(theorems):
         raise ValueError(f"Audited {kind} theorems must match the public Lean declarations")
-    audits = re.findall(r"^#print axioms ([\w.]+)[ \t]*$", proof_text, re.MULTILINE)
+    audits = [
+        f"{namespace_name}.{audit[1]}"
+        if namespace and namespace.start(1) <= audit.start() < namespace.end(1) and "." not in audit[1]
+        else audit[1]
+        for audit in re.finditer(r"^#print axioms ([\w.]+)[ \t]*$", proof_text, re.MULTILINE)
+    ]
     if sorted(audits) != sorted(theorems):
         raise ValueError(f"Every {kind} theorem must have exactly one Lean axiom audit")
 
@@ -337,7 +360,7 @@ def required_completion_outputs(step: str) -> set[str]:
     return set(matched[1].split()) if matched else set()
 
 
-def check_workflow_gate(gate: Path) -> None:
+def check_workflow_gate(gate: Path, expected_invocation: str | None = None) -> None:
     workflow = GEOMETRY_WORKFLOW.read_text(encoding="utf-8")
     gate_dir = gate.parent.relative_to(REPO).as_posix()
     trigger = re.search(r"^on:[ \t]*\n((?:  .+\n)*)", workflow, re.MULTILINE)
@@ -372,11 +395,49 @@ def check_workflow_gate(gate: Path) -> None:
                     continue
                 if re.search(r"[|;&]", call[0]) or re.search(r"^[ \t]*(?:exit|return)(?:[ \t]|$)", prefix, re.MULTILINE):
                     continue
+                if expected_invocation is not None and " ".join(call[0].split()) != expected_invocation:
+                    continue
                 output = re.search(r' --out "\$RUNNER_TEMP/([\w-]+)"(?:[ \t]|$)', call[0])
                 if output and any(output[1] in required_completion_outputs(later) for later in steps[number + 1:]):
                     return
     raise ValueError(f"The Aeneas workflow must run {gate.relative_to(REPO)} in an unconditional bash step "
                      "with a later completion check")
+
+
+def check_range_claim(links: list[tuple[str, Path]]) -> Path:
+    rng_source = REPO / "polyfish-rs/src/dotnet_rng.rs"
+    generator = MAPGEN.with_suffix(".rs")
+    expected_links = [
+        ("`DotNetRandom::next_range`", rng_source),
+        ("`generate_map`", generator),
+        ("`PolyfishBinary64.nextRange_positive`", RANGE / "CertifiedRange.lean"),
+        ("`CapturedFloatRange.degenerate_range`", RANGE / "CapturedFloatProof.lean"),
+        ("`CapturedFloatRange.drawClassify_recovers_quadrant`", RANGE / "CertifiedCapital.lean"),
+        ("`CapturedFloatRange.from_seed_recovers_quadrant`", RANGE / "CertifiedCapital.lean"),
+        ("LLBC validator", RANGE / "audit_range_llbc.py"),
+        ("LLBC translator", RANGE / "map_range_slice.py"),
+        ("Aeneas gate", RANGE_GATE),
+        ("CI workflow", GEOMETRY_WORKFLOW),
+    ]
+    if links != expected_links:
+        raise ValueError("The ranged claim must link the production entries, theorem proofs, translator and CI gate")
+    check_rust_entry(rng_source, "next_range")
+    check_rust_entry(generator, "generate_map")
+    check_range_pipeline(RANGE, generator)
+    for file, (namespace, names) in RANGE_AUDITS.items():
+        check_lean_audits(RANGE / file, namespace, {f"{namespace}.{name}" for name in names}, "range")
+    for file, contracts in RANGE_CONTRACTS.items():
+        statement = " ".join(lean_source(RANGE / file).split())
+        if any(contract not in statement for contract in contracts):
+            raise ValueError(f"Float range or capital sampling contract changed in {file}")
+    check_workflow_gate(
+        RANGE_GATE,
+        'python3 "$gate/verify_model.py" --repo "$GITHUB_WORKSPACE" '
+        '--out "$RUNNER_TEMP/aeneas-range-model-evidence" --aeneas "$tools/aeneas" '
+        '--lean "$tools/lean/bin/lean" --mathlib "$tools/mathlib" '
+        '--capital "$RUNNER_TEMP/aeneas-capital-evidence/baseline" --rng "$RUNNER_TEMP/aeneas-rng-evidence/baseline"',
+    )
+    return RANGE_GATE
 
 
 def check_geometry_claim(links: list[tuple[str, Path]]) -> Path:
@@ -827,6 +888,10 @@ def check_proof_domains(requests: dict[Path, Request]) -> None:
 
 
 def check_claims(requests: dict[Path, Request]) -> None:
+    check_scope_text(SHEET.read_text(encoding="utf-8"))
+    check_aeneas_development_profile(
+        GEOMETRY_WORKFLOW, (GEOMETRY_GATE, CAPITAL_GATE, PLACEMENT_GATE, PRUNING_GATE, RNG_GATE, RANGE_GATE),
+    )
     mapgen_requests = {
         path: request
         for path, request in requests.items()
@@ -845,6 +910,8 @@ def check_claims(requests: dict[Path, Request]) -> None:
                 path = check_placement_claim(links)
             elif links[-2:] == [("Aeneas gate", PRUNING_GATE), ("CI workflow", GEOMETRY_WORKFLOW)]:
                 path = check_pruning_claim(links)
+            elif links[-2:] == [("Aeneas gate", RANGE_GATE), ("CI workflow", GEOMETRY_WORKFLOW)]:
+                path = check_range_claim(links)
             elif links and links[-1][1] == GEOMETRY_WORKFLOW:
                 path = check_geometry_claim(links)
             else:
@@ -872,6 +939,8 @@ def check_claims(requests: dict[Path, Request]) -> None:
         raise ValueError("Aeneas placement verification is missing from the claim sheet")
     if PRUNING_GATE not in documented:
         raise ValueError("Aeneas pruning verification is missing from the claim sheet")
+    if RANGE_GATE not in documented:
+        raise ValueError("Ranged sampling verification is missing from the claim sheet")
     if set(CLAIM_TEXT) != documented:
         raise ValueError("Reviewed wording must match the verified claims")
     check_proof_domains(requests)
