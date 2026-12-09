@@ -81,6 +81,19 @@ jobs:
             --capital "$RUNNER_TEMP/aeneas-capital-evidence/baseline" \
             --rng "$RUNNER_TEMP/aeneas-rng-evidence/baseline"
 
+      - name: Verify the production village collection and placement loops
+        shell: bash
+        run: |
+          tools="$RUNNER_TEMP/aeneas-geometry-tools"
+          gate="$GITHUB_WORKSPACE/polyfish-rs/verification/aeneas/geometry"
+          export RUSTUP_HOME="$tools/rustup"
+          export CARGO_HOME="$tools/cargo"
+          python3 "$gate/verify_village_placement.py" --repo "$GITHUB_WORKSPACE" \
+            --out "$RUNNER_TEMP/aeneas-village-placement-evidence" --aeneas "$tools/aeneas" \
+            --lean "$tools/lean/bin/lean" --mathlib "$tools/mathlib" \
+            --pruning "$RUNNER_TEMP/aeneas-village-pruning-evidence" \
+            --rng "$RUNNER_TEMP/aeneas-rng-evidence" --range "$RUNNER_TEMP/aeneas-range-model-evidence"
+
       - name: Require completed proof gates
         if: always()
         shell: bash
@@ -88,7 +101,7 @@ jobs:
           python3 "$GITHUB_WORKSPACE/polyfish-rs/verification/aeneas/geometry/verify_completion.py" \
             --run-dir "$RUNNER_TEMP" --commit "$GITHUB_SHA" \
             aeneas-geometry-evidence aeneas-capital-evidence aeneas-placement-evidence aeneas-rng-evidence \
-            aeneas-village-pruning-evidence aeneas-range-model-evidence
+            aeneas-village-pruning-evidence aeneas-range-model-evidence aeneas-village-placement-evidence
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
@@ -115,6 +128,11 @@ jobs:
             ${{ runner.temp }}/aeneas-village-pruning-evidence/completion.json
             ${{ runner.temp }}/aeneas-village-pruning-evidence/*/*.lean
             ${{ runner.temp }}/aeneas-village-pruning-evidence/*/*.log
+            ${{ runner.temp }}/aeneas-village-placement-evidence/provenance.txt
+            ${{ runner.temp }}/aeneas-village-placement-evidence/completion.json
+            ${{ runner.temp }}/aeneas-village-placement-evidence/*/*.lean
+            ${{ runner.temp }}/aeneas-village-placement-evidence/*/*.log
+            ${{ runner.temp }}/aeneas-village-placement-evidence/index/*.txt
             ${{ runner.temp }}/aeneas-geometry-tools/aeneas-import-cache.log
           if-no-files-found: ignore
 

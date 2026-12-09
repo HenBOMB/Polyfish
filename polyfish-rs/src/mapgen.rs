@@ -18,6 +18,7 @@ mod placement;
 mod quadrants;
 mod symmetry;
 mod village_candidates;
+mod village_placement;
 mod water;
 pub use placement::{MapgenProfile, village_terrain_allows};
 use quadrants::quadrants_per_side;
@@ -1033,35 +1034,37 @@ fn generate_map(settings: MapGenSettings, profile: MapgenProfile) -> GameState {
             MapType::Drylands | MapType::Lakes | MapType::Archipelago | MapType::WaterWorld
         )
     {
-        let mut candidates: Vec<i32> = (0..tile_count)
-            .filter(|&i| {
-                let terrain = map[i as usize].terrain_type;
-                let legal_terrain = if profile.is_legacy() {
-                    terrain != TerrainType::Mountain
-                } else {
-                    village_terrain_allows(terrain)
-                };
-                is_land[i as usize]
-                    && village_map[i as usize] == 0
-                    && legal_terrain
-                    && profile.village_edge_allows(i, size)
-                    && village_map.iter().enumerate().all(|(v_idx, &v)| {
-                        v == 0 || !profile.blocks_village(i, v_idx as i32, size, v == 2)
-                    })
-            })
-            .collect();
+        let candidates = village_placement::collect(tile_count, |i| {
+            let terrain = map[i as usize].terrain_type;
+            let legal_terrain = if profile.is_legacy() {
+                terrain != TerrainType::Mountain
+            } else {
+                village_terrain_allows(terrain)
+            };
+            is_land[i as usize]
+                && village_map[i as usize] == 0
+                && legal_terrain
+                && profile.village_edge_allows(i, size)
+                && village_map.iter().enumerate().all(|(v_idx, &v)| {
+                    v == 0 || !profile.blocks_village(i, v_idx as i32, size, v == 2)
+                })
+        });
 
-        while !candidates.is_empty() {
-            let idx = candidates[rng.next_index(candidates.len())];
-            village_map[idx as usize] = 1;
-            // Stable filtering preserves the seeded order of the remaining candidates.
-            profile.prune_village_candidates(&mut candidates, idx, size);
-            // Convert forest to field if needed
-            if map[idx as usize].terrain_type == TerrainType::Forest {
-                map[idx as usize].terrain_type = TerrainType::Field;
-            }
-            map[idx as usize].above = Some("village".to_string());
-        }
+        village_placement::place(
+            candidates,
+            &mut |len| rng.next_index(len),
+            &mut |idx| village_map[idx as usize] = 1,
+            |mut candidates, idx| {
+                profile.prune_village_candidates(&mut candidates, idx, size);
+                candidates
+            },
+            &mut |idx| {
+                if map[idx as usize].terrain_type == TerrainType::Forest {
+                    map[idx as usize].terrain_type = TerrainType::Field;
+                }
+                map[idx as usize].above = Some("village".to_string());
+            },
+        );
     }
 
     // Tiny Island Villages (Pangea/Continents/WaterWorld)

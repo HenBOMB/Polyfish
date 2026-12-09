@@ -29,3 +29,6 @@ jobs:
 
       - name: Test stable village pruning
         run: 'cargo test --locked --lib mapgen::village_candidates::tests::'
+
+      - name: Test village scan and placement order
+        run: 'cargo test --locked --lib mapgen::village_placement::tests::'
