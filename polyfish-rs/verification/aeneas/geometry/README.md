@@ -169,6 +169,24 @@ settlement arrays. Subsequent island placement can add villages, the
 lighthouse and symmetry passes can change tile tags, and symmetry can change
 terrain and settlement statuses before final structure materialization.
 
+For asymmetric Drylands, the generator skips the earlier ordinary-village
+passes, Tiny Island Villages and mirroring. The resource and ruin passes
+preserve occupied village tags. The lighthouse pass writes only corners,
+which the village edge rule excludes for every profile. These observations
+identify the conditions for lifting the intermediate result to a final
+Drylands board. The current proof ends at the intermediate arrays.
+
+Symmetric Drylands provides a concrete counterexample to applying the
+intermediate spacing claim to every final board. On Tiny Legacy Drylands
+with version 115, seed 1, and two Imperius players, mirroring changes the village indices
+from `27, 52, 57, 92` to `27, 52, 57, 63, 68, 93`. Indices 52 and 63
+become non-capital village structures one tile apart. To reproduce the final
+board check, run this command from `polyfish-rs/`.
+
+```sh
+cargo test --locked --test drylands_placement symmetric_drylands_spacing_counterexample -- --ignored
+```
+
 The gate checks that every prerequisite completed for the same checkout and
 run attempt. It rejects the original proofs when a disposable Rust mutation
 uses the sampled index plus one or writes settlement status two. The map
