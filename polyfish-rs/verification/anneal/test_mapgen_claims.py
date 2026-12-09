@@ -25,6 +25,10 @@ PLACEMENT = Path('polyfish-rs/verification/aeneas/geometry/PlacementProof.lean')
 PRUNING = PLACEMENT.with_name('VillagePruningProof.lean')
 PRUNING_GATE = PLACEMENT.with_name('verify_village_pruning.py')
 OUTER_VILLAGE_GATE = PLACEMENT.with_name('verify_village_placement.py')
+ELIGIBILITY_GATE = PLACEMENT.with_name('verify_village_eligibility.py')
+ELIGIBILITY_RULES = PLACEMENT.with_name('VillageEligibilityProof.lean')
+ELIGIBILITY_BOARD = PLACEMENT.with_name('BoardEligibilityProof.lean')
+ELIGIBILITY_SOURCE = Path('polyfish-rs/src/mapgen/village_eligibility.rs')
 COLLECTION = PLACEMENT.with_name('InitialCandidatesProof.lean')
 OUTER_VILLAGE = PLACEMENT.with_name('OuterVillageRng.lean')
 RANGE = Path('polyfish-rs/verification/aeneas/range_sampling')
@@ -365,6 +369,57 @@ class ClaimsTest(unittest.TestCase):
             WORKFLOW, '--range "$RUNNER_TEMP/aeneas-range-model-evidence"',
             '--range "$RUNNER_TEMP/aeneas-range-model-evidence/mutation"',
             'geometry/verify_village_placement.py in an unconditional bash step',
+        )
+
+    def test_rejects_broader_eligibility_claims(self):
+        for old, new in (
+            ('settlement-status slices must each contain exactly', 'the settlement-status slice may contain up to'),
+            ('status 2 is a capital marker', 'status 1 is a capital marker'),
+            ('post-terrain collector', 'final board generator'),
+            ("gate's checked Cargo development configuration on x86-64 Linux, for\n  any profile",
+             'deployed release binaries, for any profile'),
+        ):
+            with self.subTest(old=old):
+                self.assert_rejected(SHEET, old, new, 'reviewed wording')
+
+    def test_rejects_eligibility_contract_and_audit_changes(self):
+        for path, old, new, diagnostic in (
+            (ELIGIBILITY_BOARD, '(htiles : tileCount.val = width.val * width.val)',
+             '(htiles : tileCount.val ≤ width.val * width.val)', 'Village eligibility contract changed'),
+            (ELIGIBILITY_BOARD, '(hmap : (map.length : Int) = tileCount.val)',
+             '(hmap : (map.length : Int) = tileCount.val + 1)', 'Village eligibility contract changed'),
+            (ELIGIBILITY_BOARD, '(hland : (land.length : Int) = tileCount.val)',
+             '(hland : (land.length : Int) = tileCount.val + 1)', 'Village eligibility contract changed'),
+            (ELIGIBILITY_BOARD, '(hsettlements : (settlements.length : Int) = tileCount.val)',
+             '(hsettlements : (settlements.length : Int) = tileCount.val + 1)', 'Village eligibility contract changed'),
+            (ELIGIBILITY_BOARD, "settlements.val[capital.val]'capital.isLt = 2#i32",
+             "settlements.val[capital.val]'capital.isLt = 1#i32", 'Village eligibility contract changed'),
+            (ELIGIBILITY_RULES, 'threshold profile (status = 2#i32)',
+             'threshold profile (status = 1#i32)', 'Village eligibility contract changed'),
+            (ELIGIBILITY_RULES, 'edge ≠ 3', 'edge ≠ 4', 'Village eligibility contract changed'),
+            (ELIGIBILITY_BOARD, '#print axioms collected_capital_clearance', '',
+             'Every village eligibility theorem must have exactly one Lean axiom audit'),
+        ):
+            with self.subTest(path=path, old=old):
+                self.assert_rejected(path, old, new, diagnostic)
+
+    def test_rejects_unbound_eligibility_source_or_evidence(self):
+        self.assert_rejected(
+            MAPGEN, 'let tile_count = size * size;', 'let tile_count = size * size - 1;',
+            'production square-board collection call',
+        )
+        self.assert_rejected(
+            ELIGIBILITY_SOURCE, 'map[index as usize].terrain_type,', 'map[0].terrain_type,',
+            'production candidate callback and array reads',
+        )
+        self.assert_rejected(
+            ELIGIBILITY_GATE, "compile_proof(args, baseline, baseline_env, 'BoardEligibilityProof', BOARD_THEOREMS)",
+            'pass', 'Reviewed eligibility capture or audit changed',
+        )
+        self.assert_rejected(
+            WORKFLOW, '--out "$RUNNER_TEMP/aeneas-village-eligibility-evidence"',
+            '--out "$RUNNER_TEMP/aeneas-village-pruning-evidence"',
+            'geometry/verify_village_eligibility.py in an unconditional bash step',
         )
 
     def test_rejects_range_contract_scope_or_audit_changes(self):
