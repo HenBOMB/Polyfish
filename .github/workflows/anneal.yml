@@ -14,6 +14,8 @@ jobs:
       matrix: ${{ steps.claims.outputs.matrix }}
     steps:
       - uses: actions/checkout@v4
+      - name: Test specification binding checks
+        run: python3 -B polyfish-rs/verification/anneal/test_mapgen_claims.py
       - name: Check specification bindings
         id: claims
         run: |

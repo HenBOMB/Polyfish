@@ -14,15 +14,18 @@ from the shared capital ranges directly.
   [`Proof.verify`](../polyfish-rs/verification/anneal/capital-quadrants/Proof.lean) ·
   [Request](../polyfish-rs/verification/anneal/capital-quadrants/request.json)
 
-- For every supported width and grid side, each capital spawn interval starts
-  at `region * floor(width / side) + 2`, capped at `width - 3`. The starting
-  coordinate is at least 2 and the function terminates.
+- For board widths 11, 14, 16, 18, 20, and 30 and grid sides 2, 3, and 4,
+  each capital spawn interval for `0 ≤ region < side` starts at
+  `region * floor(width / side) + 2`,
+  capped at `width - 3`. The starting coordinate is at least 2 and the function
+  terminates.
   [`capital_axis_start`](../polyfish-rs/src/mapgen/capital_geometry.rs) ·
   [`Spec.capitalAxisStart`](../polyfish-rs/verification/anneal/capital-axis-start/Spec.lean) ·
   [`Proof.verify`](../polyfish-rs/verification/anneal/capital-axis-start/Proof.lean) ·
   [Request](../polyfish-rs/verification/anneal/capital-axis-start/request.json)
 
-- Given that starting coordinate, the exclusive end is the greater of
+- For those widths and sides, given that starting coordinate, the exclusive end
+  is the greater of
   `(region + 1) * floor(width / side) - 2` and `start + 1`, capped at
   `width - 2`. The interval is nonempty and ends at or before the next start
   when there is a neighboring interval. The function terminates.
@@ -31,11 +34,11 @@ from the shared capital ranges directly.
   [`Proof.verify`](../polyfish-rs/verification/anneal/capital-axis-end/Proof.lean) ·
   [Request](../polyfish-rs/verification/anneal/capital-axis-end/request.json)
 
-- For all supported widths, every valid tile index, and every `usize` player
-  count, the capital classifier terminates and returns the quadrant determined
-  by its half-open axis windows, or `None` when either coordinate belongs to no
-  window. Given coordinates inside a selected pair of windows, checked index
-  arithmetic succeeds and the classifier recovers that quadrant.
+- For widths 11, 14, 16, 18, 20, and 30, every valid tile index, and every
+  `usize` player count, the capital classifier terminates and returns the quadrant
+  determined by its half-open axis windows, or `None` when either coordinate
+  belongs to no window. Given coordinates inside a selected pair of windows,
+  checked index arithmetic succeeds and the classifier recovers that quadrant.
   [`capital_spawn_quadrant`](../polyfish-rs/src/mapgen.rs) ·
   [`CapitalBinding.classifier_returns`](../polyfish-rs/verification/aeneas/geometry/CapitalBinding.lean) ·
   [`CapitalBinding.axisDecoder_eq`](../polyfish-rs/verification/aeneas/geometry/CapitalBinding.lean) ·
@@ -104,8 +107,6 @@ from the shared capital ranges directly.
 The claims cover the linked helpers and the seeded integer sample sequence.
 The generator's selection of inputs, floating-point and ranged draws, and final
 boards have separate proof obligations.
-The capital interval claims range over widths 11, 14, 16, 18, 20 and 30,
-grid sides 2, 3 and 4, and every region on an axis.
 The capital roundtrip assumes the coordinates belong to the selected windows.
 The quadrant choice, generation of those coordinates from RNG draws, and later
 capital moves have separate proof obligations.
@@ -120,5 +121,9 @@ settings, selected scope, and assumptions.
 The [Aeneas workflow](../.github/workflows/aeneas-geometry.yml) translates the
 production geometry and RNG methods and checks the resulting Lean models.
 Applying these results to Rust relies on the pinned translation and
-standard-library models. The artifacts record toolchain versions, axiom audits, and the
-rejected boundary mutations.
+standard-library models. The artifacts record toolchain versions, axiom
+audits, and the rejected mutations.
+
+The binding checker compares the claim text with reviewed wording and checks
+its links and the input bounds stated in the Lean declarations. The Lean gates
+check the formal claims.
