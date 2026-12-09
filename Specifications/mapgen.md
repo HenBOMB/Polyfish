@@ -47,6 +47,33 @@ from the shared capital ranges directly.
   [Aeneas gate](../polyfish-rs/verification/aeneas/geometry/verify_capital.py) ·
   [CI workflow](../.github/workflows/aeneas-geometry.yml)
 
+- In the pinned Cargo release capture of the production library for
+  `x86_64-unknown-linux-gnu` with default features, for widths 11, 14, 16, 18,
+  20, and 30, every valid tile index and every `usize` player count, the replay
+  classifier terminates and returns the quadrant determined by its half-open
+  axis windows, or `None` if either coordinate belongs to no window.
+  Starting with an already selected valid quadrant and a valid RNG state,
+  two draws complete and wrapping row-major arithmetic gives an in-bounds
+  index whose replay classification recovers that quadrant. The final RNG
+  state is valid. The same result holds starting from `DotNetRandom::new(seed)`
+  for every signed 32-bit seed.
+  The source binding checks the production draw and flattening sequence.
+  It trusts the pinned compiler, Charon and its pretty printer, Aeneas, and
+  the local LLBC validator and translator for the floating range. The
+  floating-range binding relies on the compiler and Charon for well-formed
+  borrows and storage lifetimes.
+  [`capital_spawn_quadrant`](../polyfish-rs/src/mapgen.rs) ·
+  [`generate_map` draw site](../polyfish-rs/src/mapgen.rs) ·
+  [`CapitalBinding.classifier_returns`](../polyfish-rs/verification/aeneas/geometry/CapitalBinding.lean) ·
+  [`ReleaseCapitalSampling.captured_release_range_mode`](../polyfish-rs/verification/aeneas/range_sampling/ReleaseCapitalSampling.lean) ·
+  [`ReleaseCapitalSampling.sampled_wrapping_construction`](../polyfish-rs/verification/aeneas/range_sampling/ReleaseCapitalSampling.lean) ·
+  [`ReleaseCapitalSampling.drawClassify_recovers_quadrant`](../polyfish-rs/verification/aeneas/range_sampling/ReleaseCapitalSampling.lean) ·
+  [`ReleaseCapitalSampling.from_seed_recovers_quadrant`](../polyfish-rs/verification/aeneas/range_sampling/ReleaseCapitalSampling.lean) ·
+  [Release RNG gate](../polyfish-rs/verification/aeneas/rng/verify_release.py) ·
+  [Release range gate](../polyfish-rs/verification/aeneas/range_sampling/verify_release.py) ·
+  [Aeneas gate](../polyfish-rs/verification/aeneas/geometry/verify_capital_release.py) ·
+  [CI workflow](../.github/workflows/aeneas-geometry.yml)
+
 - For a square board of width 1 through 30, rotating any valid row-major tile
   index by 180 degrees returns a valid index whose row and column are reversed.
   A second rotation returns the original index. Both calls terminate. The
@@ -238,10 +265,10 @@ from the shared capital ranges directly.
 
 ## Scope and verification
 
-The integer RNG and floating range release claims apply to the pinned
-Cargo release configuration on x86-64 Linux. The other Aeneas claims apply
-to the pinned Cargo development configuration on x86-64 Linux. Deployed binaries
-require separate verification.
+The integer RNG, floating range, and capital sampling release claims apply
+to the pinned Cargo release configuration on x86-64 Linux. The other Aeneas
+claims apply to the pinned Cargo development configuration on x86-64 Linux.
+Deployed binaries require separate verification.
 
 These individual claims do not establish end-to-end properties of the final board.
 

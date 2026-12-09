@@ -106,7 +106,7 @@ class ClaimsTest(unittest.TestCase):
 
     def test_requires_separate_compilation_scopes(self):
         self.assert_rejected(
-            SHEET, 'The other Aeneas claims apply\nto the pinned Cargo development configuration',
+            SHEET, 'The other Aeneas\nclaims apply to the pinned Cargo development configuration',
             'The other Aeneas claims also apply to the Cargo release configuration', 'Aeneas compilation scope',
         )
         self.assert_rejected(
@@ -116,11 +116,13 @@ class ClaimsTest(unittest.TestCase):
 
     def test_rejects_release_rng_claim_scope_and_link_drift(self):
         self.assert_rejected(
-            SHEET, '`x86_64-unknown-linux-gnu` with default features', '`x86_64-unknown-linux-gnu` with any features',
+            SHEET, '`x86_64-unknown-linux-gnu` with default features, starting from',
+            '`x86_64-unknown-linux-gnu` with any features, starting from',
             'reviewed wording',
         )
         self.assert_rejected(
-            SHEET, 'aeneas/rng/verify_release.py)', 'aeneas/rng/verify.py)', 'reviewed wording',
+            SHEET, '[Aeneas gate](../polyfish-rs/verification/aeneas/rng/verify_release.py)',
+            '[Aeneas gate](../polyfish-rs/verification/aeneas/rng/verify.py)', 'reviewed wording',
         )
 
     def test_rejects_release_rng_capture_profile_and_provenance_drift(self):
@@ -486,6 +488,64 @@ class ClaimsTest(unittest.TestCase):
             'geometry/verify_capital_release.py in an unconditional bash step',
         )
 
+    def test_release_capital_rejects_broader_wording_and_wrong_links(self):
+        for original, replacement in (
+            ('`x86_64-unknown-linux-gnu` with default features, for widths',
+             '`aarch64-unknown-linux-gnu` with default features, for widths'),
+            ('Starting with an already selected valid quadrant', 'Starting before choosing a quadrant'),
+            ('index whose replay classification recovers that quadrant', 'index that the final capital occupies'),
+        ):
+            with self.subTest(replacement=replacement):
+                self.assert_rejected(SHEET, original, replacement, 'reviewed wording')
+        self.assert_rejected(
+            SHEET, '`ReleaseCapitalSampling.from_seed_recovers_quadrant`',
+            '`CapturedFloatRange.from_seed_recovers_quadrant`', 'must link the production entries',
+        )
+        self.assert_rejected(
+            SHEET, '[Release range gate](../polyfish-rs/verification/aeneas/range_sampling/verify_release.py)',
+            '[Release range gate](../polyfish-rs/verification/aeneas/range_sampling/verify_model.py)',
+            'must link the production entries',
+        )
+
+    def test_release_capital_rejects_capture_dependency_and_mutation_drift(self):
+        gate = GEOMETRY.with_name('verify_capital_release.py')
+        for original, replacement in (
+            ("'--locked', '--release', '--target', TARGET", "'--locked', '--target', TARGET"),
+            ('crate::mapgen::capital_spawn_quadrant', 'crate::mapgen::generate'),
+            ("file['contents'].encode('utf-8') == sources[source]", 'True'),
+            ("json.loads((evidence / 'completion.json').read_text()) == completion_record(commit)", 'True'),
+            ('dependencies = require_dependencies(args, commit)', 'dependencies = []'),
+            ("replacement=b'range.start <= coordinate && coordinate <= range.end'",
+             "replacement=b'range.start <= coordinate && coordinate < range.end'"),
+            ("expected_errors=('unsolved goals', 'axisStop')", 'expected_errors=()'),
+        ):
+            with self.subTest(replacement=replacement):
+                self.assert_rejected(gate, original, replacement, 'Reviewed release capital capture')
+        self.assert_rejected(
+            GEOMETRY.with_name('CapitalChecks.lean'),
+            '857#i32 30#i32 5#usize = Result.ok none', '857#i32 30#i32 5#usize = Result.ok (some 7#i32)',
+            'mutation must check the original exclusive endpoint',
+        )
+        self.assert_rejected(
+            GEOMETRY.with_name('verify.py'), 'source.write_bytes(source_bytes.replace(boundary, replacement))',
+            'source.write_bytes(source_bytes)', 'Reviewed release capital toolchain, audit or mutation helper',
+        )
+        self.assert_rejected(
+            COMPLETION, 'if record != expected:', 'if False:', 'Reviewed release capital capture, proof or completion',
+        )
+
+    def test_release_capital_rejects_changed_draws_and_missing_axiom_audit(self):
+        proof = RANGE / 'ReleaseCapitalSampling.lean'
+        self.assert_rejected(
+            proof, 'nextRange next yr.start yr.end', 'nextRange rng yr.start yr.end', 'two-draw contract changed',
+        )
+        self.assert_rejected(
+            proof, 'I32.wrapping_mul y (i32 w)', 'I32.wrapping_mul x (i32 w)', 'two-draw contract changed',
+        )
+        self.assert_rejected(
+            proof, '#print axioms from_seed_recovers_quadrant', '', 'Every release capital theorem',
+        )
+
     def test_release_range_rejects_broader_wording_and_wrong_theorem_links(self):
         for original, replacement in (
             ('`x86_64-unknown-linux-gnu` with default features, for ordered signed 32-bit',
@@ -504,8 +564,9 @@ class ClaimsTest(unittest.TestCase):
             '`CapturedFloatRange.from_seed_recovers_quadrant`', 'must link the production entries',
         )
         self.assert_rejected(
-            SHEET, '[Release RNG gate](../polyfish-rs/verification/aeneas/rng/verify_release.py)',
-            '[Release RNG gate](../polyfish-rs/verification/aeneas/rng/verify.py)', 'must link the production entries',
+            SHEET, '[Release RNG gate](../polyfish-rs/verification/aeneas/rng/verify_release.py) ·\n  [LLBC validator]',
+            '[Release RNG gate](../polyfish-rs/verification/aeneas/rng/verify.py) ·\n  [LLBC validator]',
+            'must link the production entries',
         )
 
     def test_release_range_rejects_unreviewed_capture_and_proof_bindings(self):
