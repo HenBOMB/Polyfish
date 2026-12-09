@@ -106,7 +106,7 @@ impl DotNetRandom {
         self.internal_sample() as f64 * (1.0 / MBIG as f64)
     }
 
-    /// Return a f32 in [0.0, 1.0) matching Unity `RandomGeneratorUtils.Value()`.
+    /// Round the sample to f32 as in Unity `RandomGeneratorUtils.Value()`, including 1.0.
     pub fn next_float(&mut self) -> f32 {
         self.sample() as f32
     }

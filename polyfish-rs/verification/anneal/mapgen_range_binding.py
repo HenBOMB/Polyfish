@@ -34,6 +34,12 @@ RELEASE_RANGE_INVOCATION = (
     '--out "$RUNNER_TEMP/aeneas-range-release-evidence" --aeneas "$tools/aeneas" '
     '--lean "$tools/lean/bin/lean" --mathlib "$tools/mathlib" --rng "$RUNNER_TEMP/aeneas-rng-release-evidence"'
 )
+NEXT_FLOAT_INVOCATION = (
+    'python3 "$gate/verify_next_float_release.py" --repo "$GITHUB_WORKSPACE" '
+    '--out "$RUNNER_TEMP/aeneas-next-float-release-evidence" --aeneas "$tools/aeneas" '
+    '--lean "$tools/lean/bin/lean" --mathlib "$tools/mathlib" '
+    '--rng "$RUNNER_TEMP/aeneas-rng-release-evidence" --range "$RUNNER_TEMP/aeneas-range-release-evidence"'
+)
 
 RANGE_AUDITS = {
     "CertifiedRange.lean": ("PolyfishBinary64", ("captured_offset", "nextRange_positive", "seeded_nextRange_positive")),
