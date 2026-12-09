@@ -1,0 +1,19 @@
+{
+  "schema_version": 1,
+  "compilation": {
+    "source_root": "../../../src/mapgen",
+    "crate_root": "symmetry.rs",
+    "crate_name": "polyfish_tile_rotation",
+    "edition": "2024",
+    "target": "x86_64-unknown-linux-gnu",
+    "source_files": ["symmetry.rs"]
+  },
+  "scope": { "kind": "selected_unit", "roots": ["rotated_tile_index"] },
+  "proof": {
+    "source_root": ".",
+    "sources": [
+      { "module": "Spec", "path": "Spec.lean", "role": "specification" },
+      { "module": "Proof", "path": "Proof.lean", "role": "proof" }
+    ]
+  }
+}

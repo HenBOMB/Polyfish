@@ -16,9 +16,11 @@ use std::collections::HashSet;
 mod capital_geometry;
 mod placement;
 mod quadrants;
+mod symmetry;
 mod water;
 pub use placement::{MapgenProfile, village_terrain_allows};
 use quadrants::quadrants_per_side;
+use symmetry::rotated_tile_index;
 
 fn tribe_to_climate(tribe: TribeType) -> TribeType {
     match tribe {
@@ -1439,13 +1441,13 @@ fn generate_map(settings: MapGenSettings, profile: MapgenProfile) -> GameState {
         } else if capital_cells[1] < tile_count / 2 {
             capital_cells[1]
         } else {
-            tile_count - 1 - capital_cells[0]
+            rotated_tile_index(capital_cells[0], tile_count)
         };
 
         if cap0 == tile_count / 2 {
             cap0 = (cap0 - 1).max(0);
         }
-        let cap1 = tile_count - 1 - cap0;
+        let cap1 = rotated_tile_index(cap0, tile_count);
 
         for &old_cap in &capital_cells {
             map[old_cap as usize].above = None;
@@ -1457,7 +1459,7 @@ fn generate_map(settings: MapGenSettings, profile: MapgenProfile) -> GameState {
         capital_cells = vec![cap0, cap1];
 
         for i in 0..(tile_count / 2) {
-            let sym_i = tile_count - 1 - i;
+            let sym_i = rotated_tile_index(i, tile_count);
             is_land[sym_i as usize] = is_land[i as usize];
             village_map[sym_i as usize] = village_map[i as usize];
             map[sym_i as usize].terrain_type = map[i as usize].terrain_type;
