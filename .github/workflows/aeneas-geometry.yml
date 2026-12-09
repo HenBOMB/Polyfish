@@ -9,7 +9,7 @@ permissions:
 
 jobs:
   geometry:
-    runs-on: macos-15
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
@@ -18,7 +18,7 @@ jobs:
       - name: Verify the production geometry regression
         shell: bash
         run: |
-          python3 -c 'import platform; assert platform.machine() == "arm64"'
+          python3 -c 'import platform; assert platform.machine() == "x86_64"'
           tools="$RUNNER_TEMP/aeneas-geometry-tools"
           gate="$GITHUB_WORKSPACE/polyfish-rs/verification/aeneas/geometry"
           mkdir -p "$tools/aeneas" "$tools/lean"
@@ -27,17 +27,17 @@ jobs:
           rustup toolchain install nightly-2026-11-25 --profile minimal \
             --component rustc-dev --component rust-src --no-self-update
 
-          aeneas_archive="$tools/aeneas-macos-aarch64.tar.gz"
+          aeneas_archive="$tools/aeneas-linux-x86_64.tar.gz"
           curl --fail --silent --show-error --location --retry 3 --output "$aeneas_archive" \
-            https://github.com/AeneasVerif/aeneas/releases/download/nightly-2026.12.09-0a8562f/aeneas-macos-aarch64.tar.gz
-          printf '%s  %s\n' 1f8a437c5f59a2c048890d0e5c30360a9abde9db90c4f3e4f21768471f2ae8f0 "$aeneas_archive" | shasum -a 256 -c
+            https://github.com/AeneasVerif/aeneas/releases/download/nightly-2026.12.09-0a8562f/aeneas-linux-x86_64.tar.gz
+          printf '%s  %s\n' f12b4bab3fbc08a1f021432a8dd00a819aaf9e7f533d47b087e0d83f6e55a829 "$aeneas_archive" | sha256sum -c
           tar -xf "$aeneas_archive" -C "$tools/aeneas"
           rm "$aeneas_archive"
 
-          lean_archive="$tools/lean-4.36.0-darwin_aarch64.tar.zst"
+          lean_archive="$tools/lean-4.36.0-linux.tar.zst"
           curl --fail --silent --show-error --location --retry 3 --output "$lean_archive" \
-            https://github.com/leanprover/lean4/releases/download/v4.36.0/lean-4.36.0-darwin_aarch64.tar.zst
-          printf '%s  %s\n' 49acada8749ad1343eff1224a3d2510ac61ed53363d37b5e738e8c587e7deabd "$lean_archive" | shasum -a 256 -c
+            https://github.com/leanprover/lean4/releases/download/v4.36.0/lean-4.36.0-linux.tar.zst
+          printf '%s  %s\n' 2b7ab1ed8b92d2e6abfaf41344823b510064dbc9c0260cac73eb496ab2dea6eb "$lean_archive" | sha256sum -c
           tar -xf "$lean_archive" -C "$tools/lean" --strip-components 1
           rm "$lean_archive"
 

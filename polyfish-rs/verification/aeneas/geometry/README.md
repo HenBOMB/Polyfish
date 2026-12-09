@@ -42,5 +42,5 @@ python3 "$GATE_DIR/verify.py" --repo "$REPO" --out "$TOOLS/geometry-evidence" \
 Ensure the Rustup `cargo` and `rustc` proxies remain on `PATH`. Use `--offline` for the gate when the isolated Cargo registry and Git cache are populated. The gate builds with a unique Cargo target directory so Charon extracts the freshly built library, then deletes that build directory. The source edit happens in the output directory's mutation copy.
 
 The [GitHub Actions workflow](../../../../.github/workflows/aeneas-geometry.yml)
-pins action revisions and archive hashes. The gate ran locally on Apple Silicon.
-The hosted workflow and Linux setup have yet to run.
+uses Ubuntu 24.04 x86-64 and pins action revisions and archive hashes. The gate
+ran locally on Apple Silicon. The hosted Linux workflow has yet to run.
