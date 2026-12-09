@@ -16,7 +16,7 @@ impl MapBelief {
                 if tile.owner == self.observer {
                     self.own_city[index] = true;
                     self.capital[index] = 0.0;
-                } else if tile.owner == self.opponent {
+                } else if tile.owner > 0 {
                     self.enemy_city[index] = 1.0;
                 }
             }
@@ -36,7 +36,7 @@ impl MapBelief {
                     <= crate::mapgen::RUIN_SETTLEMENT_CLEARANCE
             })
         };
-        let known: Vec<_> = observation
+        let mut known: Vec<_> = observation
             .tiles
             .iter()
             .enumerate()
@@ -46,6 +46,11 @@ impl MapBelief {
                 _ => None,
             })
             .collect();
+        if let Some(capital) = self.capital_confirmed
+            && observation.tile(capital).is_none()
+        {
+            known.push((capital, true));
+        }
         if self.capital_confirmed.is_none() {
             for index in 0..self.capital.len() {
                 if self.capital[index] > 0.0 {
@@ -81,8 +86,14 @@ impl MapBelief {
             for center in get_square_indices(index, EXPANDED_RADIUS, width) {
                 let i = center as usize;
                 if let Some(visible) = observation.tile(center) {
-                    if visible.owner == self.opponent && matches!(visible.site, Site::City { .. }) {
-                        let weight = footprint_weight(observation, center, index, EXPANDED_RADIUS);
+                    if !tile.ruling_city_hidden
+                        && visible.owner == self.opponent
+                        && matches!(visible.site, Site::City { .. })
+                    {
+                        let normal = footprint_weight(observation, center, index, INITIAL_RADIUS);
+                        let expanded =
+                            footprint_weight(observation, center, index, EXPANDED_RADIUS);
+                        let weight = normal.max(expanded);
                         if weight > 0.0 {
                             options.push((center, weight, true));
                         }
@@ -141,7 +152,10 @@ impl MapBelief {
                 let capital_radius = observation.profile.settlement_spacing(true) - 1;
                 let village_radius = observation.profile.settlement_spacing(false) - 1;
                 for other in get_square_indices(center, capital_radius, width) {
-                    if other == center || observation.tile(other).is_some() {
+                    if other == center
+                        || self.capital_confirmed == Some(other)
+                        || observation.tile(other).is_some()
+                    {
                         continue;
                     }
                     self.capital[other as usize] = 0.0;

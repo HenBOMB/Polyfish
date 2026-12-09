@@ -4,9 +4,12 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 use serde::{Deserialize, Serialize};
 
 use crate::actions::{UndoCallback, noop_undo};
-use crate::functions::{get_structure_type_at, is_resource_visible_to_tribe};
+use crate::functions::{get_structure_type_at, is_resource_visible_to_tribe, is_tile_explored};
 use crate::mapgen::MapgenProfile;
-use crate::{GameState, MapType, PlayerId, ResourceType, StructureType, TerrainType, TribeType};
+use crate::{
+    GameState, MapType, PlayerId, ResourceType, StructureType, TerrainType, TribeType,
+    states::TileState,
+};
 
 pub const BORDER_DIRECTIONS: [(i32, i32); 4] = [(0, -1), (1, 0), (0, 1), (-1, 0)];
 
@@ -31,6 +34,7 @@ pub struct ObservedTile {
     pub owner: PlayerId,
     pub site: Site,
     pub ruling_city: Option<i32>,
+    pub ruling_city_hidden: bool,
     pub border: Border,
 }
 
@@ -60,7 +64,7 @@ impl SettlementMemory {
     }
 
     fn initialize(state: &GameState) -> Self {
-        let opening = state.settings.turn == 0 && state._history.is_empty();
+        let opening = is_opening(state);
         let original_resources = state
             .resources
             .iter()
@@ -80,6 +84,20 @@ impl SettlementMemory {
             ..Self::default()
         }
     }
+}
+
+fn is_opening(state: &GameState) -> bool {
+    state.settings.turn == 0 && state._history.is_empty()
+}
+
+fn resource_origin_is_known(kind: ResourceType, tile: &TileState, opening: bool) -> bool {
+    opening
+        || match kind {
+            ResourceType::Crop => tile.owner == 0,
+            ResourceType::Spores => false,
+            ResourceType::Fruit => !tile.is_water_terrain(),
+            _ => true,
+        }
 }
 
 /// Update evidence on a committed board only. Replays advance through the same hook.
@@ -118,8 +136,11 @@ pub(crate) fn record_observation(state: &mut GameState) -> UndoCallback {
             }
         }
     }
+    let opening = is_opening(state);
     for (&index, &kind) in &memory.original_resources {
-        if let Some(tile) = state.tiles.get(&index) {
+        if let Some(tile) = state.tiles.get(&index)
+            && resource_origin_is_known(kind, tile, opening)
+        {
             for observer in tile.explorers.iter() {
                 let resources = &mut observer_memory.entry(observer).or_default().resources;
                 if let std::collections::btree_map::Entry::Vacant(entry) = resources.entry(index)
@@ -140,11 +161,13 @@ pub struct Observation {
     pub opponent: PlayerId,
     pub width: i32,
     pub map_type: MapType,
+    pub symmetric: Option<bool>,
     pub profile: MapgenProfile,
     pub player_count: usize,
     pub own_tribe: TribeType,
     pub opponent_tribe: TribeType,
     pub own_capital: Option<i32>,
+    pub opponent_capital: Option<i32>,
     pub tiles: Vec<Option<ObservedTile>>,
     pub history: ObservationHistory,
 }
@@ -152,6 +175,7 @@ pub struct Observation {
 impl Observation {
     pub fn capture(state: &GameState, observer: PlayerId) -> Self {
         let width = state.settings.size;
+        let opening = is_opening(state);
         let count = width.saturating_mul(width).max(0) as usize;
         let mut tiles = vec![None; count];
         let mut history = state
@@ -166,12 +190,7 @@ impl Observation {
             .copied()
             .find(|&id| id != observer)
             .unwrap_or(observer);
-        let visible = |index| {
-            state
-                .tiles
-                .get(&index)
-                .is_some_and(|tile| tile.explorers.contains(&observer))
-        };
+        let visible = |index| is_tile_explored(state, index, observer);
         for (&index, tile) in &state.tiles {
             if !visible(index) {
                 continue;
@@ -199,6 +218,8 @@ impl Observation {
                 },
                 site,
                 ruling_city,
+                ruling_city_hidden: ruling_city.is_none()
+                    && (tile.ruling_city_coords.is_some() || tile._settlement_hidden_ruler),
                 border: displayed_border(state, observer, index, tile.owner),
             });
             if tile.owner == 0 {
@@ -209,6 +230,7 @@ impl Observation {
             }
             if (state.settings.map_type != MapType::Drylands || state._settlement_memory.is_none())
                 && let Some(resource) = state.resources.get(&index).and_then(Option::as_ref)
+                && resource_origin_is_known(resource.resource_type, tile, opening)
                 && is_resource_visible_to_tribe(
                     state,
                     resource.resource_type,
@@ -228,26 +250,45 @@ impl Observation {
                 tile.site = Site::City { capital };
             }
         }
-        let own_capital = state
-            .tribes
-            .get(&observer)
-            .map(|tribe| tribe.starting_tile_coords.idx)
-            .filter(|&index| {
-                tiles
-                    .get(index as usize)
-                    .and_then(Option::as_ref)
-                    .is_some_and(|tile| matches!(tile.site, Site::City { capital: true }))
-            })
-            .or_else(|| {
-                state.tiles.iter().find_map(|(&index, tile)| {
-                    (tile.capital_of == observer && visible(index)).then_some(index)
-                })
+        let visible_original_capital = |player| {
+            let index = state.tribes.get(&player)?.starting_tile_coords.idx;
+            let tile = tiles.get(index as usize)?.as_ref()?;
+            // Older saves can omit the start coordinate and default it to (0, 0).
+            (matches!(tile.site, Site::City { capital: true })
+                && (index != 0 || tile.owner == player))
+                .then_some(index)
+        };
+        let visible_own_capital = visible_original_capital(observer);
+        let own_capital = visible_own_capital.or_else(|| {
+            let mut matching = tiles.iter().enumerate().filter_map(|(index, tile)| {
+                let tile = tile.as_ref()?;
+                (tile.owner == observer && matches!(tile.site, Site::City { capital: true }))
+                    .then_some(index as i32)
             });
+            let index = matching.next()?;
+            matching.next().is_none().then_some(index)
+        });
+        let opponent_capital = visible_original_capital(opponent).or_else(|| {
+            if state.tribes.len() != 2 {
+                return None;
+            }
+            let own = visible_own_capital?;
+            let mut other_crowns = tiles.iter().enumerate().filter_map(|(index, tile)| {
+                let tile = tile.as_ref()?;
+                (index as i32 != own && matches!(tile.site, Site::City { capital: true }))
+                    .then_some((index as i32, tile.owner))
+            });
+            let (index, owner) = other_crowns.next()?;
+            (owner == opponent && other_crowns.next().is_none()).then_some(index)
+        });
         Self {
             observer,
             opponent,
             width,
             map_type: state.settings.map_type,
+            symmetric: state.settings.symmetric.or_else(|| {
+                (!state.settings.mapgen_profile.is_legacy()).then_some(false)
+            }),
             profile: state.settings.mapgen_profile,
             player_count: state.tribes.len(),
             own_tribe: state
@@ -259,6 +300,7 @@ impl Observation {
                 .get(&opponent)
                 .map_or(TribeType::Bardur, |t| t.tribe_type),
             own_capital,
+            opponent_capital,
             tiles,
             history,
         }
@@ -289,7 +331,7 @@ fn displayed_border(state: &GameState, observer: PlayerId, index: i32, owner: Pl
             border.known |= bit;
             border.edges |= bit;
         } else if let Some(neighbor) = state.tiles.get(&(y * width + x))
-            && (state._settlement_view.is_none() || neighbor.explorers.contains(&observer))
+            && (!state.settings._fow || neighbor.explorers.contains(&observer))
         {
             border.known |= bit;
             if neighbor.owner != owner {

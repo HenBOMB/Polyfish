@@ -2,7 +2,7 @@ use crate::functions::get_chebyshev_distance;
 use crate::{MapType, TerrainType};
 
 use super::Fidelity;
-use super::observation::{Observation, Site, climate_id};
+use super::observation::{Observation, climate_id};
 use super::params::{LIKELIHOOD_FLOOR, c3_evidence, climate_p_seat2};
 
 pub(super) struct Ctx<'a> {
@@ -21,17 +21,6 @@ pub(super) struct Ctx<'a> {
 
 impl<'a> Ctx<'a> {
     pub(super) fn new(observation: &'a Observation, fidelity: Fidelity) -> Self {
-        let sighted_capital = observation
-            .tiles
-            .iter()
-            .enumerate()
-            .find_map(|(index, tile)| {
-                (matches!(
-                    tile.map(|tile| tile.site),
-                    Some(Site::City { capital: true })
-                ) && observation.own_capital != Some(index as i32))
-                .then_some(index as i32)
-            });
         let mut land = 0;
         let mut seen = 0;
         for tile in observation.tiles.iter().flatten() {
@@ -45,7 +34,7 @@ impl<'a> Ctx<'a> {
             observation,
             player_count: observation.player_count.max(2),
             own_capital: observation.own_capital,
-            sighted_capital,
+            sighted_capital: observation.opponent_capital,
             own_climate: climate_id(observation.own_tribe),
             opp_climate: climate_id(observation.opponent_tribe),
             has_opponent: observation.opponent != observation.observer,
@@ -86,7 +75,7 @@ impl<'a> Ctx<'a> {
 
     pub(super) fn climate_log_likelihood(&self, capital: i32) -> f32 {
         let weight = c3_evidence();
-        if weight <= 0.0 {
+        if weight <= 0.0 || self.own_climate == self.opp_climate {
             return 0.0;
         }
         let mut total = 0.0;

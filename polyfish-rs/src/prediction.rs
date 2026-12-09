@@ -3,7 +3,7 @@
 //! Provides prediction functions for MCTS simulations to avoid accessing ground truth data.
 //! When `_are_you_sure = false`, the engine uses these predictions instead of actual hidden data.
 
-use crate::functions::get_adjacent_indices;
+use crate::functions::{get_adjacent_indices, is_tile_explored};
 use crate::states::GameState;
 use crate::types::{TerrainType, TribeType};
 use indexmap::IndexMap;
@@ -86,10 +86,9 @@ fn get_nearest_known_tribe(state: &GameState, idx: i32) -> Option<TribeType> {
 
     // Check all tiles for known cities
     for (&t_idx, tile) in &state.tiles {
-        // Must be visible or have a known capital/village
-        let is_known_city = tile.capital_of > 0
-            || (tile.explorers.contains(&pov_id)
-                && crate::functions::get_structure_type_at(state, t_idx)
+        let is_known_city = is_tile_explored(state, t_idx, pov_id)
+            && (tile.capital_of > 0
+                || crate::functions::get_structure_type_at(state, t_idx)
                     == Some(crate::types::StructureType::Village));
 
         if is_known_city {
@@ -231,35 +230,40 @@ pub fn update_predictions(state: &mut GameState) {
     // Prediction for ALL unexplored tiles (Mental Image)
     let pov_id = state.settings.current_player_turn_id;
     let mut fog_tiles = Vec::new();
-    for (&idx, tile) in &state.tiles {
-        if !tile.explorers.contains(&pov_id) {
+    for &idx in state.tiles.keys() {
+        if !is_tile_explored(state, idx, pov_id) {
             fog_tiles.push(idx);
         }
     }
 
     let terrain = predict_terrain(state, &fog_tiles);
-    let enemy_capitals = predict_enemy_capitals(state);
+    let enemy_capitals = capital_suspects(state);
 
     state._prediction = Some(crate::states::PredictionState {
         _villages: villages,
         _terrain: terrain,
-        _enemy_capital_suspects: enemy_capitals,
+        _enemy_capital_suspects: enemy_capitals.keys().copied().collect(),
+        _enemy_capital_probabilities: enemy_capitals,
         _city_rewards: Vec::new(),
     });
 }
 
 pub fn predict_enemy_capitals(state: &GameState) -> Vec<i32> {
+    capital_suspects(state).into_keys().collect()
+}
+
+fn capital_suspects(state: &GameState) -> IndexMap<i32, f32> {
+    const LIMIT: usize = 5;
+    const MIN_PROBABILITY: f32 = 0.1;
+
     let observer = state.settings.current_player_turn_id;
     let belief = crate::settlement::observe_cached(state, observer);
     belief
-        .capital_top(usize::MAX)
+        .capital_top(LIMIT)
         .into_iter()
-        .filter_map(|(index, _)| {
-            state
-                .tiles
-                .get(&index)
-                .filter(|tile| !tile.explorers.contains(&observer))
-                .map(|_| index)
+        .take_while(|&(_, probability)| probability >= MIN_PROBABILITY)
+        .filter(|&(index, _)| {
+            state.tiles.contains_key(&index) && !is_tile_explored(state, index, observer)
         })
         .collect()
 }
@@ -267,8 +271,42 @@ pub fn predict_enemy_capitals(state: &GameState) -> Vec<i32> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::game::Game;
+    use crate::mapgen::{self, MapGenSettings};
     use crate::states::{GameState, TileState, TribeState};
-    use crate::types::{TerrainType, TribeType};
+    use crate::types::{MapType, TerrainType, TribeType};
+
+    #[test]
+    fn capital_prediction_omits_diffuse_guesses_and_exposes_displayed_confidence() {
+        let mut game = Game {
+            state: mapgen::generate(MapGenSettings {
+                map_type: MapType::Continents,
+                tribes: vec![TribeType::Imperius; 2],
+                ..MapGenSettings::default()
+            }),
+        };
+        game.post_load();
+        assert!(crate::settlement::MapBelief::observe(&game.state, 1).capital_live() > 10);
+        assert!(predict_enemy_capitals(&game.state).is_empty());
+
+        game.state = mapgen::generate(MapGenSettings {
+            map_type: MapType::Drylands,
+            symmetric: true,
+            ..MapGenSettings::default()
+        });
+        game.post_load();
+        update_predictions(&mut game.state);
+        let capital = game.state.tribes[&2].starting_tile_coords.idx;
+        let prediction = serde_json::to_value(game.state._prediction).unwrap();
+        assert_eq!(
+            prediction["enemyCapitalSuspects"],
+            serde_json::json!([capital])
+        );
+        assert_eq!(
+            prediction["enemyCapitalProbabilities"][capital.to_string()],
+            1.0
+        );
+    }
 
     #[test]
     fn test_terrain_prediction_biomes() {
@@ -289,6 +327,7 @@ mod tests {
         cap_tile.coords = crate::coords::Coords::from_index(bardur_cap_idx, size);
         cap_tile.capital_of = bardur_id;
         cap_tile.owner = bardur_id;
+        cap_tile.explorers.insert(1);
         cap_tile.terrain_type = TerrainType::Field;
         state.tiles.insert(bardur_cap_idx, cap_tile);
 
@@ -320,5 +359,10 @@ mod tests {
             pred_terrain,
             TerrainType::Field | TerrainType::Forest | TerrainType::Mountain
         ));
+
+        state.tiles[&bardur_cap_idx].explorers.remove(&1);
+        let hidden = predict_terrain(&state, &[target_idx]);
+        state.tiles[&bardur_cap_idx].capital_of = 0;
+        assert_eq!(hidden, predict_terrain(&state, &[target_idx]));
     }
 }

@@ -172,10 +172,7 @@ fn at(grid: &[f32], index: i32) -> f32 {
 }
 
 pub fn c1_applies(map_type: MapType) -> bool {
-    matches!(
-        map_type,
-        MapType::Drylands | MapType::Lakes | MapType::Archipelago | MapType::WaterWorld
-    )
+    crate::mapgen::packs_post_terrain_villages(map_type, false)
 }
 
 pub fn edge_legal(index: i32, width: i32) -> bool {
@@ -208,15 +205,24 @@ impl MapBeliefCache {
         if let Some(belief) = frozen(state, observer) {
             return Arc::clone(belief);
         }
+        Arc::clone(&self.observe(state, observer).1)
+    }
+
+    pub(crate) fn observe(
+        &mut self,
+        state: &GameState,
+        observer: PlayerId,
+    ) -> &(Observation, Arc<MapBelief>) {
         let snapshot = Observation::capture(state, observer);
-        if let Some((previous, belief)) = &self.observed
-            && *previous == snapshot
+        if self
+            .observed
+            .as_ref()
+            .is_none_or(|(previous, _)| *previous != snapshot)
         {
-            return Arc::clone(belief);
+            let belief = Arc::new(MapBelief::from_observation(&snapshot));
+            self.observed = Some((snapshot, belief));
         }
-        let belief = Arc::new(MapBelief::from_observation(&snapshot));
-        self.observed = Some((snapshot, Arc::clone(&belief)));
-        belief
+        self.observed.as_ref().unwrap()
     }
 }
 

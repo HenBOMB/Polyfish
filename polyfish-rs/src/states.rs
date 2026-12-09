@@ -120,6 +120,8 @@ pub struct TileState {
     pub coords: Coords,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub ruling_city_coords: Option<Coords>,
+    #[serde(skip)]
+    pub _settlement_hidden_ruler: bool,
     #[serde(rename = "type")]
     pub terrain_type: TerrainType,
     #[serde(default)]
@@ -149,6 +151,7 @@ impl Default for TileState {
         Self {
             coords: Coords::default(),
             ruling_city_coords: None,
+            _settlement_hidden_ruler: false,
             terrain_type: TerrainType::None,
             explorers: TileExplorers::default(),
             has_road: false,
@@ -466,6 +469,8 @@ pub struct GameSettings {
     pub map_type: MapType,
     #[serde(default, skip_serializing_if = "MapgenProfile::is_legacy")]
     pub mapgen_profile: MapgenProfile,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub symmetric: Option<bool>,
     pub size: i32,
     #[serde(default)]
     pub tile_count: i32,
@@ -541,6 +546,7 @@ impl Default for GameSettings {
             mode: ModeType::Domination,
             map_type: MapType::Drylands,
             mapgen_profile: MapgenProfile::Legacy,
+            symmetric: None,
             size: 11,
             tile_count: 11 * 11,
             turn: default_turn(),
@@ -575,6 +581,8 @@ pub struct PredictionState {
     pub _terrain: IndexMap<i32, (TerrainType, TribeType)>,
     #[serde(default)]
     pub _enemy_capital_suspects: Vec<i32>,
+    #[serde(default, skip_serializing_if = "IndexMap::is_empty")]
+    pub _enemy_capital_probabilities: IndexMap<i32, f32>,
     #[serde(default)]
     pub _city_rewards: Vec<CityRewardType>,
 }

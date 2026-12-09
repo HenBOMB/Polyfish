@@ -1,4 +1,10 @@
-use crate::{PlayerId, ResourceType, game::Game};
+use std::collections::{BTreeMap, BTreeSet};
+
+use crate::{
+    MapType, PlayerId, ResourceType, StructureType,
+    game::Game,
+    settlement::{MapBelief, MapBeliefCache, Observation},
+};
 
 use super::{
     NoopReplayObserver, Replay, ReplayCommand, ReplayError, ReplayExecutor, ReplayMoveContext,
@@ -10,16 +16,25 @@ pub struct ReplayPlayback {
     replay: Replay,
     game: Game,
     cursor: usize,
+    settlement_cache: MapBeliefCache,
+    other_observed_ruins: Option<BTreeMap<PlayerId, BTreeSet<i32>>>,
 }
 
 impl ReplayPlayback {
     pub fn new(replay: Replay) -> Result<Self, ReplayError> {
         let game = ReplayExecutor::initialize(&replay)?;
-        Ok(Self {
+        let settings = &game.state.settings;
+        let other_observed_ruins =
+            (!settings._fow || settings.map_type != MapType::Drylands).then(BTreeMap::new);
+        let mut playback = Self {
             game,
             replay,
             cursor: 0,
-        })
+            settlement_cache: MapBeliefCache::default(),
+            other_observed_ruins,
+        };
+        playback.observe_other_ruins();
+        Ok(playback)
     }
 
     pub fn replay(&self) -> &Replay {
@@ -36,13 +51,41 @@ impl ReplayPlayback {
     }
 
     pub fn observed_ruins(&self, player: PlayerId) -> impl Iterator<Item = i32> + '_ {
-        self.game
-            .state
-            ._settlement_memory
-            .as_ref()
-            .and_then(|memory| memory.history(player))
-            .into_iter()
-            .flat_map(|history| history.ruins.iter().copied())
+        match &self.other_observed_ruins {
+            Some(observed) => observed.get(&player),
+            None => self
+                .game
+                .state
+                ._settlement_memory
+                .as_ref()
+                .and_then(|memory| memory.history(player))
+                .map(|history| &history.ruins),
+        }
+        .into_iter()
+        .flat_map(|ruins| ruins.iter().copied())
+    }
+
+    pub fn settlement_observation(&mut self, player: PlayerId) -> (&Observation, &MapBelief) {
+        let (observation, belief) = self.settlement_cache.observe(&self.game.state, player);
+        (observation, belief.as_ref())
+    }
+
+    fn observe_other_ruins(&mut self) {
+        let Some(observed) = &mut self.other_observed_ruins else {
+            return;
+        };
+        let state = &self.game.state;
+        for (&index, structure) in &state.structures {
+            if structure
+                .as_ref()
+                .is_some_and(|s| s.structure_type == StructureType::Ruin)
+                && let Some(tile) = state.tiles.get(&index)
+            {
+                for player in tile.explorers.iter() {
+                    observed.entry(player).or_default().insert(index);
+                }
+            }
+        }
     }
 
     pub fn observed_resources(
@@ -81,6 +124,7 @@ impl ReplayPlayback {
             &mut NoopReplayObserver,
         )?;
         self.cursor += 1;
+        self.observe_other_ruins();
         Ok(true)
     }
 
@@ -94,6 +138,10 @@ impl ReplayPlayback {
         if target < self.cursor {
             self.game = ReplayExecutor::initialize(&self.replay)?;
             self.cursor = 0;
+            if let Some(observed) = &mut self.other_observed_ruins {
+                observed.clear();
+                self.observe_other_ruins();
+            }
         }
         while self.cursor < target {
             self.advance()?;

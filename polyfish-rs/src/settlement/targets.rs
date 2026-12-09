@@ -15,7 +15,7 @@ impl MapBelief {
         } else {
             tribe.units.iter().map(|u| u.coords.idx).collect()
         };
-        if anchors.is_empty() || size <= 0 {
+        if !state.settings._fow || anchors.is_empty() || size <= 0 {
             return Vec::new();
         }
 
@@ -34,7 +34,7 @@ impl MapBelief {
                 state
                     .tiles
                     .get(&idx)
-                    .is_none_or(|tile| !tile.explorers.contains(&self.observer))
+                    .is_some_and(|tile| !tile.explorers.contains(&self.observer))
                     && self.p_village(idx) > 0.0
             })
             .collect();

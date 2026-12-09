@@ -407,6 +407,7 @@ impl Game {
             settlement_undo(s);
             mem_undo(s);
             undo(s);
+            let _ = crate::settlement::record_observation(s);
         }))
     }
 

@@ -17,7 +17,7 @@ pub(super) struct VillageBelief {
     border_known: Vec<Option<u8>>,
 }
 
-pub(super) fn observe(playback: &ReplayPlayback) -> Option<VillageBelief> {
+pub(super) fn observe(playback: &mut ReplayPlayback) -> Option<VillageBelief> {
     let game = playback.game();
     let settings = &game.state.settings;
     let match_config = settings.research?;
@@ -25,11 +25,11 @@ pub(super) fn observe(playback: &ReplayPlayback) -> Option<VillageBelief> {
         return None;
     }
     let observer = match_config.observing_player(game.current_player_id());
-    Some(project(&Observation::capture(&game.state, observer)))
+    let (observation, belief) = playback.settlement_observation(observer);
+    Some(project(observation, belief))
 }
 
-fn project(observation: &Observation) -> VillageBelief {
-    let belief = MapBelief::from_observation(observation);
+fn project(observation: &Observation, belief: &MapBelief) -> VillageBelief {
     let indices = 0..observation.tiles.len() as i32;
     VillageBelief {
         observer: observation.observer,
@@ -91,7 +91,7 @@ mod tests {
         let mut observation = Observation::capture(state, observer);
         observation.history.ruins.extend(ruins);
         observation.history.resources.extend(resources);
-        project(&observation).probabilities
+        project(&observation, &MapBelief::from_observation(&observation)).probabilities
     }
 
     fn new_match(seed: i64, opponent: Opponent) -> Game {
@@ -158,14 +158,14 @@ mod tests {
     fn native_replays_keep_the_human_view_or_follow_hotseat_turns() {
         for (opponent, next_observer) in [(Opponent::Normal, 1), (Opponent::Human, 2)] {
             let mut playback = recorded_match(new_match(0, opponent), [ReplayCommand::EndTurn]);
-            assert_eq!(observe(&playback).unwrap().observer, 1);
+            assert_eq!(observe(&mut playback).unwrap().observer, 1);
             playback.seek(1).unwrap();
-            let belief = observe(&playback).unwrap();
+            let belief = observe(&mut playback).unwrap();
             assert_eq!(belief.observer, next_observer);
             let capital = playback.game().state.tribes[&next_observer].cities[0].idx;
             assert_eq!(belief.probabilities[capital as usize], None);
             playback.seek(0).unwrap();
-            assert_eq!(observe(&playback).unwrap().observer, 1);
+            assert_eq!(observe(&mut playback).unwrap().observer, 1);
         }
     }
 
@@ -176,10 +176,10 @@ mod tests {
             walk(&[158, 145, 132, 119, 106, 93, 80, 67]),
         );
         let end = playback.total_commands();
-        let opening = serde_json::to_value(observe(&playback).unwrap()).unwrap();
+        let opening = serde_json::to_value(observe(&mut playback).unwrap()).unwrap();
         for cursor in [end, 3, end, 0] {
             playback.seek(cursor).unwrap();
-            let projection = observe(&playback).unwrap();
+            let projection = observe(&mut playback).unwrap();
             let belief = MapBelief::observe(&playback.game().state, projection.observer);
             for (index, &probability) in projection.settlement_probabilities.iter().enumerate() {
                 let tile = index as i32;
@@ -198,9 +198,24 @@ mod tests {
             }
         }
         assert_eq!(
-            serde_json::to_value(observe(&playback).unwrap()).unwrap(),
+            serde_json::to_value(observe(&mut playback).unwrap()).unwrap(),
             opening
         );
+    }
+
+    #[test]
+    fn replay_reuses_belief_for_unchanged_evidence() {
+        let mut playback = recorded_match(new_match(0, Opponent::Normal), [ReplayCommand::EndTurn]);
+        let (_, opening) = playback.settlement_observation(1);
+        let opening_key = opening.key();
+        let opening_belief = std::ptr::from_ref(opening);
+        playback.seek(0).unwrap();
+        assert_eq!(
+            std::ptr::from_ref(playback.settlement_observation(1).1),
+            opening_belief
+        );
+        assert_ne!(playback.settlement_observation(2).1.key(), opening_key);
+        assert_eq!(playback.settlement_observation(1).1.key(), opening_key);
     }
 
     fn visible_tile(state: &mut GameState, index: i32, terrain_type: TerrainType, capital_of: i32) {
@@ -290,7 +305,7 @@ mod tests {
         assert!(!state.tiles[&51].explorers.contains(&1));
         assert!(!state.tiles[&109].explorers.contains(&1));
         assert_eq!(get_structure_type_at(state, 109), None);
-        assert!(observe(&playback).unwrap().probabilities[109].unwrap() < 1.0);
+        assert!(observe(&mut playback).unwrap().probabilities[109].unwrap() < 1.0);
     }
 
     #[test]
@@ -305,7 +320,7 @@ mod tests {
         playback.seek(playback.total_commands()).unwrap();
 
         assert!(!playback.game().state.tiles[&93].explorers.contains(&1));
-        assert_eq!(observe(&playback).unwrap().probabilities[93], Some(1.0));
+        assert_eq!(observe(&mut playback).unwrap().probabilities[93], Some(1.0));
     }
 
     #[test]
@@ -318,13 +333,13 @@ mod tests {
         );
         let mut full = recorded_match(game, [ReplayCommand::EndTurn, ReplayCommand::EndTurn]);
         full.seek(2).unwrap();
-        let partial = recorded_match(full.game().clone(), []);
+        let mut partial = recorded_match(full.game().clone(), []);
         let expected: Vec<_> = full.observed_resources(1).collect();
         assert_eq!(expected.len(), 6);
         assert_eq!(partial.observed_resources(1).collect::<Vec<_>>(), expected);
         assert_eq!(
-            observe(&partial).unwrap().probabilities[35],
-            observe(&full).unwrap().probabilities[35],
+            observe(&mut partial).unwrap().probabilities[35],
+            observe(&mut full).unwrap().probabilities[35],
         );
     }
 
@@ -367,7 +382,7 @@ mod tests {
                 .unwrap();
             let mut playback =
                 recorded_match(game, [ReplayCommand::from_move(action.as_ref()).unwrap()]);
-            let opening_probability = observe(&playback).unwrap().probabilities[candidate];
+            let opening_probability = observe(&mut playback).unwrap().probabilities[candidate];
             let expected = ability.is_none().then_some(ResourceType::Fruit);
             for cursor in [0, 1, 0, 1] {
                 playback.seek(cursor).unwrap();
@@ -376,7 +391,7 @@ mod tests {
                     .find_map(|(idx, resource)| (idx == target as i32).then_some(resource));
                 assert_eq!(resource, expected);
                 assert_eq!(
-                    observe(&playback).unwrap().probabilities[candidate],
+                    observe(&mut playback).unwrap().probabilities[candidate],
                     opening_probability,
                 );
             }

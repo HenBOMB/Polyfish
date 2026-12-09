@@ -1,9 +1,12 @@
 use crate::functions::{get_chebyshev_distance, get_square_indices};
-use crate::mapgen::{RUIN_SETTLEMENT_CLEARANCE, village_terrain_allows};
-use crate::{ResourceType, TerrainType};
+use crate::mapgen::{
+    RUIN_SETTLEMENT_CLEARANCE, packs_post_terrain_villages, uses_shaped_water,
+    village_terrain_allows,
+};
+use crate::{MapType, ResourceType, TerrainType};
 
 use super::params::{IPF_SWEEPS, RESOURCE_INNER_OUTER_RATIO};
-use super::{Ctx, Evidence, Fidelity, MapBelief, Site, c1_applies};
+use super::{Ctx, Evidence, Fidelity, MapBelief, Site};
 
 struct Constraint {
     source: Evidence,
@@ -54,8 +57,16 @@ impl MapBelief {
 
         let mut legal = vec![false; count];
         let mut capacity = vec![0.0f32; count];
+        let pre_terrain_villages = matches!(
+            obs.map_type,
+            MapType::Lakes | MapType::Archipelago | MapType::WaterWorld
+        );
         for index in 0..count {
-            if !obs.profile.village_edge_allows(index as i32, width) {
+            let index_i32 = index as i32;
+            let (x, y) = (index_i32 % width, index_i32 / width);
+            let inside_water_map_edge =
+                pre_terrain_villages && (1..width - 1).contains(&x) && (1..width - 1).contains(&y);
+            if !inside_water_map_edge && !obs.profile.village_edge_allows(index_i32, width) {
                 continue;
             }
             if legacy
@@ -91,6 +102,9 @@ impl MapBelief {
             }
         }
 
+        let shape_water =
+            uses_shaped_water(obs.map_type, obs.player_count, obs.symmetric == Some(true));
+        let packing_applies = packs_post_terrain_villages(obs.map_type, shape_water);
         let mut constraints = Vec::new();
         for (index, tile) in obs.tiles.iter().enumerate() {
             let Some(tile) = tile else { continue };
@@ -130,7 +144,10 @@ impl MapBelief {
                         .iter()
                         .any(|&tile| self.village[tile as usize] > 0.0 && obs.tile(tile).is_none())
             });
-            let c1 = c1_applies(obs.map_type) && legal[index] && !known_within(radius);
+            let c1 = packing_applies
+                && obs.profile.village_edge_allows(site, width)
+                && legal[index]
+                && !known_within(radius);
             if !c1 && resource.is_none() {
                 continue;
             }

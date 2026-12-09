@@ -1,6 +1,5 @@
 /// Exact support of capital placement per quadrant, replicating the mapgen
 /// quadrant path (Drylands/Lakes/Archipelago/WaterWorld). Indexed by quad.
-/// Verified against the generator by `capital_support_matches_generator_*`.
 pub fn capital_support_by_quad(size: i32, player_count: usize) -> Vec<Vec<i32>> {
     let quad_count: i32 = if player_count <= 4 {
         4
