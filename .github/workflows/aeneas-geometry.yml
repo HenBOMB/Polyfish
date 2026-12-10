@@ -426,7 +426,7 @@ jobs:
             ${{ runner.temp }}/aeneas-structure-tag-release-evidence/*/*.log
           if-no-files-found: ignore
 
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607a02 # v4.6.2
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with:
           name: aeneas-quadrant-scores-release-evidence-attempt-${{ github.run_attempt }}

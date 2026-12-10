@@ -1,5 +1,6 @@
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -76,6 +77,14 @@ RNG_RELEASE_STEP = '      - name: Verify the production release RNG bounds\n'
 
 class ClaimsTest(QuadrantFilterClaimTests, QuadrantScoresClaimTests, ResourceClaimTests, StructureTagClaimTests,
                  unittest.TestCase):
+    def test_workflow_action_revisions_are_full_commit_ids(self):
+        workflow = (REPO / WORKFLOW).read_text()
+        refs = re.findall(r'^\s*- uses: ([^\s]+)', workflow, re.M)
+        remote = [ref for ref in refs if not ref.startswith('./')]
+        self.assertTrue(remote)
+        for ref in remote:
+            self.assertRegex(ref, r'@[0-9a-f]{40}$')
+
     @classmethod
     def setUpClass(cls):
         workspace = tempfile.TemporaryDirectory()
