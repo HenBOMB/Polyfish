@@ -207,12 +207,34 @@ from the shared capital ranges directly.
   [Aeneas gate](../polyfish-rs/verification/aeneas/range_sampling/verify_model.py) ·
   [CI workflow](../.github/workflows/aeneas-geometry.yml)
 
+- In the pinned Cargo release capture of the production library for
+  `x86_64-unknown-linux-gnu` with default features, for ordered signed 32-bit
+  endpoints `lo < hi` and a valid RNG state, `next_range` completes, returns an
+  integer in `[lo, hi)`, and preserves the RNG invariant. This also holds for
+  a call starting from `DotNetRandom::new(seed)` for every signed 32-bit seed.
+  When `hi ≤ lo`, it returns `lo` and leaves the state unchanged.
+  The source binding trusts the pinned compiler, Charon and its pretty
+  printer, Aeneas for the RNG dependency, and the local LLBC validator and
+  translator. It relies on the compiler and Charon for well-formed borrows
+  and storage lifetimes.
+  [`DotNetRandom::next_range`](../polyfish-rs/src/dotnet_rng.rs) ·
+  [`DotNetRandom::sample`](../polyfish-rs/src/dotnet_rng.rs) ·
+  [`PolyfishBinary64.nextRange_positive`](../polyfish-rs/verification/aeneas/range_sampling/CertifiedRange.lean) ·
+  [`CapturedFloatRange.degenerate_range`](../polyfish-rs/verification/aeneas/range_sampling/CapturedFloatProof.lean) ·
+  [`PolyfishBinary64.seeded_nextRange_positive`](../polyfish-rs/verification/aeneas/range_sampling/CertifiedRange.lean) ·
+  [`PolyfishBinary64.offset_bounds`](../polyfish-rs/verification/aeneas/range_sampling/FloatPositiveRange.lean) ·
+  [Release RNG gate](../polyfish-rs/verification/aeneas/rng/verify_release.py) ·
+  [LLBC validator](../polyfish-rs/verification/aeneas/range_sampling/audit_range_llbc.py) ·
+  [LLBC translator](../polyfish-rs/verification/aeneas/range_sampling/map_range_slice.py) ·
+  [Aeneas gate](../polyfish-rs/verification/aeneas/range_sampling/verify_release.py) ·
+  [CI workflow](../.github/workflows/aeneas-geometry.yml)
+
 ## Scope and verification
 
-The integer RNG release claim applies to the pinned Cargo release
-configuration on x86-64 Linux. The other Aeneas claims apply to the pinned
-Cargo development configuration on x86-64 Linux. Deployed binaries require
-separate verification.
+The integer RNG and floating range release claims apply to the pinned
+Cargo release configuration on x86-64 Linux. The other Aeneas claims apply
+to the pinned Cargo development configuration on x86-64 Linux. Deployed binaries
+require separate verification.
 
 These individual claims do not establish end-to-end properties of the final board.
 

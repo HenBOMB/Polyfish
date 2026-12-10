@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Optional
 
 from mapgen_outer_village_binding import OUTER_VILLAGE_CLAIM, OUTER_VILLAGE_INVOCATION, check_outer_village_binding
-from mapgen_range_binding import RANGE_AUDITS, RANGE_CONTRACTS, check_range_pipeline
+from mapgen_range_binding import RANGE_INVOCATION, RELEASE_RANGE_CLAIM, RELEASE_RANGE_INVOCATION, check_range_binding
 from mapgen_release_rng import RELEASE_CLAIM, RELEASE_INVOCATION, check_release_rng_gate
 from mapgen_verification_scope import check_aeneas_development_profile, check_anneal_compilation, check_scope_text
 from mapgen_village_eligibility_binding import ELIGIBILITY_CLAIM, ELIGIBILITY_INVOCATION, check_village_eligibility_binding
@@ -49,11 +49,6 @@ RNG_RELEASE_GATE = RNG / "verify_release.py"
 RANGE = ANNEAL.parent / "aeneas/range_sampling"
 RANGE_GATE = RANGE / "verify_model.py"
 RANGE_RELEASE_GATE = RANGE / "verify_release.py"
-RANGE_RELEASE_INVOCATION = (
-    'python3 "$gate/verify_release.py" --repo "$GITHUB_WORKSPACE" '
-    '--out "$RUNNER_TEMP/aeneas-range-release-evidence" --aeneas "$tools/aeneas" '
-    '--lean "$tools/lean/bin/lean" --mathlib "$tools/mathlib" --rng "$RUNNER_TEMP/aeneas-rng-release-evidence"'
-)
 RNG_METHODS = ("new", "internal_sample")
 RNG_PROOFS = (
     ("RngConstructorProof", "PolyfishRandom.new_valid"),
@@ -139,6 +134,7 @@ CLAIM_TEXT = {
         "calls to `internal_sample` completes, yielding one integer in `[0, 2147483647)` per call."
     ),
     RNG_RELEASE_GATE: RELEASE_CLAIM,
+    RANGE_RELEASE_GATE: RELEASE_RANGE_CLAIM,
     RANGE_GATE: (
         "In the gate's checked Cargo development configuration, for ordered signed 32-bit endpoints "
         "`lo < hi` and a valid RNG state, `next_range` completes, "
@@ -418,42 +414,6 @@ def check_workflow_gate(gate: Path, expected_invocation: str | None = None) -> N
                     return
     raise ValueError(f"The Aeneas workflow must run {gate.relative_to(REPO)} in an unconditional bash step "
                      "with a later completion check")
-
-
-def check_range_claim(links: list[tuple[str, Path]]) -> Path:
-    rng_source = REPO / "polyfish-rs/src/dotnet_rng.rs"
-    generator = MAPGEN.with_suffix(".rs")
-    expected_links = [
-        ("`DotNetRandom::next_range`", rng_source),
-        ("`generate_map`", generator),
-        ("`PolyfishBinary64.nextRange_positive`", RANGE / "CertifiedRange.lean"),
-        ("`CapturedFloatRange.degenerate_range`", RANGE / "CapturedFloatProof.lean"),
-        ("`CapturedFloatRange.drawClassify_recovers_quadrant`", RANGE / "CertifiedCapital.lean"),
-        ("`CapturedFloatRange.from_seed_recovers_quadrant`", RANGE / "CertifiedCapital.lean"),
-        ("LLBC validator", RANGE / "audit_range_llbc.py"),
-        ("LLBC translator", RANGE / "map_range_slice.py"),
-        ("Aeneas gate", RANGE_GATE),
-        ("CI workflow", GEOMETRY_WORKFLOW),
-    ]
-    if links != expected_links:
-        raise ValueError("The ranged claim must link the production entries, theorem proofs, translator and CI gate")
-    check_rust_entry(rng_source, "next_range")
-    check_rust_entry(generator, "generate_map")
-    check_range_pipeline(RANGE, generator)
-    for file, (namespace, names) in RANGE_AUDITS.items():
-        check_lean_audits(RANGE / file, namespace, {f"{namespace}.{name}" for name in names}, "range")
-    for file, contracts in RANGE_CONTRACTS.items():
-        statement = " ".join(lean_source(RANGE / file).split())
-        if any(contract not in statement for contract in contracts):
-            raise ValueError(f"Float range or capital sampling contract changed in {file}")
-    check_workflow_gate(
-        RANGE_GATE,
-        'python3 "$gate/verify_model.py" --repo "$GITHUB_WORKSPACE" '
-        '--out "$RUNNER_TEMP/aeneas-range-model-evidence" --aeneas "$tools/aeneas" '
-        '--lean "$tools/lean/bin/lean" --mathlib "$tools/mathlib" '
-        '--capital "$RUNNER_TEMP/aeneas-capital-evidence/baseline" --rng "$RUNNER_TEMP/aeneas-rng-evidence/baseline"',
-    )
-    return RANGE_GATE
 
 
 def check_geometry_claim(links: list[tuple[str, Path]]) -> Path:
@@ -918,7 +878,6 @@ def check_claims(requests: dict[Path, Request]) -> None:
         (GEOMETRY_GATE, CAPITAL_GATE, PLACEMENT_GATE, PRUNING_GATE, RNG_GATE, RANGE_GATE, OUTER_VILLAGE_GATE,
          ELIGIBILITY_GATE),
     )
-    check_workflow_gate(RANGE_RELEASE_GATE, RANGE_RELEASE_INVOCATION)
     check_workflow_gate(OUTER_VILLAGE_GATE, OUTER_VILLAGE_INVOCATION)
     check_workflow_gate(ELIGIBILITY_GATE, ELIGIBILITY_INVOCATION)
     mapgen_requests = {
@@ -946,8 +905,13 @@ def check_claims(requests: dict[Path, Request]) -> None:
             elif links[-2:] == [("Aeneas gate", ELIGIBILITY_GATE), ("CI workflow", GEOMETRY_WORKFLOW)]:
                 path = ELIGIBILITY_GATE
                 check_village_eligibility_binding(links, REPO, path, GEOMETRY_WORKFLOW, lean_source, check_lean_audits)
-            elif links[-2:] == [("Aeneas gate", RANGE_GATE), ("CI workflow", GEOMETRY_WORKFLOW)]:
-                path = check_range_claim(links)
+            elif any(links[-2:] == [("Aeneas gate", gate), ("CI workflow", GEOMETRY_WORKFLOW)]
+                     for gate in (RANGE_GATE, RANGE_RELEASE_GATE)):
+                path = links[-2][1]
+                invocation = RELEASE_RANGE_INVOCATION if path == RANGE_RELEASE_GATE else RANGE_INVOCATION
+                check_workflow_gate(path, invocation)
+                check_range_binding(links, REPO, path, GEOMETRY_WORKFLOW,
+                                    check_rust_entry, lean_source, check_lean_audits)
             elif links and links[-1][1] == GEOMETRY_WORKFLOW:
                 path = check_geometry_claim(links)
             else:

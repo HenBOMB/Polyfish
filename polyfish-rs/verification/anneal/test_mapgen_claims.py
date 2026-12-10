@@ -102,7 +102,7 @@ class ClaimsTest(unittest.TestCase):
 
     def test_requires_separate_compilation_scopes(self):
         self.assert_rejected(
-            SHEET, 'The other Aeneas claims apply to the pinned\nCargo development configuration',
+            SHEET, 'The other Aeneas claims apply\nto the pinned Cargo development configuration',
             'The other Aeneas claims also apply to the Cargo release configuration', 'Aeneas compilation scope',
         )
         self.assert_rejected(
@@ -467,6 +467,47 @@ class ClaimsTest(unittest.TestCase):
             WORKFLOW, '--rng "$RUNNER_TEMP/aeneas-rng-release-evidence"',
             '--rng "$RUNNER_TEMP/aeneas-rng-evidence"',
             'range_sampling/verify_release.py in an unconditional bash step',
+        )
+
+    def test_release_range_rejects_broader_wording_and_wrong_theorem_links(self):
+        for original, replacement in (
+            ('`x86_64-unknown-linux-gnu` with default features, for ordered signed 32-bit',
+             '`aarch64-unknown-linux-gnu` with default features, for ordered signed 32-bit'),
+            ('endpoints `lo < hi` and a valid RNG state, `next_range` completes',
+             'endpoints `lo < hi` and any RNG state, `next_range` completes'),
+            ('When `hi ≤ lo`, it returns `lo` and leaves the state unchanged.\n  The source binding',
+             'Both release capital draws recover the quadrant.\n  The source binding'),
+            ('printer, Aeneas for the RNG dependency, and the local LLBC validator and',
+             'printer, and the local LLBC validator and'),
+        ):
+            with self.subTest(replacement=replacement):
+                self.assert_rejected(SHEET, original, replacement, 'reviewed wording')
+        self.assert_rejected(
+            SHEET, '`PolyfishBinary64.seeded_nextRange_positive`',
+            '`CapturedFloatRange.from_seed_recovers_quadrant`', 'must link the production entries',
+        )
+        self.assert_rejected(
+            SHEET, '[Release RNG gate](../polyfish-rs/verification/aeneas/rng/verify_release.py)',
+            '[Release RNG gate](../polyfish-rs/verification/aeneas/rng/verify.py)', 'must link the production entries',
+        )
+
+    def test_release_range_rejects_unreviewed_capture_and_proof_bindings(self):
+        for original, replacement in (
+            ("'--locked', '--release', '--target', TARGET", "'--locked', '--target', TARGET"),
+            ("crate = args.repo / 'polyfish-rs'", "crate = args.repo / 'probe'"),
+            ('DotNetRandom::next_range', 'DotNetRandom::next_index'),
+            ("json.loads(marker.read_text()) == completion_record(commit)", 'marker.exists()'),
+            ("'source_sha256': digest(source)", "'source_sha256': digest(baseline / 'Rng.lean')"),
+            ("profile='release', target=TARGET, crate_name='polyfish'", "profile='development', target=TARGET"),
+            ('    check_range(args, source, rust_env, lean_env)', '    pass'),
+        ):
+            with self.subTest(replacement=replacement):
+                self.assert_rejected(
+                    RANGE / 'verify_release.py', original, replacement, 'Reviewed release range capture',
+                )
+        self.assert_rejected(
+            RANGE / 'CertifiedRange.lean', '#print axioms seeded_nextRange_positive', '',
+            'Every range theorem must have exactly one Lean axiom audit',
         )
 
     def test_terminal_check_requires_fresh_evidence_from_each_gate(self):
