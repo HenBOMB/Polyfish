@@ -89,6 +89,9 @@ HANDOFF_THEOREMS = tuple(f'DrylandsSettlementHandoff.{name}' for name in (
 COVERAGE_THEOREMS = tuple(f'VillageCoverage.{name}' for name in (
     'trace_covers_or_survives', 'phase_covers_initial_eligible', 'place_post_terrain_covers_initial_eligible',
 ))
+BOARD_KEY_THEOREMS = tuple(f'VillageBoardKeys.{name}' for name in (
+    'place_post_terrain_keys', 'visit_settlement_keys', 'lighthouse_keys', 'starfish_keys',
+))
 TAIL_PROOFS = (
     ('LighthouseCornersProof', CORNER_THEOREMS),
     ('LighthouseWritesProof', LIGHTHOUSE_WRITE_THEOREMS),
@@ -524,6 +527,7 @@ def main():
         compile_square_alias(args, baseline, lean_env)
         for module, theorems in RESOURCE_PROOFS:
             compile_proof(args, baseline, lean_env, module, theorems)
+        compile_proof(args, baseline, lean_env, 'VillageBoardKeysProof', BOARD_KEY_THEOREMS)
         compile_proof(args, baseline, lean_env, 'VillagePreservationProof', VILLAGE_PRESERVATION_THEOREMS)
         roll_env = check_rolls(args, commit, source_bytes, env, lean_env, scratch)
         check_choice_models(args, baseline, env, roll_env)

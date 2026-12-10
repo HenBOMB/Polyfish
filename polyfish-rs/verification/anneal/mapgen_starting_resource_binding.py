@@ -30,11 +30,11 @@ STARTING_RESOURCE_AUDITS = {
     ),
     "StartingResourceProof.lean": (
         "StartingResources", ("place_preserves_tagged",),
-        "deb7bf4590fb96baea124f2e255b1fd6202d7dac55484cdf7a2fd0449f624b14",
+        "ae040d16b672fe60abf5924c76446efa8eaad3c2e516859468d087944abd9b9c",
     ),
     STARTING_RESOURCE_PROOF: (
         "StartingResources", ("collect_preserves_membership", "square_preserves_tagged_and_capital"),
-        "bc7da40cb0c065454a287d1c6b3935728b747dfe96c656cab9f56b1501166de0",
+        "3d6b25f312c13d62a2b914c665d48c3abbb112a3255e4cc19d7b363cfe51f13e",
     ),
     "OuterVillageRng.lean": (
         "OuterVillage", ("nextIndex_valid",),
@@ -44,6 +44,10 @@ STARTING_RESOURCE_AUDITS = {
         "StartingResources", ("radius_one_seeded",),
         "d6fd95f32182fe472ff3991a8aaacba836cf83d412187551f37475c0dfae1cf5",
     ),
+}
+STARTING_RESOURCE_KEY_AUDITS = {
+    "StartingResourceProof.lean": {"StartingResources.place_preserves_keys_and_tagged"},
+    STARTING_RESOURCE_PROOF: {"StartingResources.square_preserves_keys_tagged_and_capital"},
 }
 
 
@@ -77,7 +81,9 @@ def check_starting_resource_binding(links, repo, gate, workflow, check_lean_audi
         raise ValueError("Reviewed starting resource geometry proof changed")
     for filename, (namespace, theorems, reviewed) in STARTING_RESOURCE_AUDITS.items():
         proof = geometry / filename
-        check_lean_audits(proof, namespace, {f"{namespace}.{theorem}" for theorem in theorems}, "starting resource")
+        expected_audits = {f"{namespace}.{theorem}" for theorem in theorems}
+        expected_audits |= STARTING_RESOURCE_KEY_AUDITS.get(filename, set())
+        check_lean_audits(proof, namespace, expected_audits, "starting resource")
         if hashlib.sha256(proof.read_bytes()).hexdigest() != reviewed:
             raise ValueError(f"Reviewed starting resource proof changed in {filename}")
     return geometry / STARTING_RESOURCE_PROOF
