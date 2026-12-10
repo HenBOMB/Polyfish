@@ -301,3 +301,20 @@ separate proof obligations.
 The development placement gate rejects the original ruin proofs after
 changing the guard to permit status 1 on an untagged tile or removing the
 attempt counter's increase.
+
+## Capital resource neighborhoods
+
+The [resource square proof](CapitalResourceSquaresProof.lean) composes the
+captured square-neighborhood helper with the checked post-terrain placement
+result in the pinned Cargo development configuration. For width 1 through
+30, radius 0 through 2, and an in-bounds center whose row-major index is
+status 2 in the placement input, the returned square excludes every selected
+village. The same selection records the phase's tile and settlement writes.
+The result uses the checked Chebyshev clearance of at least three.
+
+The development placement gate checks the proof against the live
+`get_square_indices` capture. It requires the geometry proof to reject an
+extra row in the Rust square and the composition proof to reject a radius
+bound of three. The correspondence between capital cells and status-2
+markers, and the resource loops' use of these neighborhoods, are separate
+caller obligations.

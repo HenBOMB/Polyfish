@@ -11,7 +11,8 @@ import sys
 import tempfile
 from pathlib import Path
 
-from verify import capture, check_axioms, check_proof, check_toolchain, compile_model, mutate, require, run
+from verify import SOURCE as SQUARE_SOURCE, TARGET as SQUARE_TARGET
+from verify import UNIVERSAL_THEOREMS, capture, check_axioms, check_proof, check_toolchain, compile_model, mutate, require, run
 from verify_completion import MARKER, completion_record, record_completion
 
 
@@ -30,7 +31,7 @@ GENERATOR = Path('polyfish-rs/src/mapgen.rs')
 RNG_SOURCE = Path('polyfish-rs/src/dotnet_rng.rs')
 DEPENDENCIES = (
     Path('polyfish-rs/src/types.rs'),
-    Path('polyfish-rs/src/functions.rs'),
+    SQUARE_SOURCE,
     SOURCE.with_name('placement.rs'),
     SOURCE.with_name('village_candidates.rs'),
     SOURCE.parent / 'placement/village_spacing.rs',
@@ -66,6 +67,7 @@ RUIN_THEOREMS = tuple(f'RuinTarget.{name}' for name in (
 RUIN_PASS_THEOREMS = ('RuinPass.place_preserves_settled_tiles',)
 SEEDED_RUIN_PASS_THEOREMS = ('RuinPass.place_seeded_preserves_settled_tiles',)
 PRIMARY_RESOURCE_THEOREMS = ('PrimaryResource.primary_resource_excludes_settlement_tags',)
+RESOURCE_SQUARE_THEOREMS = ('CapitalResourceSquares.excludes_selected_villages',)
 
 
 def render_index(raw, llbc, source, relative_to=None):
@@ -160,11 +162,11 @@ def compile_proof(args, dest, env, module, audits):
 
 def prepare(args, repo, dest, env, extra):
     capture(repo / 'polyfish-rs', dest, env, args, model=MODEL, target=TARGET, source_path=SOURCE,
-            additional_targets=(CORNER_TARGET, RUIN_TARGET, PRIMARY_RESOURCE_TARGET))
+            additional_targets=(CORNER_TARGET, RUIN_TARGET, PRIMARY_RESOURCE_TARGET, SQUARE_TARGET))
     metadata = json.loads((dest / f'{MODEL}.llbc').read_bytes())['translated']
     require(metadata['runtime_checks'] == {'ub_checks': True, 'overflow_checks': True, 'contract_checks': False},
             'Expected the checked Cargo development capture')
-    for path in (CORNERS, RUINS, GENERATOR):
+    for path in (CORNERS, RUINS, GENERATOR, SQUARE_SOURCE):
         relative = path.relative_to('polyfish-rs').as_posix()
         captured_sources = [
             item['contents'].encode('utf-8') for item in metadata['files']
@@ -184,6 +186,11 @@ def compile_board_rules(args, dest, env):
         ('BoardEligibilityProof', BOARD_THEOREMS), ('VillageWritesProof', WRITE_THEOREMS),
     ):
         compile_proof(args, dest, env, module, audits)
+
+
+def compile_square_alias(args, dest, env):
+    (dest / 'Geometry.lean').write_text('import VillagePruning\n')
+    compile_proof(args, dest, env, 'Geometry', ())
 
 
 def main():
@@ -239,6 +246,18 @@ def main():
         compile_proof(args, baseline, baseline_env, 'RuinPassProof', RUIN_PASS_THEOREMS)
         compile_proof(args, baseline, baseline_env, 'RuinPassRng', SEEDED_RUIN_PASS_THEOREMS)
         compile_proof(args, baseline, baseline_env, 'PrimaryResourceProof', PRIMARY_RESOURCE_THEOREMS)
+        compile_square_alias(args, baseline, baseline_env)
+        compile_proof(args, baseline, baseline_env, 'GeometryUniversal', UNIVERSAL_THEOREMS)
+        compile_proof(args, baseline, baseline_env, 'CapitalResourceSquaresProof', RESOURCE_SQUARE_THEOREMS)
+
+        resource_proof = (PROOFS / 'CapitalResourceSquaresProof.lean').read_text()
+        radius_bound = 'radius.val ≤ 2)'
+        require(resource_proof.count(radius_bound) == 1, 'Expected one radius bound in the capital resource proof')
+        radius_mutation = args.out / 'resource-square-radius-mutation'
+        radius_mutation.mkdir()
+        check_proof(radius_mutation, 'CapitalResourceSquaresProof.lean',
+                    resource_proof.replace(radius_bound, 'radius.val ≤ 3)'), baseline_env, args,
+                    expected_errors=('omega could not prove the goal',))
 
         for name, source, boundary, replacement, module, errors in (
             ('draw-mutation', SOURCE, b'candidates[draw(candidates.len())]', b'candidates[draw(candidates.len()) + 1]',
@@ -251,6 +270,8 @@ def main():
              'RuinTargetProof', ('unsolved goals', '⊢ 1 <')),
             ('ruin-pass-mutation', RUINS, b'attempted += 1;', b'attempted += 0;',
              'RuinPassProof', ("'change' tactic failed", 'attempted + 0#i32')),
+            ('resource-square-source-mutation', SQUARE_SOURCE, b'for y in (cy - radius)..=(cy + radius)',
+             b'for y in (cy - radius)..=(cy + radius + 1)', 'GeometryUniversal', ('Type mismatch', 'yhi + 1#i32')),
         ):
             mutated = args.out / f'{name}-source'
             mutate(args.repo, commit, mutated, source_bytes[source], args.out, source_path=source,
@@ -267,6 +288,8 @@ def main():
                 compile_proof(args, mutation, mutation_env, 'BoardVillagePlacementProof', PLACE_THEOREMS)
             if name == 'ruin-pass-mutation':
                 compile_proof(args, mutation, mutation_env, 'RuinTargetProof', RUIN_THEOREMS)
+            if name == 'resource-square-source-mutation':
+                compile_square_alias(args, mutation, mutation_env)
             check_proof(mutation, filename, (PROOFS / filename).read_text(), mutation_env, args,
                         expected_errors=errors)
     for path, data in source_bytes.items():
