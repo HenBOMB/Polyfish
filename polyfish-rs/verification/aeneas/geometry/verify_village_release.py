@@ -19,7 +19,7 @@ from verify_village_placement import (
     ELIGIBILITY, FAIRNESS, FAIRNESS_PHASE_THEOREMS, FAIRNESS_RNG_THEOREMS, FAIRNESS_TARGET,
     FAIRNESS_THEOREMS, GENERATOR, LIGHTHOUSE_WRITE_TARGET, LIGHTHOUSE_WRITE_THEOREMS, MODEL,
     LATE_FEATURES, LATE_FEATURE_ORDER_THEOREMS, LATE_FEATURE_TARGET, LATE_FEATURE_THEOREMS,
-    PLACE_THEOREMS, PROOFS, PRUNING_THEOREMS, RESOURCES, RESOURCE_SQUARE_THEOREMS, RESOURCE_VISIT_TARGET,
+    PLACE_THEOREMS, POST_SETTLEMENT, PROOFS, PRUNING_THEOREMS, RESOURCES, RESOURCE_SQUARE_THEOREMS, RESOURCE_VISIT_TARGET,
     RESOURCE_VISIT_THEOREMS, RNG_SOURCE, RUINS, RUIN_PASS_THEOREMS, RUIN_TARGET, RUIN_THEOREMS,
     SEEDED_THEOREMS, SETTLEMENT_RESOURCE_TARGET, SETTLEMENT_RESOURCE_THEOREMS, SOURCE, SQUARE_SOURCE,
     SQUARE_TARGET, STARFISH, STARFISH_TARGET, STARFISH_THEOREMS, STARTING_RESOURCES,
@@ -38,6 +38,10 @@ from render_settlement_resource_loop import (
     ENTRIES as SETTLEMENT_LOOP_ENTRIES, OPAQUE_ROOTS as SETTLEMENT_LOOP_OPAQUES, audit_loop_capture, render_loop,
 )
 from render_settlement_resource_bridge import BRIDGE_OPAQUES, audit_bridge_capture, render_bridge
+from render_post_settlement import (
+    ENTRY as POST_SETTLEMENT_TARGET, OPAQUE_ROOTS as POST_SETTLEMENT_OPAQUES, audit_post_settlement_capture,
+    render_post_settlement,
+)
 from verify_completion import completion_record
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
@@ -87,6 +91,11 @@ SETTLEMENT_LOOP_THEOREMS = tuple(f'SettlementResourceLoop.{name}' for name in (
 SETTLEMENT_BRIDGE_PROOF = 'SettlementResourceBridgeProof'
 SETTLEMENT_BRIDGE_THEOREMS = tuple(f'SettlementResourceBridge.{name}' for name in (
     'visit_settlement_exact', 'visit_center_exact', 'visit_all_exact', 'visit_all_carry',
+))
+POST_SETTLEMENT_PROOF = 'PostSettlementProof'
+POST_SETTLEMENT_THEOREMS = tuple(f'PostSettlementOrder.{name}' for name in (
+    'draw_is_next_index', 'exact_order', 'exact_order_concrete_visit', 'fairness_snapshot_before_writes', 'threshold_does_not_draw',
+    'snapshot_each_capital', 'maximum_of_scores',
 ))
 CHOICE_PROOFS = {
     'ResourceProbabilityProof': tuple(f'ResourceProbability.{name}' for name in (
@@ -564,8 +573,8 @@ def capture_settlement_resource_bridge(args, repo, dest, env, loop_env):
 
 def check_settlement_resource_bridge(args, commit, source_bytes, env, loop_env, scratch):
     dest = args.out / 'settlement-resource-bridge'
-    lean_env = capture_settlement_resource_bridge(args, args.repo, dest, env, loop_env)
-    compile_proof(args, dest, lean_env, SETTLEMENT_BRIDGE_PROOF, SETTLEMENT_BRIDGE_THEOREMS)
+    baseline_env = capture_settlement_resource_bridge(args, args.repo, dest, env, loop_env)
+    compile_proof(args, dest, baseline_env, SETTLEMENT_BRIDGE_PROOF, SETTLEMENT_BRIDGE_THEOREMS)
 
     dest = args.out / 'settlement-resource-count-mutation'
     with tempfile.TemporaryDirectory(prefix='settlement-resource-count-', dir=scratch) as work:
@@ -580,6 +589,7 @@ def check_settlement_resource_bridge(args, commit, source_bytes, env, loop_env, 
         check_proof(dest, filename, (PROOFS / filename).read_text(), lean_env, args,
                     expected_errors=('unsolved goals', '0#usize',
                                      "'SettlementResourceBridge.visit_settlement_exact' depends on axioms:"))
+    return baseline_env
 
 
 def check_choice_mutations(args, commit, source_bytes, env, scratch):
@@ -604,6 +614,62 @@ def check_choice_mutations(args, commit, source_bytes, env, scratch):
                 (dest / 'validator.log').write_text(f'Rejected {name} mutation: {error}\n')
             else:
                 raise SystemExit(f'The resource probability validator accepted the {name} mutation')
+
+
+def capture_post_settlement(args, repo, dest, env, bridge_env, shared, stdlib):
+    crate = repo / 'polyfish-rs'
+    model = 'PostSettlement'
+    llbc = capture(args, crate, dest, env, model, POST_SETTLEMENT_TARGET, opaque=POST_SETTLEMENT_OPAQUES)
+    audit_post_settlement_capture(llbc, crate, RELEASE_TARGET)
+    log = dest / 'aeneas.log'
+    rc, _ = run([args.aeneas / 'aeneas', '-backend', 'lean', '-dest', dest, '-no-progress-bar',
+                 '-print-error-emitters', '-filter-trait-methods', llbc], dest, env, log)
+    require(rc == 0, f'Aeneas post-settlement translation failed: {log}')
+    raw = (dest / f'{model}.lean').read_text()
+    shared_bytes = shared.read_bytes()
+    (dest / 'CapturedPostSettlement.lean').write_text(render_post_settlement(raw, shared_bytes.decode()))
+    compile_model(dest, args, model)
+    (dest / 'capture.json').write_text(json.dumps({
+        'target': RELEASE_TARGET,
+        'llbc_sha256': hashlib.sha256(llbc.read_bytes()).hexdigest(),
+        'continuation_sha256': hashlib.sha256((repo / POST_SETTLEMENT).read_bytes()).hexdigest(),
+        'shared_model_sha256': hashlib.sha256(shared_bytes).hexdigest(),
+        'opaque_roots': POST_SETTLEMENT_OPAQUES,
+        'stdlib_source_sha256': stdlib,
+    }, indent=2) + '\n')
+    lean_env = dict(bridge_env, LEAN_PATH=str(dest) + os.pathsep + bridge_env['LEAN_PATH'])
+    compile_proof(args, dest, lean_env, 'CapturedPostSettlement', ())
+    return lean_env
+
+
+def check_post_settlement(args, commit, source_bytes, env, bridge_env, baseline, scratch):
+    shared = baseline / f'{MODEL}.lean'
+    sysroot = Path(run(['rustc', '--print', 'sysroot'], args.repo / 'polyfish-rs', env))
+    stdlib = stdlib_digests(sysroot)
+    dest = args.out / 'post-settlement'
+    lean_env = capture_post_settlement(args, args.repo, dest, env, bridge_env, shared, stdlib)
+    compile_proof(args, dest, lean_env, POST_SETTLEMENT_PROOF, POST_SETTLEMENT_THEOREMS)
+
+    first = b'    let rng = apply_fairness(map, capital_cells, size, rng, &draw);\n'
+    second = b'    let mut rng = trim_all(map, capital_cells, size, rng, &draw);\n'
+    swapped = first.replace(b'apply_fairness', b'trim_all') + second.replace(b'trim_all', b'apply_fairness')
+    for name, boundary, replacement, errors in (
+        ('order', first + second, swapped, ('Tactic `rfl` failed', 'post_settlement.run visit late')),
+        ('threshold', b'score + 4 < max_score', b'score + 4 <= max_score', ('unsolved goals', 'fairness.inject draw')),
+        ('snapshot', b'scores.push((center, score_capital(map, center, width)));',
+         b'scores.push((capital_cells[0], score_capital(map, center, width)));',
+         ("'change' tactic failed", 'capitals.index_usize 0#usize')),
+    ):
+        with tempfile.TemporaryDirectory(prefix=f'post-settlement-{name}-', dir=scratch) as work:
+            mutant = Path(work) / 'source'
+            mutate(args.repo, commit, mutant, source_bytes[POST_SETTLEMENT], args.out,
+                   source_path=POST_SETTLEMENT, boundary=boundary, replacement=replacement)
+            require(all((mutant / path).read_bytes() == data for path, data in source_bytes.items() if path != POST_SETTLEMENT),
+                    'Commit and working post-settlement dependency sources differ')
+            dest = args.out / f'post-settlement-{name}-mutation'
+            lean_env = capture_post_settlement(args, mutant, dest, env, bridge_env, shared, stdlib)
+            filename = f'{POST_SETTLEMENT_PROOF}.lean'
+            check_proof(dest, filename, (PROOFS / filename).read_text(), lean_env, args, expected_errors=errors)
 
 
 def compile_handoff_alias(args, dest, lean_env):
@@ -650,12 +716,13 @@ def main():
             'Expected the release next_float proof from this checkout and run')
     dependencies.append(args.next_float)
     source_paths = dict.fromkeys((*BOARD_SOURCES, *TAIL_TARGETS.values(), *RESOURCE_TARGETS.values(),
-                                 CENTERS, RESOURCE_ROLLS, PROBABILITY_TYPES, CHOOSER, SETTLEMENT_LOOP, HANDOFF, RNG_SOURCE))
+                                 CENTERS, RESOURCE_ROLLS, PROBABILITY_TYPES, CHOOSER, SETTLEMENT_LOOP, POST_SETTLEMENT,
+                                 HANDOFF, RNG_SOURCE))
     source_bytes = {p: (args.repo / p).read_bytes() for p in source_paths}
     require(production_phase_is_bound(source_bytes[GENERATOR].decode(), source_bytes[SOURCE].decode()),
             'Missing the production village placement call or captured collection transition')
     check_settlement_handoff_source(source_bytes[GENERATOR], source_bytes[HANDOFF])
-    check_late_feature_sources(source_bytes[GENERATOR], source_bytes[LATE_FEATURES])
+    check_late_feature_sources(source_bytes[GENERATOR], source_bytes[LATE_FEATURES], source_bytes[POST_SETTLEMENT])
     check_resource_chooser_source(args.repo / GENERATOR, args.repo / CHOOSER)
     check_settlement_resource_bridge_source(args.repo / GENERATOR, args.repo / SETTLEMENT_LOOP, args.repo / RESOURCES)
     rust_env, versions = check_toolchain(args)
@@ -691,7 +758,8 @@ def main():
         check_choice_models(args, baseline, env, roll_env)
         chooser_env = check_chooser_wiring(args, commit, source_bytes[CHOOSER], env, roll_env, scratch)
         loop_env = check_settlement_resource_loop(args, commit, source_bytes[SETTLEMENT_LOOP], env, chooser_env, scratch)
-        check_settlement_resource_bridge(args, commit, source_bytes, env, loop_env, scratch)
+        bridge_env = check_settlement_resource_bridge(args, commit, source_bytes, env, loop_env, scratch)
+        check_post_settlement(args, commit, source_bytes, env, bridge_env, baseline, scratch)
         check_choice_mutations(args, commit, source_bytes, env, scratch)
         check_sequence_mutation(args, lean_env)
         compile_handoff_alias(args, baseline, lean_env)

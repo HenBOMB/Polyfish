@@ -51,7 +51,7 @@ REVIEWED_WIRING = {
     "polyfish-rs/verification/aeneas/geometry/ResourceChooserWiringProof.lean": "9c10cf3f052a8aff7cb00ebd35297fd5bae9a3633be812e6eefdee999fcf85c2",
     "polyfish-rs/verification/aeneas/geometry/ResourceWiringPrimitives.lean": "5859e5e40c21bfe0fd1d157fccbb1304b30ebad837c994e122884d54e8226c23",
     "polyfish-rs/verification/aeneas/geometry/render_chooser_wiring.py": "ee60644f82de04cdb17378be4389f19461eac00900075dbdbcf157e38ec191b2",
-    "polyfish-rs/verification/anneal/mapgen_resource_chooser_source.py": "48f04e561c1f961018580b75d05978fb651f5932bb9f9bd0a01146dbf8dfbec0",
+    "polyfish-rs/verification/anneal/mapgen_resource_chooser_source.py": "f22552bce08041e1c3239be00032b1e4e8a6c6e112b3d353e709957f32a0d95f",
 }
 
 
