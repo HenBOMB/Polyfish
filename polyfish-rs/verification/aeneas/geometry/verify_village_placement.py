@@ -66,14 +66,17 @@ RUIN_THEOREMS = tuple(f'RuinTarget.{name}' for name in (
 PRIMARY_RESOURCE_THEOREMS = ('PrimaryResource.primary_resource_excludes_settlement_tags',)
 
 
-def render_index(raw, llbc, source):
+def render_index(raw, llbc, source, relative_to=None):
     module = json.loads(llbc.read_bytes())['translated']
     functions = module['fun_decls']
     method = named(functions, module['crate_name'], 'next_index')
     rng_range = named(functions, module['crate_name'], 'next_range')
     info = method['item_meta']['span']['Untagged']['data']
     file = next(item for item in module['files'] if item and item['id'] == info['file_id'])
-    require(file['name'].get('Local') == str(source) and file['contents'].encode() == source.read_bytes(),
+    paths = {str(source)}
+    if relative_to is not None:
+        paths.add(str(source.relative_to(relative_to)))
+    require(file['name'].get('Local') in paths and file['contents'].encode() == source.read_bytes(),
             'Captured next_index must come from the production Rust source')
     signature = method['signature']
     require(not signature['is_unsafe'] and signature['abi'] == 'Rust' and not signature['is_variadic'],
