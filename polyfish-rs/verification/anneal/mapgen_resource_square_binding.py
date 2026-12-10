@@ -19,6 +19,10 @@ from mapgen_starfish_binding import STARFISH_CLAIM, STARFISH_ENTRY, STARFISH_PRO
 from mapgen_starting_resource_binding import (
     STARTING_RESOURCE_CLAIM, STARTING_RESOURCE_ENTRY, STARTING_RESOURCE_PROOF, check_starting_resource_binding,
 )
+from mapgen_village_preservation_binding import (
+    VILLAGE_PRESERVATION_CLAIM, VILLAGE_PRESERVATION_ENTRY, VILLAGE_PRESERVATION_PROOF,
+    check_village_preservation_binding,
+)
 
 
 RESOURCE_SQUARE_CLAIM = (
@@ -65,6 +69,7 @@ RESOURCE_CLAIMS = {
     STARFISH_PROOF: STARFISH_CLAIM,
     TAIL_PROOF: TAIL_CLAIM,
     EARLY_RESOURCE_PROOF: EARLY_RESOURCE_CLAIM,
+    VILLAGE_PRESERVATION_PROOF: VILLAGE_PRESERVATION_CLAIM,
 }
 RESOURCE_EVIDENCE = "aeneas-village-placement-evidence"
 REVIEWED_SQUARE_SOURCE = "c6f249a6a253da83c71dd40b7e1d1d5bf19020b90bac6028d4fdcf2302ebb7d9"
@@ -153,6 +158,8 @@ def check_resource_binding(links, repo, gate, workflow, check_lean_audits):
         proof = check_asymmetric_tail_binding(links, repo, gate, workflow, check_lean_audits)
     elif links and links[0][0] == EARLY_RESOURCE_ENTRY:
         proof = check_early_resource_binding(links, repo, gate, workflow, check_lean_audits, check_square_source)
+    elif links and links[0][0] == VILLAGE_PRESERVATION_ENTRY:
+        proof = check_village_preservation_binding(links, repo, gate, workflow, check_lean_audits)
     else:
         proof = check_resource_square_binding(links, repo, gate, workflow, check_lean_audits)
     geometry = gate.parent
