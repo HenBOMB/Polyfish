@@ -51,6 +51,7 @@ from mapgen_settlement_handoff_binding import (
     SETTLEMENT_HANDOFF_CLAIM, SETTLEMENT_HANDOFF_GATE, SETTLEMENT_HANDOFF_PROOF, check_settlement_handoff_binding,
 )
 from mapgen_settlement_resource_loop_binding import (
+    BRIDGE_CLAIM, BRIDGE_GATE, BRIDGE_PROOF, check_settlement_resource_bridge_binding,
     SETTLEMENT_RESOURCE_LOOP_CLAIM, SETTLEMENT_RESOURCE_LOOP_GATE, SETTLEMENT_RESOURCE_LOOP_PROOF,
     check_settlement_resource_loop_binding,
 )
@@ -217,6 +218,7 @@ CLAIM_TEXT = {
     GEOMETRY / LATE_FEATURE_PROOF: LATE_FEATURE_CLAIM,
     GEOMETRY / SETTLEMENT_SCHEDULE_PROOF: SETTLEMENT_SCHEDULE_CLAIM,
     GEOMETRY / SETTLEMENT_RESOURCE_LOOP_PROOF: SETTLEMENT_RESOURCE_LOOP_CLAIM,
+    GEOMETRY / BRIDGE_PROOF: BRIDGE_CLAIM,
     GEOMETRY / SETTLEMENT_HANDOFF_PROOF: SETTLEMENT_HANDOFF_CLAIM,
     GEOMETRY / COVERAGE_PROOF: COVERAGE_CLAIM,
     ELIGIBILITY_GATE: ELIGIBILITY_CLAIM,
@@ -1047,6 +1049,9 @@ def check_claims(requests: dict[Path, Request]) -> None:
                                 ("CI workflow", GEOMETRY_WORKFLOW)]:
                 path = check_settlement_resource_loop_binding(links, REPO, RELEASE_VILLAGE_GATE, GEOMETRY_WORKFLOW,
                                                                check_lean_audits)
+            elif links[-2:] == [(BRIDGE_GATE, RELEASE_VILLAGE_GATE), ("CI workflow", GEOMETRY_WORKFLOW)]:
+                path = check_settlement_resource_bridge_binding(links, REPO, RELEASE_VILLAGE_GATE, GEOMETRY_WORKFLOW,
+                                                                 check_lean_audits)
             elif links[-2:] == [("Aeneas gate", NEXT_FLOAT_GATE), ("CI workflow", GEOMETRY_WORKFLOW)]:
                 path = NEXT_FLOAT_GATE
                 check_next_float_binding(links, REPO, path, GEOMETRY_WORKFLOW, check_lean_audits)
