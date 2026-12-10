@@ -21,7 +21,7 @@ REVIEWED_DRAW_SOURCE = "ad67841da498d63cff103a7c5e369b95d3cc9184394b745d5d4f8194
 STARFISH_AUDITS = {
     STARFISH_PROOF: (
         ("try_place_preserves_tagged", "place_preserves_tagged"),
-        "6a2794e4d7884510e947b3e6fc9d4b0fde272019d8df10b1a13beab0310d7263",
+        "79949c21a9f93f65f4438274dabf4bf6008eab7fd8a069e466b8b1c203182b0b",
     ),
     "StarfishRng.lean": (
         ("place_seeded_preserves_tagged",),

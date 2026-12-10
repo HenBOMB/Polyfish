@@ -7,6 +7,12 @@ namespace VillageArithmetic
 abbrev subBy (wrap : Bool) (x y : I32) : Result I32 :=
   if wrap then ok (I32.wrapping_sub x y) else x - y
 
+abbrev addBy (wrap : Bool) (x y : I32) : Result I32 :=
+  if wrap then ok (I32.wrapping_add x y) else x + y
+
+abbrev mulBy (wrap : Bool) (x y : I32) : Result I32 :=
+  if wrap then ok (I32.wrapping_mul x y) else x * y
+
 abbrev bump (wrap : Bool) (x : Usize) : Result Usize :=
   if wrap then ok (Usize.wrapping_add x 1#usize) else x + 1#usize
 
@@ -28,6 +34,21 @@ theorem wrap_add_wp {x y : I32}
     lift (I32.wrapping_add x y) ⦃ r => r.val = x.val + y.val ⦄ := by
   rw [lift, WP.spec_ok, I32.wrapping_add_val_eq]
   apply Int.bmod_eq_of_le <;> scalar_tac
+
+theorem add_wp (wrap : Bool) {x y : I32}
+    (lo : I32.min ≤ x.val + y.val) (hi : x.val + y.val ≤ I32.max) :
+    addBy wrap x y ⦃ r => r.val = x.val + y.val ⦄ := by
+  cases wrap
+  · exact I32.add_spec lo hi
+  · exact wrap_add_wp lo hi
+
+theorem mul_wp (wrap : Bool) {x y : I32}
+    (lo : I32.min ≤ x.val * y.val) (hi : x.val * y.val ≤ I32.max) :
+    mulBy wrap x y ⦃ r => r.val = x.val * y.val ⦄ := by
+  cases wrap
+  · exact I32.mul_spec lo hi
+  · simp only [mulBy, ite_true, WP.spec_ok, I32.wrapping_mul_val_eq]
+    apply Int.bmod_eq_of_le <;> scalar_tac
 
 theorem bump_val {x : Usize} (hi : x.val + (1#usize).val ≤ Usize.max) :
     (Usize.wrapping_add x 1#usize).val = x.val + (1#usize).val := by

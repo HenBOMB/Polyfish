@@ -639,6 +639,15 @@ condition. The generator's call sequence, quota and callback arguments,
 earlier resource passes, dispatch, and final structure materialization
 remain separate proof obligations.
 
+The [release village gate](verify_village_release.py) also captures these
+three late writers and village placement together in the production
+x86-64 Linux Cargo release configuration. It checks the same theorem
+against that model and requires the captured starfish proof to reject a
+mutation that permits overwriting tagged tiles. The arithmetic lemmas
+check each captured form and establish exact scalar values under the
+loop and board bounds. The preceding resource, fairness, starting
+resource, and trimming proofs still use their development captures.
+
 ## Release structure tag classification
 
 The [structure tag proof](StructureTagProof.lean) checks the captured

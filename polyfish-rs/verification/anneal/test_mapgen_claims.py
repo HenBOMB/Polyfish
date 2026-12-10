@@ -823,8 +823,11 @@ class ClaimsTest(QuadrantFilterClaimTests, QuadrantScoresClaimTests, QuadrantSel
              "'--locked', '--target', RELEASE_TARGET"),
             ('== source_bytes[path].decode(\'utf-8\')', 'is not None'),
             ('dependencies = require_dependencies(args, commit)', 'dependencies = []'),
-            ('check_mutations(args, commit, source_bytes, env, dependencies, scratch)\n    require',
-             'pass\n    require'),
+            ('        check_mutations(args, commit, source_bytes, env, dependencies, scratch)\n', ''),
+            ('baseline, env, source_bytes, dependencies, tail=True)',
+             'baseline, env, source_bytes, dependencies, tail=False)'),
+            ("('AsymmetricTailProof', TAIL_THEOREMS),", ''),
+            ('        check_tail_mutation(args, commit, source_bytes, env, dependencies, scratch)\n', ''),
         ):
             with self.subTest(replacement=replacement):
                 self.assert_rejected(RELEASE_VILLAGE_GATE, original, replacement, 'Reviewed release village capture')

@@ -1,7 +1,7 @@
 import RuinTargetProof
 
 open Aeneas Aeneas.Std Result ControlFlow
-open polyfish.mapgen VillageWrites
+open polyfish.mapgen VillageWrites VillageArithmetic
 
 namespace RuinPass
 
@@ -56,13 +56,13 @@ theorem place_preserves_settled_tiles {Draw Neighbors Tag : Type}
         have hnext : preservesSettledTiles map nextMap settlements := by
           refine ⟨hnextLength.trans hlength, fun cell hcell => ?_⟩
           exact (hnextTiles cell hcell).trans (hcurrent.2 cell hcell)
-        let countStep : Result (Slice GenTile × Draw × I32 × I32) := match outcome with
+        let countStep (wrap : Bool) : Result (Slice GenTile × Draw × I32 × I32) := match outcome with
           | none => ok (nextMap, nextRng, placed, water)
           | some isWater => do
-            let nextPlaced ← placed + 1#i32
-            let nextWater ← if isWater then water + 1#i32 else ok water
+            let nextPlaced ← addBy wrap placed 1#i32
+            let nextWater ← if isWater then addBy wrap water 1#i32 else ok water
             ok (nextMap, nextRng, nextPlaced, nextWater)
-        have hcounts : countStep ⦃ r =>
+        have hcounts (wrap : Bool) : countStep wrap ⦃ r =>
             r.1 = nextMap ∧ r.2.1 = nextRng ∧ 0 ≤ r.2.2.2.val ∧
             r.2.2.2.val ≤ r.2.2.1.val ∧ r.2.2.1.val ≤ attempted.val + 1 ⦄ := by
           unfold countStep
@@ -73,7 +73,7 @@ theorem place_preserves_settled_tiles {Draw Neighbors Tag : Type}
             change placed.val ≤ attempted.val + 1
             omega
           | some isWater =>
-            apply WP.spec_bind (I32.add_spec (x := placed) (y := 1#i32) (by scalar_tac) (by scalar_tac))
+            apply WP.spec_bind (add_wp wrap (x := placed) (y := 1#i32) (by scalar_tac) (by scalar_tac))
             intro nextPlaced hinc
             have hinc' : nextPlaced.val = placed.val + 1 := by scalar_tac
             cases isWater
@@ -87,7 +87,7 @@ theorem place_preserves_settled_tiles {Draw Neighbors Tag : Type}
                 omega
               · change nextPlaced.val ≤ attempted.val + 1
                 omega
-            · apply WP.spec_bind (I32.add_spec (x := water) (y := 1#i32) (by scalar_tac) (by scalar_tac))
+            · apply WP.spec_bind (add_wp wrap (x := water) (y := 1#i32) (by scalar_tac) (by scalar_tac))
               intro nextWater hincWater
               have hincWater' : nextWater.val = water.val + 1 := by scalar_tac
               apply (WP.spec_ok _).mpr
@@ -98,12 +98,9 @@ theorem place_preserves_settled_tiles {Draw Neighbors Tag : Type}
                 omega
               · change nextPlaced.val ≤ attempted.val + 1
                 omega
-        change (do
-          let (afterMap, afterRng, nextPlaced, nextWater) ← countStep
-          let nextAttempted ← attempted + 1#i32
-          ok (ControlFlow.cont (β := Slice GenTile × Draw)
-            (afterMap, afterRng, nextAttempted, nextPlaced, nextWater))) ⦃ _ ⦄
-        apply WP.spec_bind hcounts
+        first
+        | refine WP.spec_bind (hcounts false) ?_
+        | refine WP.spec_bind (hcounts true) ?_
         rintro ⟨afterMap, afterRng, nextPlaced, nextWater⟩ ⟨hm, hd, hw, hwp, hp⟩
         change afterMap = nextMap at hm
         change afterRng = nextRng at hd
@@ -112,11 +109,16 @@ theorem place_preserves_settled_tiles {Draw Neighbors Tag : Type}
         change 0 ≤ nextWater.val at hw
         change nextWater.val ≤ nextPlaced.val at hwp
         change nextPlaced.val ≤ attempted.val + 1 at hp
-        change (do
-          let nextAttempted ← attempted + 1#i32
+        let advance (wrap : Bool) := do
+          let nextAttempted ← addBy wrap attempted 1#i32
           ok (ControlFlow.cont (β := Slice GenTile × Draw)
-            (nextMap, nextRng, nextAttempted, nextPlaced, nextWater))) ⦃ _ ⦄
-        apply WP.spec_bind (I32.add_spec (x := attempted) (y := 1#i32) (by scalar_tac) (by scalar_tac))
+            (nextMap, nextRng, nextAttempted, nextPlaced, nextWater))
+        first
+        | change advance false ⦃ _ ⦄
+        | change advance true ⦃ _ ⦄
+        first
+        | refine WP.spec_bind (add_wp false (x := attempted) (y := 1#i32) (by scalar_tac) (by scalar_tac)) ?_
+        | refine WP.spec_bind (add_wp true (x := attempted) (y := 1#i32) (by scalar_tac) (by scalar_tac)) ?_
         intro nextAttempted hinc
         have hinc' : nextAttempted.val = attempted.val + 1 := by scalar_tac
         apply (WP.spec_ok _).mpr
