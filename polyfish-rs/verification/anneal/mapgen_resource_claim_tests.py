@@ -59,16 +59,16 @@ class ResourceClaimTests:
                 self.assert_rejected(path, old, new, diagnostic)
 
     def test_rejects_broader_village_preservation_claims(self):
+        build_scope = ('In the pinned Cargo development and release configurations on x86-64 Linux,\n'
+                       '  with default features, `VillagePreservation.run`')
         for old, new in (
-            ('In the pinned Cargo development configuration on native x86-64 Linux, with\n'
-             '  default features, `VillagePreservation.run`',
-             'In the pinned Cargo development and release configurations, `VillagePreservation.run`'),
-            ('In the pinned Cargo development configuration on native x86-64 Linux, with\n'
-             '  default features, `VillagePreservation.run`',
-             'For the audited `x86_64-unknown-linux-gnu` target, `VillagePreservation.run`'),
-            ('one capture of the board and\n'
-             '  writer helpers, with separately checked development RNG models.',
+            (build_scope, 'In every Cargo build, `VillagePreservation.run`'),
+            (build_scope, 'In Cargo release only, `VillagePreservation.run`'),
+            ('one capture of the board and writer\n'
+             '  helpers, with separately checked RNG models from the same profile.',
              'one capture of the board, writer, and RNG helpers.'),
+            ("use the profile's checked `next_index`", 'use the development `next_index` in both profiles'),
+            ("the profile's checked\n  `next_range(0, tile_count)`", 'the release `next_range(0, tile_count)` in both profiles'),
             ('writers receive the updated tiles and RNG, and the same placement result\'s\n'
              '  output settlement slice.', 'writers receive any settlement slice and restart the RNG.'),
             ('lists are supplied. Visit centers must equal the row-major list of positions\n'
@@ -85,14 +85,22 @@ class ResourceClaimTests:
             ('sequence completes in the Lean model, whose vector operations assume\n'
              '  successful allocation.', 'The production sequence completes regardless of allocation failure.'),
             ('generator dispatch and the actual job lists, capital markers, arguments and\n'
-             '  callbacks, a release build composition, and final board materialization and\n'
-             '  lookup.', 'generator dispatch. The final board always preserves each village.'),
+             '  callbacks, and final board materialization and lookup.',
+             'generator dispatch. The final board always preserves each village.'),
         ):
             with self.subTest(old=old):
                 self.assert_rejected(SHEET, old, new, 'reviewed wording')
+        self.assert_rejected(SHEET, 'combined village preservation,\nsettlement visit scheduling,',
+                             'settlement visit scheduling,', 'Aeneas compilation scope')
 
     def test_rejects_unbound_village_preservation_evidence(self):
         proof = GEOMETRY / 'VillagePreservationProof.lean'
+        proof_link = f'  [`VillagePreservation.preserves_selected`](../{proof.as_posix()}) ·\n'
+        release_gate = '  [Release village Aeneas gate](../polyfish-rs/verification/aeneas/geometry/verify_village_release.py) ·\n'
+        dev_gate = f'  [Village placement Aeneas gate](../{OUTER_VILLAGE_GATE.as_posix()}) ·\n'
+        self.assert_rejected(SHEET, proof_link + release_gate, proof_link, 'draw and both gates')
+        self.assert_rejected(SHEET, proof_link + release_gate + dev_gate, proof_link + release_gate,
+                             'Geometry claim must link to the Aeneas gate and CI workflow')
         for path, old, new, diagnostic in (
             (SHEET, '`VillagePreservation.preserves_selected`', '`VillagePreservation.run`',
              'village preservation claim must link the placement result'),
