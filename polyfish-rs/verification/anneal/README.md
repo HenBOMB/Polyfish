@@ -72,6 +72,14 @@ The [community map-generation guide](https://wiki.polytopia.com/wiki/map-generat
 describes choosing unused regions, while [official patch notes](https://store.steampowered.com/news/posts/?appids=874390&enddate=1626719103&feed=steam_community_announcements)
 describe a preference for more distant starts.
 
+## Symmetric map rotation
+
+The [tile-rotation request](tile-rotation/request.json) checks the index
+calculation used for capital placement and terrain copying during 1v1
+symmetry. Given a valid row-major index and the square board's tile count,
+it returns the opposite cell on both axes. The proof covers widths 1–30,
+and establishes that rotating twice returns the starting cell.
+
 ## Try a regression
 
 In a disposable copy of the checkout, change `x < size` to `x <= size` in
@@ -83,5 +91,9 @@ For village spacing, change `distance < required_spacing(...)` to
 `distance <= required_spacing(...)` in a disposable copy. The altered code
 blocks a DenseDrylands candidate exactly two tiles from an ordinary village.
 Verify against the same village-spacing specification and look for `proof_failed`.
+
+For tile rotation, change `tile_count - 1 - index` to `tile_count - index`
+in a disposable copy. The top-left cell would rotate to a position one past
+the end of the board. Verify against the same tile-rotation specification.
 
 [Anneal alpha guide](https://github.com/google/anneal/blob/anneal-v0.2.0-alpha.16/docs/alpha.md)
