@@ -12,6 +12,64 @@ WORKFLOW_COMPLETION = Path('polyfish-rs/verification/anneal/mapgen_aeneas_comple
 
 
 class ResourceClaimTests:
+    def test_rejects_broader_resource_choice_claims(self):
+        claim = '[`PreparedField.draw_carry`]('
+        for old, new in (
+            ('the pinned Cargo release configuration on `x86_64-unknown-linux-gnu` with default features',
+             'all Cargo release and development configurations'),
+            ('the local validators and translators.', 'a translation proved for all Rust programs.'),
+            ('standard-library bit reinterpretation semantics of the pinned sysroot `core::f32::from_bits` declaration',
+             'fully proved binary32 conversion'),
+            ('With a valid input RNG state', 'With any input RNG state'),
+            ('evidence from the same commit, run, and attempt.', 'evidence from any successful run.'),
+            ('takes a supplied probability', 'proves the caller supplies the typed forest, mountain or water probability'),
+            ('the Field composition requires a farm tag of `crop` or `spores`',
+             'the Field composition accepts every string as a farm tag'),
+            ('bounds the returned count by `max(3, count)`', 'bounds the returned count by 3 for every initial count'),
+            ('the RNG state of one `internal_sample` call', 'the RNG state of zero or more `internal_sample` calls'),
+            ('a matcher that succeeds and returns the specified predicate for every input tag',
+             'any matcher, including one that fails'),
+            ('a width from 1 through 30', 'any signed board width'),
+            ('successful allocation of the site vector', 'any vector allocation result'),
+            ('The generator link binds helper call sites by source shape.',
+             'The proof covers every generator invocation and verifies its callback result.'),
+            ('conversion to owned strings, and the resulting board.', 'the initial capture already proves the final board.'),
+        ):
+            with self.subTest(old=old):
+                self.assert_rejected(SHEET, old, new, 'reviewed wording', claim=claim)
+        self.assert_rejected(SHEET, 'resource preparation and modeled choices, board initialization,',
+                             'board initialization,', 'Aeneas compilation scope')
+
+    def test_rejects_unbound_resource_choice_evidence(self):
+        for path, old, new, diagnostic in (
+            (SHEET, '`PreparedField.draw_carry`', '`PreparedField.draw`',
+             'resource choice claim must link its source, model proofs, translator and release gates'),
+            (SOURCE / 'mapgen.rs', 'resource_probability::chance(ResourceType::Fruit, tribe, inner)',
+             'resource_probability::chance(ResourceType::Game, tribe, inner)', 'requires the production probability'),
+            (SOURCE / 'mapgen/resource_preparation.rs', 'count += matches(&map[index].above) as usize;',
+             'count += 1;', 'Reviewed resource choice dependency changed'),
+            (RANGE_SAMPLING / 'render_resource_probability.py', 'Float32.Model.ofBits (UInt32.ofNat bits.val)',
+             'Float32.Model.ofBits 0', 'Reviewed resource choice dependency changed'),
+            (RANGE_SAMPLING / 'ResourceSampleProof.lean', '#print axioms next_float_nonnegative_finite', '',
+             'Every resource choice theorem must have exactly one Lean axiom audit'),
+            (RANGE_SAMPLING / 'ResourceChoiceProof.lean', 'result.1.2.toNat ≤ max 3 count.toNat',
+             'result.1.2.toNat ≤ 999', 'Reviewed resource choice dependency changed'),
+            (GEOMETRY / 'PreparedFieldProof.lean', 'result.1.2.toNat ≤ 9',
+             'result.1.2.toNat ≤ 10', 'Reviewed resource choice dependency changed'),
+        ):
+            with self.subTest(path=path, old=old):
+                self.assert_rejected(path, old, new, diagnostic)
+
+    def test_requires_next_float_before_release_resource_choice_gate(self):
+        workflow = Path('.github/workflows/aeneas-geometry.yml')
+        text = (self.repo / workflow).read_text(encoding='utf-8')
+        draw_start = text.index('      - name: Verify the production release biome RNG draw\n')
+        village_start = text.index('      - name: Verify the release post-terrain village phase\n', draw_start)
+        village_end = text.index('      - name:', village_start + len('      - name:'))
+        self.assert_rejected(workflow, text[draw_start:village_end],
+                             text[village_start:village_end] + text[draw_start:village_start],
+                             'resource choice release gate requires the preceding same-job next_float gate')
+
     def test_requires_hosted_resource_probability_mutations_and_artifacts(self):
         gate = GEOMETRY / 'verify_village_release.py'
         for removed in (
@@ -54,8 +112,8 @@ class ResourceClaimTests:
         ):
             with self.subTest(old=old):
                 self.assert_rejected(SHEET, old, new, 'reviewed wording', claim=claim)
-        self.assert_rejected(SHEET, 'binary32 draw, binary32 resource rolls, board initialization,',
-                             'binary32 draw, board initialization,', 'Aeneas compilation scope')
+        self.assert_rejected(SHEET, 'binary32 draw, binary32 resource rolls,',
+                             'binary32 draw,', 'Aeneas compilation scope')
 
     def test_rejects_unbound_binary32_resource_roll_evidence(self):
         proof = RANGE_SAMPLING / 'ResourceRollProof.lean'
