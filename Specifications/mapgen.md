@@ -488,10 +488,27 @@ from the shared capital ranges directly.
   [Village placement Aeneas gate](../polyfish-rs/verification/aeneas/geometry/verify_village_placement.py) ·
   [CI workflow](../.github/workflows/aeneas-geometry.yml)
 
+- In the pinned Cargo release capture of the production library for
+  `x86_64-unknown-linux-gnu` with default features,
+  `quadrant_capitals::filter_candidates` terminates for every input vector of
+  signed 32-bit `(quadrant, score)` pairs and every signed 32-bit threshold.
+  It returns one quadrant per pair whose score is greater than or equal to
+  the threshold, preserving input order and repetitions. Computing the supplied
+  scores and threshold, choosing or sampling a quadrant, and generator execution
+  are separate proof obligations. The result relies on the pinned compiler,
+  Charon, Aeneas, and its integer and vector models. The vector model assumes
+  successful allocation.
+  [`quadrant_capitals::filter_candidates`](../polyfish-rs/src/mapgen/quadrant_capitals.rs) ·
+  [`QuadrantFilterProof.filter_exact`](../polyfish-rs/verification/aeneas/geometry/QuadrantFilterProof.lean) ·
+  [`QuadrantFilterProof.filter_retains_witness`](../polyfish-rs/verification/aeneas/geometry/QuadrantFilterProof.lean) ·
+  [Aeneas gate](../polyfish-rs/verification/aeneas/geometry/verify_quadrant_filter_release.py) ·
+  [CI workflow](../.github/workflows/aeneas-geometry.yml)
+
 ## Scope and verification
 
-The integer RNG, floating range, binary32 draw, board initialization, capital sampling, capital writes, and
-post-terrain village release claims apply to the pinned Cargo release configuration on x86-64 Linux. The other Aeneas
+The integer RNG, floating range, binary32 draw, board initialization, capital sampling,
+quadrant score filtering, capital writes, and post-terrain village release claims apply to
+the pinned Cargo release configuration on x86-64 Linux. The other Aeneas
 claims apply to the pinned Cargo development configuration on x86-64 Linux.
 Deployed binaries require separate verification.
 
