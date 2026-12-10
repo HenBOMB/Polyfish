@@ -25,6 +25,7 @@ from map_range_slice import main as render_range
 
 SOURCE = Path('polyfish-rs/src/mapgen/village_writes.rs')
 CORNERS = SOURCE.with_name('lighthouses.rs')
+LATE_FEATURES = SOURCE.with_name('late_features.rs')
 RUINS = SOURCE.with_name('ruins.rs')
 COLLECTOR = SOURCE.with_name('village_placement.rs')
 ELIGIBILITY = Path('polyfish-rs/src/mapgen/village_eligibility.rs')
@@ -45,6 +46,7 @@ DEPENDENCIES = (
 TARGET = 'crate::mapgen::village_writes::place_post_terrain'
 CORNER_TARGET = 'crate::mapgen::lighthouses::corners'
 LIGHTHOUSE_WRITE_TARGET = 'crate::mapgen::lighthouses::place'
+LATE_FEATURE_TARGET = 'crate::mapgen::late_features::place'
 RUIN_TARGET = 'crate::mapgen::ruins::place'
 PRIMARY_RESOURCE_TARGET = 'crate::mapgen::primary_resource'
 RESOURCE_VISIT_TARGET = 'crate::mapgen::resources::visit_unoccupied'
@@ -55,7 +57,8 @@ TRIM_RESOURCE_TARGET = 'crate::mapgen::trim_resources::trim_primary'
 STARFISH_TARGET = 'crate::mapgen::starfish::place'
 MODEL = 'VillagePruning'
 CAPTURE_SOURCES = (
-    CORNERS, RUINS, GENERATOR, SQUARE_SOURCE, RESOURCES, FAIRNESS, STARTING_RESOURCES, TRIM_RESOURCES, STARFISH,
+    CORNERS, LATE_FEATURES, RUINS, GENERATOR, SQUARE_SOURCE, RESOURCES, FAIRNESS, STARTING_RESOURCES, TRIM_RESOURCES,
+    STARFISH,
 )
 PRUNING_THEOREMS = tuple(f'PolyfishVillagePruning.{name}' for name in (
     'distance_spec', 'prune_exact', 'prune_shrinks', 'pruning_trace',
@@ -76,6 +79,8 @@ CORNER_THEOREMS = tuple(f'LighthouseCorners.{name}' for name in (
     'placement_excludes_lighthouse_corners',
 ))
 LIGHTHOUSE_WRITE_THEOREMS = ('LighthouseWrites.place_exact', 'LighthouseWrites.place_preserves_selected')
+LATE_FEATURE_ORDER_THEOREMS = ('LateFeatures.place_exact',)
+LATE_FEATURE_THEOREMS = ('LateFeatures.place_preserves_selected',)
 RUIN_THEOREMS = tuple(f'RuinTarget.{name}' for name in (
     'target_excluded_exact', 'target_excluded_at_positive_status', 'try_place_preserves_excluded_tile',
     'try_place_preserves_other_tiles', 'try_place_preserves_all_positive_statuses',
@@ -224,7 +229,7 @@ def audit_development_capture(repo, llbc):
 
 def prepare(args, repo, dest, env, extra):
     capture(repo / 'polyfish-rs', dest, env, args, model=MODEL, target=TARGET, source_path=SOURCE,
-            additional_targets=(CORNER_TARGET, LIGHTHOUSE_WRITE_TARGET, RUIN_TARGET, RESOURCE_VISIT_TARGET,
+            additional_targets=(CORNER_TARGET, LIGHTHOUSE_WRITE_TARGET, LATE_FEATURE_TARGET, RUIN_TARGET, RESOURCE_VISIT_TARGET,
                                 SETTLEMENT_RESOURCE_TARGET, FAIRNESS_TARGET,
                                 STARTING_RESOURCE_TARGET, TRIM_RESOURCE_TARGET, STARFISH_TARGET,
                                 PRIMARY_RESOURCE_TARGET, SQUARE_TARGET))
@@ -250,6 +255,9 @@ def compile_square_alias(args, dest, env):
 
 
 def main():
+    sys.path.insert(0, str(PROOFS.parents[1]))
+    from anneal.mapgen_late_features_source import check_late_feature_sources
+
     parser = argparse.ArgumentParser(description='Check the production village collection and placement loops')
     for name in ('repo', 'out', 'aeneas', 'lean', 'mathlib', 'pruning', 'rng', 'range'):
         parser.add_argument(f'--{name}', required=True, type=lambda s: Path(s).resolve())
@@ -262,7 +270,7 @@ def main():
         require(json.loads((directory / MARKER).read_text()) == completion_record(commit),
                 f'Expected current-run proof prerequisites at {directory}')
     source_bytes = {path: (args.repo / path).read_bytes()
-                    for path in (SOURCE, CORNERS, RUINS, COLLECTOR, ELIGIBILITY, GENERATOR, RESOURCES, FAIRNESS,
+                    for path in (SOURCE, CORNERS, LATE_FEATURES, RUINS, COLLECTOR, ELIGIBILITY, GENERATOR, RESOURCES, FAIRNESS,
                                  STARTING_RESOURCES, TRIM_RESOURCES, STARFISH, RNG_SOURCE, *DEPENDENCIES)}
     require(source_bytes[ELIGIBILITY].count(b'village_placement::collect(tile_count, |index| {') == 1,
             'Missing the production row-major collection call')
@@ -270,8 +278,7 @@ def main():
             b'\n            &mut map,\n            &is_land,\n            &mut village_map,'
             b'\n            &mut |len| rng.next_index(len),\n            &|| "village".to_string(),\n        );')
     require(source_bytes[GENERATOR].count(call) == 1, 'Missing the production village placement call')
-    lighthouse_pass = b'lighthouses::place(&mut map, size, settings.version, &|| "lighthouse".to_string());'
-    require(source_bytes[GENERATOR].count(lighthouse_pass) == 1, 'Missing the bounded lighthouse write sites')
+    check_late_feature_sources(source_bytes[GENERATOR], source_bytes[LATE_FEATURES])
     rust_env, versions = check_toolchain(args)
     env = dict(rust_env, CARGO_PROFILE_DEV_DEBUG='0', CARGO_PROFILE_DEV_INCREMENTAL='false')
     (args.out / 'provenance.txt').write_text(
@@ -318,6 +325,8 @@ def main():
         compile_proof(args, baseline, baseline_env, 'StarfishProof', STARFISH_THEOREMS)
         compile_proof(args, baseline, baseline_env, 'StarfishRng', STARFISH_RNG_THEOREMS)
         compile_proof(args, baseline, baseline_env, 'AsymmetricTailProof', TAIL_THEOREMS)
+        compile_proof(args, baseline, baseline_env, 'LateFeaturesOrder', LATE_FEATURE_ORDER_THEOREMS)
+        compile_proof(args, baseline, baseline_env, 'LateFeaturesProof', LATE_FEATURE_THEOREMS)
         compile_proof(args, baseline, baseline_env, 'VillagePreservationProof', VILLAGE_PRESERVATION_THEOREMS)
 
         resource_proof = (PROOFS / 'CapitalResourceSquaresProof.lean').read_text()

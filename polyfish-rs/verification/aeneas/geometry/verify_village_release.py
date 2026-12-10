@@ -18,6 +18,7 @@ from verify_village_placement import (
     COLLECTOR, COLLECT_THEOREMS, CORNERS, CORNER_THEOREMS, DEPENDENCIES, DRAW_THEOREMS, EARLY_RESOURCE_THEOREMS,
     ELIGIBILITY, FAIRNESS, FAIRNESS_PHASE_THEOREMS, FAIRNESS_RNG_THEOREMS, FAIRNESS_TARGET,
     FAIRNESS_THEOREMS, GENERATOR, LIGHTHOUSE_WRITE_TARGET, LIGHTHOUSE_WRITE_THEOREMS, MODEL,
+    LATE_FEATURES, LATE_FEATURE_ORDER_THEOREMS, LATE_FEATURE_TARGET, LATE_FEATURE_THEOREMS,
     PLACE_THEOREMS, PROOFS, PRUNING_THEOREMS, RESOURCES, RESOURCE_SQUARE_THEOREMS, RESOURCE_VISIT_TARGET,
     RESOURCE_VISIT_THEOREMS, RNG_SOURCE, RUINS, RUIN_PASS_THEOREMS, RUIN_TARGET, RUIN_THEOREMS,
     SEEDED_THEOREMS, SETTLEMENT_RESOURCE_TARGET, SETTLEMENT_RESOURCE_THEOREMS, SOURCE, SQUARE_SOURCE,
@@ -40,12 +41,15 @@ from verify_completion import completion_record
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from anneal.mapgen_outer_village_binding import production_phase_is_bound  # noqa: E402
+from anneal.mapgen_late_features_source import check_late_feature_sources  # noqa: E402
 from anneal.mapgen_resource_chooser_source import check_resource_chooser_source  # noqa: E402
 from anneal.mapgen_settlement_handoff_source import check_settlement_handoff_source  # noqa: E402
 
 
 BOARD_SOURCES = (SOURCE, COLLECTOR, ELIGIBILITY, GENERATOR, *DEPENDENCIES)
-TAIL_TARGETS = {RUIN_TARGET: RUINS, STARFISH_TARGET: STARFISH, LIGHTHOUSE_WRITE_TARGET: CORNERS}
+TAIL_TARGETS = {
+    RUIN_TARGET: RUINS, STARFISH_TARGET: STARFISH, LIGHTHOUSE_WRITE_TARGET: CORNERS, LATE_FEATURE_TARGET: LATE_FEATURES,
+}
 PROBABILITY = SOURCE.with_name('resource_probability.rs')
 CHOOSER = SOURCE.with_name('resource_chooser.rs')
 SETTLEMENT_LOOP = SOURCE.with_name('settlement_resources.rs')
@@ -109,6 +113,8 @@ TAIL_PROOFS = (
     ('RuinPassProof', RUIN_PASS_THEOREMS),
     ('StarfishProof', STARFISH_THEOREMS),
     ('AsymmetricTailProof', TAIL_THEOREMS),
+    ('LateFeaturesOrder', LATE_FEATURE_ORDER_THEOREMS),
+    ('LateFeaturesProof', LATE_FEATURE_THEOREMS),
 )
 RESOURCE_PROOFS = (
     ('GeometryUniversal', UNIVERSAL_THEOREMS),
@@ -280,6 +286,26 @@ def check_square_mutation(args, commit, source_bytes, env, dependencies, scratch
     filename = 'GeometryUniversal.lean'
     check_proof(dest, filename, (PROOFS / filename).read_text(), lean_env, args,
                 expected_errors=('Type mismatch', 'wrapping_add 1#i32'))
+
+
+def check_late_feature_mutation(args, commit, source_bytes, env, dependencies, scratch):
+    source = source_bytes[LATE_FEATURES]
+    original = source.partition(b'#[cfg(test)]')[0]
+    light = b'    lighthouses::place(map, settings.width, settings.version, lighthouse_tag);\n'
+    ruins = b'    ruins::place(\n'
+    require(original.count(light) == original.count(ruins) == 1, 'Expected one late-feature order mutation site')
+    replacement = original.replace(light, b'').replace(ruins, light + ruins)
+    mutated = scratch / 'late-feature-order-source'
+    mutate(args.repo, commit, mutated, source, args.out, source_path=LATE_FEATURES,
+           boundary=original, replacement=replacement)
+    sources = dict.fromkeys((*BOARD_SOURCES, *TAIL_TARGETS.values()))
+    expected = {path: source_bytes[path] for path in sources}
+    expected[LATE_FEATURES] = source.replace(original, replacement)
+    dest = args.out / 'late-feature-order-mutation'
+    lean_env = capture_board(args, mutated, dest, env, expected, dependencies, tail=True)
+    filename = 'LateFeaturesOrder.lean'
+    check_proof(dest, filename, (PROOFS / filename).read_text(), lean_env, args,
+                expected_errors=('Tactic `rfl` failed', 'late_features.place'))
 
 
 def check_tile_field_mutations(args, commit, source_bytes, env, dependencies, scratch):
@@ -581,6 +607,7 @@ def main():
     require(production_phase_is_bound(source_bytes[GENERATOR].decode(), source_bytes[SOURCE].decode()),
             'Missing the production village placement call or captured collection transition')
     check_settlement_handoff_source(source_bytes[GENERATOR], source_bytes[HANDOFF])
+    check_late_feature_sources(source_bytes[GENERATOR], source_bytes[LATE_FEATURES])
     check_resource_chooser_source(args.repo / GENERATOR, args.repo / CHOOSER)
     rust_env, versions = check_toolchain(args)
     (args.out / 'provenance.txt').write_text(
@@ -621,6 +648,7 @@ def main():
         compile_proof(args, baseline, lean_env, 'SettlementHandoffProof', HANDOFF_THEOREMS)
         check_mutations(args, commit, source_bytes, env, dependencies, scratch)
         check_tail_mutation(args, commit, source_bytes, env, dependencies, scratch)
+        check_late_feature_mutation(args, commit, source_bytes, env, dependencies, scratch)
         check_square_mutation(args, commit, source_bytes, env, dependencies, scratch)
         check_tile_field_mutations(args, commit, source_bytes, env, dependencies, scratch)
         check_center_mutation(args, commit, source_bytes, env, dependencies, scratch)

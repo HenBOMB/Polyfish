@@ -17,6 +17,7 @@ mod board_init;
 mod capital_geometry;
 mod capital_writes;
 mod fairness;
+mod late_features;
 mod lighthouses;
 mod materialize;
 mod placement;
@@ -1169,12 +1170,23 @@ fn generate_map(settings: MapGenSettings, profile: MapgenProfile) -> GameState {
     } else {
         0
     };
-    ruins::place(
+    late_features::place(
         &mut map,
         &village_map,
-        tile_count,
-        ruin_count,
-        max_water_ruins,
+        late_features::Settings {
+            width: size,
+            version: settings.version,
+            tile_count,
+            ruin_count,
+            max_water_ruins,
+        },
+        &|| {
+            if shape_water {
+                is_land.iter().filter(|&&land| !land).count() as i32 / 25
+            } else {
+                tile_count / 25
+            }
+        },
         &mut |count| rng.next_range(0, count),
         &|map, settlements, index| {
             get_square(index, RUIN_SETTLEMENT_CLEARANCE, size)
@@ -1184,19 +1196,6 @@ fn generate_map(settings: MapGenSettings, profile: MapgenProfile) -> GameState {
                         && settlements[n as usize] <= 0
                 })
         },
-        &|| "ruin".to_string(),
-    );
-
-    let starfish_count = if shape_water {
-        is_land.iter().filter(|&&land| !land).count() as i32 / 25
-    } else {
-        tile_count / 25
-    };
-    starfish::place(
-        &mut map,
-        tile_count,
-        starfish_count,
-        &mut |count| rng.next_range(0, count),
         &|map, idx| {
             get_square(idx, 1, size).iter().all(|&n| {
                 let above = map[n as usize].above.as_deref();
@@ -1206,11 +1205,10 @@ fn generate_map(settings: MapGenSettings, profile: MapgenProfile) -> GameState {
                     && above != Some("village")
             })
         },
+        &|| "ruin".to_string(),
         &|| "starfish".to_string(),
+        &|| "lighthouse".to_string(),
     );
-
-    // Place Lighthouses on all 4 corners if version >= 114
-    lighthouses::place(&mut map, size, settings.version, &|| "lighthouse".to_string());
 
     // --- Symmetric Map Preset (CreateFromPreset / Competitive 1v1 Mirroring) ---
     // Reflects terrain, resources, forests, villages, and capitals across the center point for 1v1 matches.

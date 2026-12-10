@@ -75,5 +75,8 @@ jobs:
       - name: Test ruin attempt writes
         run: 'cargo test --locked --lib mapgen::ruins::tests::'
 
+      - name: Check late-feature callback order and RNG parity
+        run: 'cargo test --locked --lib mapgen::late_features::tests::'
+
       - name: Check symmetric spacing witness
         run: cargo test --locked --test drylands_placement symmetric_drylands_spacing_counterexample -- --ignored

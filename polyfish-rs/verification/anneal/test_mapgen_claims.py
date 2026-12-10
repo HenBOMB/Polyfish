@@ -12,6 +12,7 @@ from mapgen_aeneas_completion_tests import AENEAS_OUTPUTS, WORKFLOW_COMPLETION, 
 from mapgen_board_tiles_dense_claim_tests import BoardTilesDenseClaimTests
 from mapgen_claim_mutation_tests import ClaimMutationTests
 from mapgen_handoff_source_tests import SettlementHandoffSourceTests
+from mapgen_late_features_source import END as LATE_FEATURE_END, START as LATE_FEATURE_START
 from mapgen_quadrant_filter_claim_tests import QuadrantFilterClaimTests
 from mapgen_quadrant_scores_claim_tests import QuadrantScoresClaimTests
 from mapgen_quadrant_select_claim_tests import QuadrantSelectClaimTests
@@ -65,6 +66,7 @@ MAPGEN = Path('polyfish-rs/src/mapgen.rs')
 START_BOARD = Path('polyfish-rs/src/mapgen/start_board.rs')
 WRITES = Path('polyfish-rs/src/mapgen/village_writes.rs')
 LIGHTHOUSES = Path('polyfish-rs/src/mapgen/lighthouses.rs')
+LATE_FEATURES = Path('polyfish-rs/src/mapgen/late_features.rs')
 RUINS = Path('polyfish-rs/src/mapgen/ruins.rs')
 RNG_STEP = '      - name: Verify the production RNG bounds\n'
 RNG_RELEASE_STEP = '      - name: Verify the production release RNG bounds\n'
@@ -461,14 +463,35 @@ class ClaimsTest(CompletionTests, ClaimMutationTests, BoardTilesDenseClaimTests,
             (LIGHTHOUSE_PROOF, '#print axioms placement_excludes_lighthouse_corners', '',
              'Every village loop theorem must have exactly one Lean axiom audit'),
             (LIGHTHOUSES, 'size * size - 1', 'size + 1', 'production lighthouse corner targets and call site'),
-            (MAPGEN, 'lighthouses::place(&mut map, size, settings.version,',
-             'lighthouses::place(&mut map, size - 1, settings.version,',
-             'production lighthouse corner targets and call site'),
+            (MAPGEN, 'width: size,\n            version: settings.version,',
+             'width: size - 1,\n            version: settings.version,',
+             'Reviewed generator late-feature dispatch changed'),
+            (MAPGEN, '    late_features::place(', '    #[cfg(any())]\n    late_features::place(',
+             'Reviewed generator late-feature dispatch changed'),
+            (LATE_FEATURES, 'lighthouses::place(map, settings.width, settings.version, lighthouse_tag);',
+             'lighthouses::place(map, settings.width - 1, settings.version, lighthouse_tag);',
+             'Reviewed late-feature wrapper changed'),
             (OUTER_VILLAGE_GATE, "compile_proof(args, baseline, baseline_env, 'LighthouseCornersProof', CORNER_THEOREMS)",
              'pass', 'Reviewed village loop capture, translation or audit changed'),
         ):
             with self.subTest(path=path, old=old):
                 self.assert_rejected(path, old, new, diagnostic)
+
+    def test_requires_late_feature_source_order_mutation(self):
+        self.assert_rejected(
+            RELEASE_VILLAGE_GATE, '        check_late_feature_mutation(args, commit, source_bytes, env, dependencies, scratch)',
+            '        pass', 'Reviewed release village capture, dependency, proof, mutation or completion binding changed',
+        )
+
+    def test_rejects_disabled_late_feature_region(self):
+        source = (self.repo / MAPGEN).read_text()
+        start = source.index(LATE_FEATURE_START.decode("utf-8"))
+        end = source.index(LATE_FEATURE_END.decode("utf-8")) + len(LATE_FEATURE_END)
+        region = source[start:end]
+        self.assert_rejected(
+            MAPGEN, region, "    if false {\n" + region + "    }\n",
+            'Reviewed generator materialization source changed',
+        )
 
     def test_rejects_broader_ruin_or_primary_resource_claims(self):
         for old, new in (
