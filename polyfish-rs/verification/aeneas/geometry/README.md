@@ -232,6 +232,44 @@ The gate requires the original proof to fail after changing the capital marker
 test from 2 to 1 in a disposable copy. The Rust tests compare candidate lists
 with the previous filter and check the ordinary and capital distance boundary.
 
+### Release post-terrain village phase
+
+The [release village gate](verify_village_release.py) recaptures
+`village_writes::place_post_terrain` from the default-feature production library
+with Cargo `--lib --locked --release --target x86_64-unknown-linux-gnu`.
+It checks the target, runtime checks, the source bytes of the captured board
+helpers, and the generator's call and callback argument sequence. The pinned
+Aeneas translator must succeed on the complete helper capture. Lean checks the
+wrapping arithmetic emitted in release within the same board bounds, including
+the differences used for Chebyshev distance and the eligibility scan counters.
+
+The [composed theorem](BoardVillagePlacementRng.lean) checks an entire invocation
+of this phase given width 1 through 30, equal row-major arrays of length
+`width²`, a valid RNG state, and a successful village tag callback. It checks
+exact row-major eligibility including capital clearance, termination of
+selection with profile spacing, the village marker and forest-to-field writes,
+preservation of the rest of the supplied arrays, and validity of the returned
+RNG state. Earlier terrain and settlement construction, later village, ruin,
+and lighthouse passes, mirroring, and final structure materialization are
+separate proof obligations.
+
+The gate matches a fresh release capture of `next_index` to the verified release
+binary64 range model. The link to Rust relies on the pinned Rust compiler,
+Charon, Aeneas, and the narrow float translator described by the
+[range gate](../range_sampling/README.md). The call from the generator is
+checked structurally in the Rust source. The gate requires a completed release
+RNG and range proof from the same checkout and CI run. It recaptures two
+disposable source mutations that change the capital predicate or write a
+capital marker instead of a village marker. The eligibility or writer proof
+must reject each respective change.
+
+```bash
+python3 "$GATE_DIR/verify_village_release.py" --repo "$REPO" \
+  --out "$TOOLS/village-release-evidence" --aeneas "$TOOLS/aeneas" \
+  --lean "$TOOLS/lean/bin/lean" --mathlib "$TOOLS/mathlib" \
+  --rng "$TOOLS/rng-release-evidence" --range "$TOOLS/range-release-evidence"
+```
+
 ## Ruin attempts and primary resource tags
 
 The [ruin attempt proof](RuinTargetProof.lean) checks the extracted

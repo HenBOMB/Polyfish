@@ -2,7 +2,53 @@ import VillagePruning
 
 open Aeneas Aeneas.Std Result ControlFlow Error
 
+namespace VillageArithmetic
+
+abbrev subBy (wrap : Bool) (x y : I32) : Result I32 :=
+  if wrap then ok (I32.wrapping_sub x y) else x - y
+
+abbrev bump (wrap : Bool) (x : Usize) : Result Usize :=
+  if wrap then ok (Usize.wrapping_add x 1#usize) else x + 1#usize
+
+theorem sub_val {x y : I32}
+    (lo : I32.min ≤ x.val - y.val) (hi : x.val - y.val ≤ I32.max) :
+    (I32.wrapping_sub x y).val = x.val - y.val := by
+  rw [I32.wrapping_sub_val_eq]
+  apply Int.bmod_eq_of_le <;> scalar_tac
+
+theorem sub_wp (wrap : Bool) {x y : I32}
+    (lo : I32.min ≤ x.val - y.val) (hi : x.val - y.val ≤ I32.max) :
+    subBy wrap x y ⦃ r => r.val = x.val - y.val ⦄ := by
+  cases wrap
+  · exact I32.sub_spec lo hi
+  · simpa only [subBy, ite_true, WP.spec_ok] using sub_val lo hi
+
+theorem wrap_add_wp {x y : I32}
+    (lo : I32.min ≤ x.val + y.val) (hi : x.val + y.val ≤ I32.max) :
+    lift (I32.wrapping_add x y) ⦃ r => r.val = x.val + y.val ⦄ := by
+  rw [lift, WP.spec_ok, I32.wrapping_add_val_eq]
+  apply Int.bmod_eq_of_le <;> scalar_tac
+
+theorem bump_val {x : Usize} (hi : x.val + (1#usize).val ≤ Usize.max) :
+    (Usize.wrapping_add x 1#usize).val = x.val + (1#usize).val := by
+  have lt : x.val + (1#usize).val < UScalar.size .Usize := by
+    rw [Usize.max, Usize.numBits] at hi
+    rw [UScalar.size]
+    have : 0 < 2 ^ UScalarTy.Usize.numBits := by positivity
+    omega
+  rw [Usize.wrapping_add_val_eq, Nat.mod_eq_of_lt lt]
+
+theorem bump_wp (wrap : Bool) {x : Usize} (hi : x.val + (1#usize).val ≤ Usize.max) :
+    bump wrap x ⦃ r => r.val = x.val + (1#usize).val ⦄ := by
+  cases wrap
+  · exact Usize.add_spec hi
+  · simpa only [bump, ite_true, WP.spec_ok] using bump_val hi
+
+end VillageArithmetic
+
 namespace PolyfishVillagePruning
+
+open VillageArithmetic
 
 private abbrev Candidates := alloc.vec.Vec I32
 private abbrev State := Candidates × Usize × Usize
@@ -19,6 +65,22 @@ private def inv (original : Candidates) (predicate : I32 → Bool) (state : Stat
     v.val.take write.val = (original.val.take read.val).filter predicate ∧
     v.val.drop read.val = original.val.drop read.val
 
+private def retainStep {T : Type} (wrap : Bool) (inst : core.ops.function.Fn T I32 Bool)
+    (keep : T) (v : Candidates) (read write : Usize) :
+    Result (ControlFlow State (Candidates × Usize)) := do
+  if read < v.len then
+    let candidate ← alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice I32) v read
+    let keepCandidate ← inst.call keep candidate
+    let (updated, write') ←
+      if keepCandidate then do
+        let (_, setBack) ← alloc.vec.Vec.index_mut (core.slice.index.SliceIndexUsizeSlice I32) v write
+        let next ← bump wrap write
+        ok (setBack candidate, next)
+      else ok (v, write)
+    let read' ← bump wrap read
+    ok (cont (updated, read', write'))
+  else ok (done (v, write))
+
 private theorem loop_spec {T : Type} (inst : core.ops.function.Fn T I32 Bool)
     (keep : T) (original : Candidates) (predicate : I32 → Bool)
     (hkeep : ∀ a ∈ original.val, inst.call keep a = .ok (predicate a)) :
@@ -28,7 +90,19 @@ private theorem loop_spec {T : Type} (inst : core.ops.function.Fn T I32 Bool)
   refine loop.spec_decr_nat (fun (state : State) => original.length - state.2.1.val)
     (inv original predicate) _ _ _ ?_ (by simp [inv])
   rintro ⟨v, read, write⟩ ⟨hlen, hr, hw, hprefix, hsuffix⟩
-  unfold polyfish.mapgen.village_candidates.retain_loop.body
+  have hshape : ∃ wrap,
+      polyfish.mapgen.village_candidates.retain_loop.body inst keep v read write =
+        retainStep wrap inst keep v read write := by
+    first
+    | refine ⟨false, ?_⟩
+      simp [polyfish.mapgen.village_candidates.retain_loop.body, retainStep, bump]
+      done
+    | refine ⟨true, ?_⟩
+      simp [polyfish.mapgen.village_candidates.retain_loop.body, retainStep, bump, lift]
+  obtain ⟨wrap, hshape⟩ := hshape
+  change polyfish.mapgen.village_candidates.retain_loop.body inst keep v read write ⦃ _ => _ ⦄
+  rw [hshape]
+  unfold retainStep
   by_cases hread : read.val < v.length
   · have hwrite : write.val < v.length := by omega
     have hreadOriginal : read.val < original.length := by omega
@@ -59,7 +133,7 @@ private theorem loop_spec {T : Type} (inst : core.ops.function.Fn T I32 Bool)
       List.take_succ_eq_append_getElem hreadOriginal
     cases hpred : predicate original.val[read.val]
     · simp only [Bool.false_eq_true, ite_false, bind_ok]
-      apply WP.spec_bind (UScalar.add_spec (by rwa [UScalar.max_USize_eq]))
+      apply WP.spec_bind (bump_wp wrap hmaxRead)
       intro read' hread'
       change read'.val = read.val + 1 at hread'
       simp only [WP.spec_ok, inv]
@@ -71,23 +145,23 @@ private theorem loop_spec {T : Type} (inst : core.ops.function.Fn T I32 Bool)
     · simp only [ite_true, alloc.vec.Vec.index_mut_slice_index]
       have hstep : (do
           let (_, setBack) ← v.index_mut_usize write
-          let write' ← write + 1#usize
+          let write' ← bump wrap write
           ok (setBack original.val[read.val], write')) ⦃ r =>
             r.1 = v.set write original.val[read.val] ∧ r.2.val = write.val + 1 ⦄ := by
         apply WP.spec_bind (alloc.vec.Vec.index_mut_usize_spec v write hwrite)
         rintro ⟨_, setBack⟩ ⟨_, hsetBack⟩
         subst setBack
-        apply WP.spec_bind (UScalar.add_spec (by rwa [UScalar.max_USize_eq]))
+        apply WP.spec_bind (bump_wp wrap hmaxWrite)
         intro write' hwrite'
         simp only [WP.spec_ok]
         exact ⟨True.intro, hwrite'⟩
       refine WP.spec_bind (k := fun (candidates', write') => do
-        let read' ← read + 1#usize
+        let read' ← bump wrap read
         ok (ControlFlow.cont (β := Candidates × Usize) (candidates', read', write'))) hstep ?_
       rintro ⟨v', write'⟩ ⟨hset, hwrite'⟩
       dsimp only at hset hwrite'
       subst v'
-      apply WP.spec_bind (UScalar.add_spec (by rwa [UScalar.max_USize_eq]))
+      apply WP.spec_bind (bump_wp wrap hmaxRead)
       intro read' hread'
       change read'.val = read.val + 1 at hread'
       simp only [WP.spec_ok, inv, alloc.vec.Vec.set_length, alloc.vec.Vec.set_val_eq]
@@ -162,13 +236,15 @@ private theorem abs_spec (x : I32) (hx : -30 ≤ x.val) :
   unfold polyfish.functions.get_chebyshev_distance.abs
   by_cases hn : x.val < 0
   · have hlt : x < 0#i32 := by simpa [IScalar.lt_equiv] using hn
-    have hne : x ≠ IScalar.min .I32 := by
-      intro heq
-      change x.val = IScalar.min .I32 at heq
-      rw [IScalar.min_I32_eq] at heq
-      omega
     simp only [hlt, ite_true, abs_of_neg hn]
-    exact HNeg.hNeg.step x hne
+    have lo : I32.min ≤ (0#i32).val - x.val := by scalar_tac
+    have hi : (0#i32).val - x.val ≤ I32.max := by scalar_tac
+    have hneg (wrap : Bool) : subBy wrap 0#i32 x ⦃ r => r.val = -x.val ⦄ := by
+      apply WP.spec_mono (sub_wp wrap lo hi)
+      intro r hr
+      rw [hr]
+      scalar_tac
+    first | exact hneg false | exact hneg true
   · have hlt : ¬ x < 0#i32 := by simpa [IScalar.lt_equiv] using hn
     simp [hlt, abs_of_nonneg (by omega : 0 ≤ x.val), WP.spec_ok]
 
@@ -203,13 +279,27 @@ theorem distance_spec (a b width : I32) (hw : 0 < width.val ∧ width.val ≤ 30
   intro bx ⟨hbx, hbxlo, hbxhi⟩
   apply WP.spec_bind (divide_spec b width hw.1 hb)
   intro by' ⟨hby, hbylo, hbyhi⟩
-  apply WP.spec_bind (I32.sub_spec (x := ax) (y := bx)
-    (by rw [I32.min_eq]; omega) (by rw [I32.max_eq]; omega))
+  let rest (wrap : Bool) : Result I32 := do
+    let dx ← subBy wrap ax bx
+    let dx' ← polyfish.functions.get_chebyshev_distance.abs dx
+    let dy ← subBy wrap ay by'
+    let dy' ← polyfish.functions.get_chebyshev_distance.abs dy
+    ok (core.cmp.impls.OrdI32.max dx' dy')
+  suffices h : ∀ wrap, rest wrap ⦃ r => r.val = distance a.val b.val width.val ⦄ by
+    first
+    | simpa [rest, subBy, lift, bind_ok] using h false
+    | simpa [rest, subBy, lift, bind_ok] using h true
+  intro wrap
+  unfold rest
+  have dxlo : I32.min ≤ ax.val - bx.val := by rw [I32.min_eq]; omega
+  have dxhi : ax.val - bx.val ≤ I32.max := by rw [I32.max_eq]; omega
+  apply WP.spec_bind (sub_wp wrap dxlo dxhi)
   intro dx hdx
   apply WP.spec_bind (abs_spec dx (by omega))
   intro ax' hax'
-  apply WP.spec_bind (I32.sub_spec (x := ay) (y := by')
-    (by rw [I32.min_eq]; omega) (by rw [I32.max_eq]; omega))
+  have dylo : I32.min ≤ ay.val - by'.val := by rw [I32.min_eq]; omega
+  have dyhi : ay.val - by'.val ≤ I32.max := by rw [I32.max_eq]; omega
+  apply WP.spec_bind (sub_wp wrap dylo dyhi)
   intro dy hdy
   apply WP.spec_bind (abs_spec dy (by omega))
   intro ay' hay'

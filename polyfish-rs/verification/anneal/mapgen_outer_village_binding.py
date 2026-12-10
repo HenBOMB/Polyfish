@@ -35,6 +35,12 @@ OUTER_VILLAGE_INVOCATION = (
     '--pruning "$RUNNER_TEMP/aeneas-village-pruning-evidence" '
     '--rng "$RUNNER_TEMP/aeneas-rng-evidence" --range "$RUNNER_TEMP/aeneas-range-model-evidence"'
 )
+RELEASE_VILLAGE_INVOCATION = (
+    'python3 "$gate/verify_village_release.py" --repo "$GITHUB_WORKSPACE" '
+    '--out "$RUNNER_TEMP/aeneas-village-release-evidence" --aeneas "$tools/aeneas" '
+    '--lean "$tools/lean/bin/lean" --mathlib "$tools/mathlib" '
+    '--rng "$RUNNER_TEMP/aeneas-rng-release-evidence" --range "$RUNNER_TEMP/aeneas-range-release-evidence"'
+)
 
 AUDITS = {
     "InitialCandidatesProof.lean": ("OuterVillage", ("collect_exact", "collect_bounds")),
@@ -79,7 +85,7 @@ CONTRACTS = {
 }
 
 # The gate validates and renders next_index and composes the checked prerequisite captures.
-REVIEWED_GATE_SHA256 = "3d80a0a2eee1b2bb393f8e61234bf3408754cbabd74e6f51aebd6c3a105c76f8"
+REVIEWED_GATE_SHA256 = "d988f971c81b42e3ac1f402d74dfc905b6017ac754ebaba8184537edac81d6fe"
 REVIEWED_WRITE_PROOFS = {
     "VillageWritesProof.lean": "2868095b4e5345fc706292a60877719563ef0a0346d3e5cba2ef044b2a5d6fc9",
     "BoardVillagePlacementProof.lean": "ea83a963ae78422a18563bc44f14bf3fdc6ddbe3e9f9016214168c4ad1e85f6a",

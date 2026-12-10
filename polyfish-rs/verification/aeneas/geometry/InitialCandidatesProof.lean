@@ -1,4 +1,5 @@
 import VillagePlacement
+import VillagePruningProof
 
 open Aeneas Aeneas.Std Result ControlFlow
 
@@ -52,16 +53,21 @@ theorem collect_exact {Keep : Type} (keepInst : core.ops.function.Fn Keep I32 Bo
       apply WP.spec_bind hpush
       intro v' hv'
       have hone : (1#i32 : I32).val = 1 := by decide
-      let hadd := I32.add_spec (x := index) (y := 1#i32)
-        (by rw [I32.min_eq, hone]; omega) (by rw [I32.max_eq, hone]; omega)
-      apply WP.spec_bind hadd
-      intro index' hindex'
-      change index'.val = index.val + 1 at hindex'
-      have hsucc : index'.val.toNat = index.val.toNat + 1 := by omega
-      have hcast : Int.ofNat index.val.toNat = index.val := Int.toNat_of_nonneg hlo
-      simp only [WP.spec_ok, stateInv]
-      refine ⟨⟨by omega, by omega, ?_⟩, by omega⟩
-      simpa only [hsucc, eligible_succ, hcast] using hv'
+      have low : I32.min ≤ index.val + (1#i32).val := by rw [I32.min_eq, hone]; omega
+      have high : index.val + (1#i32).val ≤ I32.max := by rw [I32.max_eq, hone]; omega
+      have step (next : I32) (hn : next.val = index.val + (1#i32).val) :
+          stateInv (v', next) ∧ (tileCount.val - next.val).toNat < (tileCount.val - index.val).toNat := by
+        have hsucc : next.val.toNat = index.val.toNat + 1 := by omega
+        have hcast : Int.ofNat index.val.toNat = index.val := Int.toNat_of_nonneg hlo
+        refine ⟨⟨by omega, by omega, ?_⟩, by omega⟩
+        simpa only [hsucc, eligible_succ, hcast] using hv'
+      first
+      | apply WP.spec_bind (I32.add_spec low high)
+        intro next hn
+        simpa only [WP.spec_ok] using step next hn
+      | have wrapped := VillageArithmetic.wrap_add_wp low high
+        rw [lift, WP.spec_ok] at wrapped
+        simpa only [lift, bind_ok, WP.spec_ok] using step _ wrapped
     · have hcondition : ¬ index < tileCount := by simpa [IScalar.lt_equiv] using hlt
       have hfinish : index.val = tileCount.val := by omega
       simpa only [hcondition, ite_false, WP.spec_ok, hfinish] using hv

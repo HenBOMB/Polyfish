@@ -1,0 +1,165 @@
+#!/usr/bin/env python3
+import argparse
+import contextlib
+import hashlib
+import io
+import json
+import os
+import platform
+import re
+import shutil
+import sys
+import tempfile
+from pathlib import Path
+
+from verify import check_proof, check_toolchain, compile_model, mutate, record_completion, require, run
+from verify_capital_release import RELEASE_CHECKS, TARGET as RELEASE_TARGET, require_dependencies
+from verify_village_placement import (
+    COLLECTOR, DEPENDENCIES, DRAW_THEOREMS, ELIGIBILITY, GENERATOR, MODEL, PLACE_THEOREMS, PROOFS,
+    PRUNING_THEOREMS, RNG_SOURCE, SEEDED_THEOREMS, SOURCE, TARGET, audit_capture, compile_board_rules, compile_proof,
+    render_index, render_range,
+)
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from anneal.mapgen_outer_village_binding import production_phase_is_bound  # noqa: E402
+
+
+BOARD_SOURCES = (SOURCE, COLLECTOR, ELIGIBILITY, GENERATOR, *DEPENDENCIES)
+PLACEMENT = SOURCE.with_name('placement.rs')
+
+
+def capture(args, crate, dest, env, model, entry):
+    dest.mkdir()
+    llbc = dest / f'{model}.llbc'
+    options = ['--lib', '--locked', '--release', '--target', RELEASE_TARGET]
+    if args.offline:
+        options.append('--offline')
+    log = dest / 'charon.log'
+    rc, _ = run([args.aeneas / 'charon', 'cargo', '--preset=aeneas', '--sysroot', 'default',
+                 '--start-from', entry, '--dest-file', llbc, '--', *options], crate, env, log)
+    require(rc == 0 and llbc.is_file(), f'Release village capture failed: {log}')
+    return llbc
+
+
+def capture_board(args, repo, dest, env, source_bytes, dependencies):
+    crate = repo / 'polyfish-rs'
+    llbc = capture(args, crate, dest, env, MODEL, TARGET)
+    data = json.loads(llbc.read_bytes())
+    model = data['translated']
+    targets = model['target_information']
+    require(data['has_errors'] is False and model['preset'] == 'Aeneas' and model['crate_name'] == 'polyfish',
+            f'Expected complete Aeneas LLBC for the production library: {llbc}')
+    require(len(targets) == 1 and targets[0]['key'] == RELEASE_TARGET
+            and targets[0]['value']['target_pointer_size'] == 8,
+            f'Expected a 64-bit {RELEASE_TARGET} capture: {llbc}')
+    require(model['runtime_checks'] == RELEASE_CHECKS, f'Unexpected release runtime checks: {llbc}')
+    contents = {
+        (crate / file['name']['Local']).resolve(): file['contents']
+        for file in model['files'] if file and 'Local' in file['name']
+    }
+    for path in BOARD_SOURCES:
+        resolved = (repo / path).resolve()
+        require(contents.get(resolved) == source_bytes[path].decode('utf-8'), f'Captured source mismatch: {path}')
+    (dest / 'capture.json').write_text(json.dumps({
+        'target': RELEASE_TARGET, 'runtime_checks': model['runtime_checks'],
+        'llbc_sha256': hashlib.sha256(llbc.read_bytes()).hexdigest(),
+        'source_sha256': {str(path): hashlib.sha256(source_bytes[path]).hexdigest() for path in BOARD_SOURCES},
+    }, indent=2) + '\n')
+    log = dest / 'aeneas.log'
+    rc, _ = run([args.aeneas / 'aeneas', '-backend', 'lean', '-dest', dest, '-no-progress-bar',
+                 '-print-error-emitters', '-filter-trait-methods', llbc], dest, env, log)
+    require(rc == 0, f'Aeneas release village translation failed: {log}')
+    generated = (dest / f'{MODEL}.lean').read_text()
+    require('polyfish::mapgen::village_writes::place_post_terrain' in generated,
+            'Expected the captured production board phase')
+    require(not re.search(r'^\s*(axiom|opaque)\s|\b(sorry|admit)\b', generated, re.M),
+            f'Generated release village translation contains an assumption: {log}')
+    lean_env = compile_model(dest, args, MODEL)
+    lean_env['LEAN_PATH'] += os.pathsep + os.pathsep.join(map(str, dependencies))
+    return lean_env
+
+
+def capture_index(args, dest, env):
+    crate = args.repo / 'polyfish-rs'
+    source = args.repo / RNG_SOURCE
+    llbc = capture(args, crate, dest, env, 'NextIndex', 'crate::dotnet_rng::DotNetRandom::next_index')
+    audit_capture(llbc, source, relative_to=crate, profile='release', target=RELEASE_TARGET, crate_name='polyfish')
+    log = dest / 'capture.llbc.txt'
+    rc, raw = run([args.aeneas / 'charon', 'pretty-print', '--hide-storage-statements', llbc], dest, log=log)
+    require(rc == 0, f'Could not read the captured release next_index instructions: {log}')
+    float_proof = args.range / 'float-proof'
+    re_rendered = io.StringIO()
+    with contextlib.redirect_stdout(re_rendered):
+        render_range(raw, (float_proof / 'rng.llbc.txt').read_text(), profile='release')
+    require(re_rendered.getvalue() == (float_proof / 'CapturedFloatRange.lean').read_text(),
+            'next_index range dependency differs from the verified release binary64 model')
+    (dest / 'NextIndexSlice.lean').write_text(render_index(raw, llbc, source, relative_to=crate))
+
+
+def check_mutations(args, commit, source_bytes, env, dependencies, scratch):
+    for name, path, boundary, replacement, module, errors in (
+        ('eligibility-mutation', PLACEMENT, b'width, status == 2)', b'width, status == 1)',
+         'VillageEligibilityProof', ("'change' tactic failed", ' = 1#i32')),
+        ('mark-mutation', SOURCE, b'settlements[index as usize] = 1;', b'settlements[index as usize] = 2;',
+         'VillageWritesProof', ('unsolved goals', 'settlements.update i 2#i32')),
+    ):
+        mutated = scratch / f'{name}-source'
+        mutate(args.repo, commit, mutated, source_bytes[path], args.out, source_path=path,
+               boundary=boundary, replacement=replacement)
+        changed = {p: (mutated / p).read_bytes() for p in BOARD_SOURCES}
+        require(all(changed[p] == source_bytes[p] for p in BOARD_SOURCES if p != path),
+                'Commit and working village source differ')
+        dest = args.out / name
+        lean_env = capture_board(args, mutated, dest, env, changed, dependencies)
+        if name == 'eligibility-mutation':
+            compile_proof(args, dest, lean_env, 'VillagePruningProof', PRUNING_THEOREMS)
+        filename = f'{module}.lean'
+        check_proof(dest, filename, (PROOFS / filename).read_text(), lean_env, args, expected_errors=errors)
+
+
+def main():
+    parser = argparse.ArgumentParser(description='Check the production post-terrain village phase in Cargo release')
+    for name in ('repo', 'out', 'aeneas', 'lean', 'mathlib', 'rng', 'range'):
+        parser.add_argument(f'--{name}', required=True, type=lambda s: Path(s).resolve())
+    parser.add_argument('--offline', action='store_true')
+    args = parser.parse_args()
+    require(platform.system() == 'Linux' and platform.machine() == 'x86_64',
+            f'The release village gate requires a native {RELEASE_TARGET} host')
+    overrides = {'RUSTFLAGS', 'CARGO_ENCODED_RUSTFLAGS', 'RUSTC', 'RUSTC_WRAPPER', 'RUSTC_WORKSPACE_WRAPPER'}
+    prefixes = ('CARGO_PROFILE_', 'CARGO_TARGET_', 'CARGO_BUILD_')
+    require(not any(k in overrides or k.startswith(prefixes) for k in os.environ),
+            'The release village gate requires default Cargo and compiler environment settings')
+    args.out.mkdir(parents=True, exist_ok=False)
+    commit = run(['git', 'rev-parse', 'HEAD'], args.repo)
+    dependencies = require_dependencies(args, commit)
+    source_bytes = {p: (args.repo / p).read_bytes() for p in (*BOARD_SOURCES, RNG_SOURCE)}
+    require(production_phase_is_bound(source_bytes[GENERATOR].decode(), source_bytes[SOURCE].decode()),
+            'Missing the production village placement call or captured collection transition')
+    rust_env, versions = check_toolchain(args)
+    (args.out / 'provenance.txt').write_text(
+        f'Git commit: {commit}\nTarget: {RELEASE_TARGET}\n'
+        f'Cargo invocation: --lib --locked --release --target {RELEASE_TARGET}\n'
+        + ''.join(f'Production source SHA-256: {path} {hashlib.sha256(data).hexdigest()}\n'
+                  for path, data in source_bytes.items())
+        + ''.join(f'{name}: {version}\n' for name, version in versions.items()))
+    with tempfile.TemporaryDirectory(prefix='release-village-', dir=args.out) as temp:
+        scratch = Path(temp)
+        env = dict(rust_env, CARGO_TARGET_DIR=str(scratch / 'cargo-target'))
+        index = args.out / 'index'
+        capture_index(args, index, env)
+        baseline = args.out / 'baseline'
+        lean_env = capture_board(args, args.repo, baseline, env, source_bytes, dependencies)
+        compile_board_rules(args, baseline, lean_env)
+        shutil.copyfile(index / 'NextIndexSlice.lean', baseline / 'NextIndexSlice.lean')
+        compile_proof(args, baseline, lean_env, 'NextIndexSlice', ())
+        compile_proof(args, baseline, lean_env, 'BoardVillagePlacementProof', PLACE_THEOREMS)
+        compile_proof(args, baseline, lean_env, 'OuterVillageRng', DRAW_THEOREMS)
+        compile_proof(args, baseline, lean_env, 'BoardVillagePlacementRng', SEEDED_THEOREMS)
+        check_mutations(args, commit, source_bytes, env, dependencies, scratch)
+    require(all((args.repo / path).read_bytes() == data for path, data in source_bytes.items()),
+            'Production village source changed during verification')
+    record_completion(args.out, commit)
+
+
+if __name__ == '__main__':
+    main()
