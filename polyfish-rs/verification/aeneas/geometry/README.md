@@ -633,6 +633,20 @@ square helper and all four resource writers in the same x86-64 release
 model as village placement. The square proof checks the bounded scalar
 operations in each capture and rejects an extra row in both profiles.
 
+The [settlement center proof](SettlementCentersProof.lean) checks the
+generator's extracted `settlement_centers::collect` helper in the release
+capture. For a count from 0 through 900 and a status slice of that length,
+it returns exactly the positions with positive status in row-major order.
+The scan borrows only the status slice and takes no RNG. The gate checks
+that `generate_map` passes `village_map` and visits the returned positions.
+It also rejects a recaptured predicate that skips status 1.
+
+The [resource schedule theorem](EarlyResourceSchedule.lean) obtains the
+center list from the captured helper applied to the supplied placement
+output. All other resource composition premises still apply. Connecting the
+placement dispatch, other job lists, chooser preparation, and chooser
+callback to that sequence remains separate work.
+
 ## Starfish placement
 
 The [starfish proof](StarfishProof.lean) checks the captured
