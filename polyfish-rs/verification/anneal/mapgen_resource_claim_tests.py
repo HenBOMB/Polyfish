@@ -11,6 +11,47 @@ WORKFLOW_COMPLETION = Path('polyfish-rs/verification/anneal/mapgen_aeneas_comple
 
 
 class ResourceClaimTests:
+    def test_rejects_broader_late_writer_claims(self):
+        for old, new in (
+            ("In the gate's checked Cargo development configuration on x86-64 Linux,\n"
+             "  `AsymmetricTail.run` is a Lean sequence", "In every Cargo build, `AsymmetricTail.run` runs the generator path"),
+            ('a Lean sequence of the captured ruin, starfish, and\n  lighthouse helpers in that order.',
+             'a Lean sequence of the captured starfish, ruin, and lighthouse helpers in that order.'),
+            ('lighthouse helpers in that order. It passes a zero ruin water limit, threads',
+             'lighthouse helpers in that order. It allows water ruins and threads'),
+            ('input tile must equal the recorded finished tile in the placement result.',
+             'input tile can differ from the recorded finished tile in the placement result.'),
+            ('starfish proximity callbacks must successfully return a Boolean. The ruin\n'
+             '  callback receives the placement output settlement slice.', 'starfish callbacks may fail.'),
+            ('tag callbacks must succeed, and at version 114 and above the lighthouse callback\n'
+             '  must return the supplied tag.', 'tag callbacks may fail, and the lighthouse version can be ignored.'),
+            ('through earlier resource passes, and final structure materialization and lookup.',
+             'through earlier resource passes. Every final village lookup is verified.'),
+        ):
+            with self.subTest(old=old):
+                self.assert_rejected(SHEET, old, new, 'reviewed wording')
+
+    def test_rejects_unbound_late_writer_evidence(self):
+        proof = GEOMETRY / 'AsymmetricTailProof.lean'
+        for path, old, new, diagnostic in (
+            (SHEET, '`AsymmetricTail.late_writers_preserve_selected`', '`AsymmetricTail.late_writers_preserve_protected`',
+             'late-writer claim must link the ordered captured writers'),
+            (proof, 'ruinCount 0#i32 draw ruinNeighbors ruinTag', 'ruinCount 1#i32 draw ruinNeighbors ruinTag',
+             'Reviewed late-writer composition proof changed'),
+            (proof, 'before.val[pos]? = some 0#i32', 'before.val[pos]? = some 2#i32',
+             'Reviewed late-writer composition proof changed'),
+            (proof, '#print axioms late_writers_preserve_selected', '',
+             'Every late-writer theorem must have exactly one Lean axiom audit'),
+            (OUTER_VILLAGE_GATE,
+             "compile_proof(args, baseline, baseline_env, 'AsymmetricTailProof', TAIL_THEOREMS)",
+             'pass', 'Reviewed village loop capture, translation or audit changed'),
+            (OUTER_VILLAGE_GATE, "edge_mutation = args.out / 'late-writer-edge-mutation'",
+             "edge_mutation = args.out / 'unreviewed-edge-mutation'",
+             'Reviewed village loop capture, translation or audit changed'),
+        ):
+            with self.subTest(path=path, old=old):
+                self.assert_rejected(path, old, new, diagnostic)
+
     def test_rejects_broader_starfish_claims(self):
         for old, new in (
             ("In the gate's checked Cargo development configuration on x86-64 Linux,\n"

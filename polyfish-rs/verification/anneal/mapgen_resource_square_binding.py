@@ -2,6 +2,7 @@ import hashlib
 import re
 
 from mapgen_aeneas_completion import LANES
+from mapgen_asymmetric_tail_binding import TAIL_CLAIM, TAIL_ENTRY, TAIL_PROOF, check_asymmetric_tail_binding
 from mapgen_fairness_binding import FAIRNESS_CLAIM, FAIRNESS_PROOF, check_fairness_binding
 from mapgen_lighthouse_writes_binding import (
     LIGHTHOUSE_WRITES_CLAIM, LIGHTHOUSE_WRITES_PROOF, check_lighthouse_writes_binding,
@@ -58,6 +59,7 @@ RESOURCE_CLAIMS = {
     STARTING_RESOURCE_PROOF: STARTING_RESOURCE_CLAIM,
     PRIMARY_TRIM_PROOF: PRIMARY_TRIM_CLAIM,
     STARFISH_PROOF: STARFISH_CLAIM,
+    TAIL_PROOF: TAIL_CLAIM,
 }
 RESOURCE_EVIDENCE = "aeneas-village-placement-evidence"
 REVIEWED_SQUARE_SOURCE = "c6f249a6a253da83c71dd40b7e1d1d5bf19020b90bac6028d4fdcf2302ebb7d9"
@@ -142,6 +144,8 @@ def check_resource_binding(links, repo, gate, workflow, check_lean_audits):
         proof = check_primary_trim_binding(links, repo, gate, workflow, check_lean_audits, check_square_source)
     elif links and links[0][0] == STARFISH_ENTRY:
         proof = check_starfish_binding(links, repo, gate, workflow, check_lean_audits)
+    elif links and links[0][0] == TAIL_ENTRY:
+        proof = check_asymmetric_tail_binding(links, repo, gate, workflow, check_lean_audits)
     else:
         proof = check_resource_square_binding(links, repo, gate, workflow, check_lean_audits)
     geometry = gate.parent
