@@ -26,36 +26,45 @@ impl DotNetRandom {
         // 1. Initial seed subtraction
         let subtraction = if seed == i32::MIN {
             i32::MAX
+        } else if seed < 0 {
+            -seed
         } else {
-            seed.abs()
+            seed
         };
         let mut mj = MSEED - subtraction;
         seed_array[55] = mj;
         let mut mk = 1i32;
 
         // 2. Initialize SeedArray using 21 * i % 55 index order
-        for i in 1..55 {
+        let mut i = 1usize;
+        while i < 55 {
             let ii = (21 * i) % 55;
-            seed_array[ii] = mk;
+            let previous_mk = mk;
+            seed_array[ii] = previous_mk;
             mk = mj.wrapping_sub(mk);
             if mk < 0 {
                 mk += MBIG;
             }
-            mj = seed_array[ii];
+            mj = previous_mk;
+            i += 1;
         }
 
         // 3. Four warm-up rounds over SeedArray (Fibonacci lag 31 / 24 recurrence).
         // Both subtractions here wrap: seed_array[55] starts negative for any
         // seed > MSEED, and .NET runs this ctor in an unchecked context.
-        for _ in 1..=4 {
-            for i in 1..56 {
+        let mut round = 0usize;
+        while round < 4 {
+            let mut i = 1usize;
+            while i < 56 {
                 let other_idx = 1 + (i + 30) % 55;
                 let mut val = seed_array[i].wrapping_sub(seed_array[other_idx]);
                 if val < 0 {
                     val += MBIG;
                 }
                 seed_array[i] = val;
+                i += 1;
             }
+            round += 1;
         }
 
         Self {
@@ -197,6 +206,62 @@ mod tests {
             for _ in 0..64 {
                 let v = rng.internal_sample();
                 assert!((0..MBIG).contains(&v), "seed {seed} produced {v}");
+            }
+        }
+    }
+
+    #[test]
+    fn preserves_seeded_sequences_across_cursor_wraps() {
+        let vectors = [
+            (
+                0,
+                [1_559_595_546, 1_380_182_313, 1_885_901_857, 2_123_458_466],
+            ),
+            (
+                42,
+                [1_434_747_710, 661_853_736, 1_107_915_559, 1_272_037_066],
+            ),
+            (
+                MSEED,
+                [1_639_093_931, 956_480_809, 1_282_783_151, 1_098_381_229],
+            ),
+            (
+                MSEED + 1,
+                [613_510_103, 1_706_336_193, 1_877_826_424, 1_282_631_543],
+            ),
+            (
+                614_279_151,
+                [402_120_802, 165_446_894, 125_324_713, 123_518_590],
+            ),
+            (
+                1_235_228_408,
+                [1_870_427_615, 2_026_231_300, 1_466_506_284, 1_012_019_544],
+            ),
+            (
+                1_235_545_220,
+                [1_029_986_026, 1_979_181_380, 1_463_960_065, 822_005_758],
+            ),
+            (
+                1_333_158_113,
+                [1_662_280_831, 1_164_193_900, 363_170_820, 1_399_308_102],
+            ),
+            (
+                i32::MAX,
+                [1_559_595_546, 1_380_182_313, 1_885_901_857, 2_123_458_466],
+            ),
+            (
+                i32::MIN,
+                [1_559_595_546, 1_380_182_313, 1_885_901_857, 2_123_458_466],
+            ),
+        ];
+        for (seed, expected) in vectors {
+            for seed in [seed, seed.saturating_neg()] {
+                let mut rng = DotNetRandom::new(seed);
+                let mut samples = std::iter::from_fn(|| Some(rng.internal_sample())).enumerate();
+                for (draw, expected) in [0, 34, 55, 127].into_iter().zip(expected) {
+                    let (_, actual) = samples.find(|(index, _)| *index == draw).unwrap();
+                    assert_eq!(actual, expected, "seed {seed}, draw {draw}");
+                }
             }
         }
     }
