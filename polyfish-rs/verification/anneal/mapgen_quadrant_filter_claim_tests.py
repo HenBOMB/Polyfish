@@ -48,13 +48,7 @@ class QuadrantFilterClaimTests:
                 self.assert_rejected(path, old, new, diagnostic)
 
     def test_quadrant_filter_does_not_bind_score_computation(self):
-        path = self.repo / SOURCE
-        content = path.read_text(encoding='utf-8')
-        original = 'filter_candidates(scores, max_min_dist / 2)'
-        self.assertIn(original, content)
-        path.write_text(content.replace(original, 'filter_candidates(scores, max_min_dist / 3)', 1), encoding='utf-8')
-        try:
-            result = self.run_checker()
-        finally:
-            path.write_text(content, encoding='utf-8')
-        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assert_rejected(
+            SOURCE, 'filter_candidates(scores, max_min_dist / 2)', 'filter_candidates(scores, max_min_dist / 3)',
+            'Reviewed quadrant score production entry changed: `quadrant_capitals::candidates`',
+        )

@@ -8,6 +8,7 @@ import unittest
 from pathlib import Path
 
 from mapgen_quadrant_filter_claim_tests import QuadrantFilterClaimTests
+from mapgen_quadrant_scores_claim_tests import QuadrantScoresClaimTests
 from mapgen_resource_claim_tests import ResourceClaimTests
 from mapgen_structure_tag_claim_tests import StructureTagClaimTests
 
@@ -73,7 +74,8 @@ RNG_STEP = '      - name: Verify the production RNG bounds\n'
 RNG_RELEASE_STEP = '      - name: Verify the production release RNG bounds\n'
 
 
-class ClaimsTest(QuadrantFilterClaimTests, ResourceClaimTests, StructureTagClaimTests, unittest.TestCase):
+class ClaimsTest(QuadrantFilterClaimTests, QuadrantScoresClaimTests, ResourceClaimTests, StructureTagClaimTests,
+                 unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         workspace = tempfile.TemporaryDirectory()
