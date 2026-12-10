@@ -1,0 +1,31 @@
+name: Map generation tests
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/mapgen-tests.yml'
+      - 'polyfish-rs/**'
+
+permissions:
+  contents: read
+
+jobs:
+  mapgen:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: polyfish-rs
+    env:
+      CARGO_PROFILE_TEST_DEBUG: '0'
+
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+
+      - name: Test seeded board generation
+        run: cargo test --locked --test drylands_placement --test capital_quadrants
+
+      - name: Test stable village pruning
+        run: 'cargo test --locked --lib mapgen::village_candidates::tests::'

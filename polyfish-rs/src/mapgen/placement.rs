@@ -54,6 +54,17 @@ impl MapgenProfile {
         )
     }
 
+    pub(super) fn prune_village_candidates(
+        self,
+        candidates: &mut Vec<i32>,
+        selected: i32,
+        width: i32,
+    ) {
+        super::village_candidates::retain(candidates, |candidate| {
+            !self.blocks_village(candidate, selected, width, false)
+        });
+    }
+
     fn relaxes_village_spacing(self) -> bool {
         matches!(self, Self::DrylandsSpacing | Self::DenseDrylands)
     }

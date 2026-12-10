@@ -17,6 +17,7 @@ mod capital_geometry;
 mod placement;
 mod quadrants;
 mod symmetry;
+mod village_candidates;
 mod water;
 pub use placement::{MapgenProfile, village_terrain_allows};
 use quadrants::quadrants_per_side;
@@ -1061,7 +1062,7 @@ fn generate_map(settings: MapGenSettings, profile: MapgenProfile) -> GameState {
             let idx = candidates[rng.next_index(candidates.len())];
             village_map[idx as usize] = 1;
             // Stable filtering preserves the seeded order of the remaining candidates.
-            candidates.retain(|&candidate| !profile.blocks_village(candidate, idx, size, false));
+            profile.prune_village_candidates(&mut candidates, idx, size);
             // Convert forest to field if needed
             if map[idx as usize].terrain_type == TerrainType::Forest {
                 map[idx as usize].terrain_type = TerrainType::Field;
