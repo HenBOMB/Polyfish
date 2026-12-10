@@ -76,6 +76,7 @@ class ClaimMutationTests:
     def test_village_coverage_rejects_broadened_or_missing_claim(self):
         for original, replacement in (
             ("every initially eligible candidate", "every eligible candidate on the final board"),
+            ("The vector model assumes successful allocation.", "The result holds even if allocation fails."),
             ("count from 1 through 900", "count of any size"),
             ("Chebyshev distance strictly less than", "Chebyshev distance at most"),
         ):

@@ -265,7 +265,8 @@ from the shared capital ranges directly.
   default features, the captured `village_writes::place_post_terrain` phase covers
   every initially eligible candidate. It takes any profile, width 1 through 30,
   a tile count of `width²`, and row-major tile, land-flag, and settlement-status
-  slices of that length. The initial draw state must be valid. Every draw from a
+  slices of that length. The vector model assumes successful allocation.
+  The initial draw state must be valid. Every draw from a
   valid state with a candidate count from 1 through 900 must return an index below
   that count and a valid next state. The same release gate checks those draw
   premises for `DotNetRandom::next_index`. The tag callback must successfully
