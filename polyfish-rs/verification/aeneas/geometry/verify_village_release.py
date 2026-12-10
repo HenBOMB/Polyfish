@@ -97,6 +97,16 @@ POST_SETTLEMENT_THEOREMS = tuple(f'PostSettlementOrder.{name}' for name in (
     'draw_is_next_index', 'exact_order', 'exact_order_concrete_visit', 'fairness_snapshot_before_writes', 'threshold_does_not_draw',
     'snapshot_each_capital', 'maximum_of_scores',
 ))
+POST_SETTLEMENT_FRAME_PROOFS = {
+    'PostSettlementFrames': ('PostSettlementFrames.slot_increments', 'PostSettlementFrames.valid_draw',
+                             'PostSettlementFrames.fairness_loop_carries'),
+    'PostSettlementScores': ('PostSettlementScores.score_capital_bounds', 'PostSettlementScores.snapshot_scores_bounded'),
+    'PostSettlementTrim': ('PostSettlementTrim.succeeds', 'PostSettlementTrim.trim_all_carries'),
+    'PostSettlementCarry': tuple(f'PostSettlementCarry.{name}' for name in (
+        'apply_fairness_carries', 'fairness_then_trim_carries', 'concrete_visits_fairness_and_trim',
+        'captured_run_through_trim', 'newly_marked_villages_through_trim',
+    )),
+}
 CHOICE_PROOFS = {
     'ResourceProbabilityProof': tuple(f'ResourceProbability.{name}' for name in (
         'fruit_threshold', 'capped_fruit_threshold', 'probability_nonnegative_finite',
@@ -649,16 +659,21 @@ def check_post_settlement(args, commit, source_bytes, env, bridge_env, baseline,
     dest = args.out / 'post-settlement'
     lean_env = capture_post_settlement(args, args.repo, dest, env, bridge_env, shared, stdlib)
     compile_proof(args, dest, lean_env, POST_SETTLEMENT_PROOF, POST_SETTLEMENT_THEOREMS)
+    for module, theorems in POST_SETTLEMENT_FRAME_PROOFS.items():
+        compile_proof(args, dest, lean_env, module, theorems)
 
     first = b'    let rng = apply_fairness(map, capital_cells, size, rng, &draw);\n'
     second = b'    let mut rng = trim_all(map, capital_cells, size, rng, &draw);\n'
     swapped = first.replace(b'apply_fairness', b'trim_all') + second.replace(b'trim_all', b'apply_fairness')
+    trim_advance = b'            draw,\n        );\n        slot += 1;\n'
     for name, boundary, replacement, errors in (
         ('order', first + second, swapped, ('Tactic `rfl` failed', 'post_settlement.run visit late')),
         ('threshold', b'score + 4 < max_score', b'score + 4 <= max_score', ('unsolved goals', 'fairness.inject draw')),
         ('snapshot', b'scores.push((center, score_capital(map, center, width)));',
          b'scores.push((capital_cells[0], score_capital(map, center, width)));',
          ("'change' tactic failed", 'capitals.index_usize 0#usize')),
+        ('trim-frame', trim_advance, trim_advance.replace(b'        slot +=', b'        map[0].above = None;\n        slot +='),
+         ("'change' tactic failed", 'index_mut_usize 0#usize')),
     ):
         with tempfile.TemporaryDirectory(prefix=f'post-settlement-{name}-', dir=scratch) as work:
             mutant = Path(work) / 'source'
@@ -668,8 +683,17 @@ def check_post_settlement(args, commit, source_bytes, env, bridge_env, baseline,
                     'Commit and working post-settlement dependency sources differ')
             dest = args.out / f'post-settlement-{name}-mutation'
             lean_env = capture_post_settlement(args, mutant, dest, env, bridge_env, shared, stdlib)
+            if name == 'trim-frame':
+                compile_proof(args, dest, lean_env, POST_SETTLEMENT_PROOF, POST_SETTLEMENT_THEOREMS)
+                compile_proof(args, dest, lean_env, 'PostSettlementFrames', POST_SETTLEMENT_FRAME_PROOFS['PostSettlementFrames'])
+                filename = 'PostSettlementTrim.lean'
+                check_proof(dest, filename, (PROOFS / filename).read_text(), lean_env, args, expected_errors=errors)
+                continue
             filename = f'{POST_SETTLEMENT_PROOF}.lean'
             check_proof(dest, filename, (PROOFS / filename).read_text(), lean_env, args, expected_errors=errors)
+            if name == 'snapshot':
+                filename = 'PostSettlementScores.lean'
+                check_proof(dest, filename, (PROOFS / filename).read_text(), lean_env, args, expected_errors=errors)
 
 
 def compile_handoff_alias(args, dest, lean_env):
