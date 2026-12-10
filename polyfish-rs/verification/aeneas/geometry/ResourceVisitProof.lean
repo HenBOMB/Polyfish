@@ -44,13 +44,14 @@ private theorem frame_update (initial current : Slice GenTile) (sites : List Int
     exact hframe.2 cell
 
 theorem visit_preserves_frame {Choose : Type}
-    (chooseInst : core.ops.function.FnMut Choose polyfish.types.TerrainType (Option String))
+    (chooseInst : core.ops.function.FnMut Choose (Bool × polyfish.types.TerrainType) (Option String))
     (map : Slice GenTile) (center radius width : I32) (choose : Choose) (valid : Choose → Prop)
     (hw : 0 < width.val ∧ width.val ≤ 30) (hr : 0 ≤ radius.val ∧ radius.val ≤ 30)
     (hcenter : 0 ≤ center.val ∧ center.val < width.val * width.val)
     (hmap : (map.length : Int) = width.val * width.val)
     (hvalid : valid choose)
-    (hchoose : ∀ state terrain, valid state → chooseInst.call_mut state terrain ⦃ r => valid r.2 ⦄) :
+    (hchoose : ∀ state terrain, valid state →
+      chooseInst.call_mut state (decide (radius = 1#i32), terrain) ⦃ r => valid r.2 ⦄) :
     resources.visit_unoccupied chooseInst map center radius width choose ⦃ result =>
       frame map result.1 (squareSites center.val radius.val width.val) ∧ valid result.2 ⦄ := by
   let indices := squareSites center.val radius.val width.val
@@ -91,7 +92,7 @@ theorem visit_preserves_frame {Choose : Type}
     rintro ⟨tile, back⟩ ⟨htile, hback⟩
     let chooseTag : Result (Choose × Option String) :=
       if core.option.Option.is_none tile.above then do
-        let (tag, next) ← chooseInst.call_mut state tile.terrain_type
+        let (tag, next) ← chooseInst.call_mut state (decide (radius = 1#i32), tile.terrain_type)
         let tag' ← match tag with | none => ok tile.above | some _ => ok tag
         ok (next, tag')
       else ok (state, tile.above)

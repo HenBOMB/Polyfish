@@ -42,6 +42,7 @@ RESOURCE_VISIT_CLAIM = (
     "for width 1 through 30, radius 0 through 30, and an in-bounds center index. "
     "The initial chooser state must be valid. For every terrain and valid chooser state, "
     "the callback must successfully return an optional string tag and leave a valid state. "
+    "The chooser's inner flag is true exactly when the radius is 1. "
     "The loop leaves a valid chooser state and preserves the tile slice length, every tile "
     "outside the captured square, every tile with a tag on entry, and all non-tag fields of every tile. "
     "The result covers one captured helper invocation. Separate proof obligations cover the "
@@ -63,8 +64,8 @@ RESOURCE_CLAIMS = {
 }
 RESOURCE_EVIDENCE = "aeneas-village-placement-evidence"
 REVIEWED_SQUARE_SOURCE = "c6f249a6a253da83c71dd40b7e1d1d5bf19020b90bac6028d4fdcf2302ebb7d9"
-REVIEWED_VISIT_SOURCE = "e63687ad7f7250c225c001b4e8a47d51723ca458c427959cd9e57b161c08fd9a"
-REVIEWED_VISIT_PROOF = "a97f07266ac64ff8949fc017ed4ad78fc18731a8452f3df852a77ba388051767"
+REVIEWED_VISIT_SOURCE = "d52b27f9ffa6b73b0aaae5e154da3acebd86f5e2bdd7cc1d057b3f80927a1151"
+REVIEWED_VISIT_PROOF = "2d8459193e6828b9f6c1b51e0635445a08bdd0859d0e7240e3512af870ca7e2c"
 REVIEWED_PROOFS = {
     RESOURCE_SQUARE_PROOF: "073a8cc65147bc5833f1fb41ed377f8151a102f7f8d701133c77dc97fff77c8a",
     "GeometryUniversal.lean": "a3e538c3de7b157f00e2063ac5c4952310fcedbd049dbe31940da7d6dc2aa5f3",

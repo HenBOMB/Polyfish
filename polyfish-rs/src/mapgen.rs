@@ -1147,87 +1147,83 @@ fn generate_map(settings: MapGenSettings, profile: MapgenProfile) -> GameState {
             }
         }
 
-        // Iterate through radius 1 (inner) and radius 2 (outer)
-        for radius in 1..=2 {
-            let inner = radius == 1;
-            resources::visit_unoccupied(&mut map, v, radius, size, &mut |terrain| {
-                match terrain {
-                    TerrainType::Field => {
-                        let mut fp = get_resource_prob("fruit", tribe, inner);
-                        // Apply cap for fruit
-                        if primary_res == "fruit" && inner && current_res_count >= PRIMARY_RESOURCE_CAP {
-                            fp = 0.0;
-                        }
-
-                        let (mut cp, res_name) = if tribe == TribeType::Cymanti {
-                            (get_resource_prob("spores", tribe, inner), "spores")
-                        } else {
-                            (get_resource_prob("crop", tribe, inner), "crop")
-                        };
-
-                        // Apply cap for crop/spores
-                        if primary_res == res_name && inner && current_res_count >= PRIMARY_RESOURCE_CAP {
-                            cp = 0.0;
-                        }
-
-                        let r = rng.next_float();
-                        if r < fp {
-                            if primary_res == "fruit" && inner {
-                                current_res_count += 1;
-                            }
-                            Some("fruit".to_string())
-                        } else if r < fp + cp {
-                            if primary_res == res_name && inner {
-                                current_res_count += 1;
-                            }
-                            Some(res_name.to_string())
-                        } else {
-                            None
-                        }
+        resources::visit_settlement(&mut map, v, size, &mut |inner, terrain| {
+            match terrain {
+                TerrainType::Field => {
+                    let mut fp = get_resource_prob("fruit", tribe, inner);
+                    // Apply cap for fruit
+                    if primary_res == "fruit" && inner && current_res_count >= PRIMARY_RESOURCE_CAP {
+                        fp = 0.0;
                     }
-                    TerrainType::Forest => {
-                        let mut gp = get_resource_prob("game", tribe, inner);
-                        // Apply cap for game
-                        if primary_res == "game" && inner && current_res_count >= PRIMARY_RESOURCE_CAP {
-                            gp = 0.0;
-                        }
 
-                        if rng.next_float() < gp {
-                            if primary_res == "game" && inner {
-                                current_res_count += 1;
-                            }
-                            Some("game".to_string())
-                        } else {
-                            None
-                        }
-                    }
-                    TerrainType::Mountain => {
-                        if rng.next_float() < get_resource_prob("metal", tribe, inner) {
-                            Some("metal".to_string())
-                        } else {
-                            None
-                        }
-                    }
-                    TerrainType::Water => {
-                        let mut fip = get_resource_prob("fish", tribe, inner);
-                        // Apply cap for fish
-                        if primary_res == "fish" && inner && current_res_count >= PRIMARY_RESOURCE_CAP {
-                            fip = 0.0;
-                        }
+                    let (mut cp, res_name) = if tribe == TribeType::Cymanti {
+                        (get_resource_prob("spores", tribe, inner), "spores")
+                    } else {
+                        (get_resource_prob("crop", tribe, inner), "crop")
+                    };
 
-                        if rng.next_float() < fip {
-                            if primary_res == "fish" && inner {
-                                current_res_count += 1;
-                            }
-                            Some("fish".to_string())
-                        } else {
-                            None
-                        }
+                    // Apply cap for crop/spores
+                    if primary_res == res_name && inner && current_res_count >= PRIMARY_RESOURCE_CAP {
+                        cp = 0.0;
                     }
-                    _ => None,
+
+                    let r = rng.next_float();
+                    if r < fp {
+                        if primary_res == "fruit" && inner {
+                            current_res_count += 1;
+                        }
+                        Some("fruit".to_string())
+                    } else if r < fp + cp {
+                        if primary_res == res_name && inner {
+                            current_res_count += 1;
+                        }
+                        Some(res_name.to_string())
+                    } else {
+                        None
+                    }
                 }
-            });
-        }
+                TerrainType::Forest => {
+                    let mut gp = get_resource_prob("game", tribe, inner);
+                    // Apply cap for game
+                    if primary_res == "game" && inner && current_res_count >= PRIMARY_RESOURCE_CAP {
+                        gp = 0.0;
+                    }
+
+                    if rng.next_float() < gp {
+                        if primary_res == "game" && inner {
+                            current_res_count += 1;
+                        }
+                        Some("game".to_string())
+                    } else {
+                        None
+                    }
+                }
+                TerrainType::Mountain => {
+                    if rng.next_float() < get_resource_prob("metal", tribe, inner) {
+                        Some("metal".to_string())
+                    } else {
+                        None
+                    }
+                }
+                TerrainType::Water => {
+                    let mut fip = get_resource_prob("fish", tribe, inner);
+                    // Apply cap for fish
+                    if primary_res == "fish" && inner && current_res_count >= PRIMARY_RESOURCE_CAP {
+                        fip = 0.0;
+                    }
+
+                    if rng.next_float() < fip {
+                        if primary_res == "fish" && inner {
+                            current_res_count += 1;
+                        }
+                        Some("fish".to_string())
+                    } else {
+                        None
+                    }
+                }
+                _ => None,
+            }
+        });
     }
 
     // --- Starting Territory Fairness Pass (MapFairnessCalculations / equalityIterations) ---
