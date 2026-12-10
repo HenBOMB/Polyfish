@@ -415,6 +415,24 @@ from the shared capital ranges directly.
   [Aeneas gate](../polyfish-rs/verification/aeneas/geometry/verify_board_init_release.py) ·
   [CI workflow](../.github/workflows/aeneas-geometry.yml)
 
+- In the gate's checked Cargo development configuration on x86-64 Linux,
+  `resources::visit_unoccupied` completes on a row-major tile slice of length
+  `width²` for width 1 through 30, radius 0 through 30, and an in-bounds center
+  index. The initial chooser state must be valid. For every terrain and valid
+  chooser state, the callback must successfully return an optional string tag
+  and leave a valid state. The loop leaves a valid chooser state and preserves
+  the tile slice length, every tile outside the captured square, every tile
+  with a tag on entry, and all non-tag fields of every tile. The result covers
+  one captured helper invocation. Separate proof obligations cover the
+  generator's call sequence, the actual chooser satisfying its premises, the
+  other resource passes, and preservation on the final board.
+  [`resources::visit_unoccupied`](../polyfish-rs/src/mapgen/resources.rs) ·
+  [`get_square_indices`](../polyfish-rs/src/functions.rs) ·
+  [`PolyfishGeometry.square_indices_correct`](../polyfish-rs/verification/aeneas/geometry/GeometryUniversal.lean) ·
+  [`ResourceVisit.visit_preserves_frame`](../polyfish-rs/verification/aeneas/geometry/ResourceVisitProof.lean) ·
+  [Village placement Aeneas gate](../polyfish-rs/verification/aeneas/geometry/verify_village_placement.py) ·
+  [CI workflow](../.github/workflows/aeneas-geometry.yml)
+
 ## Scope and verification
 
 The integer RNG, floating range, binary32 draw, board initialization, capital sampling, and
