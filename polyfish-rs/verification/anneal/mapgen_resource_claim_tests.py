@@ -20,7 +20,9 @@ class ResourceClaimTests:
             ('The supplied visit centers must equal the row-major\n'
              '  list of positions with positive status in that placement output.',
              'The supplied visit centers may be any list of board indices.'),
-            ('Preparing the chooser must succeed and retain the incoming\n'
+            ('and passes\n  the updated chooser state from the first visit to the second.',
+             'and reuses the initial chooser state for both visits.'),
+            ('Preparing the\n  chooser must succeed and retain the incoming\n'
              '  RNG for every current tile slice of that length, in-bounds center, and valid\n  RNG state.',
              'Preparing the chooser may fail or change the incoming RNG.'),
             ('For every valid chooser state, both inner flags and every terrain,\n'
@@ -30,6 +32,8 @@ class ResourceClaimTests:
              'center may have any positive status in the placement output settlement slice.'),
             ('fairness score must be at most `i32::MAX - 4`, and its maximum score must be\n  below `i32::MAX`.',
              'fairness score and maximum score may be any signed 32-bit integers.'),
+            ('The sequence completes in the Lean\n  model, whose vector operations assume successful allocation.',
+             'The production sequence completes even if allocation fails.'),
             ("proof obligations cover the generator's actual dispatch, jobs and callback\n"
              "  implementations, and this composition under the Cargo release configuration.",
              'proof obligations remain after this verified generator path in every Cargo release build.'),
