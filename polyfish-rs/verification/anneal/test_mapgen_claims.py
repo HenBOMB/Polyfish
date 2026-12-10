@@ -12,6 +12,7 @@ from mapgen_aeneas_completion_tests import AENEAS_OUTPUTS, WORKFLOW_COMPLETION, 
 from mapgen_board_tiles_dense_claim_tests import BoardTilesDenseClaimTests
 from mapgen_claim_mutation_tests import ClaimMutationTests
 from mapgen_handoff_source_tests import SettlementHandoffSourceTests
+from mapgen_late_features_claim_tests import LateFeaturesClaimTests
 from mapgen_late_features_source import END as LATE_FEATURE_END, START as LATE_FEATURE_START
 from mapgen_quadrant_filter_claim_tests import QuadrantFilterClaimTests
 from mapgen_quadrant_scores_claim_tests import QuadrantScoresClaimTests
@@ -72,7 +73,8 @@ RNG_STEP = '      - name: Verify the production RNG bounds\n'
 RNG_RELEASE_STEP = '      - name: Verify the production release RNG bounds\n'
 
 
-class ClaimsTest(CompletionTests, ClaimMutationTests, BoardTilesDenseClaimTests, QuadrantFilterClaimTests,
+class ClaimsTest(CompletionTests, ClaimMutationTests, BoardTilesDenseClaimTests, LateFeaturesClaimTests,
+                 QuadrantFilterClaimTests,
                  QuadrantScoresClaimTests, QuadrantSelectClaimTests, ResourceClaimTests,
                  SettlementHandoffSourceTests, SettlementResourceLoopClaimTests, StartBoardClaimTests,
                  StructureMaterializationClaimTests, StructureTagClaimTests,
