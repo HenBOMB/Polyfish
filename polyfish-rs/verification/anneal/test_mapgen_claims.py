@@ -85,7 +85,7 @@ class ClaimsTest(CompletionTests, ClaimMutationTests, BoardTilesDenseClaimTests,
     def setUpClass(cls):
         workspace = tempfile.TemporaryDirectory()
         cls.addClassCleanup(workspace.cleanup)
-        cls.repo = Path(workspace.name)
+        cls.repo = Path(workspace.name).resolve()
         for path in ('polyfish-rs/src', 'polyfish-rs/verification'):
             shutil.copytree(REPO / path, cls.repo / path)
         for path in (SHEET, WORKFLOW, SETUP):
