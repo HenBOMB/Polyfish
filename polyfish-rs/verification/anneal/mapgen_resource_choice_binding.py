@@ -64,7 +64,7 @@ REVIEWED_DEPENDENCIES = {
     "polyfish-rs/verification/aeneas/geometry/ResourcePreparationProof.lean": "b1aab04f9a9ffe7985b32e65e1f850fbad2ab0e8ecbfe0d5ee3d610f8120b0b9",
     "polyfish-rs/verification/aeneas/geometry/verify_capital_release.py": "e6a793722287f72fdadfba2d0337568f07a8b40b8f4d02b8ba28d487eb70e330",
     "polyfish-rs/verification/aeneas/geometry/verify_completion.py": "540d14dbe4048f1c47137ba13adb0bb74df368edb6d7d5ba3d879c4cff131a34",
-    "polyfish-rs/verification/aeneas/geometry/verify_village_placement.py": "c71592482c77346ce74a8b161cee028b80c1679258ee56bfdfc6a85b92cc2f51",
+    "polyfish-rs/verification/aeneas/geometry/verify_village_placement.py": "2ac757aa8e274f9c27fdeb60e51b0295d35346ac4ba0e29d8c7f70714babacc0",
     "polyfish-rs/verification/aeneas/range_sampling/Binary64Reference.lean": "33d2531bcf7eced935a91c977c464e10a86c7c49bc9fb9cb3569e8cfcc763c23",
     "polyfish-rs/verification/aeneas/range_sampling/CapturedFloatProof.lean": "45f5204d583837c1e2ec11843f769653e1eaf538234f318b026c90624fdac76a",
     "polyfish-rs/verification/aeneas/range_sampling/FloatPositiveRange.lean": "a010273da8bbbce25fe3bbadd17fc36e23d2449e0e9710742f33afbd62fc9f3b",
