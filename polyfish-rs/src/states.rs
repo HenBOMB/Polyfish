@@ -120,6 +120,8 @@ pub struct TileState {
     pub coords: Coords,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub ruling_city_coords: Option<Coords>,
+    #[serde(skip)]
+    pub _settlement_hidden_ruler: bool,
     #[serde(rename = "type")]
     pub terrain_type: TerrainType,
     #[serde(default)]
@@ -149,6 +151,7 @@ impl Default for TileState {
         Self {
             coords: Coords::default(),
             ruling_city_coords: None,
+            _settlement_hidden_ruler: false,
             terrain_type: TerrainType::None,
             explorers: TileExplorers::default(),
             has_road: false,
@@ -466,6 +469,8 @@ pub struct GameSettings {
     pub map_type: MapType,
     #[serde(default, skip_serializing_if = "MapgenProfile::is_legacy")]
     pub mapgen_profile: MapgenProfile,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub symmetric: Option<bool>,
     pub size: i32,
     #[serde(default)]
     pub tile_count: i32,
@@ -541,6 +546,7 @@ impl Default for GameSettings {
             mode: ModeType::Domination,
             map_type: MapType::Drylands,
             mapgen_profile: MapgenProfile::Legacy,
+            symmetric: None,
             size: 11,
             tile_count: 11 * 11,
             turn: default_turn(),
@@ -575,6 +581,8 @@ pub struct PredictionState {
     pub _terrain: IndexMap<i32, (TerrainType, TribeType)>,
     #[serde(default)]
     pub _enemy_capital_suspects: Vec<i32>,
+    #[serde(default, skip_serializing_if = "IndexMap::is_empty")]
+    pub _enemy_capital_probabilities: IndexMap<i32, f32>,
     #[serde(default)]
     pub _city_rewards: Vec<CityRewardType>,
 }
@@ -612,6 +620,12 @@ pub struct GameState {
     pub tribes: IndexMap<PlayerId, TribeState>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub _prediction: Option<PredictionState>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub _settlement_memory: Option<crate::settlement::SettlementMemory>,
+    #[serde(skip)]
+    pub _settlement_view: Option<PlayerId>,
+    #[serde(skip)]
+    pub _settlement_frozen: Option<std::sync::Arc<crate::settlement::MapBelief>>,
     #[serde(default)]
     pub _end_of_turn_queue: Vec<EndOfTurnAction>,
     #[serde(default)]
@@ -631,6 +645,9 @@ impl Default for GameState {
             resources: IndexMap::new(),
             tribes: IndexMap::new(),
             _prediction: None,
+            _settlement_memory: None,
+            _settlement_view: None,
+            _settlement_frozen: None,
             _end_of_turn_queue: Vec::new(),
             _messages: Vec::new(),
             _history: Vec::new(),
@@ -678,6 +695,11 @@ impl GameState {
     pub fn obscure_fog(&mut self, pov_id: PlayerId) {
         if !self.settings._fow {
             return; // Fog of war is disabled
+        }
+
+        self._settlement_view = Some(pov_id);
+        if let Some(memory) = &mut self._settlement_memory {
+            memory.restrict_to(pov_id);
         }
 
         let mut visible_tiles = std::collections::HashSet::new();

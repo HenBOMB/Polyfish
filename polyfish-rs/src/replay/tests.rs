@@ -55,6 +55,27 @@ fn valid_replay_plays_every_command() {
 }
 
 #[test]
+fn observed_ruins_survive_lakes_playback_and_rewind() {
+    use crate::{StructureType, states::StructureState};
+
+    let mut replay = replay_with(vec![ReplayCommand::EndTurn]);
+    replay.initial_state.settings.map_type = MapType::Lakes;
+    let ruin = replay.initial_state.tribes[&1].starting_tile_coords.idx + 1;
+    replay.initial_state.structures.insert(
+        ruin,
+        Some(StructureState {
+            structure_type: StructureType::Ruin,
+            ..Default::default()
+        }),
+    );
+    let mut playback = ReplayPlayback::new(replay).unwrap();
+    for cursor in [0, 1, 0] {
+        playback.seek(cursor).unwrap();
+        assert!(playback.observed_ruins(1).any(|site| site == ruin));
+    }
+}
+
+#[test]
 fn dense_placement_survives_replay_round_trip() {
     let profile = MapgenProfile::DenseDrylands;
     for size in [MapSize::Tiny, MapSize::Massive] {
