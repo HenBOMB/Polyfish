@@ -47,6 +47,7 @@ from mapgen_resource_chooser_binding import (
     RESOURCE_CHOOSER_CLAIM, RESOURCE_CHOOSER_GATE, RESOURCE_CHOOSER_PROOF, check_resource_chooser_binding,
 )
 from mapgen_resource_square_binding import RESOURCE_CLAIMS, check_resource_binding
+from mapgen_specification import check_public_specification
 from mapgen_settlement_handoff_binding import (
     SETTLEMENT_HANDOFF_CLAIM, SETTLEMENT_HANDOFF_GATE, SETTLEMENT_HANDOFF_PROOF, check_settlement_handoff_binding,
 )
@@ -83,7 +84,8 @@ from mapgen_village_eligibility_binding import ELIGIBILITY_CLAIM, ELIGIBILITY_IN
 
 ANNEAL = Path(__file__).resolve().parent
 REPO = ANNEAL.parents[2]
-SHEET = REPO / "Specifications/mapgen.md"
+PROOF_LEDGER = Path("Specifications/mapgen-proof-ledger.md")
+SHEET = REPO / PROOF_LEDGER
 MAPGEN = REPO / "polyfish-rs/src/mapgen"
 GEOMETRY = ANNEAL.parent / "aeneas/geometry"
 GEOMETRY_WORKFLOW = REPO / ".github/workflows/aeneas-geometry.yml"
@@ -977,6 +979,7 @@ def check_proof_domains(requests: dict[Path, Request]) -> None:
 
 
 def check_claims(requests: dict[Path, Request]) -> None:
+    check_public_specification(REPO)
     check_scope_text(SHEET.read_text(encoding="utf-8"))
     check_parallel_completion(GEOMETRY_WORKFLOW.read_text(encoding="utf-8"))
     check_aeneas_development_profile(

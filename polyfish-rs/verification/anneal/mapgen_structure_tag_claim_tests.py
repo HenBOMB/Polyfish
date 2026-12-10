@@ -1,7 +1,7 @@
 from pathlib import Path
 
+from check_mapgen_claims import PROOF_LEDGER as SHEET
 
-SHEET = Path('Specifications/mapgen.md')
 SOURCE = Path('polyfish-rs/src/mapgen/structure_tag.rs')
 GEOMETRY = Path('polyfish-rs/verification/aeneas/geometry')
 PROOF = GEOMETRY / 'StructureTagProof.lean'

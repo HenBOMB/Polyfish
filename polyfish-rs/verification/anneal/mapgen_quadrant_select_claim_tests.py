@@ -1,11 +1,10 @@
 import re
 from pathlib import Path
 
-from check_mapgen_claims import LINK, claim_bullets, check_lean_audits
+from check_mapgen_claims import LINK, PROOF_LEDGER as SHEET, claim_bullets, check_lean_audits
 from mapgen_quadrant_select_binding import check_quadrant_select_binding
 
 
-SHEET = Path('Specifications/mapgen.md')
 RUST = Path('polyfish-rs/src')
 SOURCE = RUST / 'mapgen/quadrant_capitals.rs'
 GENERATOR = RUST / 'mapgen.rs'

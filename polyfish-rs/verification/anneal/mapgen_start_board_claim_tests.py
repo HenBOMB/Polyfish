@@ -1,7 +1,7 @@
 from pathlib import Path
 
+from check_mapgen_claims import PROOF_LEDGER as SHEET
 
-SHEET = Path('Specifications/mapgen.md')
 GENERATOR = Path('polyfish-rs/src/mapgen.rs')
 SOURCE = GENERATOR.parent / 'mapgen/start_board.rs'
 GEOMETRY = Path('polyfish-rs/verification/aeneas/geometry')

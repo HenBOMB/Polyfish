@@ -2,11 +2,10 @@ import re
 import textwrap
 from pathlib import Path
 
-from check_mapgen_claims import BULLET, LINK
+from check_mapgen_claims import BULLET, LINK, PROOF_LEDGER as SHEET
 
 
 SOFT_BREAK = r"(?:[ \t]+|[ \t]*\n[ \t]*)"
-SHEET = Path("Specifications/mapgen.md")
 COVERAGE_PROOF = Path("polyfish-rs/verification/aeneas/geometry/VillageCoverageProof.lean")
 COVERAGE_GATE = COVERAGE_PROOF.with_name("verify_village_release.py")
 COVERAGE_REFERENCE = "[`VillageCoverage.place_post_terrain_covers_initial_eligible`]("
