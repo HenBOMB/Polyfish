@@ -353,3 +353,22 @@ extra row in the Rust square and the composition proof to reject a radius
 bound of three. The correspondence between capital cells and status-2
 markers, and the resource loops' use of these neighborhoods, are separate
 caller obligations.
+
+## Per-village resource writes
+
+The [resource visit proof](ResourceVisitProof.lean) checks the captured
+`resources::visit_unoccupied` loop in the pinned Cargo development
+configuration. On a row-major tile slice of length `width²` with width 1
+through 30, radius 0 through 30, and an in-bounds center, the loop uses
+the captured square helper to determine its write targets. Given a valid
+initial chooser state, the chooser must return successfully for each
+terrain from a valid state and leave a valid state. The loop completes,
+preserves the slice length and valid chooser state, leaves every tile
+outside the square and every initially tagged tile unchanged, and
+preserves all non-tag fields. This covers the writer around the
+per-village resource chooser. Generator execution, the float-based
+chooser's premises, and the separate capital-centered write passes remain
+proof obligations.
+
+The development placement gate rejects the proof after reversing the
+writer's empty-tag check.

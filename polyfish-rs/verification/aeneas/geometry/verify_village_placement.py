@@ -28,6 +28,7 @@ RUINS = SOURCE.with_name('ruins.rs')
 COLLECTOR = SOURCE.with_name('village_placement.rs')
 ELIGIBILITY = Path('polyfish-rs/src/mapgen/village_eligibility.rs')
 GENERATOR = Path('polyfish-rs/src/mapgen.rs')
+RESOURCES = SOURCE.with_name('resources.rs')
 RNG_SOURCE = Path('polyfish-rs/src/dotnet_rng.rs')
 DEPENDENCIES = (
     Path('polyfish-rs/src/types.rs'),
@@ -40,6 +41,7 @@ TARGET = 'crate::mapgen::village_writes::place_post_terrain'
 CORNER_TARGET = 'crate::mapgen::lighthouses::corners'
 RUIN_TARGET = 'crate::mapgen::ruins::place'
 PRIMARY_RESOURCE_TARGET = 'crate::mapgen::primary_resource'
+RESOURCE_VISIT_TARGET = 'crate::mapgen::resources::visit_unoccupied'
 MODEL = 'VillagePruning'
 PRUNING_THEOREMS = tuple(f'PolyfishVillagePruning.{name}' for name in (
     'distance_spec', 'prune_exact', 'prune_shrinks', 'pruning_trace',
@@ -68,6 +70,7 @@ RUIN_PASS_THEOREMS = ('RuinPass.place_preserves_settled_tiles',)
 SEEDED_RUIN_PASS_THEOREMS = ('RuinPass.place_seeded_preserves_settled_tiles',)
 PRIMARY_RESOURCE_THEOREMS = ('PrimaryResource.primary_resource_excludes_settlement_tags',)
 RESOURCE_SQUARE_THEOREMS = ('CapitalResourceSquares.excludes_selected_villages',)
+RESOURCE_VISIT_THEOREMS = ('ResourceVisit.visit_preserves_frame',)
 
 
 def render_index(raw, llbc, source, relative_to=None):
@@ -162,11 +165,12 @@ def compile_proof(args, dest, env, module, audits):
 
 def prepare(args, repo, dest, env, extra):
     capture(repo / 'polyfish-rs', dest, env, args, model=MODEL, target=TARGET, source_path=SOURCE,
-            additional_targets=(CORNER_TARGET, RUIN_TARGET, PRIMARY_RESOURCE_TARGET, SQUARE_TARGET))
+            additional_targets=(CORNER_TARGET, RUIN_TARGET, RESOURCE_VISIT_TARGET,
+                                PRIMARY_RESOURCE_TARGET, SQUARE_TARGET))
     metadata = json.loads((dest / f'{MODEL}.llbc').read_bytes())['translated']
     require(metadata['runtime_checks'] == {'ub_checks': True, 'overflow_checks': True, 'contract_checks': False},
             'Expected the checked Cargo development capture')
-    for path in (CORNERS, RUINS, GENERATOR, SQUARE_SOURCE):
+    for path in (CORNERS, RUINS, GENERATOR, SQUARE_SOURCE, RESOURCES):
         relative = path.relative_to('polyfish-rs').as_posix()
         captured_sources = [
             item['contents'].encode('utf-8') for item in metadata['files']
@@ -205,7 +209,8 @@ def main():
         require(json.loads((directory / MARKER).read_text()) == completion_record(commit),
                 f'Expected current-run proof prerequisites at {directory}')
     source_bytes = {path: (args.repo / path).read_bytes()
-                    for path in (SOURCE, CORNERS, RUINS, COLLECTOR, ELIGIBILITY, GENERATOR, RNG_SOURCE, *DEPENDENCIES)}
+                    for path in (SOURCE, CORNERS, RUINS, COLLECTOR, ELIGIBILITY, GENERATOR, RESOURCES, RNG_SOURCE,
+                                 *DEPENDENCIES)}
     require(source_bytes[ELIGIBILITY].count(b'village_placement::collect(tile_count, |index| {') == 1,
             'Missing the production row-major collection call')
     call = (b'village_writes::place_post_terrain(\n            tile_count,\n            size,\n            profile,'
@@ -249,6 +254,7 @@ def main():
         compile_square_alias(args, baseline, baseline_env)
         compile_proof(args, baseline, baseline_env, 'GeometryUniversal', UNIVERSAL_THEOREMS)
         compile_proof(args, baseline, baseline_env, 'CapitalResourceSquaresProof', RESOURCE_SQUARE_THEOREMS)
+        compile_proof(args, baseline, baseline_env, 'ResourceVisitProof', RESOURCE_VISIT_THEOREMS)
 
         resource_proof = (PROOFS / 'CapitalResourceSquaresProof.lean').read_text()
         radius_bound = 'radius.val ≤ 2)'
@@ -272,6 +278,8 @@ def main():
              'RuinPassProof', ("'change' tactic failed", 'attempted + 0#i32')),
             ('resource-square-source-mutation', SQUARE_SOURCE, b'for y in (cy - radius)..=(cy + radius)',
              b'for y in (cy - radius)..=(cy + radius + 1)', 'GeometryUniversal', ('Type mismatch', 'yhi + 1#i32')),
+            ('resource-visit-mutation', RESOURCES, b'if tile.above.is_none() {', b'if tile.above.is_some() {',
+             'ResourceVisitProof', ("'change' tactic failed", 'is_some tile.above')),
         ):
             mutated = args.out / f'{name}-source'
             mutate(args.repo, commit, mutated, source_bytes[source], args.out, source_path=source,
@@ -290,6 +298,9 @@ def main():
                 compile_proof(args, mutation, mutation_env, 'RuinTargetProof', RUIN_THEOREMS)
             if name == 'resource-square-source-mutation':
                 compile_square_alias(args, mutation, mutation_env)
+            if name == 'resource-visit-mutation':
+                compile_square_alias(args, mutation, mutation_env)
+                compile_proof(args, mutation, mutation_env, 'GeometryUniversal', UNIVERSAL_THEOREMS)
             check_proof(mutation, filename, (PROOFS / filename).read_text(), mutation_env, args,
                         expected_errors=errors)
     for path, data in source_bytes.items():

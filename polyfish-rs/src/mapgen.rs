@@ -18,6 +18,7 @@ mod capital_geometry;
 mod lighthouses;
 mod placement;
 mod quadrants;
+mod resources;
 mod ruins;
 mod symmetry;
 mod village_candidates;
@@ -1188,14 +1189,8 @@ fn generate_map(settings: MapGenSettings, profile: MapgenProfile) -> GameState {
         // Iterate through radius 1 (inner) and radius 2 (outer)
         for radius in 1..=2 {
             let inner = radius == 1;
-            let square_tiles = get_square(v, radius, size);
-
-            for tile_idx in square_tiles {
-                if map[tile_idx as usize].above.is_some() {
-                    continue;
-                }
-
-                match map[tile_idx as usize].terrain_type {
+            resources::visit_unoccupied(&mut map, v, radius, size, &mut |terrain| {
+                match terrain {
                     TerrainType::Field => {
                         let mut fp = get_resource_prob("fruit", tribe, inner);
                         // Apply cap for fruit
@@ -1216,15 +1211,17 @@ fn generate_map(settings: MapGenSettings, profile: MapgenProfile) -> GameState {
 
                         let r = rng.next_float();
                         if r < fp {
-                            map[tile_idx as usize].above = Some("fruit".to_string());
                             if primary_res == "fruit" && inner {
                                 current_res_count += 1;
                             }
+                            Some("fruit".to_string())
                         } else if r < fp + cp {
-                            map[tile_idx as usize].above = Some(res_name.to_string());
                             if primary_res == res_name && inner {
                                 current_res_count += 1;
                             }
+                            Some(res_name.to_string())
+                        } else {
+                            None
                         }
                     }
                     TerrainType::Forest => {
@@ -1235,15 +1232,19 @@ fn generate_map(settings: MapGenSettings, profile: MapgenProfile) -> GameState {
                         }
 
                         if rng.next_float() < gp {
-                            map[tile_idx as usize].above = Some("game".to_string());
                             if primary_res == "game" && inner {
                                 current_res_count += 1;
                             }
+                            Some("game".to_string())
+                        } else {
+                            None
                         }
                     }
                     TerrainType::Mountain => {
                         if rng.next_float() < get_resource_prob("metal", tribe, inner) {
-                            map[tile_idx as usize].above = Some("metal".to_string());
+                            Some("metal".to_string())
+                        } else {
+                            None
                         }
                     }
                     TerrainType::Water => {
@@ -1254,15 +1255,17 @@ fn generate_map(settings: MapGenSettings, profile: MapgenProfile) -> GameState {
                         }
 
                         if rng.next_float() < fip {
-                            map[tile_idx as usize].above = Some("fish".to_string());
                             if primary_res == "fish" && inner {
                                 current_res_count += 1;
                             }
+                            Some("fish".to_string())
+                        } else {
+                            None
                         }
                     }
-                    _ => {}
+                    _ => None,
                 }
-            }
+            });
         }
     }
 

@@ -39,6 +39,9 @@ jobs:
       - name: Test post-terrain village writes
         run: 'cargo test --locked --lib mapgen::village_writes::tests::'
 
+      - name: Test per-village resource writes
+        run: 'cargo test --locked --lib mapgen::resources::tests::'
+
       - name: Test ruin attempt writes
         run: 'cargo test --locked --lib mapgen::ruins::tests::'
 
