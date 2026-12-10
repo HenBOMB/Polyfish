@@ -54,6 +54,12 @@ REVIEWED_SOURCE_CHECK = "438e49d497bfa6e77daa6effe8eac4aa8a2a14e3f9afe7c5eda764b
 REVIEWED_DEV_CAPTURE = "3c469c0bbaad418415276763732718ef804a7284319c1529ec7aebdee23f53e5"
 
 
+def check_late_feature_source_guards(source_check, enclosing_source_gate):
+    for path, digest in ((source_check, REVIEWED_SOURCE_CHECK), (enclosing_source_gate, REVIEWED_MATERIALIZATION)):
+        if hashlib.sha256(path.read_bytes()).hexdigest() != digest:
+            raise ValueError(f"Reviewed late-feature source, capture or completion binding changed in {path.name}")
+
+
 def check_late_features_binding(links, repo, gate, workflow, check_lean_audits):
     geometry = gate.parent
     generator = repo / "polyfish-rs/src/mapgen.rs"
@@ -77,9 +83,8 @@ def check_late_features_binding(links, repo, gate, workflow, check_lean_audits):
     ]
     if links != expected_links:
         raise ValueError("The late-feature sequencer claim must link its source, audited theorems and both capture gates")
+    check_late_feature_source_guards(source_check, enclosing_source_gate)
     for path, digest in (
-        (source_check, REVIEWED_SOURCE_CHECK),
-        (enclosing_source_gate, REVIEWED_MATERIALIZATION),
         (repo / ".github/actions/setup-aeneas/action.yml", REVIEWED_SETUP),
         (geometry / "verify_village_placement.py", REVIEWED_DEV_VILLAGE),
         (geometry / "development_capture.py", REVIEWED_DEV_CAPTURE),
