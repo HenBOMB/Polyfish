@@ -62,3 +62,19 @@ coordinates lie inside the selected windows. The RNG and later capital moves
 remain separate proof obligations. Lean checks the generated model; the
 connection to Rust trusts the pinned Charon/Aeneas translation and its library
 models.
+
+## Profile and terrain eligibility
+
+The [placement gate](verify_placement.py) captures `MapgenProfile::supports`
+and `village_terrain_allows` from the production crate. The
+[placement proof](PlacementProof.lean) covers every `i32` width, `usize` player
+count, map type, profile, and symmetry flag, as well as every terrain variant.
+These decisions cover configuration compatibility and the terrain requirement
+for villages.
+
+The [boundary checks](PlacementChecks.lean) show that DenseDrylands rejects
+one player on an asymmetric 11×11 Drylands board and that a Mountain fails
+the terrain check. The gate separately loosens each rule in a disposable copy,
+requires the original boundary check to fail, and proves the changed result.
+Run `verify_placement.py` with the same toolchain flags and a separate output
+directory.
