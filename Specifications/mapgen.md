@@ -76,6 +76,22 @@ from the shared capital ranges directly.
   [Aeneas gate](../polyfish-rs/verification/aeneas/geometry/verify_placement.py) ·
   [CI workflow](../.github/workflows/aeneas-geometry.yml)
 
+- For every profile and in-bounds indices on a square board of width 1 through
+  30, post-terrain village candidate pruning terminates and keeps exactly the
+  candidates at or beyond the profile's Chebyshev spacing threshold of 2 or 3,
+  preserving their order and multiplicity. Selecting a listed tile strictly
+  reduces the candidate count. Across pruning calls whose selections come from
+  their current lists, the selected tiles are pairwise spaced by that threshold,
+  and the selection count plus the remaining count is at most the initial count.
+  [`get_chebyshev_distance`](../polyfish-rs/src/functions.rs) ·
+  [`PolyfishVillagePruning.distance_spec`](../polyfish-rs/verification/aeneas/geometry/VillagePruningProof.lean) ·
+  [`MapgenProfile::prune_village_candidates`](../polyfish-rs/src/mapgen/placement.rs) ·
+  [`PolyfishVillagePruning.prune_exact`](../polyfish-rs/verification/aeneas/geometry/VillagePruningProof.lean) ·
+  [`PolyfishVillagePruning.prune_shrinks`](../polyfish-rs/verification/aeneas/geometry/VillagePruningProof.lean) ·
+  [`PolyfishVillagePruning.pruning_trace`](../polyfish-rs/verification/aeneas/geometry/VillagePruningProof.lean) ·
+  [Aeneas gate](../polyfish-rs/verification/aeneas/geometry/verify_village_pruning.py) ·
+  [CI workflow](../.github/workflows/aeneas-geometry.yml)
+
 - For every signed 32-bit board size from 1 to 30, radius from 0 to 30, and
   center index from 0 to `size² − 1`, the square-neighborhood helper returns
   exactly the in-bounds cells whose coordinates differ from the center by at
@@ -104,7 +120,7 @@ from the shared capital ranges directly.
 
 ## Scope and verification
 
-The claims cover the linked helpers and the seeded integer sample sequence.
+The claims cover the linked helpers, pruning traces, and the seeded integer sample sequence.
 The generator's selection of inputs, floating-point and ranged draws, and final
 boards have separate proof obligations.
 The capital roundtrip assumes the coordinates belong to the selected windows.

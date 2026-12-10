@@ -29,6 +29,12 @@ PLACEMENT_RULES = (
     ("MapgenProfile::supports", f"{PLACEMENT_NAMESPACE}.profile_supports"),
     ("village_terrain_allows", f"{PLACEMENT_NAMESPACE}.village_terrain_eligible"),
 )
+PRUNING_GATE = GEOMETRY / "verify_village_pruning.py"
+PRUNING_PROOF = GEOMETRY / "VillagePruningProof.lean"
+PRUNING_NAMESPACE = "PolyfishVillagePruning"
+PRUNING_THEOREMS = tuple(
+    f"{PRUNING_NAMESPACE}.{name}" for name in ("distance_spec", "prune_exact", "prune_shrinks", "pruning_trace")
+)
 RNG = ANNEAL.parent / "aeneas/rng"
 RNG_GATE = RNG / "verify.py"
 RNG_METHODS = ("new", "internal_sample")
@@ -92,6 +98,14 @@ CLAIM_TEXT = {
         "requires asymmetric Drylands with exactly two players and width 11, 14, 16, 18, 20, or "
         "30. The village terrain check accepts only Field and Forest. Both functions return a "
         "Boolean for every input in their Rust types."
+    ),
+    PRUNING_GATE: (
+        "For every profile and in-bounds indices on a square board of width 1 through 30, "
+        "post-terrain village candidate pruning terminates and keeps exactly the candidates at or "
+        "beyond the profile's Chebyshev spacing threshold of 2 or 3, preserving their order and "
+        "multiplicity. Selecting a listed tile strictly reduces the candidate count. Across pruning "
+        "calls whose selections come from their current lists, the selected tiles are pairwise "
+        "spaced by that threshold, and the selection count plus the remaining count is at most the initial count."
     ),
     GEOMETRY_GATE: (
         "For every signed 32-bit board size from 1 to 30, radius from 0 to 30, and center index from "
@@ -660,6 +674,109 @@ def check_placement_claim(links: list[tuple[str, Path]]) -> Path:
     return PLACEMENT_GATE
 
 
+def check_pruning_claim(links: list[tuple[str, Path]]) -> Path:
+    functions_source = REPO / "polyfish-rs/src/functions.rs"
+    placement_source = MAPGEN / "placement.rs"
+    expected_links = [
+        ("`get_chebyshev_distance`", functions_source),
+        (f"`{PRUNING_THEOREMS[0]}`", PRUNING_PROOF),
+        ("`MapgenProfile::prune_village_candidates`", placement_source),
+        *((f"`{name}`", PRUNING_PROOF) for name in PRUNING_THEOREMS[1:]),
+        ("Aeneas gate", PRUNING_GATE),
+        ("CI workflow", GEOMETRY_WORKFLOW),
+    ]
+    if links != expected_links:
+        raise ValueError("The pruning claim must link the production entries, theorem audits and CI gate")
+    check_rust_entry(functions_source, "get_chebyshev_distance")
+    check_rust_entry(placement_source, "prune_village_candidates")
+    generator = MAPGEN.with_suffix(".rs").read_text(encoding="utf-8")
+    draw_and_prune = (
+        r"^        while !candidates\.is_empty\(\) \{\n"
+        r"            let idx = candidates\[rng\.next_index\(candidates\.len\(\)\)\];\n"
+        r"            village_map\[idx as usize\] = 1;\n(?:            //[^\n]*\n)*"
+        r"            profile\.prune_village_candidates\(&mut candidates, idx, size\);$"
+    )
+    if len(re.findall(draw_and_prune, generator, re.MULTILINE)) != 1:
+        raise ValueError("Expected the bound pruning method in the production village selection loop")
+
+    check_lean_audits(PRUNING_PROOF, PRUNING_NAMESPACE, set(PRUNING_THEOREMS), "pruning")
+    proof_text = lean_source(PRUNING_PROOF)
+    if re.findall(r"^import (\w+)$", proof_text, re.MULTILINE) != ["VillagePruning"]:
+        raise ValueError("The pruning proof must import the generated model")
+    contracts = (
+        "private abbrev prune := polyfish.mapgen.placement.MapgenProfile.prune_village_candidates",
+        "def distance (a b width : Int) : Int := max |a % width - b % width| |a / width - b / width|",
+        "def spacing : Profile → Int | .DrylandsSpacing | .DenseDrylands => 2 | .Legacy | .DrylandsEdge => 3",
+        "def on_board (width candidate : I32) : Prop := 0 ≤ candidate.val ∧ candidate.val < width.val * width.val",
+        "def stays (profile : Profile) (selected width candidate : I32) : Bool := "
+        "decide (spacing profile ≤ distance candidate.val selected.val width.val)",
+        "theorem distance_spec (a b width : I32) (hw : 0 < width.val ∧ width.val ≤ 30) "
+        "(ha : on_board width a) (hb : on_board width b) : polyfish.functions.get_chebyshev_distance a b width "
+        "⦃ r => r.val = distance a.val b.val width.val ⦄ := by",
+        "theorem prune_exact (profile : Profile) (candidates : Candidates) (selected width : I32) "
+        "(hw : 0 < width.val ∧ width.val ≤ 30) (hs : on_board width selected) "
+        "(hboard : ∀ a ∈ candidates.val, on_board width a) : prune profile candidates selected width "
+        "⦃ result => result.val = candidates.val.filter (stays profile selected width) ⦄ := by",
+        "theorem prune_shrinks (profile : Profile) (candidates : Candidates) (selected width : I32) "
+        "(hw : 0 < width.val ∧ width.val ≤ 30) (hselected : selected ∈ candidates.val) "
+        "(hboard : ∀ a ∈ candidates.val, on_board width a) : prune profile candidates selected width "
+        "⦃ result => result.length < candidates.length ⦄ := by",
+        "(member : a ∈ candidates.val) (pruning : prune profile candidates a width = .ok next) "
+        "(rest : PruningTrace profile width next later remaining) : "
+        "PruningTrace profile width candidates (a :: later) remaining",
+        "theorem pruning_trace (profile : Profile) (width : I32) "
+        "(hw : 0 < width.val ∧ width.val ≤ 30) {candidates remaining : Candidates} "
+        "{selections : List I32} (trace : PruningTrace profile width candidates selections remaining) "
+        "(hboard : ∀ a ∈ candidates.val, on_board width a) : selections ⊆ candidates.val ∧ "
+        "selections.length + remaining.length ≤ candidates.length ∧ "
+        "selections.Pairwise (fun a b => spacing profile ≤ distance b.val a.val width.val) := by",
+    )
+    normalized = " ".join(proof_text.split())
+    if any(contract not in normalized for contract in contracts):
+        raise ValueError("The pruning proof must retain the exact filter, strict decrease and trace contracts")
+
+    try:
+        script = ast.parse(PRUNING_GATE.read_text(encoding="utf-8"))
+        settings = python_assignments(script.body)
+        functions = {item.name: item for item in script.body if isinstance(item, ast.FunctionDef)}
+        prepare, main = functions["prepare"], functions["main"]
+        configured = {key: ast.literal_eval(settings[key]) for key in ("MODEL", "PROOF", "TARGET", "THEOREMS")}
+    except (KeyError, SyntaxError, TypeError, ValueError) as exc:
+        raise ValueError("Could not read the Aeneas pruning gate's capture and axiom checks") from exc
+    source = ast.unparse(settings.get("SOURCE", ast.Constant(None)))
+    if source != f"Path({placement_source.relative_to(REPO).as_posix()!r})" or configured != {
+        "MODEL": "VillagePruning",
+        "PROOF": PRUNING_PROOF.name,
+        "TARGET": "crate::mapgen::placement::MapgenProfile::prune_village_candidates",
+        "THEOREMS": set(PRUNING_THEOREMS),
+    }:
+        raise ValueError("The pruning gate must capture the production method and audit the linked theorems")
+    capture_calls = {ast.unparse(call) for call in python_calls(prepare, "capture")}
+    expected_capture = (
+        "capture(repo / 'polyfish-rs', dest, env, args, model=MODEL, target=TARGET, "
+        "source_path=SOURCE, generated_target=GENERATED_TARGET)"
+    )
+    imports = {
+        alias.name for item in script.body if isinstance(item, ast.ImportFrom) and item.module == "verify"
+        for alias in item.names if alias.asname is None
+    }
+    if capture_calls != {expected_capture} or not {"capture", "compile_model", "check_proof"} <= imports:
+        raise ValueError("The pruning gate must use the audited production capture and proof helpers")
+    if ast.unparse(prepare.body[-1]) != "return compile_model(dest, args, MODEL)":
+        raise ValueError("The pruning gate must compile the generated production model")
+    expected_nodes = (
+        "proof = Path(__file__).with_name(PROOF).read_text()",
+        "baseline = args.out / 'baseline'",
+        "baseline_env = prepare(args.repo, baseline, env, args)",
+        "check_proof(baseline, PROOF, proof, baseline_env, args, THEOREMS)",
+    )
+    nodes = {ast.unparse(node) for node in ast.walk(main) if isinstance(node, ast.stmt)}
+    if any(statement not in nodes for statement in expected_nodes):
+        raise ValueError("The pruning gate must check the linked proof against the production crate")
+    check_workflow_gate(PRUNING_GATE)
+    return PRUNING_GATE
+
+
 def check_proof_domains(requests: dict[Path, Request]) -> None:
     widths = "def boardWidths : List Nat := [11, 14, 16, 18, 20, 30]"
     sides = "def gridSides : List Nat := [2, 3, 4]"
@@ -726,6 +843,8 @@ def check_claims(requests: dict[Path, Request]) -> None:
                 path = check_rng_claim(links)
             elif links[-2:] == [("Aeneas gate", PLACEMENT_GATE), ("CI workflow", GEOMETRY_WORKFLOW)]:
                 path = check_placement_claim(links)
+            elif links[-2:] == [("Aeneas gate", PRUNING_GATE), ("CI workflow", GEOMETRY_WORKFLOW)]:
+                path = check_pruning_claim(links)
             elif links and links[-1][1] == GEOMETRY_WORKFLOW:
                 path = check_geometry_claim(links)
             else:
@@ -751,6 +870,8 @@ def check_claims(requests: dict[Path, Request]) -> None:
         raise ValueError("Aeneas RNG verification is missing from the claim sheet")
     if PLACEMENT_GATE not in documented:
         raise ValueError("Aeneas placement verification is missing from the claim sheet")
+    if PRUNING_GATE not in documented:
+        raise ValueError("Aeneas pruning verification is missing from the claim sheet")
     if set(CLAIM_TEXT) != documented:
         raise ValueError("Reviewed wording must match the verified claims")
     check_proof_domains(requests)
