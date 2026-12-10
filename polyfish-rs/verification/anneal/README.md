@@ -37,11 +37,30 @@ Lean cap gives symbolic execution room to evaluate all short-circuit paths.
 For proof debugging, pass `--artifacts` with a fresh directory path to retain
 the captured Rust MIR, generated Lean claim, and diagnostics.
 
+## Village spacing
+
+The workflow also verifies the [village-spacing request](village-spacing/request.json)
+and uploads its own receipt. For a local run, use that request and a separate
+`--receipt-out` path in the command above.
+
+The [spacing specification](village-spacing/Spec.lean) covers the decision given
+a signed 32-bit Chebyshev distance and the two flags for relaxed spacing and
+capital status. Capitals require three tiles of clearance in every profile.
+Ordinary villages require two in DrylandsSpacing and DenseDrylands, and three
+in Legacy and DrylandsEdge. Placement is allowed at exactly the required distance.
+The Drylands integration suite checks coordinate conversion, profile selection,
+and placement on generated boards.
+
 ## Try a regression
 
 In a disposable copy of the checkout, change `x < size` to `x <= size` in
 `map_bounds.rs` and rerun verification with the same Lean files. This change
 admits `(11, 0)` on an 11×11 board. A successful demonstration produces a
 `proof_failed` receipt for the changed code after the original verifies.
+
+For village spacing, change `distance < required_spacing(...)` to
+`distance <= required_spacing(...)` in a disposable copy. The altered code
+blocks a DenseDrylands candidate exactly two tiles from an ordinary village.
+Verify against the same village-spacing specification and look for `proof_failed`.
 
 [Anneal alpha guide](https://github.com/google/anneal/blob/anneal-v0.2.0-alpha.16/docs/alpha.md)
