@@ -524,6 +524,38 @@ the square, capital index, required count, and callbacks as inputs. The
 generator dispatch, radius-one argument, per-capital outer loop, and
 presence of earlier village tags on entry are separate proof obligations.
 
+## Capital primary-resource trimming
+
+The [trimming proof](PrimaryTrimSquare.lean) checks the captured
+`trim_resources::trim_primary` helper in the pinned Cargo development
+configuration. It takes a row-major tile slice of length `width²` for
+widths 1 through 30 and an in-bounds capital index. The matcher must
+succeed at each queried tag. Each successful positive-length draw on a
+valid state must return an index below the requested length and leave a
+valid state, for lengths up to 900. With a valid initial draw state,
+the helper preserves the slice length and every tile outside the clipped
+radius-one square. If the matcher reports a match only at permitted
+positions, every tile at the other positions is also preserved.
+
+The collected entries are scanned in the square's original order. While
+more than three entries remain, the helper clears the chosen entry's tag,
+replaces that entry in the active prefix with the last active entry, and
+shrinks the prefix. This is the order of the old `swap_remove` loop. The
+generator still supplies its original exact string equality callback.
+The proof uses successful callback evaluation and the collector's bounds.
+Proving the callback itself remains a separate obligation. The gate rejects the
+[writer proof](PrimaryTrimProof.lean) after shifting the write by one
+index.
+
+The [seeded placement composition](PrimaryTrimPhase.lean) uses the
+checked development `next_index` and the radius-one exclusion proof to
+preserve the current contents of the selected village indices, given a
+checked post-terrain placement result at the same width and status 2 at
+the capital index in that phase's input settlement slice. This theorem
+requires the matcher to succeed for every input tag. The vector model
+assumes successful allocation. Generator dispatch, its capital marker
+correspondence, and later board phases remain separate proof obligations.
+
 ## Versioned lighthouse writes
 
 The [lighthouse writer proof](LighthouseWritesProof.lean) checks the
