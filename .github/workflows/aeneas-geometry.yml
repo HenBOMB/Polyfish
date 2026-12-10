@@ -53,6 +53,9 @@ jobs:
           python3 "$gate/verify_placement.py" --repo "$GITHUB_WORKSPACE" \
             --out "$RUNNER_TEMP/aeneas-placement-evidence" --aeneas "$tools/aeneas" \
             --lean "$tools/lean/bin/lean" --mathlib "$tools/mathlib"
+          python3 "$gate/verify_village_pruning.py" --repo "$GITHUB_WORKSPACE" \
+            --out "$RUNNER_TEMP/aeneas-village-pruning-evidence" --aeneas "$tools/aeneas" \
+            --lean "$tools/lean/bin/lean" --mathlib "$tools/mathlib"
 
       - name: Verify the production RNG bounds
         shell: bash
@@ -84,7 +87,8 @@ jobs:
         run: |
           python3 "$GITHUB_WORKSPACE/polyfish-rs/verification/aeneas/geometry/verify_completion.py" \
             --run-dir "$RUNNER_TEMP" --commit "$GITHUB_SHA" \
-            aeneas-geometry-evidence aeneas-capital-evidence aeneas-placement-evidence aeneas-rng-evidence
+            aeneas-geometry-evidence aeneas-capital-evidence aeneas-placement-evidence aeneas-rng-evidence \
+            aeneas-village-pruning-evidence
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
@@ -107,6 +111,10 @@ jobs:
             ${{ runner.temp }}/aeneas-placement-evidence/completion.json
             ${{ runner.temp }}/aeneas-placement-evidence/*/*.lean
             ${{ runner.temp }}/aeneas-placement-evidence/*/*.log
+            ${{ runner.temp }}/aeneas-village-pruning-evidence/provenance.txt
+            ${{ runner.temp }}/aeneas-village-pruning-evidence/completion.json
+            ${{ runner.temp }}/aeneas-village-pruning-evidence/*/*.lean
+            ${{ runner.temp }}/aeneas-village-pruning-evidence/*/*.log
             ${{ runner.temp }}/aeneas-geometry-tools/aeneas-import-cache.log
           if-no-files-found: ignore
 

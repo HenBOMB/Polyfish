@@ -58,7 +58,8 @@ def check_axioms(output, expected_theorems):
             f'Unexpected: {sorted(audited - expected_theorems)}.')
 
 
-def capture(crate, dest, env, args, *, model='Geometry', target=TARGET, source_path=SOURCE):
+def capture(crate, dest, env, args, *, model='Geometry', target=TARGET, source_path=SOURCE,
+            generated_target=None):
     dest.mkdir()
     llbc = dest / f'{model}.llbc'
     manifest_options = ['--lib', '--locked']
@@ -75,7 +76,7 @@ def capture(crate, dest, env, args, *, model='Geometry', target=TARGET, source_p
     generated = generated_path.read_text()
     require(not re.search(r'^\s*(axiom|opaque)\s|\b(sorry|admit)\b', generated, re.M),
             f'Generated translation contains an assumption: {generated_path}')
-    function_name = f'polyfish::{target.removeprefix("crate::")}'
+    function_name = generated_target or f'polyfish::{target.removeprefix("crate::")}'
     require(function_name in generated and str(source_path.relative_to('polyfish-rs')) in generated,
             'Translation did not identify the production function')
     return dest

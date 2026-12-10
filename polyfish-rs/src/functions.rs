@@ -103,9 +103,12 @@ pub fn get_square_indices(idx: i32, radius: i32, size: i32) -> Vec<i32> {
 
 /// Calculate chebyshev distance between two flat indices
 pub fn get_chebyshev_distance(a: i32, b: i32, size: i32) -> i32 {
+    fn abs(delta: i32) -> i32 {
+        if delta < 0 { -delta } else { delta }
+    }
     let (ax, ay) = (a % size, a / size);
     let (bx, by) = (b % size, b / size);
-    (ax - bx).abs().max((ay - by).abs())
+    abs(ax - bx).max(abs(ay - by))
 }
 
 /// Calculate squared euclidean distance between two flat indices (avoids sqrt)
