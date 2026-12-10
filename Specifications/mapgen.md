@@ -552,11 +552,14 @@ from the shared capital ranges directly.
   [Village placement Aeneas gate](../polyfish-rs/verification/aeneas/geometry/verify_village_placement.py) ·
   [CI workflow](../.github/workflows/aeneas-geometry.yml)
 
-- In the gate's checked Cargo development configuration on x86-64 Linux,
+- In the pinned Cargo development and release configurations on
+  `x86_64-unknown-linux-gnu` with default features,
   `EarlyResourceCarry.run` is a Lean sequence that runs supplied ordered lists
   of starting resource, settlement visit, fairness, and primary trim jobs in
-  that order. The width must be 1 through 30, and the placement input tile and
-  settlement slices must each have length `width²`. The sequence starts with
+  that order. The release gate captures production village placement, the square
+  helper, and those four resource writers together and checks the sequence
+  against that capture. The width must be 1 through 30, and the placement input
+  tile and settlement slices must each have length `width²`. The sequence starts with
   the output tiles of a checked `BoardVillagePlacement.phaseResult` at that
   width and tile count. The supplied visit centers must equal the row-major
   list of positions with positive status in that placement output. Each
@@ -567,9 +570,9 @@ from the shared capital ranges directly.
   RNG state. For every valid chooser state, both inner flags and every terrain,
   the chooser must successfully return an optional string tag and leave a valid
   RNG state. The initial resource RNG must be valid. The sequence uses the
-  checked development `next_index` for the supplied starting resource, fairness,
-  and trim jobs. Each job center must be in bounds. Every fairness and trim
-  center must have status 2 in the placement input settlement slice. Each
+  checked `next_index` from the same configuration for the supplied starting
+  resource, fairness, and trim jobs. Each job center must be in bounds. Every
+  fairness and trim center must have status 2 in the placement input settlement slice. Each
   fairness score must be at most `i32::MAX - 4`, and its maximum score must be
   below `i32::MAX`. The starting resource and fairness tag callbacks must
   successfully return strings for the supplied states, and each trim matcher
@@ -578,7 +581,7 @@ from the shared capital ranges directly.
   tile slice length and a valid RNG state, and preserves the full placement output
   tile at each position whose settlement status changed from 0 to 1. Separate
   proof obligations cover the generator's actual dispatch, jobs and callback
-  implementations, and this composition under the Cargo release configuration.
+  implementations, and final board materialization.
   [`EarlyResourceCarry.run`](../polyfish-rs/verification/aeneas/geometry/EarlyResourceCarry.lean) ·
   [`starting_resources::place_drylands_from_square`](../polyfish-rs/src/mapgen/starting_resources.rs) ·
   [`resources::visit_settlement`](../polyfish-rs/src/mapgen/resources.rs) ·
@@ -586,6 +589,8 @@ from the shared capital ranges directly.
   [`trim_resources::trim_primary`](../polyfish-rs/src/mapgen/trim_resources.rs) ·
   [`get_square_indices`](../polyfish-rs/src/functions.rs) ·
   [`DotNetRandom::next_index`](../polyfish-rs/src/dotnet_rng.rs) ·
+  [`PolyfishGeometry.square_indices_correct`](../polyfish-rs/verification/aeneas/geometry/GeometryUniversal.lean) ·
+  [`OuterVillage.nextIndex_valid`](../polyfish-rs/verification/aeneas/geometry/OuterVillageRng.lean) ·
   [`BoardVillagePlacement.phaseResult`](../polyfish-rs/verification/aeneas/geometry/BoardVillagePlacementProof.lean) ·
   [`StartingResources.radius_one_seeded`](../polyfish-rs/verification/aeneas/geometry/StartingResourceRng.lean) ·
   [`CapitalFairness.inject_seeded`](../polyfish-rs/verification/aeneas/geometry/CapitalFairnessRng.lean) ·
@@ -593,6 +598,7 @@ from the shared capital ranges directly.
   [`SettlementResource.visit_settlement_exact`](../polyfish-rs/verification/aeneas/geometry/SettlementResourceProof.lean) ·
   [`SettlementResource.visit_settlement_preserves`](../polyfish-rs/verification/aeneas/geometry/SettlementResourceProof.lean) ·
   [`EarlyResourceCarry.phase_carry`](../polyfish-rs/verification/aeneas/geometry/EarlyResourceCarry.lean) ·
+  [Release resource Aeneas gate](../polyfish-rs/verification/aeneas/geometry/verify_village_release.py) ·
   [Village placement Aeneas gate](../polyfish-rs/verification/aeneas/geometry/verify_village_placement.py) ·
   [CI workflow](../.github/workflows/aeneas-geometry.yml)
 
@@ -835,6 +841,7 @@ from the shared capital ranges directly.
 
 The integer RNG, floating range, binary32 draw, board initialization, structure materialization traversal,
 modeled structure lookup, capital sampling, structure tag classification, quadrant candidate scoring,
+early resource preservation,
 late village preservation, two-player quadrant selection, Drylands duel capital initialization,
 quadrant score filtering, capital writes, and post-terrain village release claims apply to
 the pinned Cargo release configuration on x86-64 Linux. The other Aeneas
