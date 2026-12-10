@@ -42,6 +42,9 @@ jobs:
       - name: Test post-terrain village writes
         run: 'cargo test --locked --lib mapgen::village_writes::tests::'
 
+      - name: Test versioned lighthouse writes
+        run: 'cargo test --locked --lib mapgen::lighthouses::tests::'
+
       - name: Test per-village resource writes
         run: 'cargo test --locked --lib mapgen::resources::tests::'
 

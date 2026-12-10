@@ -40,6 +40,7 @@ DEPENDENCIES = (
 )
 TARGET = 'crate::mapgen::village_writes::place_post_terrain'
 CORNER_TARGET = 'crate::mapgen::lighthouses::corners'
+LIGHTHOUSE_WRITE_TARGET = 'crate::mapgen::lighthouses::place'
 RUIN_TARGET = 'crate::mapgen::ruins::place'
 PRIMARY_RESOURCE_TARGET = 'crate::mapgen::primary_resource'
 RESOURCE_VISIT_TARGET = 'crate::mapgen::resources::visit_unoccupied'
@@ -63,6 +64,7 @@ CORNER_THEOREMS = tuple(f'LighthouseCorners.{name}' for name in (
     'corners_exact', 'corners_exclude_village_edges', 'eligible_disjoint_from_corners',
     'placement_excludes_lighthouse_corners',
 ))
+LIGHTHOUSE_WRITE_THEOREMS = ('LighthouseWrites.place_exact', 'LighthouseWrites.place_preserves_selected')
 RUIN_THEOREMS = tuple(f'RuinTarget.{name}' for name in (
     'target_excluded_exact', 'target_excluded_at_positive_status', 'try_place_preserves_excluded_tile',
     'try_place_preserves_other_tiles', 'try_place_preserves_all_positive_statuses',
@@ -170,7 +172,7 @@ def compile_proof(args, dest, env, module, audits):
 
 def prepare(args, repo, dest, env, extra):
     capture(repo / 'polyfish-rs', dest, env, args, model=MODEL, target=TARGET, source_path=SOURCE,
-            additional_targets=(CORNER_TARGET, RUIN_TARGET, RESOURCE_VISIT_TARGET, FAIRNESS_TARGET,
+            additional_targets=(CORNER_TARGET, LIGHTHOUSE_WRITE_TARGET, RUIN_TARGET, RESOURCE_VISIT_TARGET, FAIRNESS_TARGET,
                                 PRIMARY_RESOURCE_TARGET, SQUARE_TARGET))
     metadata = json.loads((dest / f'{MODEL}.llbc').read_bytes())['translated']
     require(metadata['runtime_checks'] == {'ub_checks': True, 'overflow_checks': True, 'contract_checks': False},
@@ -222,14 +224,7 @@ def main():
             b'\n            &mut map,\n            &is_land,\n            &mut village_map,'
             b'\n            &mut |len| rng.next_index(len),\n            &|| "village".to_string(),\n        );')
     require(source_bytes[GENERATOR].count(call) == 1, 'Missing the production village placement call')
-    lighthouse_pass = (
-        b'    if settings.version >= 114 {\n'
-        b'        let corners = lighthouses::corners(size);\n'
-        b'        for &idx in &corners {\n'
-        b'            map[idx as usize].above = Some("lighthouse".to_string());\n'
-        b'        }\n'
-        b'    }'
-    )
+    lighthouse_pass = b'lighthouses::place(&mut map, size, settings.version, &|| "lighthouse".to_string());'
     require(source_bytes[GENERATOR].count(lighthouse_pass) == 1, 'Missing the bounded lighthouse write sites')
     rust_env, versions = check_toolchain(args)
     env = dict(rust_env, CARGO_PROFILE_DEV_DEBUG='0', CARGO_PROFILE_DEV_INCREMENTAL='false')
@@ -252,6 +247,7 @@ def main():
         compile_proof(args, baseline, baseline_env, 'OuterVillageRng', DRAW_THEOREMS)
         compile_proof(args, baseline, baseline_env, 'BoardVillagePlacementRng', SEEDED_THEOREMS)
         compile_proof(args, baseline, baseline_env, 'LighthouseCornersProof', CORNER_THEOREMS)
+        compile_proof(args, baseline, baseline_env, 'LighthouseWritesProof', LIGHTHOUSE_WRITE_THEOREMS)
         compile_proof(args, baseline, baseline_env, 'RuinTargetProof', RUIN_THEOREMS)
         compile_proof(args, baseline, baseline_env, 'RuinPassProof', RUIN_PASS_THEOREMS)
         compile_proof(args, baseline, baseline_env, 'RuinPassRng', SEEDED_RUIN_PASS_THEOREMS)
@@ -280,6 +276,9 @@ def main():
              'VillageWritesProof', ('unsolved goals', 'settlements.update i 2#i32')),
             ('corner-mutation', CORNERS, b'size * size - 1', b'size + 1',
              'LighthouseCornersProof', ('`simp` made no progress', 'LighthouseCorners.corners_exact')),
+            ('lighthouse-write-mutation', CORNERS, b'map[sites[slot] as usize]',
+             b'map[(sites[slot] + 1) as usize]', 'LighthouseWritesProof',
+             ("'change' tactic failed", 'index + 1#i32')),
             ('ruin-target-mutation', RUINS, b'settlements[index as usize] > 0', b'settlements[index as usize] > 1',
              'RuinTargetProof', ('unsolved goals', '⊢ 1 <')),
             ('ruin-pass-mutation', RUINS, b'attempted += 1;', b'attempted += 0;',
@@ -301,10 +300,13 @@ def main():
             mutation = args.out / name
             mutation_env = prepare(args, mutated, mutation, env, dependencies)
             filename = f'{module}.lean'
-            if name in ('draw-mutation', 'corner-mutation', 'ruin-target-mutation', 'ruin-pass-mutation'):
+            if name in ('draw-mutation', 'corner-mutation', 'lighthouse-write-mutation',
+                        'ruin-target-mutation', 'ruin-pass-mutation'):
                 compile_board_rules(args, mutation, mutation_env)
-            if name in ('corner-mutation', 'ruin-target-mutation', 'ruin-pass-mutation'):
+            if name in ('corner-mutation', 'lighthouse-write-mutation', 'ruin-target-mutation', 'ruin-pass-mutation'):
                 compile_proof(args, mutation, mutation_env, 'BoardVillagePlacementProof', PLACE_THEOREMS)
+            if name == 'lighthouse-write-mutation':
+                compile_proof(args, mutation, mutation_env, 'LighthouseCornersProof', CORNER_THEOREMS)
             if name == 'ruin-pass-mutation':
                 compile_proof(args, mutation, mutation_env, 'RuinTargetProof', RUIN_THEOREMS)
             if name == 'resource-square-source-mutation':

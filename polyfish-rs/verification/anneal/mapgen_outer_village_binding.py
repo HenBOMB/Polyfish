@@ -95,7 +95,7 @@ CONTRACTS = {
 }
 
 # The gate validates and renders next_index and composes the checked prerequisite captures.
-REVIEWED_GATE_SHA256 = "7d68ae3060e617f31177e023f89acc96f5fbea73918f446ef048780b2dfca109"
+REVIEWED_GATE_SHA256 = "9f45e05cb5b41f57ffc9be7da9630ebf24fe4b40d1b338a94bc0706e7c3b27b6"
 REVIEWED_WRITE_PROOFS = {
     "VillageWritesProof.lean": "2868095b4e5345fc706292a60877719563ef0a0346d3e5cba2ef044b2a5d6fc9",
     "BoardVillagePlacementProof.lean": "ea83a963ae78422a18563bc44f14bf3fdc6ddbe3e9f9016214168c4ad1e85f6a",
@@ -210,16 +210,13 @@ def check_outer_village_binding(
     )
     if any(" ".join(writes_text.split()).count(step) != 1 for step in writer_steps):
         raise ValueError("The village loop claim requires the production tile and settlement writes")
-    lighthouse_pass = (
-        '    if settings.version >= 114 {\n'
-        '        let corners = lighthouses::corners(size);\n'
-        '        for &idx in &corners {\n'
-        '            map[idx as usize].above = Some("lighthouse".to_string());\n'
-        '        }\n'
-        '    }\n'
-    )
+    lighthouse_pass = 'lighthouses::place(&mut map, size, settings.version, &|| "lighthouse".to_string());'
+    corner_entries = re.findall(rb"^pub\(super\) fn corners\([^\n]*\n.*?^}\n",
+                                corners.read_bytes(), re.MULTILINE | re.DOTALL)
     if (generator_text.count(lighthouse_pass) != 1
-            or hashlib.sha256(corners.read_bytes()).hexdigest() != "15fd7ccb16b37aa963db69edc518211743884638f6d6be70c84267c6265aaefb"):
+            or len(corner_entries) != 1
+            or hashlib.sha256(corner_entries[0]).hexdigest()
+            != "15fd7ccb16b37aa963db69edc518211743884638f6d6be70c84267c6265aaefb"):
         raise ValueError("The village loop claim requires the production lighthouse corner targets and call site")
 
     ruin_helpers, ruin_pass_decl, ruin_pass_rest = ruins.read_bytes().partition(b"pub(super) fn place(")
