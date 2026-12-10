@@ -204,6 +204,26 @@ fn primary_resource(tribe: TribeType) -> &'static str {
 const PRIMARY_RESOURCE_CAP: usize = 3;
 pub const RUIN_SETTLEMENT_CLEARANCE: i32 = 1;
 
+pub(crate) fn uses_capital_quadrants(map_type: MapType) -> bool {
+    matches!(
+        map_type,
+        MapType::Drylands | MapType::Lakes | MapType::Archipelago | MapType::WaterWorld
+    )
+}
+
+pub(crate) fn uses_shaped_water(map_type: MapType, player_count: usize, symmetric: bool) -> bool {
+    player_count == 2
+        && !symmetric
+        && matches!(
+            map_type,
+            MapType::Lakes | MapType::Continents | MapType::Pangea | MapType::Archipelago | MapType::WaterWorld
+        )
+}
+
+pub(crate) fn packs_post_terrain_villages(map_type: MapType, shape_water: bool) -> bool {
+    uses_capital_quadrants(map_type) && (!shape_water || map_type == MapType::Lakes)
+}
+
 fn capital_axis_range(quadrant: i32, quad_size: i32, size: i32) -> std::ops::Range<i32> {
     let start = capital_geometry::capital_axis_start(quadrant, quad_size, size);
     let end = capital_geometry::capital_axis_end(quadrant, quad_size, size, start);
@@ -1200,7 +1220,8 @@ fn generate_map(settings: MapGenSettings, profile: MapgenProfile) -> GameState {
 
     // --- Symmetric Map Preset (CreateFromPreset / Competitive 1v1 Mirroring) ---
     // Reflects terrain, resources, forests, villages, and capitals across the center point for 1v1 matches.
-    if settings.symmetric && settings.tribes.len() == 2 && capital_cells.len() == 2 {
+    let symmetric = settings.symmetric && settings.tribes.len() == 2 && capital_cells.len() == 2;
+    if symmetric {
         let mut cap0 = if capital_cells[0] < tile_count / 2 {
             capital_cells[0]
         } else if capital_cells[1] < tile_count / 2 {
@@ -1258,6 +1279,7 @@ fn generate_map(settings: MapGenSettings, profile: MapgenProfile) -> GameState {
     game_state.settings.size = size;
     game_state.settings.map_type = settings.map_type;
     game_state.settings.mapgen_profile = profile;
+    game_state.settings.symmetric = symmetric.then_some(true);
     game_state.settings.tile_count = tile_count;
     game_state.settings.version = settings.version;
     // Most important rule. Disabled = God mode
