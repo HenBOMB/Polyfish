@@ -7,7 +7,7 @@ AENEAS_SCOPE = (
     "The initial village candidate coverage, integer RNG, floating range, binary32 draw, binary32 resource rolls, "
     "resource preparation and modeled choices, "
     "board initialization, "
-    "structure materialization traversal, modeled structure insertion, "
+    "structure materialization traversal, modeled structure insertion, stored tile keys, "
     "captured resource chooser wiring, "
     "modeled structure lookup, capital sampling, "
     "structure tag classification, quadrant candidate scoring, Drylands settlement handoff, "

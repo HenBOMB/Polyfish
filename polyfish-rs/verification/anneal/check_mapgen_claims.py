@@ -59,6 +59,7 @@ from mapgen_structure_materialization_binding import (
     STRUCTURE_LOOKUP_MODEL_CLAIM, check_structure_lookup_model_binding,
 )
 from mapgen_structure_tag_binding import STRUCTURE_TAG_CLAIM, STRUCTURE_TAG_INVOCATION, check_structure_tag_binding
+from mapgen_tile_key_binding import TILE_KEY_CLAIM, TILE_KEY_GATE, TILE_KEY_PROOF, check_tile_key_binding
 from mapgen_verification_scope import check_aeneas_development_profile, check_anneal_compilation, check_scope_text
 from mapgen_village_eligibility_binding import ELIGIBILITY_CLAIM, ELIGIBILITY_INVOCATION, check_village_eligibility_binding
 
@@ -195,6 +196,7 @@ CLAIM_TEXT = {
     RANGE / RESOURCE_ROLL_PROOF: RESOURCE_ROLL_CLAIM,
     GEOMETRY / RESOURCE_CHOICE_PROOF: RESOURCE_CHOICE_CLAIM,
     GEOMETRY / RESOURCE_CHOOSER_PROOF: RESOURCE_CHOOSER_CLAIM,
+    GEOMETRY / TILE_KEY_PROOF: TILE_KEY_CLAIM,
     GEOMETRY / SETTLEMENT_SCHEDULE_PROOF: SETTLEMENT_SCHEDULE_CLAIM,
     GEOMETRY / SETTLEMENT_HANDOFF_PROOF: SETTLEMENT_HANDOFF_CLAIM,
     GEOMETRY / COVERAGE_PROOF: COVERAGE_CLAIM,
@@ -1055,6 +1057,9 @@ def check_claims(requests: dict[Path, Request]) -> None:
                                  ("CI workflow", GEOMETRY_WORKFLOW)]:
                 path = check_structure_insertion_binding(links, REPO, STRUCTURE_MATERIALIZATION_GATE,
                                                          GEOMETRY_WORKFLOW, check_lean_audits)
+            elif links[-2:] == [(TILE_KEY_GATE, STRUCTURE_MATERIALIZATION_GATE),
+                                 ("CI workflow", GEOMETRY_WORKFLOW)]:
+                path = check_tile_key_binding(links, REPO, STRUCTURE_MATERIALIZATION_GATE, GEOMETRY_WORKFLOW)
             elif any(links[-2:] == [("Aeneas gate", gate), ("CI workflow", GEOMETRY_WORKFLOW)]
                      for gate in (RANGE_GATE, RANGE_RELEASE_GATE)):
                 path = links[-2][1]

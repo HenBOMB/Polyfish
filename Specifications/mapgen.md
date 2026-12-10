@@ -1189,11 +1189,68 @@ from the shared capital ranges directly.
   [Structure insertion Aeneas gate](../polyfish-rs/verification/aeneas/geometry/verify_structure_materialization_release.py) ·
   [CI workflow](../.github/workflows/aeneas-geometry.yml)
 
+- In the pinned Cargo release captures for `x86_64-unknown-linux-gnu` with default features,
+  the modeled seeded Drylands initializer with exactly two tribe entries returns stored
+  `GenTile.idx` values equal to the zero-based vector positions, including capital stamping.
+  This holds for every signed 64-bit seed and widths 11, 14, 16, 18, 20, and 30, when the
+  supplied tag callback successfully returns `"capital"` and the checked RNG models supply the
+  draws. The captured post-terrain placement helper preserves the full ordered stored-key list
+  for a width from 1 through 30 and tile, land, and settlement slices that each match the
+  square's tile count. It requires a valid initial draw state, a successful in-bounds draw
+  retaining a valid state for every valid draw state and supplied length from 1 through 900,
+  and a successful `"village"` tag callback. One captured per-settlement resource visit
+  preserves the full key list through radii one and two, for an in-bounds center on a square
+  of width 1 through 30. The chooser starts valid and must succeed and leave a valid state for
+  each valid chooser state, both radius flags, and every terrain. The captured
+  starting-resource writer preserves every stored key for at most 900 supplied in-bounds
+  candidate indices whose entry tiles are all untagged. Its square wrapper preserves every key
+  for at most 900 supplied in-bounds indices and a nonnegative capital index. Both require an
+  initially valid draw state, the same successful bounded draw condition as placement, and a
+  successful tag callback. Both starting-resource key results are also checked in the pinned
+  Cargo development configuration on x86-64 Linux. The captured starfish pass preserves the
+  full key list with matching tile count and slice length, a valid initial draw state, and an
+  in-bounds result with a valid successor for every draw at that tile count from a valid
+  state. Its neighbor callback must succeed for every same-length current board and in-bounds
+  index, and its tag callback must succeed. The captured lighthouse pass preserves the full
+  key list for a square of width 1 through 30,
+  with a successful tag callback required when the version is at least 114. The captured
+  materialization traversal appends rows whose stored keys equal the supplied tile vector's
+  stored keys in order. String tags must have UTF-8 byte length at most `usize::MAX`.
+  Preparation must succeed for every prepare state and tile. Emission must succeed and append
+  the supplied original tile and optional structure to the modeled row trace. The results rely
+  on the pinned compiler, Charon, Aeneas, and the trusted string and vector models with
+  successful allocation. The captures use separate models. Separate proof obligations cover
+  the pre-terrain and biome loops, key frames for fairness, primary trimming and ruins, actual
+  generator reachability and model composition, and the real Rust `IndexMap` and returned
+  `GameState`.
+  [`board_init::initial_board`](../polyfish-rs/src/mapgen/board_init.rs) ·
+  [`capital_writes::stamp_capitals`](../polyfish-rs/src/mapgen/capital_writes.rs) ·
+  [`start_board::initialize`](../polyfish-rs/src/mapgen/start_board.rs) ·
+  [`village_writes::place_post_terrain`](../polyfish-rs/src/mapgen/village_writes.rs) ·
+  [`resources::visit_settlement`](../polyfish-rs/src/mapgen/resources.rs) ·
+  [`starting_resources::place_drylands_from_square`](../polyfish-rs/src/mapgen/starting_resources.rs) ·
+  [`starfish::place`](../polyfish-rs/src/mapgen/starfish.rs) ·
+  [`lighthouses::place`](../polyfish-rs/src/mapgen/lighthouses.rs) ·
+  [`materialize::visit_materialization`](../polyfish-rs/src/mapgen/materialize.rs) ·
+  [`StartBoardKeys.initialized_from_seed_keys`](../polyfish-rs/verification/aeneas/geometry/StartBoardKeysProof.lean) ·
+  [`VillageBoardKeys.place_post_terrain_keys`](../polyfish-rs/verification/aeneas/geometry/VillageBoardKeysProof.lean) ·
+  [`VillageBoardKeys.visit_settlement_keys`](../polyfish-rs/verification/aeneas/geometry/VillageBoardKeysProof.lean) ·
+  [`VillageBoardKeys.lighthouse_keys`](../polyfish-rs/verification/aeneas/geometry/VillageBoardKeysProof.lean) ·
+  [`VillageBoardKeys.starfish_keys`](../polyfish-rs/verification/aeneas/geometry/VillageBoardKeysProof.lean) ·
+  [`StartingResources.place_preserves_keys_and_tagged`](../polyfish-rs/verification/aeneas/geometry/StartingResourceProof.lean) ·
+  [`StartingResources.square_preserves_keys_tagged_and_capital`](../polyfish-rs/verification/aeneas/geometry/StartingResourceSquareProof.lean) ·
+  [`MaterializationKeys.visit_emits_stored_keys`](../polyfish-rs/verification/aeneas/geometry/MaterializationKeysProof.lean) ·
+  [Stored-key initializer release Aeneas gate](../polyfish-rs/verification/aeneas/geometry/verify_start_board_release.py) ·
+  [Stored-key village release Aeneas gate](../polyfish-rs/verification/aeneas/geometry/verify_village_release.py) ·
+  [Starting-resource development Aeneas gate](../polyfish-rs/verification/aeneas/geometry/verify_village_placement.py) ·
+  [Stored-key materialization release Aeneas gate](../polyfish-rs/verification/aeneas/geometry/verify_structure_materialization_release.py) ·
+  [CI workflow](../.github/workflows/aeneas-geometry.yml)
+
 ## Scope and verification
 
 The initial village candidate coverage, integer RNG, floating range, binary32 draw, binary32 resource rolls,
 resource preparation and modeled choices, board initialization,
-structure materialization traversal, modeled structure insertion,
+structure materialization traversal, modeled structure insertion, stored tile keys,
 captured resource chooser wiring,
 modeled structure lookup, capital sampling, structure tag classification, quadrant candidate scoring,
 Drylands settlement handoff, combined village preservation,
