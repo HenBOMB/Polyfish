@@ -12,6 +12,28 @@ REVIEWED_RANGE_PIPELINE = {
     "map_range_slice.py": "68cbe8dba0b2ca216d180f40cacc1ac58be4469db9b08d714d91e7fc0a0bc232",
     "FloatRangePrimitives.lean": "d0d882fd92c5e398e272925d55cefe7cfbfe3a1561560b93c0ce8c9bd28e4005",
 }
+REVIEWED_RELEASE_GATE = "84ab3ac9a6aa1764df454973427c0cf1de6337cda2ed6032a0de415c117b8105"
+RELEASE_RANGE_CLAIM = (
+    "In the pinned Cargo release capture of the production library for `x86_64-unknown-linux-gnu` "
+    "with default features, for ordered signed 32-bit endpoints `lo < hi` and a valid RNG state, "
+    "`next_range` completes, returns an integer in `[lo, hi)`, and preserves the RNG invariant. "
+    "This also holds for a call starting from `DotNetRandom::new(seed)` for every signed 32-bit seed. "
+    "When `hi ≤ lo`, it returns `lo` and leaves the state unchanged. "
+    "The source binding trusts the pinned compiler, Charon and its pretty printer, Aeneas for the RNG dependency, "
+    "and the local LLBC validator and translator. It relies on the compiler and Charon for well-formed borrows "
+    "and storage lifetimes."
+)
+RANGE_INVOCATION = (
+    'python3 "$gate/verify_model.py" --repo "$GITHUB_WORKSPACE" '
+    '--out "$RUNNER_TEMP/aeneas-range-model-evidence" --aeneas "$tools/aeneas" '
+    '--lean "$tools/lean/bin/lean" --mathlib "$tools/mathlib" '
+    '--capital "$RUNNER_TEMP/aeneas-capital-evidence/baseline" --rng "$RUNNER_TEMP/aeneas-rng-evidence/baseline"'
+)
+RELEASE_RANGE_INVOCATION = (
+    'python3 "$gate/verify_release.py" --repo "$GITHUB_WORKSPACE" '
+    '--out "$RUNNER_TEMP/aeneas-range-release-evidence" --aeneas "$tools/aeneas" '
+    '--lean "$tools/lean/bin/lean" --mathlib "$tools/mathlib" --rng "$RUNNER_TEMP/aeneas-rng-release-evidence"'
+)
 
 RANGE_AUDITS = {
     "CertifiedRange.lean": ("PolyfishBinary64", ("captured_offset", "nextRange_positive", "seeded_nextRange_positive")),
@@ -74,11 +96,13 @@ RANGE_CONTRACTS = {
 }
 
 
-def check_range_pipeline(directory: Path, generator: Path) -> None:
+def check_reviewed_translation(directory: Path) -> None:
     for filename, reviewed_sha256 in REVIEWED_RANGE_PIPELINE.items():
         if hashlib.sha256((directory / filename).read_bytes()).hexdigest() != reviewed_sha256:
             raise ValueError(f"Reviewed float capture, translation or audit changed in {filename}")
 
+
+def check_capital_calls(generator: Path) -> None:
     sequence = (
         "let qx = quad % quads_per_side;",
         "let qy = quad / quads_per_side;",
@@ -92,3 +116,55 @@ def check_range_pipeline(directory: Path, generator: Path) -> None:
     shape = r"^fn generate_map\([^\n]*\{\n(?:(?!^\}).)*?" + r"\s+".join(map(re.escape, sequence))
     if not re.search(shape, generator.read_text(encoding="utf-8"), re.MULTILINE | re.DOTALL):
         raise ValueError("The ranged claim requires the two production capital draws and row-major flattening")
+
+
+def check_range_binding(links, repo, gate, workflow, check_rust_entry, lean_source, check_lean_audits):
+    directory = gate.parent
+    source = repo / "polyfish-rs/src/dotnet_rng.rs"
+    generator = repo / "polyfish-rs/src/mapgen.rs"
+    release = gate.name == "verify_release.py"
+    expected_links = [("`DotNetRandom::next_range`", source)]
+    expected_links.append(("`DotNetRandom::sample`", source) if release else ("`generate_map`", generator))
+    expected_links += [
+        ("`PolyfishBinary64.nextRange_positive`", directory / "CertifiedRange.lean"),
+        ("`CapturedFloatRange.degenerate_range`", directory / "CapturedFloatProof.lean"),
+    ]
+    if release:
+        expected_links += [
+            ("`PolyfishBinary64.seeded_nextRange_positive`", directory / "CertifiedRange.lean"),
+            ("`PolyfishBinary64.offset_bounds`", directory / "FloatPositiveRange.lean"),
+            ("Release RNG gate", directory.parent / "rng/verify_release.py"),
+        ]
+    else:
+        expected_links += [
+            ("`CapturedFloatRange.drawClassify_recovers_quadrant`", directory / "CertifiedCapital.lean"),
+            ("`CapturedFloatRange.from_seed_recovers_quadrant`", directory / "CertifiedCapital.lean"),
+        ]
+    expected_links += [
+        ("LLBC validator", directory / "audit_range_llbc.py"),
+        ("LLBC translator", directory / "map_range_slice.py"),
+        ("Aeneas gate", gate),
+        ("CI workflow", workflow),
+    ]
+    if links != expected_links:
+        raise ValueError("The ranged claim must link the production entries, theorem proofs, translator and CI gate")
+    check_rust_entry(source, "next_range")
+    check_reviewed_translation(directory)
+    if release:
+        check_rust_entry(source, "sample")
+        if hashlib.sha256(gate.read_bytes()).hexdigest() != REVIEWED_RELEASE_GATE:
+            raise ValueError("Reviewed release range capture, source or receipt binding changed in verify_release.py")
+    else:
+        check_rust_entry(generator, "generate_map")
+        check_capital_calls(generator)
+    capital_files = {"CertifiedCapital.lean", "ModeledCapitalSampling.lean"}
+    for file, (namespace, names) in RANGE_AUDITS.items():
+        if release and file in capital_files:
+            continue
+        check_lean_audits(directory / file, namespace, {f"{namespace}.{name}" for name in names}, "range")
+    for file, contracts in RANGE_CONTRACTS.items():
+        if release and file in capital_files:
+            continue
+        statement = " ".join(lean_source(directory / file).split())
+        if any(contract not in statement for contract in contracts):
+            raise ValueError(f"Float range or capital sampling contract changed in {file}")
