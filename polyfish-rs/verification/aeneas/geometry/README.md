@@ -29,6 +29,18 @@ uploads diagnostics with the attempt in the artifact name. The
 completion records for the same checkout, run ID, and attempt. Use
 **Re-run all jobs** to regenerate every record on a retry.
 
+Run the development village placement, integer RNG and floating-range gates
+on native x86-64 Linux. They reject target, compiler and profile environment
+overrides and audit complete `x86_64-unknown-linux-gnu` captures with checked
+arithmetic. The placement gate separately audits its focused `next_index`
+capture. The floating-range gate audits its focused `next_range` capture and
+the imported integer RNG and capital captures. The workflow uses fresh Cargo
+and Rustup homes. The binding relies on the checkout's Cargo configuration,
+the pinned compiler, Charon and Aeneas, and the local LLBC float validator and
+translator. The focused captures compile the RNG source in the probe crate.
+The compiler and Charon remain responsible for well-formed borrows and storage
+lifetimes.
+
 Use a clean checkout and working `python3`, `git`, `tar`, `curl` and `rustup`. Set `GATE_DIR` to the directory containing these scripts, `REPO` to the Polyfish checkout and `TOOLS` to a disposable tool directory. Download the matching release assets above, check their SHA-256 values, and extract Aeneas into `$TOOLS/aeneas` and the Lean archive's inner folder into `$TOOLS/lean`. Use the separate output directory below for logs and generated files. The Aeneas archives contain the compiled Lean package.
 
 ```sh
