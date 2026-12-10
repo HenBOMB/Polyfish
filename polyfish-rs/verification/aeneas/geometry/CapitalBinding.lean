@@ -69,6 +69,12 @@ private theorem addOne_eq (q : Nat) (hq : q < 4) :
   have hcases : q = 0 ∨ q = 1 ∨ q = 2 ∨ q = 3 := by omega
   rcases hcases with rfl | rfl | rfl | rfl <;> cbv
 
+private theorem wrapAddOne_eq (q : Nat) (hq : q < 4) :
+    I32.wrapping_add (i32 q) 1#i32 = i32 (q + 1) := by
+  have hcases : q = 0 ∨ q = 1 ∨ q = 2 ∨ q = 3 := by omega
+  rcases hcases with rfl | rfl | rfl | rfl <;> cbv
+
+set_option linter.unusedSimpArgs false in
 private theorem loopBody_eq (kind : Fin 6) (bucket : Fin 3) (q c : Nat)
     (hc : c < width kind) (hq : q < side bucket) :
     let w := width kind
@@ -102,7 +108,7 @@ private theorem loopBody_eq (kind : Fin 6) (bucket : Fin 3) (q c : Nat)
   simp only [loEquiv, hiEquiv]
   by_cases lo : axisStart (width kind) (side bucket) q ≤ c <;>
     by_cases hi : c < axisStop (width kind) (side bucket) q <;>
-    simp [lo, hi, testWindow, addOne_eq q qSmall, bind_ok]
+    simp [lo, hi, testWindow, addOne_eq q qSmall, wrapAddOne_eq q qSmall, lift, bind_ok]
 
 private theorem axisLoop_eq (kind : Fin 6) (bucket : Fin 3) (c q : Nat)
     (hc : c < width kind) (hq : q ≤ side bucket) :
@@ -195,6 +201,11 @@ private theorem joined_eq (bucket : Fin 3) (qx qy : Fin 4) :
       Result.ok (i32 (qy.val * side bucket + qx.val)) := by
   fin_cases bucket <;> fin_cases qx <;> fin_cases qy <;> cbv
 
+private theorem joined_wrap_eq (bucket : Fin 3) (qx qy : Fin 4) :
+    I32.wrapping_add (I32.wrapping_mul (i32 qy.val) (i32 (side bucket))) (i32 qx.val) =
+      i32 (qy.val * side bucket + qx.val) := by
+  fin_cases bucket <;> fin_cases qx <;> fin_cases qy <;> cbv
+
 private theorem decodedAxis_bound {w s c q : Nat}
     (h : CapitalContract.decodeAxis w s c = some q) : q < s :=
   List.mem_range.mp (List.mem_of_find?_eq_some h)
@@ -224,42 +235,34 @@ private theorem classifier_eq (kind : Fin 6) (players : Std.Usize) (idx : Nat)
   have pair := coords_eq kind idx hi
   change functions.idx_to_coords (i32 idx) (i32 w) =
     Result.ok (i32 (idx % w), i32 (idx / w)) at pair
-  simp only [mapgen.capital_spawn_quadrant, quadrants_eq, bind_ok, ← show s = side (playerBucket players) from rfl, span,
-    pair, CapitalContract.decode]
-  change (do
-    let o ← mapgen.capital_axis_for_coordinate (i32 (idx / w)) (i32 s) (i32 (w / s)) (i32 w)
-    match o with
-    | none => Result.ok none
-    | some qy =>
-      let o1 ← mapgen.capital_axis_for_coordinate (i32 (idx % w)) (i32 s) (i32 (w / s)) (i32 w)
-      match o1 with
-      | none => Result.ok none
-      | some qx =>
-        let row ← qy * i32 s
-        let quad ← row + qx
-        Result.ok (some quad)) = _
-  rw [ay, bind_tc_ok]
+  simp only [mapgen.capital_spawn_quadrant, quadrants_eq, bind_ok, ← show s = side (playerBucket players) from rfl,
+    span, pair, CapitalContract.decode]
+  change (Std.bind (mapgen.capital_axis_for_coordinate (i32 (idx / w)) (i32 s) (i32 (w / s)) (i32 w)) _ :
+    Result (Option I32)) = _
+  rw [ay, bind_ok]
   cases dy : CapitalContract.decodeAxis w s (idx / w) with
   | none => rfl
   | some qy =>
-    change (Std.bind (mapgen.capital_axis_for_coordinate (i32 (idx % w)) (i32 s) (i32 (w / s)) (i32 w))
-        (fun qx =>
-          match qx with
-          | none => Result.ok none
-          | some qx => Std.bind (i32 qy * i32 s) (fun row =>
-              Std.bind (row + qx) (fun quad => Result.ok (some quad))))) = _
+    change (Std.bind (mapgen.capital_axis_for_coordinate (i32 (idx % w)) (i32 s) (i32 (w / s)) (i32 w)) _ :
+      Result (Option I32)) = _
     rw [ax, bind_ok]
     cases dx : CapitalContract.decodeAxis w s (idx % w) with
     | none => rfl
     | some qx =>
       have bx : qx < 4 := Nat.lt_of_lt_of_le (decodedAxis_bound dx) hs.2
       have byBound : qy < 4 := Nat.lt_of_lt_of_le (decodedAxis_bound dy) hs.2
-      change Std.bind (i32 qy * i32 s) (fun row => Std.bind (row + i32 qx) (fun quad => Result.ok (some quad))) =
-        Result.ok (some (i32 (qy * s + qx)))
-      have joined := joined_eq bucket ⟨qx, bx⟩ ⟨qy, byBound⟩
-      change Std.bind (i32 qy * i32 s) (fun row => row + i32 qx) =
-        Result.ok (i32 (qy * s + qx)) at joined
-      rw [← Std.bind_assoc, joined, bind_ok]
+      first
+      | change Std.bind (i32 qy * i32 s) (fun row => Std.bind (row + i32 qx) (fun quad => Result.ok (some quad))) =
+          Result.ok (some (i32 (qy * s + qx)))
+        have joined := joined_eq bucket ⟨qx, bx⟩ ⟨qy, byBound⟩
+        change Std.bind (i32 qy * i32 s) (fun row => row + i32 qx) =
+          Result.ok (i32 (qy * s + qx)) at joined
+        rw [← Std.bind_assoc, joined, bind_ok]
+      | have joined := joined_wrap_eq bucket ⟨qx, bx⟩ ⟨qy, byBound⟩
+        simp only [Option.map_some, lift, bind_ok]
+        change Result.ok (some (I32.wrapping_add (I32.wrapping_mul (i32 qy) (i32 s)) (i32 qx))) =
+          Result.ok (some (i32 (qy * s + qx)))
+        exact congrArg (fun q => Result.ok (some q)) joined
 
 theorem classifier_returns (kind : Fin 6) (players : Std.Usize) (idx : Std.I32)
     (hNonNeg : 0 ≤ idx.val) (hBoard : idx.val.toNat < width kind * width kind) :

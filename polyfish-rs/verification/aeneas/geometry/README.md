@@ -63,6 +63,40 @@ remain separate proof obligations. Lean checks the generated model; the
 connection to Rust trusts the pinned Charon/Aeneas translation and its library
 models.
 
+### Release capital geometry and sampling
+
+The [release capital gate](verify_capital_release.py) recaptures the classifier,
+axis windows, and coordinate helper from the default-feature production library
+using Cargo `--lib --locked --release --target x86_64-unknown-linux-gnu`.
+It checks the target, runtime checks, and source bytes of the captured methods.
+Lean checks exact classification on the same board widths and player counts
+against the release capture. The half-open boundary mutation also runs in
+release and must produce the independently proved changed boundary result.
+
+The [release sampling proof](../range_sampling/ReleaseCapitalSampling.lean)
+starts from a valid RNG state or any signed 32-bit seed and an already selected
+valid quadrant. It composes two draws from the verified release range with
+wrapping row-major flattening and the release classifier. The wrapping
+arithmetic gives the mathematical index for these coordinates, the classifier
+recovers the selected quadrant, and the final RNG state is valid.
+
+The gate checks the two draws and flattening against the production source
+sequence. The theorem covers that composition when reached with the stated
+inputs. Quadrant selection, the generator's other branches, later placements,
+and deployed binaries require separate verification. The Rust-to-Lean
+connection relies on the pinned capture and translation and the narrow float
+translator used by the release range gate.
+
+Run the release RNG and range gates on the same checkout first. Pass their
+top-level evidence directories to the capital gate.
+
+```bash
+python3 "$GATE_DIR/verify_capital_release.py" --repo "$REPO" \
+  --out "$TOOLS/capital-release-evidence" --aeneas "$TOOLS/aeneas" \
+  --lean "$TOOLS/lean/bin/lean" --mathlib "$TOOLS/mathlib" \
+  --rng "$TOOLS/rng-release-evidence" --range "$TOOLS/range-release-evidence"
+```
+
 ## Profile and terrain eligibility
 
 The [placement gate](verify_placement.py) captures `MapgenProfile::supports`

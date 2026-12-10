@@ -15,6 +15,7 @@ AENEAS_OUTPUTS = (
     'aeneas-geometry-evidence', 'aeneas-capital-evidence', 'aeneas-placement-evidence', 'aeneas-rng-evidence',
     'aeneas-village-pruning-evidence', 'aeneas-range-model-evidence', 'aeneas-village-placement-evidence',
     'aeneas-rng-release-evidence', 'aeneas-village-eligibility-evidence', 'aeneas-range-release-evidence',
+    'aeneas-capital-release-evidence',
 )
 WORKFLOW = Path('.github/workflows/aeneas-geometry.yml')
 SHEET = Path('Specifications/mapgen.md')
@@ -251,6 +252,7 @@ class ClaimsTest(unittest.TestCase):
             'verify.py" --repo "$GITHUB_WORKSPACE" \\\n'
             '            --out "$RUNNER_TEMP/aeneas-geometry-evidence"',
             'verify_capital.py" --repo "$GITHUB_WORKSPACE"',
+            'verify_capital_release.py" --repo "$GITHUB_WORKSPACE"',
             'verify_placement.py" --repo "$GITHUB_WORKSPACE"',
             'verify_village_pruning.py" --repo "$GITHUB_WORKSPACE"',
             'verify_village_placement.py" --repo "$GITHUB_WORKSPACE"',
@@ -290,6 +292,7 @@ class ClaimsTest(unittest.TestCase):
     def test_rejects_missing_terminal_writer(self):
         for path in (
             'aeneas/geometry/verify.py', 'aeneas/geometry/verify_capital.py',
+            'aeneas/geometry/verify_capital_release.py',
             'aeneas/geometry/verify_placement.py', 'aeneas/geometry/verify_village_pruning.py',
             'aeneas/geometry/verify_village_placement.py',
             'aeneas/geometry/verify_village_eligibility.py',
@@ -497,6 +500,13 @@ class ClaimsTest(unittest.TestCase):
             WORKFLOW, '--rng "$RUNNER_TEMP/aeneas-rng-release-evidence"',
             '--rng "$RUNNER_TEMP/aeneas-rng-evidence"',
             'range_sampling/verify_release.py in an unconditional bash step',
+        )
+
+    def test_release_capital_requires_release_range_evidence(self):
+        self.assert_rejected(
+            WORKFLOW, '--range "$RUNNER_TEMP/aeneas-range-release-evidence"',
+            '--range "$RUNNER_TEMP/aeneas-range-model-evidence"',
+            'geometry/verify_capital_release.py in an unconditional bash step',
         )
 
     def test_release_range_rejects_broader_wording_and_wrong_theorem_links(self):
