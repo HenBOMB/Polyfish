@@ -1,7 +1,11 @@
 import json
 
 
-OPERATORS = ('Le', {'Sub': 'Panic'}, {'Add': 'Panic'}, {'Mul': 'Wrap'}, {'Div': 'UB'})
+INTEGER_MODE = {'development': 'Panic', 'release': 'Wrap'}
+RUNTIME_CHECKS = {
+    profile: {'ub_checks': checked, 'overflow_checks': checked, 'contract_checks': False}
+    for profile, checked in (('development', True), ('release', False))
+}
 CAST_TYPES = ({'Integer': {'Signed': 'I32'}}, {'Integer': {'Signed': 'I64'}}, {'Float': 'F64'})
 
 
@@ -36,7 +40,7 @@ def operand(value, mbig):
         must(variant == 'Const' and tag(detail)[0] in ('Value', 'Deduplicated'), 'Unsupported operand')
 
 
-def assignment(detail, mbig):
+def assignment(detail, mbig, operators):
     dest, rhs = detail
     local(dest)
     kind, args = tag(rhs)
@@ -52,7 +56,7 @@ def assignment(detail, mbig):
         operand(value, mbig)
     elif kind == 'BinaryOp':
         operator, lhs, rhs = args
-        must(operator in OPERATORS, f'Unsupported LLBC binary operation: {operator}')
+        must(operator in operators, f'Unsupported LLBC binary operation: {operator}')
         operand(lhs, mbig)
         operand(rhs, mbig)
     elif kind == 'Ref':
@@ -79,14 +83,14 @@ def audit_call(detail, callee):
          'Unsupported unwind continuation')
 
 
-def audit_block(block, mbig, callee, allow_switch):
+def audit_block(block, mbig, callee, operators, allow_switch):
     for instruction in block['statements']:
         value = instruction['kind']
         if value == 'Return':
             continue
         kind, detail = tag(value)
         if kind == 'Assign':
-            assignment(detail, mbig)
+            assignment(detail, mbig, operators)
         elif kind == 'Borrowck':
             borrow_kind, place = tag(detail)
             must(borrow_kind == 'FakeRead', 'Unexpected borrow-check statement')
@@ -101,7 +105,7 @@ def audit_block(block, mbig, callee, allow_switch):
             must(label['Value'][1]['kind'] == {'Bool': False} and target == 1 and
                  switch['fallback'] == 0, 'Unexpected bool switch encoding')
             for branch in detail['branches']:
-                audit_block(branch, mbig, callee, allow_switch=False)
+                audit_block(branch, mbig, callee, operators, allow_switch=False)
         else:
             must(kind in ('StorageLive', 'StorageDead') and type(detail) is int,
                  f'Unsupported LLBC statement: {kind}')
@@ -120,14 +124,21 @@ def named(declarations, crate, name):
     return results[0]
 
 
-def audit_capture(llbc, rust_source, relative_to=None):
+def audit_capture(llbc, rust_source, relative_to=None, *, profile='development', target=None, crate_name=None):
     data = json.loads(llbc.read_bytes())
     module = data['translated']
     must(not data['has_errors'] and data['charon_version'] == '0.1.338' and module['preset'] == 'Aeneas',
          'Expected successful capture with the pinned Charon schema')
-    must(module['runtime_checks'] == {'ub_checks': True, 'overflow_checks': True, 'contract_checks': False},
-         'Expected checked integer arithmetic in the capture')
+    must(module['runtime_checks'] == RUNTIME_CHECKS[profile], f'Unexpected {profile} runtime checks in the capture')
+    if target is not None:
+        targets = module['target_information']
+        must(len(targets) == 1 and targets[0]['key'] == target and targets[0]['value']['target_pointer_size'] == 8,
+             f'Expected a 64-bit {target} capture')
     crate = module['crate_name']
+    if crate_name is not None:
+        must(crate == crate_name, f'Expected capture of library {crate_name}')
+    mode = INTEGER_MODE[profile]
+    operators = ('Le', {'Sub': mode}, {'Add': mode}, {'Mul': 'Wrap'}, {'Div': 'UB'})
     files = {f['id']: f for f in module['files'] if f is not None}
     funcs = module['fun_decls']
     sample = named(funcs, crate, 'sample')
@@ -146,4 +157,4 @@ def audit_capture(llbc, rust_source, relative_to=None):
         signature = function['signature']
         must(not signature['is_unsafe'] and signature['abi'] == 'Rust' and not signature['is_variadic'],
              'Expected safe, fixed-arity Rust methods')
-        audit_block(function['body']['Structured']['body'], mbig, callee['def_id'], function is draw)
+        audit_block(function['body']['Structured']['body'], mbig, callee['def_id'], operators, function is draw)

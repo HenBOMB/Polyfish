@@ -8,6 +8,8 @@ outside the composition. [Map generator](../../../src/mapgen.rs)
 
 - `nextRange_positive` proves that every ordered signed-32 interval and valid
   RNG state produces an in-range result and a valid updated state.
+  `seeded_nextRange_positive` establishes this result starting from
+  any signed 32-bit seed.
   `degenerate_range` proves that an equal or inverted interval returns the
   lower argument and leaves the state unchanged.
 - `offset_bounds` reasons about Lean's executable binary64 model. It proves
@@ -23,10 +25,9 @@ outside the composition. [Map generator](../../../src/mapgen.rs)
 
 ## Translation and proof boundary
 
-The pinned Charon CLI captures `sample` and `next_range` from the exact
-production source in the Cargo development configuration, with debug assertions
-and checked overflow enabled. Release-only paths are not captured and release
-behavior is a separate proof obligation. The gate matches the Rust bytes embedded in the capture and validates the serialized
+The development gate captures `sample` and `next_range` from the exact
+production source with debug assertions and checked overflow enabled.
+It matches the Rust bytes embedded in the capture and validates the serialized
 statement and operator shapes. It maps the admitted, typed printed executable
 LLBC instructions to Lean and rejects unrecognized printed instructions. The renderer
 erases storage-lifetime markers; their well-formedness and borrow ordering are
@@ -77,3 +78,35 @@ The script records capture and model inputs, pinned tool versions, axiom
 audits, the native test and mutation outcomes, and a completion record.
 The [Actions workflow](../../../../.github/workflows/aeneas-geometry.yml)
 generates the baselines and requires a fresh completion record.
+
+## Release range
+
+The [release gate](verify_release.py) captures `next_range` and its reachable
+methods from the production library with default features on native Linux
+x86-64, using `--lib --locked --release --target x86_64-unknown-linux-gnu`.
+It verifies the captured target, runtime checks, and exact Rust source. It
+matches the RNG type, `MBIG` definition, and complete printed
+`internal_sample` body to the separately checked release RNG capture. The
+RNG completion record must match this checkout and run attempt, and its
+capture metadata must match the source, target, and LLBC digest.
+
+The validator and translator admit the wrapping signed-64-bit subtraction
+and addition emitted in this release capture. The Lean proof establishes
+their exact integer results from the endpoint and offset bounds. It uses
+the release RNG proof and the same binary64 model to check positive and
+degenerate intervals and the seeded wide-span result. The scratch mutation
+uses the sample itself as the second multiplier only when debug assertions
+are disabled. Its release capture invalidates the unchanged seeded result
+proof, and Lean proves that the wide-span call returns zero.
+
+The release checks retain the translation boundary described above. Capital
+composition in release, other release targets, and deployed binaries require
+separate verification. Run the [release RNG gate](../rng/verify_release.py)
+first and pass its top-level evidence directory.
+
+```bash
+python3 "$repo/polyfish-rs/verification/aeneas/range_sampling/verify_release.py" \
+  --repo "$repo" --out "$output/range-release" \
+  --aeneas "$aeneas" --lean "$lean" --mathlib "$mathlib" \
+  --rng "$output/rng-release"
+```
