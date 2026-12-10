@@ -47,7 +47,7 @@ REVIEWED_DEPENDENCIES = {
     "OuterVillageRng.lean": "bf8aa8522c108dfa295414e32705128f6fcdd36a43c3e426b2d4cb220b846479",
     "BoardVillagePlacementProof.lean": "ea83a963ae78422a18563bc44f14bf3fdc6ddbe3e9f9016214168c4ad1e85f6a",
     "VillagePruningProof.lean": "89bcda82bec4120f8196c0874c07f370eac2a6b339804f00455396a159774c97",
-    "GeometryUniversal.lean": "441da2412bf851349082b2dcf43b08fcd411d839f3e02689e5588cd8c700ce6e",
+    "GeometryUniversal.lean": "626864eb07a7ea89f1553ea8c5621d0c3f3d34311561369726118e26e7be4e4d",
 }
 AUDITED_PROOFS = {
     "SettlementResourceProof.lean": (

@@ -14,7 +14,7 @@ REVIEWED_RANGE_PIPELINE = {
     "verify_model.py": "df76da6c91cae28bcfcadb51ec758d37559c21c65bebcd720877f4d4720dc00a",
     "../geometry/development_capture.py": "3c469c0bbaad418415276763732718ef804a7284319c1529ec7aebdee23f53e5",
     "../rng/verify.py": "441b79bff67aeaef1e763f90888fe7088e75f3ecff22032220acd4db20932cad",
-    "verify_float.py": "2651a789242d94c88fa30cb1507dc6c2e0aada9c5943a948b609309bb3b1b0a4",
+    "verify_float.py": "4bba1e3aabd955ce14eaa7eb1a9e9e5fad11ecd1dea5526d6afaae52736a4899",
     "audit_range_llbc.py": "41b07d666c873dc3f08d2f93f72faf8509b084fa89ec9af73f62a628b0abb0c9",
     "map_range_slice.py": "68cbe8dba0b2ca216d180f40cacc1ac58be4469db9b08d714d91e7fc0a0bc232",
     "FloatRangePrimitives.lean": "d0d882fd92c5e398e272925d55cefe7cfbfe3a1561560b93c0ce8c9bd28e4005",
@@ -50,7 +50,7 @@ NEXT_FLOAT_INVOCATION = (
 
 RANGE_AUDITS = {
     "CertifiedRange.lean": ("PolyfishBinary64", ("captured_offset", "nextRange_positive", "seeded_nextRange_positive")),
-    "FloatPositiveRange.lean": ("PolyfishBinary64", ("offset_bounds",)),
+    "FloatPositiveRange.lean": ("PolyfishBinary64", ("offset_bounds", "sample_product_unpack")),
     "CapturedFloatProof.lean": ("CapturedFloatRange", (
         "degenerate_range", "reciprocal_bits", "wide_exact_binary64_witness",
         "sample_generated_normal_form", "seeded_wide_next_range",

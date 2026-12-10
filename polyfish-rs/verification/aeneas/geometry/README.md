@@ -670,9 +670,46 @@ The [roll proof](../range_sampling/ResourceRollProof.lean) gives exact selected
 tags and counter changes for the two captured helpers, and bounds the next
 count by `max 3 old_count` under the supplied nonnegative finite sample,
 modeled fruit-threshold and cap premises. The helpers receive the sample,
-thresholds, tag and count flags. The generator's probability lookup,
-composition with the checked `next_float`, chooser preparation, cap premises, and
-conversion to owned `String` remain separate obligations.
+thresholds, tag and count flags. The following modules check several inputs
+to those helpers and how they compose in Lean.
+
+The [probability model](../range_sampling/ResourceProbabilityProof.lean)
+uses an Aeneas capture of the typed input table. The table stores the
+binary32 constants as integer bits. A separate [wrapper validator](../range_sampling/render_resource_probability.py)
+binds the captured table call and verifies the two `f32::from_bits` calls and
+the binary32 product. The lowering relies on the standard-library bit
+reinterpretation and Lean's IEEE multiplication model. The checked table
+produces nonnegative finite probabilities and admits the fruit values used
+by the Field cap proof. The public string-to-resource adapter is outside
+the capture.
+
+The cap capture checks the production constant of three and the conditional
+substitution of binary32 positive zero for a counted tag. The chooser still
+supplies the flag that says whether a tag counts toward the primary cap.
+
+The [sample proof](../range_sampling/ResourceSampleProof.lean) checks that the
+release `next_float` model returns a nonnegative finite sample from every
+valid RNG state. The [Lean choice models](../range_sampling/ResourceChoiceProof.lean)
+compose that draw with the cap and roll models, and use the typed probability
+table for Field. They preserve the count bound `max(3, count)` and project
+exactly the state of one integer sample.
+The generator's choice dispatch, count flags and owned tags remain separate
+proof obligations.
+
+The [preparation proof](ResourcePreparationProof.lean) checks the extracted
+counting loop. With a matcher that returns the supplied predicate result for
+each tag, the loop counts precisely the matching entries of the ordered
+site list. At a checked radius-one square it returns a count at most nine,
+assuming allocation of the square's site vector succeeds.
+The matcher implementation and the generator's preparation dispatch remain
+separate obligations.
+
+The [prepared Field model](PreparedFieldProof.lean) connects that radius-one
+count to the Field draw. Under the matcher, board, vector allocation and valid
+RNG premises, it preserves the count bound of nine and a valid RNG. If the
+supplied farm tag is crop or spores, any returned tag is a resource tag. The
+modeled single draw has the same whitelist property for game, metal, or fish
+inputs.
 
 ## Starfish placement
 

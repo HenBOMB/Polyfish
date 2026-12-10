@@ -333,6 +333,7 @@ from the shared capital ranges directly.
   [`PolyfishGeometry.center_mem_squareSites`](../polyfish-rs/verification/aeneas/geometry/GeometryUniversal.lean) ·
   [`PolyfishGeometry.squareSites_index_in_bounds`](../polyfish-rs/verification/aeneas/geometry/GeometryUniversal.lean) ·
   [`PolyfishGeometry.squareSites_sorted`](../polyfish-rs/verification/aeneas/geometry/GeometryUniversal.lean) ·
+  [`PolyfishGeometry.length_square_le`](../polyfish-rs/verification/aeneas/geometry/GeometryUniversal.lean) ·
   [Aeneas gate](../polyfish-rs/verification/aeneas/geometry/verify.py) ·
   [CI workflow](../.github/workflows/aeneas-geometry.yml)
 

@@ -31,6 +31,8 @@ from verify_village_placement import (
 from render_resource_rolls import (
     INSTRUCTION_ERROR, PROOF as ROLL_PROOF, SNAPSHOT_ERROR, THEOREMS as ROLL_THEOREMS, render_capture,
 )
+from render_resource_probability import render_probability
+from verify_completion import completion_record
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from anneal.mapgen_outer_village_binding import production_phase_is_bound  # noqa: E402
@@ -39,6 +41,9 @@ from anneal.mapgen_settlement_handoff_source import check_settlement_handoff_sou
 
 BOARD_SOURCES = (SOURCE, COLLECTOR, ELIGIBILITY, GENERATOR, *DEPENDENCIES)
 TAIL_TARGETS = {RUIN_TARGET: RUINS, STARFISH_TARGET: STARFISH, LIGHTHOUSE_WRITE_TARGET: CORNERS}
+PROBABILITY = SOURCE.with_name('resource_probability.rs')
+PROBABILITY_TYPES = GENERATOR.with_name('types.rs')
+PROBABILITY_ROOT = 'crate::mapgen::resource_probability'
 RESOURCE_TARGETS = {
     SQUARE_TARGET: SQUARE_SOURCE,
     RESOURCE_VISIT_TARGET: RESOURCES,
@@ -46,12 +51,24 @@ RESOURCE_TARGETS = {
     FAIRNESS_TARGET: FAIRNESS,
     STARTING_RESOURCE_TARGET: STARTING_RESOURCES,
     TRIM_RESOURCE_TARGET: TRIM_RESOURCES,
+    'crate::mapgen::resource_preparation::count_matching': SOURCE.with_name('resource_preparation.rs'),
+    f'{PROBABILITY_ROOT}::factor_bits': PROBABILITY,
 }
 CENTERS = SOURCE.with_name('settlement_centers.rs')
 CENTER_TARGET = 'crate::mapgen::settlement_centers::collect'
 CENTER_THEOREMS = ('SettlementCenters.collect_exact',)
 RESOURCE_ROLLS = SOURCE.with_name('resource_rolls.rs')
 ROLL_TARGETS = ('crate::mapgen::resource_rolls::field', 'crate::mapgen::resource_rolls::single')
+RANGE_PROOFS = ROLL_PROOF.parent
+CHOICE_PROOFS = {
+    'ResourceProbabilityProof': tuple(f'ResourceProbability.{name}' for name in (
+        'fruit_threshold', 'capped_fruit_threshold', 'probability_nonnegative_finite',
+    )),
+    'ResourceSampleProof': ('ResourceSample.next_float_nonnegative_finite',),
+    'ResourceChoiceProof': tuple(f'ResourceChoice.{name}' for name in (
+        'field_carry', 'single_carry', 'draw_outcome_state', 'field_state', 'resource_tags_exclude_settlements',
+    )),
+}
 HANDOFF = SOURCE.with_name('settlement_handoff.rs')
 HANDOFF_TARGETS = {
     f'crate::mapgen::settlement_handoff::SettlementHandoff::{method}': HANDOFF
@@ -90,6 +107,7 @@ RESOURCE_PROOFS = (
     ('EarlyResourceCarry', EARLY_RESOURCE_THEOREMS),
     ('SettlementCentersProof', CENTER_THEOREMS),
     ('EarlyResourceSchedule', ('EarlyResourceSchedule.phase_carry',)),
+    ('ResourcePreparationProof', ('ResourcePreparation.count_exact', 'ResourcePreparation.radius_one_count')),
 )
 PLACEMENT = SOURCE.with_name('placement.rs')
 
@@ -316,6 +334,29 @@ def check_rolls(args, commit, source_bytes, env, lean_env, scratch):
             (dest / 'validator.log').write_text(f'Rejected {name} mutation: {error}\n')
         else:
             raise SystemExit(f'The resource roll validator accepted the {name} mutation')
+    return roll_env
+
+
+def check_choice_models(args, baseline, env, roll_env):
+    dest = args.out / 'resource-rolls'
+    crate = args.repo / 'polyfish-rs'
+    bits = baseline / f'{MODEL}.llbc'
+    chance = capture(args, crate, dest / 'probability', env, 'ResourceProbability', f'{PROBABILITY_ROOT}::chance',
+                     additional_targets=(f'{PROBABILITY_ROOT}::capped',))
+    render_probability(bits, chance, args.repo / PROBABILITY, args.repo / PROBABILITY_TYPES,
+                       args.repo / GENERATOR, args.aeneas / 'charon', dest, RELEASE_TARGET)
+    (dest / 'probability-capture.json').write_text(json.dumps({
+        'target': RELEASE_TARGET,
+        'factor_llbc_sha256': hashlib.sha256(bits.read_bytes()).hexdigest(),
+        'product_llbc_sha256': hashlib.sha256(chance.read_bytes()).hexdigest(),
+    }, indent=2) + '\n')
+    (dest / 'ResourceProbabilityBits.lean').write_text(f'import {MODEL}\n')
+    compile_proof(args, dest, roll_env, 'ResourceProbabilityBits', ())
+    compile_proof(args, dest, roll_env, 'CapturedResourceProbability', ())
+    for module, theorems in CHOICE_PROOFS.items():
+        shutil.copyfile(RANGE_PROOFS / f'{module}.lean', dest / f'{module}.lean')
+        compile_proof(args, dest, roll_env, module, theorems)
+    compile_proof(args, dest, roll_env, 'PreparedFieldProof', ('PreparedField.draw_carry',))
 
 
 def compile_handoff_alias(args, dest, lean_env):
@@ -345,7 +386,7 @@ def check_handoff_mutations(args, commit, source_bytes, env, dependencies, scrat
 
 def main():
     parser = argparse.ArgumentParser(description='Check the production post-terrain village phase in Cargo release')
-    for name in ('repo', 'out', 'aeneas', 'lean', 'mathlib', 'rng', 'range'):
+    for name in ('repo', 'out', 'aeneas', 'lean', 'mathlib', 'rng', 'range', 'next-float'):
         parser.add_argument(f'--{name}', required=True, type=lambda s: Path(s).resolve())
     parser.add_argument('--offline', action='store_true')
     args = parser.parse_args()
@@ -358,6 +399,9 @@ def main():
     args.out.mkdir(parents=True, exist_ok=False)
     commit = run(['git', 'rev-parse', 'HEAD'], args.repo)
     dependencies = require_dependencies(args, commit)
+    require(json.loads((args.next_float / 'completion.json').read_text()) == completion_record(commit),
+            'Expected the release next_float proof from this checkout and run')
+    dependencies.append(args.next_float)
     source_paths = dict.fromkeys((*BOARD_SOURCES, *TAIL_TARGETS.values(), *RESOURCE_TARGETS.values(),
                                  CENTERS, RESOURCE_ROLLS, HANDOFF, RNG_SOURCE))
     source_bytes = {p: (args.repo / p).read_bytes() for p in source_paths}
@@ -372,6 +416,13 @@ def main():
             'Missing the production settlement center schedule call')
     require(generator[1].count('resource_rolls::field(') == 1 and
             generator[1].count('resource_rolls::single(') == 3, 'Missing the production resource roll call sites')
+    calls = ' '.join(generator[1].split())
+    require(all(calls.count(f'resource_probability::chance(ResourceType::{kind}, tribe, inner)') == 1
+                for kind in ('Fruit', 'Crop', 'Spores', 'Game', 'Metal', 'Fish')) and
+            calls.count('resource_probability::capped(') == 4 and
+            calls.count('resource_preparation::count_matching(&map, &r1, &|tag| '
+                        'tag.as_deref() == Some(primary_res))') == 1,
+            'Missing the production probability or preparation call sites')
     rust_env, versions = check_toolchain(args)
     (args.out / 'provenance.txt').write_text(
         f'Git commit: {commit}\nTarget: {RELEASE_TARGET}\n'
@@ -400,7 +451,8 @@ def main():
         for module, theorems in RESOURCE_PROOFS:
             compile_proof(args, baseline, lean_env, module, theorems)
         compile_proof(args, baseline, lean_env, 'VillagePreservationProof', VILLAGE_PRESERVATION_THEOREMS)
-        check_rolls(args, commit, source_bytes, env, lean_env, scratch)
+        roll_env = check_rolls(args, commit, source_bytes, env, lean_env, scratch)
+        check_choice_models(args, baseline, env, roll_env)
         check_sequence_mutation(args, lean_env)
         compile_handoff_alias(args, baseline, lean_env)
         compile_proof(args, baseline, lean_env, 'SettlementHandoffProof', HANDOFF_THEOREMS)

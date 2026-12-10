@@ -47,7 +47,8 @@ RELEASE_VILLAGE_INVOCATION = (
     'python3 "$gate/verify_village_release.py" --repo "$GITHUB_WORKSPACE" '
     '--out "$RUNNER_TEMP/aeneas-village-release-evidence" --aeneas "$tools/aeneas" '
     '--lean "$tools/lean/bin/lean" --mathlib "$tools/mathlib" '
-    '--rng "$RUNNER_TEMP/aeneas-rng-release-evidence" --range "$RUNNER_TEMP/aeneas-range-release-evidence"'
+    '--rng "$RUNNER_TEMP/aeneas-rng-release-evidence" --range "$RUNNER_TEMP/aeneas-range-release-evidence" '
+    '--next-float "$RUNNER_TEMP/aeneas-next-float-release-evidence"'
 )
 
 AUDITS = {
