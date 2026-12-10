@@ -10,6 +10,7 @@ from typing import Optional
 
 from mapgen_aeneas_completion import check_parallel_completion
 from mapgen_board_init_binding import BOARD_INIT_CLAIM, BOARD_INIT_INVOCATION, check_board_init_binding
+from mapgen_board_tiles_dense_binding import BOARD_TILES_DENSE_CLAIM, check_board_tiles_dense_binding
 from mapgen_capital_writes_binding import CAPITAL_WRITES_CLAIM, CAPITAL_WRITES_INVOCATION, check_capital_writes_binding
 from mapgen_next_float_binding import NEXT_FLOAT_CLAIM, check_next_float_binding
 from mapgen_outer_village_binding import (
@@ -223,6 +224,7 @@ CLAIM_TEXT = {
     RANGE_RELEASE_GATE: RELEASE_RANGE_CLAIM,
     NEXT_FLOAT_GATE: NEXT_FLOAT_CLAIM,
     BOARD_INIT_GATE: BOARD_INIT_CLAIM,
+    BOARD_TILES_DENSE_GATE: BOARD_TILES_DENSE_CLAIM,
     RANGE_GATE: (
         "In the gate's checked Cargo development configuration, for ordered signed 32-bit endpoints "
         "`lo < hi` and a valid RNG state, `next_range` completes, "
@@ -1034,6 +1036,9 @@ def check_claims(requests: dict[Path, Request]) -> None:
             elif links[-2:] == [("Aeneas gate", BOARD_INIT_GATE), ("CI workflow", GEOMETRY_WORKFLOW)]:
                 path = BOARD_INIT_GATE
                 check_board_init_binding(links, REPO, path, GEOMETRY_WORKFLOW, check_lean_audits)
+            elif links[-2:] == [("Aeneas gate", BOARD_TILES_DENSE_GATE), ("CI workflow", GEOMETRY_WORKFLOW)]:
+                path = BOARD_TILES_DENSE_GATE
+                check_board_tiles_dense_binding(links, REPO, path, GEOMETRY_WORKFLOW, check_lean_audits)
             elif links[-2:] == [("Aeneas gate", CAPITAL_WRITES_GATE), ("CI workflow", GEOMETRY_WORKFLOW)]:
                 path = CAPITAL_WRITES_GATE
                 check_capital_writes_binding(links, REPO, path, GEOMETRY_WORKFLOW, check_lean_audits)

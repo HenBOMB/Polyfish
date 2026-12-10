@@ -8,7 +8,7 @@ AENEAS_SCOPE = (
     "resource preparation and modeled choices, "
     "board initialization, "
     "structure materialization traversal, modeled structure insertion, stored tile keys, "
-    "captured resource chooser wiring, "
+    "captured resource chooser wiring, dense tile storage, "
     "modeled structure lookup, capital sampling, "
     "structure tag classification, quadrant candidate scoring, Drylands settlement handoff, "
     "combined village preservation, "

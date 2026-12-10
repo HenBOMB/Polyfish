@@ -1246,12 +1246,37 @@ from the shared capital ranges directly.
   [Stored-key materialization release Aeneas gate](../polyfish-rs/verification/aeneas/geometry/verify_structure_materialization_release.py) ·
   [CI workflow](../.github/workflows/aeneas-geometry.yml)
 
+- In the pinned Cargo release capture of the production library for
+  `x86_64-unknown-linux-gnu` with default features, the dense `BoardTiles` initializer helper
+  returns an empty row vector. When stored keys equal their zero-based positions,
+  appending at the current length with fewer than 900 rows returns no previous payload
+  and preserves the positional invariant. For signed 32-bit keys from 0 through 900,
+  lookup returns the optional payload at the corresponding position and mutable misses preserve all rows.
+  Given the positional invariant and an occupied position in that range, a mutable hit
+  returns the current payload and updating the borrow changes only that payload.
+  Replacement insertion under the same premises returns the previous payload and changes only that payload.
+  The results rely on the pinned compiler, Charon, Aeneas, and its slice and vector models
+  with successful allocation. Wrapper default construction and forwarding are bound by source review only.
+  Sparse fallback, real `IndexMap` operations, and actual generator execution or reachability
+  of these helpers remain separate proof obligations.
+  [Dense tile helpers](../polyfish-rs/src/states/board_tiles/indexed.rs) ·
+  [`BoardTiles` reviewed wrapper](../polyfish-rs/src/states/board_tiles.rs) ·
+  [`BoardTilesDenseProof.empty_exact`](../polyfish-rs/verification/aeneas/geometry/BoardTilesDenseProof.lean) ·
+  [`BoardTilesDenseProof.get_exact`](../polyfish-rs/verification/aeneas/geometry/BoardTilesDenseProof.lean) ·
+  [`BoardTilesDenseProof.key_at_slot`](../polyfish-rs/verification/aeneas/geometry/BoardTilesDenseProof.lean) ·
+  [`BoardTilesDenseProof.get_mut_exact`](../polyfish-rs/verification/aeneas/geometry/BoardTilesDenseProof.lean) ·
+  [`BoardTilesDenseProof.get_mut_miss`](../polyfish-rs/verification/aeneas/geometry/BoardTilesDenseProof.lean) ·
+  [`BoardTilesDenseProof.append_exact`](../polyfish-rs/verification/aeneas/geometry/BoardTilesDenseProof.lean) ·
+  [`BoardTilesDenseProof.replace_exact`](../polyfish-rs/verification/aeneas/geometry/BoardTilesDenseProof.lean) ·
+  [Aeneas gate](../polyfish-rs/verification/aeneas/geometry/verify_board_tiles_dense_release.py) ·
+  [CI workflow](../.github/workflows/aeneas-geometry.yml)
+
 ## Scope and verification
 
 The initial village candidate coverage, integer RNG, floating range, binary32 draw, binary32 resource rolls,
 resource preparation and modeled choices, board initialization,
 structure materialization traversal, modeled structure insertion, stored tile keys,
-captured resource chooser wiring,
+captured resource chooser wiring, dense tile storage,
 modeled structure lookup, capital sampling, structure tag classification, quadrant candidate scoring,
 Drylands settlement handoff, combined village preservation,
 settlement visit scheduling, early resource preservation,
