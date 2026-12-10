@@ -19,13 +19,21 @@ from verify_village_release import capture
 MODEL = 'StructureTag'
 PROOF = 'StructureMaterializationProof'
 ROOT = 'crate::mapgen::materialize::visit_materialization'
+INSERT_ROOT = 'crate::mapgen::materialize::insert_structure'
 SOURCE = Path('polyfish-rs/src/mapgen/materialize.rs')
 GENERATOR = Path('polyfish-rs/src/mapgen.rs')
 SOURCES = (SOURCE, GENERATOR, *TAG_SOURCES)
-THEOREMS = ('StructureMaterializationProof.visit_exact',)
+THEOREMS = ('StructureMaterializationProof.visit_exact', 'StructureMaterializationProof.visit_exact_with_invariant')
 LOOKUP_THEOREMS = tuple(f'StructureLookupModel.{name}' for name in (
-    'lookup_from_empty_unique', 'findStructure_of_event', 'lookup_after_materialization',
+    'lookup_from_empty_unique', 'findStructure_of_event', 'lookup_after_materialization', 'emitted_keys',
 ))
+INSERTION_PROOF = 'StructureInsertionProof'
+INSERTION_THEOREMS = tuple(f'{INSERTION_PROOF}.{name}' for name in (
+    'insert_some_exact', 'insert_none_exact', 'row_major_keys_unique',
+    'row_major_key_at', 'lookup_after_visit', 'lookup_at_classified_row',
+))
+GENERATOR_TESTS = b'\n#[cfg(test)]\nmod tests {\n'
+REVIEWED_GENERATOR = 'f6be9e7257c287d5c44ab2b02fb3366f55d5b2e515d8358216d21131ebe89f6e'
 STRING_VIEW = (
     '@[rust_fun "alloc::string::{alloc::string::String}::as_str"]\n'
     'axiom alloc.string.String.as_str : String → Result Str'
@@ -45,6 +53,12 @@ def model_string_view(generated):
     return model_byte_equality(with_view)
 
 
+def audit_generator_source(generator):
+    production, _, _ = generator.partition(GENERATOR_TESTS)
+    require(generator.count(GENERATOR_TESTS) == 1 and hashlib.sha256(production).hexdigest() == REVIEWED_GENERATOR,
+            'Reviewed generator materialization source changed')
+
+
 def audit_capture(crate, llbc, sources):
     data = json.loads(llbc.read_bytes())
     model = data['translated']
@@ -59,14 +73,15 @@ def audit_capture(crate, llbc, sources):
     for path, source in sources.items():
         require(contents.get(crate / path.relative_to('polyfish-rs')) == source.decode('utf-8'),
                 f'Captured source mismatch: {path}')
-    name = [{'Ident': [part, 0]} for part in ('polyfish', *ROOT.split('::')[1:])]
-    functions = [f for f in model['fun_decls'] if f and f['item_meta']['name'] == name]
-    require(len(functions) == 1, f'Expected one captured materialization loop: {llbc}')
-    span = functions[0]['item_meta']['span']['Untagged']['data']
-    file = files[span['file_id']]
-    require((crate / file['name']['Local']).resolve() == crate / SOURCE.relative_to('polyfish-rs')
-            and file.get('contents') == sources[SOURCE].decode('utf-8'),
-            f'Expected the loop in its production source: {llbc}')
+    for root in (ROOT, INSERT_ROOT):
+        name = [{'Ident': [part, 0]} for part in ('polyfish', *root.split('::')[1:])]
+        functions = [f for f in model['fun_decls'] if f and f['item_meta']['name'] == name]
+        require(len(functions) == 1, f'Expected one captured {root}: {llbc}')
+        span = functions[0]['item_meta']['span']['Untagged']['data']
+        file = files[span['file_id']]
+        require((crate / file['name']['Local']).resolve() == crate / SOURCE.relative_to('polyfish-rs')
+                and file.get('contents') == sources[SOURCE].decode('utf-8'),
+                f'Expected {root} in its production source: {llbc}')
     (llbc.parent / 'capture.json').write_text(json.dumps({
         'target': TARGET, 'runtime_checks': model['runtime_checks'],
         'llbc_sha256': hashlib.sha256(llbc.read_bytes()).hexdigest(),
@@ -75,7 +90,7 @@ def audit_capture(crate, llbc, sources):
 
 
 def check_capture(args, crate, dest, env, sources):
-    llbc = capture(args, crate, dest, env, MODEL, ROOT)
+    llbc = capture(args, crate, dest, env, MODEL, ROOT, additional_targets=(INSERT_ROOT,))
     audit_capture(crate, llbc, sources)
     log = dest / 'aeneas.log'
     rc, _ = run([args.aeneas / 'aeneas', '-backend', 'lean', '-dest', dest, '-no-progress-bar',
@@ -101,6 +116,7 @@ def main():
     require(not any(k in overrides or k.startswith(prefixes) for k in os.environ),
             'The structure materialization gate requires default Cargo and compiler environment settings')
     sources = {p: (args.repo / p).read_bytes() for p in SOURCES}
+    audit_generator_source(sources[GENERATOR])
     commit = run(['git', 'rev-parse', 'HEAD'], args.repo)
     rust_env, versions = check_toolchain(args)
     check_stdlib(args, rust_env)
@@ -122,18 +138,29 @@ def main():
         lean_env = check_capture(args, args.repo / 'polyfish-rs', baseline, env, sources)
         compile_proof(args, baseline, lean_env, PROOF, THEOREMS)
         compile_proof(args, baseline, lean_env, 'StructureLookupModel', LOOKUP_THEOREMS)
-        mutant = scratch / 'mutant'
-        mutate(args.repo, commit, mutant, sources[SOURCE], args.out, source_path=SOURCE,
-               boundary=b'emit(tile, prepared, structure);',
-               replacement=b'emit(GenTile { idx: tile.idx.wrapping_add(1), ..tile }, prepared, structure);')
-        changed = {p: (mutant / p).read_bytes() for p in SOURCES}
-        require(all(changed[p] == sources[p] for p in SOURCES if p != SOURCE),
-                'Commit and working materialization sources differ')
-        dest = args.out / 'mutation'
-        lean_env = check_capture(args, mutant / 'polyfish-rs', dest, env, changed)
-        filename = f'{PROOF}.lean'
-        check_proof(dest, filename, (Path(__file__).parent / filename).read_text(), lean_env, args,
-                    expected_errors=("'change' tactic failed", 'core.num.I32.wrapping_add tile.idx 1#i32'))
+        compile_proof(args, baseline, lean_env, INSERTION_PROOF, INSERTION_THEOREMS)
+        for name, old, new, proof, dependencies, errors in (
+            ('mutation', b'emit(tile, prepared, structure);',
+             b'emit(GenTile { idx: tile.idx.wrapping_add(1), ..tile }, prepared, structure);', PROOF, (),
+             ("'change' tactic failed", 'core.num.I32.wrapping_add tile.idx 1#i32')),
+            ('insert-key-mutation', b'insert(index, Some(value));',
+             b'insert(index.wrapping_add(1), Some(value));', INSERTION_PROOF,
+             ((PROOF, THEOREMS), ('StructureLookupModel', LOOKUP_THEOREMS)),
+             ('Tactic `rfl` failed', 'wrapping_add index 1#i32')),
+        ):
+            mutant = scratch / f'{name}-source'
+            mutate(args.repo, commit, mutant, sources[SOURCE], args.out, source_path=SOURCE,
+                   boundary=old, replacement=new)
+            changed = {p: (mutant / p).read_bytes() for p in SOURCES}
+            require(all(changed[p] == sources[p] for p in SOURCES if p != SOURCE),
+                    'Commit and working materialization sources differ')
+            dest = args.out / name
+            lean_env = check_capture(args, mutant / 'polyfish-rs', dest, env, changed)
+            for module, theorems in dependencies:
+                compile_proof(args, dest, lean_env, module, theorems)
+            filename = f'{proof}.lean'
+            check_proof(dest, filename, (Path(__file__).parent / filename).read_text(), lean_env, args,
+                        expected_errors=errors)
     require(all((args.repo / p).read_bytes() == data for p, data in sources.items()),
             'Production materialization sources changed during verification')
     record_completion(args.out, commit)

@@ -913,3 +913,27 @@ laws for the pinned Rust store under successful allocation, relate the real
 callbacks to the modeled writes, and establish the input and final-field
 premises in the generator. The lemma therefore applies to the explicit
 store model and callback, with final `GameState` lookup still to prove.
+
+## Release insertion at stored tile keys
+
+The [insertion proof](StructureInsertionProof.lean) checks the captured
+`materialize::insert_structure` helper and composes it with the captured
+traversal. With a structure, the helper forwards the supplied key and
+`Some(structure)` to the insert callback and returns true after that call
+succeeds. With no structure, it leaves the insert state unchanged and returns
+false. The model emitter supplies `GenTile.idx` as the key. The reviewed
+generator supplies a callback that calls `game_state.structures.insert`.
+The release gate pins the bytes of `mapgen.rs` through the end of `generate_map`
+and rejects a recapture that adds one to the insert key. The source check
+establishes continuity of the reviewed text. Generator execution and the store
+on entry to the traversal remain separate proof obligations.
+
+The composition assumes an initially empty store with `StoreLaws`, successful
+preparation, and modeled string tags whose UTF-8 length fits in `usize`.
+The supplied tile keys must equal their zero-based vector positions. This
+gives distinct keys and identifies the stored key for every classified row.
+Lookup in the model store returns precisely the classified structure at its
+key. Raw lookup distinguishes `Some(Some(value))` from an absent entry.
+Showing that the generator supplies such a row-major vector, that the real
+prepare and `IndexMap` operations satisfy the hypotheses, and that later work
+retains the lookup in the returned state remain separate proof obligations.
