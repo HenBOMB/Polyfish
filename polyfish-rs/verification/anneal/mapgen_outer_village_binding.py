@@ -7,9 +7,10 @@ from pathlib import Path
 OUTER_VILLAGE_CLAIM = (
     "In the gate's checked Cargo development configuration on x86-64 Linux, for a tile count from 0 to 900 "
     "and an eligibility callback that returns the specified Boolean on each index, the candidate scan "
-    "terminates and returns exactly the accepted indices in row-major order. Given a valid initial RNG "
-    "state, width 1 through 30, a tile count of width squared, tile, land-flag and settlement-status "
-    'slices of that length in row-major order, and a tag callback that successfully returns `"village"`, '
+    "terminates and returns exactly the accepted indices in row-major order. Given width 1 through 30, "
+    "a tile count of width squared, tile, land-flag and settlement-status slices of that length in row-major order, "
+    "the draw callback `|len| rng.next_index(len)` using the captured `DotNetRandom::next_index` from a valid initial "
+    'RNG state, and a tag callback that successfully returns `"village"` on each call, '
     "`village_writes::place_post_terrain` exhausts its eligible candidate list and leaves a valid RNG state. Each selected "
     "tile was eligible on input, including Chebyshev distance at least 3 from status-2 "
     "capital markers. Selected pairs meet the profile spacing threshold. The phase sets each selected "
