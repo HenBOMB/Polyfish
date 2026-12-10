@@ -22,6 +22,12 @@ The gate audits all six universal theorems and both concrete proofs and permits 
 
 ## Reproduce locally or in CI
 
+The workflow runs the development and release proof jobs in parallel. Each
+job imports proof outputs from its own runner and uploads its diagnostics
+with the workflow attempt in the artifact name. The final `geometry` check
+requires every completion record to match the checkout, run ID and attempt.
+Use **Re-run all jobs** to regenerate both sets of records on a retry.
+
 Use a clean checkout and working `python3`, `git`, `tar`, `curl` and `rustup`. Set `GATE_DIR` to the directory containing these scripts, `REPO` to the Polyfish checkout and `TOOLS` to a disposable tool directory. Download the matching release assets above, check their SHA-256 values, and extract Aeneas into `$TOOLS/aeneas` and the Lean archive's inner folder into `$TOOLS/lean`. Use the separate output directory below for logs and generated files. The Aeneas archives contain the compiled Lean package.
 
 ```sh
