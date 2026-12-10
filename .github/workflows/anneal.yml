@@ -19,6 +19,8 @@ jobs:
             request: polyfish-rs/verification/anneal/request.json
           - name: village-spacing
             request: polyfish-rs/verification/anneal/village-spacing/request.json
+          - name: capital-quadrants
+            request: polyfish-rs/verification/anneal/capital-quadrants/request.json
     steps:
       - uses: actions/checkout@v4
 

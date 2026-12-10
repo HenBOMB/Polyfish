@@ -51,6 +51,20 @@ in Legacy and DrylandsEdge. Placement is allowed at exactly the required distanc
 The Drylands integration suite checks coordinate conversion, profile selection,
 and placement on generated boards.
 
+## Capital spawn regions
+
+The capital-quadrants request verifies the grid side selected for a player
+count. It is two for up to four players, three for five through nine, and
+four for ten or more. Run it using the same command with request
+`polyfish-rs/verification/anneal/capital-quadrants/request.json`.
+
+The Drylands integration test checks that generated capitals occupy distinct
+spawn regions across the supported map sizes, player counts and fixed seeds.
+It exercises generation separately from the Lean proof of grid selection.
+The [community map-generation guide](https://wiki.polytopia.com/wiki/map-generation)
+describes choosing unused regions, while [official patch notes](https://store.steampowered.com/news/posts/?appids=874390&enddate=1626719103&feed=steam_community_announcements)
+describe a preference for more distant starts.
+
 ## Try a regression
 
 In a disposable copy of the checkout, change `x < size` to `x <= size` in
