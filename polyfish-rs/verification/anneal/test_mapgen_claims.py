@@ -13,6 +13,7 @@ CHECKER = Path('polyfish-rs/verification/anneal/check_mapgen_claims.py')
 COMPLETION = Path('polyfish-rs/verification/aeneas/geometry/verify_completion.py')
 AENEAS_OUTPUTS = (
     'aeneas-geometry-evidence', 'aeneas-capital-evidence', 'aeneas-placement-evidence', 'aeneas-rng-evidence',
+    'aeneas-village-pruning-evidence',
 )
 WORKFLOW = Path('.github/workflows/aeneas-geometry.yml')
 SHEET = Path('Specifications/mapgen.md')
@@ -20,6 +21,9 @@ ROTATION = Path('polyfish-rs/verification/anneal/tile-rotation/Spec.lean')
 GEOMETRY = Path('polyfish-rs/verification/aeneas/geometry/GeometryUniversal.lean')
 CAPITAL = Path('polyfish-rs/verification/aeneas/geometry/CapitalContract.lean')
 PLACEMENT = Path('polyfish-rs/verification/aeneas/geometry/PlacementProof.lean')
+PRUNING = PLACEMENT.with_name('VillagePruningProof.lean')
+PRUNING_GATE = PLACEMENT.with_name('verify_village_pruning.py')
+MAPGEN = Path('polyfish-rs/src/mapgen.rs')
 RNG_STEP = '      - name: Verify the production RNG bounds\n'
 
 
@@ -136,6 +140,7 @@ class ClaimsTest(unittest.TestCase):
             '            --out "$RUNNER_TEMP/aeneas-geometry-evidence"',
             'verify_capital.py" --repo "$GITHUB_WORKSPACE"',
             'verify_placement.py" --repo "$GITHUB_WORKSPACE"',
+            'verify_village_pruning.py" --repo "$GITHUB_WORKSPACE"',
             'verify.py" --repo "$GITHUB_WORKSPACE" \\\n'
             '            --out "$RUNNER_TEMP/aeneas-rng-evidence"',
         )
@@ -145,7 +150,7 @@ class ClaimsTest(unittest.TestCase):
                 self.assert_rejected(WORKFLOW, call, '          exit 0\n' + call, 'with a later completion check')
 
     def test_requires_completion_check_for_each_gate(self):
-        outputs = ' '.join(AENEAS_OUTPUTS)
+        outputs = ' '.join(AENEAS_OUTPUTS[:-1]) + ' \\\n            ' + AENEAS_OUTPUTS[-1]
         for name in AENEAS_OUTPUTS:
             with self.subTest(output=name):
                 self.assert_rejected(
@@ -164,13 +169,34 @@ class ClaimsTest(unittest.TestCase):
     def test_rejects_missing_terminal_writer(self):
         for path in (
             'aeneas/geometry/verify.py', 'aeneas/geometry/verify_capital.py',
-            'aeneas/geometry/verify_placement.py', 'aeneas/rng/verify.py',
+            'aeneas/geometry/verify_placement.py', 'aeneas/geometry/verify_village_pruning.py',
+            'aeneas/rng/verify.py',
         ):
             with self.subTest(gate=path):
                 self.assert_rejected(
                     Path('polyfish-rs/verification') / path, '    record_completion(args.out, commit)', '    return',
                     'must record completion after its proof checks',
                 )
+
+    def test_rejects_pruning_claim_or_binding_drift(self):
+        self.assert_rejected(
+            SHEET, 'whose selections come from\n  their current lists', 'for every generated board', 'reviewed wording',
+        )
+        self.assert_rejected(
+            PRUNING, '(hw : 0 < width.val ∧ width.val ≤ 30) {candidates remaining : Candidates}',
+            '(hw : 0 < width.val ∧ width.val ≤ 29) {candidates remaining : Candidates}', 'trace contracts',
+        )
+        self.assert_rejected(
+            PRUNING, '(member : a ∈ candidates.val)', '(member : True)', 'trace contracts',
+        )
+        self.assert_rejected(
+            PRUNING_GATE, 'MapgenProfile::prune_village_candidates', 'MapgenProfile::blocks_village',
+            'capture the production method',
+        )
+        self.assert_rejected(
+            MAPGEN, 'profile.prune_village_candidates(&mut candidates, idx, size);',
+            '// profile.prune_village_candidates(&mut candidates, idx, size);', 'production village selection loop',
+        )
 
     def test_terminal_check_requires_fresh_evidence_from_each_gate(self):
         with tempfile.TemporaryDirectory() as output_dir:

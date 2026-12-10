@@ -103,7 +103,7 @@ private theorem loop_spec {T : Type} (inst : core.ops.function.Fn T I32 Bool)
     have heq : original.length = read.val := by omega
     rw [hprefix, ← heq, List.take_length]
 
-theorem retain_exact {T : Type} (inst : core.ops.function.Fn T I32 Bool)
+private theorem retain_exact {T : Type} (inst : core.ops.function.Fn T I32 Bool)
     (keep : T) (original : Candidates) (predicate : I32 → Bool)
     (hkeep : ∀ a ∈ original.val, inst.call keep a = .ok (predicate a)) :
     polyfish.mapgen.village_candidates.retain inst original keep ⦃ result =>
@@ -117,7 +117,7 @@ theorem retain_exact {T : Type} (inst : core.ops.function.Fn T I32 Bool)
   have hsub : write.val - v.val.length = 0 := Nat.sub_eq_zero_of_le hlen
   simpa [List.resize, hsub, hprefix] using hresult
 
-theorem retain_shrinks {T : Type} (inst : core.ops.function.Fn T I32 Bool)
+private theorem retain_shrinks {T : Type} (inst : core.ops.function.Fn T I32 Bool)
     (keep : T) (original : Candidates) (predicate : I32 → Bool) (selected : I32)
     (hkeep : ∀ a ∈ original.val, inst.call keep a = .ok (predicate a))
     (hmember : selected ∈ original.val) (hreject : predicate selected = false) :
