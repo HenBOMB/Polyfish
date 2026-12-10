@@ -46,9 +46,11 @@ RUIN_PROOF = PLACEMENT.with_name('RuinTargetProof.lean')
 RUIN_PASS_PROOF = PLACEMENT.with_name('RuinPassProof.lean')
 RUIN_PASS_RNG = PLACEMENT.with_name('RuinPassRng.lean')
 PRIMARY_RESOURCE_PROOF = PLACEMENT.with_name('PrimaryResourceProof.lean')
+RESOURCE_SQUARE_PROOF = GEOMETRY.with_name('CapitalResourceSquaresProof.lean')
 RANGE = Path('polyfish-rs/verification/aeneas/range_sampling')
 RNG_RELEASE = Path('polyfish-rs/verification/aeneas/rng/verify_release.py')
 MAPGEN = Path('polyfish-rs/src/mapgen.rs')
+FUNCTIONS = MAPGEN.with_name('functions.rs')
 WRITES = Path('polyfish-rs/src/mapgen/village_writes.rs')
 LIGHTHOUSES = Path('polyfish-rs/src/mapgen/lighthouses.rs')
 RUINS = Path('polyfish-rs/src/mapgen/ruins.rs')
@@ -103,14 +105,14 @@ class ClaimsTest(unittest.TestCase):
         )
 
     def test_rejects_shortened_input_domains(self):
-        for path, old, new in (
-            (ROTATION, 'width ≤ 30', 'width ≤ 29'),
+        for path, old, new, diagnostic in (
+            (ROTATION, 'width ≤ 30', 'width ≤ 29', 'Formal input domain changed'),
             (GEOMETRY, '(hr : 0 ≤ radius.val ∧ radius.val ≤ 30)\n    (hi :',
-             '(hr : 0 ≤ radius.val ∧ radius.val ≤ 29)\n    (hi :'),
-            (CAPITAL, '#[11, 14, 16, 18, 20, 30]', '#[11, 14, 16, 18, 20, 29]'),
+             '(hr : 0 ≤ radius.val ∧ radius.val ≤ 29)\n    (hi :', 'Reviewed capital resource square proof changed'),
+            (CAPITAL, '#[11, 14, 16, 18, 20, 30]', '#[11, 14, 16, 18, 20, 29]', 'Formal input domain changed'),
         ):
             with self.subTest(path=path):
-                self.assert_rejected(path, old, new, 'Formal input domain changed')
+                self.assert_rejected(path, old, new, diagnostic)
 
     def test_rejects_a_mismatched_target_width(self):
         self.assert_rejected(
@@ -346,10 +348,14 @@ class ClaimsTest(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stderr)
             stale = json.loads(env['AENEAS_RELEASE_MARKERS'])
             stale[RELEASE_OUTPUTS[0]]['run_attempt'] = '1'
+            stale_placement = json.loads(env['AENEAS_DEVELOPMENT_MARKERS'])
+            stale_placement['aeneas-village-placement-evidence']['run_attempt'] = '1'
             for overrides, diagnostic in (
                 ({'GITHUB_RUN_ATTEMPT': '3'}, 'different checkout or run attempt'),
                 ({'GITHUB_RUN_ID': '43'}, 'different checkout or run attempt'),
                 ({'AENEAS_RELEASE_MARKERS': json.dumps(stale)}, 'different checkout or run attempt'),
+                ({'AENEAS_DEVELOPMENT_MARKERS': json.dumps(stale_placement)},
+                 'aeneas-village-placement-evidence is for a different checkout or run attempt'),
                 ({'AENEAS_DEVELOPMENT_MARKERS': ''}, 'Missing completion records for development'),
                 ({'AENEAS_DEVELOPMENT_MARKERS': env['AENEAS_RELEASE_MARKERS']}, 'unexpected completion records'),
                 ({'AENEAS_RELEASE_RESULT': 'cancelled'}, 'release proof job must succeed'),
@@ -584,6 +590,51 @@ class ClaimsTest(unittest.TestCase):
              'pass', 'Reviewed village loop capture, translation or audit changed'),
             (OUTER_VILLAGE_GATE, "compile_proof(args, baseline, baseline_env, 'RuinPassRng', SEEDED_RUIN_PASS_THEOREMS)",
              'pass', 'Reviewed village loop capture, translation or audit changed'),
+        ):
+            with self.subTest(path=path, old=old):
+                self.assert_rejected(path, old, new, diagnostic)
+
+    def test_rejects_broader_resource_square_claims(self):
+        for old, new in (
+            ("every profile, width 1 through 30, and radius 0 through 2", "every profile, every width, and radius 0 through 3"),
+            ("whose entry in the phase input settlement slice equals 2",
+             "whose entry in the phase output settlement slice is nonzero"),
+            ("The result must satisfy `BoardVillagePlacement.phaseResult` for the same",
+             "The result may come from any generator phase with the same"),
+            ("must be an in-bounds\n  row-major index", "may be any signed index"),
+            ("and these input markers, the resource loops' target-to-write relations,\n"
+             "  and preservation on the final board.", "and these input markers. Every final village is preserved."),
+        ):
+            with self.subTest(old=old):
+                self.assert_rejected(SHEET, old, new, 'reviewed wording')
+        self.assert_rejected(
+            SHEET,
+            "In the gate's checked Cargo development configuration on x86-64 Linux, for\n  every profile, width",
+            "In every Cargo build configuration, for\n  every profile, width",
+            'reviewed wording',
+        )
+
+    def test_rejects_unbound_resource_square_evidence(self):
+        for path, old, new, diagnostic in (
+            (SHEET, '`CapitalResourceSquares.excludes_selected_villages`',
+             '`CapitalResourceSquares.excludes_capitals`', 'must link the captured entries'),
+            (FUNCTIONS, 'for y in (cy - radius)..=(cy + radius)',
+             'for y in (cy - radius)..=(cy + radius + 1)', 'reviewed production square helper'),
+            (RESOURCE_SQUARE_PROOF, '(hindex : center.val = (capital.val : Int))',
+             '(hindex : center.val ≤ (capital.val : Int))', 'Reviewed capital resource square proof changed'),
+            (RESOURCE_SQUARE_PROOF, '#print axioms excludes_selected_villages', '',
+             'Every capital resource square theorem must have exactly one Lean axiom audit'),
+            (OUTER_VILLAGE_GATE,
+             "compile_proof(args, baseline, baseline_env, 'CapitalResourceSquaresProof', RESOURCE_SQUARE_THEOREMS)",
+             'pass', 'Reviewed village loop capture, translation or audit changed'),
+            (OUTER_VILLAGE_GATE, "PRIMARY_RESOURCE_TARGET, SQUARE_TARGET))",
+             "PRIMARY_RESOURCE_TARGET))", 'Reviewed village loop capture, translation or audit changed'),
+            (OUTER_VILLAGE_GATE, "if name == 'resource-square-source-mutation':",
+             "if False:", 'Reviewed village loop capture, translation or audit changed'),
+            (WORKFLOW_COMPLETION,
+             "        'aeneas-village-placement-evidence', 'aeneas-village-eligibility-evidence',\n",
+             "        'aeneas-village-eligibility-evidence',\n",
+             'requires current-attempt development completion evidence'),
         ):
             with self.subTest(path=path, old=old):
                 self.assert_rejected(path, old, new, diagnostic)

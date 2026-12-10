@@ -343,6 +343,30 @@ from the shared capital ranges directly.
   [Aeneas gate](../polyfish-rs/verification/aeneas/range_sampling/verify_release.py) ·
   [CI workflow](../.github/workflows/aeneas-geometry.yml)
 
+- In the gate's checked Cargo development configuration on x86-64 Linux, for
+  every profile, width 1 through 30, and radius 0 through 2, the list returned
+  by the captured `get_square_indices` excludes every index selected by the
+  checked post-terrain village placement phase. The center must be an in-bounds
+  row-major index whose entry in the phase input settlement slice equals 2.
+  The result must satisfy `BoardVillagePlacement.phaseResult` for the same
+  width and profile, a tile count of `width²`, and row-major tile, land-flag,
+  and settlement-status input slices of that length. For the captured phase
+  to establish this result, the initial draw state must be valid. Each draw
+  at a length from 1 through 900 from a valid state must succeed, return an
+  index below that length, and leave a valid state. The tag callback must
+  successfully return `"village"`. The same selection trace accounts for the
+  phase's returned tile and settlement writes. Separate proof obligations
+  cover generator execution, the correspondence between its capital cells
+  and these input markers, the resource loops' target-to-write relations,
+  and preservation on the final board.
+  [`get_square_indices`](../polyfish-rs/src/functions.rs) ·
+  [`village_writes::place_post_terrain`](../polyfish-rs/src/mapgen/village_writes.rs) ·
+  [`PolyfishGeometry.square_indices_correct`](../polyfish-rs/verification/aeneas/geometry/GeometryUniversal.lean) ·
+  [`BoardVillagePlacement.place_post_terrain_exact`](../polyfish-rs/verification/aeneas/geometry/BoardVillagePlacementProof.lean) ·
+  [`CapitalResourceSquares.excludes_selected_villages`](../polyfish-rs/verification/aeneas/geometry/CapitalResourceSquaresProof.lean) ·
+  [Village placement Aeneas gate](../polyfish-rs/verification/aeneas/geometry/verify_village_placement.py) ·
+  [CI workflow](../.github/workflows/aeneas-geometry.yml)
+
 ## Scope and verification
 
 The integer RNG, floating range, capital sampling, and post-terrain village
