@@ -602,6 +602,47 @@ from the shared capital ranges directly.
   [Village placement Aeneas gate](../polyfish-rs/verification/aeneas/geometry/verify_village_placement.py) ·
   [CI workflow](../.github/workflows/aeneas-geometry.yml)
 
+- In the pinned Cargo release configuration on `x86_64-unknown-linux-gnu` with
+  default features, the captured `settlement_centers::collect` takes a count
+  from 0 through 900 and a settlement status slice of that length. It returns
+  each index with strictly positive status once, in row-major order. The
+  collector takes no RNG. The release gate captures the collector with the
+  placement and resource writers, audits the generator source call and
+  visit-loop shape, and checks that the collector proof rejects a recaptured
+  predicate that skips status 1. The Lean schedule theorem calls the captured
+  collector on the settlement slice of a checked
+  `BoardVillagePlacement.phaseResult` and passes the resulting list to
+  `EarlyResourceCarry.run`. Its width must be 1 through 30, the tile count must
+  be `width²`, and the placement input tile and settlement slices must have
+  that length. It takes a valid initial resource RNG and supplied ordered lists
+  of starting resource, fairness, and primary trim jobs. Each job center must
+  be in bounds. Every fairness and trim center must have status 2 in the
+  placement input settlement slice. Each fairness score must be at most
+  `i32::MAX - 4`, and its maximum score must be below `i32::MAX`. Preparing the
+  chooser must succeed and retain the incoming RNG for every current tile slice
+  of that length, in-bounds center, and valid RNG state. For every chooser state
+  with valid RNG, both inner flags, and every terrain, the chooser must
+  successfully return an optional string tag and leave a valid RNG state.
+  Starting resource and fairness tag callbacks must successfully return
+  strings for the supplied states, and trim matchers must succeed for every
+  optional tag. The Lean sequence completes, retains the tile slice length and
+  a valid RNG state, and preserves the full placement output tile at each
+  position whose settlement status changed from 0 to 1. The vector model
+  assumes successful allocation. Separate proof obligations cover generator
+  dispatch and its placement inputs and resource RNG, the correspondence of
+  its job lists and capital markers, its chooser preparation and callbacks,
+  later writes, and final board materialization and lookup.
+  [`settlement_centers::collect`](../polyfish-rs/src/mapgen/settlement_centers.rs) ·
+  [`generate_map` settlement visit call site](../polyfish-rs/src/mapgen.rs) ·
+  [`village_placement::collect`](../polyfish-rs/src/mapgen/village_placement.rs) ·
+  [`OuterVillage.collect_exact`](../polyfish-rs/verification/aeneas/geometry/InitialCandidatesProof.lean) ·
+  [`BoardVillagePlacement.phaseResult`](../polyfish-rs/verification/aeneas/geometry/BoardVillagePlacementProof.lean) ·
+  [`EarlyResourceCarry.phase_carry`](../polyfish-rs/verification/aeneas/geometry/EarlyResourceCarry.lean) ·
+  [`SettlementCenters.collect_exact`](../polyfish-rs/verification/aeneas/geometry/SettlementCentersProof.lean) ·
+  [`EarlyResourceSchedule.phase_carry`](../polyfish-rs/verification/aeneas/geometry/EarlyResourceSchedule.lean) ·
+  [Release settlement schedule Aeneas gate](../polyfish-rs/verification/aeneas/geometry/verify_village_release.py) ·
+  [CI workflow](../.github/workflows/aeneas-geometry.yml)
+
 - In the gate's checked Cargo development configuration on x86-64 Linux,
   `starfish::place` completes on a tile slice of length `tile_count` for any
   signed 32-bit requested starfish count under the following premises. The
@@ -891,7 +932,7 @@ from the shared capital ranges directly.
 
 The integer RNG, floating range, binary32 draw, board initialization, structure materialization traversal,
 modeled structure lookup, capital sampling, structure tag classification, quadrant candidate scoring,
-early resource preservation,
+settlement visit scheduling, early resource preservation,
 late village preservation, two-player quadrant selection, Drylands duel capital initialization,
 quadrant score filtering, capital writes, and post-terrain village release claims apply to
 the pinned Cargo release configuration on x86-64 Linux. The other Aeneas
