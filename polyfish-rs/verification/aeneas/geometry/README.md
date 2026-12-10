@@ -385,9 +385,25 @@ widths, the absolute coordinate difference on either axis is at most 29. The
 largest squared distance is 1682, so the original binary32 conversion and
 division by two were exact before truncation to an integer. The regression
 compares each RNG call's endpoints and result, the resulting capitals, and
-the RNG state against the original selector. A proof of the complete selector
-still needs to check the score scan and maximum witness, the RNG calls, and
-the preservation of the unused-quadrant and capital-window invariants.
+the RNG state against the original selector.
+
+## Quadrant score scan
+
+[`verify_quadrant_scores_release.py`](verify_quadrant_scores_release.py) captures
+`quadrant_capitals::candidates` and its squared distance helper in the pinned
+x86-64 Linux release configuration. [`QuadrantScoreProof.lean`](QuadrantScoreProof.lean)
+checks that the distance helper returns the exact squared Euclidean distance
+between in-bounds indices on widths 1 through 30, with a value from 0 to 1682.
+For widths 2 through 30 and a 2×2 quadrant grid whose span is `width / 2`,
+the captured score scan records exactly the unused IDs in ascending order,
+with nonnegative scores. When it records any score, the running maximum
+equals a score in the output and bounds every score above. With in-bounds
+capital indices and at least one unused flag among the four quadrant IDs,
+the captured candidate function then returns a nonempty subsequence of the
+unused IDs. The gate reverses the used-flag check and requires the original
+proof to fail. The score magnitudes and the outer selector's RNG calls,
+flag updates, capital coordinates, and generator integration have separate
+proof obligations.
 
 ## Capital resource neighborhoods
 
