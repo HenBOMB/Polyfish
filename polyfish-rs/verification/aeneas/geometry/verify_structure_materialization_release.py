@@ -1,0 +1,139 @@
+#!/usr/bin/env python3
+import hashlib
+import json
+import os
+import platform
+import shutil
+import tempfile
+from pathlib import Path
+
+from verify import check_proof, check_toolchain, compile_model, mutate, parse_gate_args, record_completion, require, run
+from verify_capital_release import RELEASE_CHECKS, TARGET
+from verify_structure_tag_release import SOURCES as TAG_SOURCES
+from verify_structure_tag_release import THEOREMS as TAG_THEOREMS
+from verify_structure_tag_release import check_stdlib, model_byte_equality
+from verify_village_placement import compile_proof
+from verify_village_release import capture
+
+
+MODEL = 'StructureTag'
+PROOF = 'StructureMaterializationProof'
+ROOT = 'crate::mapgen::materialize::visit_materialization'
+SOURCE = Path('polyfish-rs/src/mapgen/materialize.rs')
+GENERATOR = Path('polyfish-rs/src/mapgen.rs')
+SOURCES = (SOURCE, GENERATOR, *TAG_SOURCES)
+THEOREMS = ('StructureMaterializationProof.visit_exact',)
+STRING_VIEW = (
+    '@[rust_fun "alloc::string::{alloc::string::String}::as_str"]\n'
+    'axiom alloc.string.String.as_str : String → Result Str'
+)
+STRING_SOURCES = {
+    'alloc/src/string.rs': '3c1c4d64fa190307552f809f68841c073777515c224e27a49a521f3d2beab75a',
+    'core/src/str/converts.rs': 'ecdc39a4890aff56a75f271e9f11730b905160f6b7e614a822afd43b661cdb74',
+}
+
+
+def model_string_view(generated):
+    header = 'public import Aeneas\n'
+    require(generated.count(STRING_VIEW) == 1 and generated.count(header) == 1,
+            'Expected the reviewed Rust String::as_str declaration and Aeneas import')
+    implemented = STRING_VIEW.replace('axiom ', 'def ') + ' := PolyfishStringView.view'
+    with_view = generated.replace(STRING_VIEW, implemented).replace(header, header + 'public import StringByteView\n')
+    return model_byte_equality(with_view)
+
+
+def audit_capture(crate, llbc, sources):
+    data = json.loads(llbc.read_bytes())
+    model = data['translated']
+    targets = model['target_information']
+    require(data['has_errors'] is False and model['preset'] == 'Aeneas' and model['crate_name'] == 'polyfish',
+            f'Expected complete Aeneas LLBC for the production library: {llbc}')
+    require(len(targets) == 1 and targets[0]['key'] == TARGET and targets[0]['value']['target_pointer_size'] == 8,
+            f'Expected a 64-bit {TARGET} capture: {llbc}')
+    require(model['runtime_checks'] == RELEASE_CHECKS, f'Unexpected release runtime checks: {llbc}')
+    files = {f['id']: f for f in model['files'] if f and 'Local' in f['name']}
+    contents = {(crate / f['name']['Local']).resolve(): f.get('contents') for f in files.values()}
+    for path, source in sources.items():
+        require(contents.get(crate / path.relative_to('polyfish-rs')) == source.decode('utf-8'),
+                f'Captured source mismatch: {path}')
+    name = [{'Ident': [part, 0]} for part in ('polyfish', *ROOT.split('::')[1:])]
+    functions = [f for f in model['fun_decls'] if f and f['item_meta']['name'] == name]
+    require(len(functions) == 1, f'Expected one captured materialization loop: {llbc}')
+    span = functions[0]['item_meta']['span']['Untagged']['data']
+    file = files[span['file_id']]
+    require((crate / file['name']['Local']).resolve() == crate / SOURCE.relative_to('polyfish-rs')
+            and file.get('contents') == sources[SOURCE].decode('utf-8'),
+            f'Expected the loop in its production source: {llbc}')
+    (llbc.parent / 'capture.json').write_text(json.dumps({
+        'target': TARGET, 'runtime_checks': model['runtime_checks'],
+        'llbc_sha256': hashlib.sha256(llbc.read_bytes()).hexdigest(),
+        'source_sha256': {str(p): hashlib.sha256(data).hexdigest() for p, data in sources.items()},
+    }, indent=2) + '\n')
+
+
+def check_capture(args, crate, dest, env, sources):
+    llbc = capture(args, crate, dest, env, MODEL, ROOT)
+    audit_capture(crate, llbc, sources)
+    log = dest / 'aeneas.log'
+    rc, _ = run([args.aeneas / 'aeneas', '-backend', 'lean', '-dest', dest, '-no-progress-bar',
+                 '-print-error-emitters', '-filter-trait-methods', llbc], dest, env, log)
+    require(rc == 0, f'Aeneas materialization translation failed: {log}')
+    model = dest / f'{MODEL}.lean'
+    generated = model.read_text()
+    (dest / f'{MODEL}.raw.lean').write_text(generated)
+    model.write_text(model_string_view(generated))
+    shutil.copyfile(Path(__file__).with_name('StringByteView.lean'), dest / 'StringByteView.lean')
+    compile_model(dest, args, 'StringByteView')
+    lean_env = compile_model(dest, args, MODEL)
+    compile_proof(args, dest, lean_env, 'StructureTagProof', TAG_THEOREMS)
+    return lean_env
+
+
+def main():
+    args = parse_gate_args('Check production structure materialization in Cargo release')
+    require(platform.system() == 'Linux' and platform.machine() == 'x86_64',
+            f'The structure materialization gate requires a native {TARGET} host')
+    overrides = {'RUSTFLAGS', 'CARGO_ENCODED_RUSTFLAGS', 'RUSTC', 'RUSTC_WRAPPER', 'RUSTC_WORKSPACE_WRAPPER'}
+    prefixes = ('CARGO_PROFILE_', 'CARGO_TARGET_', 'CARGO_BUILD_')
+    require(not any(k in overrides or k.startswith(prefixes) for k in os.environ),
+            'The structure materialization gate requires default Cargo and compiler environment settings')
+    sources = {p: (args.repo / p).read_bytes() for p in SOURCES}
+    commit = run(['git', 'rev-parse', 'HEAD'], args.repo)
+    rust_env, versions = check_toolchain(args)
+    check_stdlib(args, rust_env)
+    sysroot = Path(run(['rustc', '--print', 'sysroot'], args.repo, rust_env))
+    for name, digest in STRING_SOURCES.items():
+        path = sysroot / 'lib/rustlib/src/rust/library' / name
+        require(path.is_file() and hashlib.sha256(path.read_bytes()).hexdigest() == digest,
+                f'Expected pinned Rust string view source: {path}')
+    (args.out / 'provenance.txt').write_text(
+        f'Git commit: {commit}\nTarget: {TARGET}\nCargo invocation: --lib --locked --release --target {TARGET}\n'
+        + ''.join(f'Production source SHA-256: {path} {hashlib.sha256(data).hexdigest()}\n'
+                  for path, data in sources.items())
+        + ''.join(f'Rust {path} SHA-256: {digest}\n' for path, digest in STRING_SOURCES.items())
+        + ''.join(f'{name}: {version}\n' for name, version in versions.items()))
+    with tempfile.TemporaryDirectory(prefix='release-materialization-', dir=args.out) as temp:
+        scratch = Path(temp)
+        env = dict(rust_env, CARGO_TARGET_DIR=str(scratch / 'cargo-target'))
+        baseline = args.out / 'baseline'
+        lean_env = check_capture(args, args.repo / 'polyfish-rs', baseline, env, sources)
+        compile_proof(args, baseline, lean_env, PROOF, THEOREMS)
+        mutant = scratch / 'mutant'
+        mutate(args.repo, commit, mutant, sources[SOURCE], args.out, source_path=SOURCE,
+               boundary=b'emit(tile, prepared, structure);',
+               replacement=b'emit(GenTile { idx: tile.idx.wrapping_add(1), ..tile }, prepared, structure);')
+        changed = {p: (mutant / p).read_bytes() for p in SOURCES}
+        require(all(changed[p] == sources[p] for p in SOURCES if p != SOURCE),
+                'Commit and working materialization sources differ')
+        dest = args.out / 'mutation'
+        lean_env = check_capture(args, mutant / 'polyfish-rs', dest, env, changed)
+        filename = f'{PROOF}.lean'
+        check_proof(dest, filename, (Path(__file__).parent / filename).read_text(), lean_env, args,
+                    expected_errors=("'change' tactic failed", 'core.num.I32.wrapping_add tile.idx 1#i32'))
+    require(all((args.repo / p).read_bytes() == data for p, data in sources.items()),
+            'Production materialization sources changed during verification')
+    record_completion(args.out, commit)
+
+
+if __name__ == '__main__':
+    main()
