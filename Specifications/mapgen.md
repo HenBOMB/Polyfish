@@ -1441,6 +1441,50 @@ from the shared capital ranges directly.
   [Release concrete settlement resource Aeneas gate](../polyfish-rs/verification/aeneas/geometry/verify_village_release.py) ·
   [CI workflow](../.github/workflows/aeneas-geometry.yml)
 
+- In the pinned Cargo release configuration on `x86_64-unknown-linux-gnu` with default features, the
+  captured `post_settlement::run` has exactly the result of the concrete settlement-resource visit,
+  then fairness, then primary trimming, then a supplied late-feature dispatch. Each stage receives
+  the tile slice and RNG returned by the preceding stage. The equality includes modeled failures and
+  uses the same-attempt concrete settlement bridge and checked release `next_index`. The
+  late-feature adapter is an opaque call represented by a supplied operation. When the supplied
+  capital slice has at least two entries, fairness collects scores on its input tile slice, then
+  computes one maximum and passes the score vector and maximum to the injection loop. If the
+  captured scorer succeeds for every supplied center, the score vector's center indices equal the
+  capital list in order, including duplicates. Given the first score from slot zero, the maximum
+  loop returns one of the recorded scores and every recorded score is at most that value. At a
+  supplied in-range score slot where the recorded score plus four equals the maximum under signed
+  32-bit wrapping arithmetic, the injection step advances the slot with the same tile slice and RNG.
+  The models assume successful vector and string allocation. The binding trusts the pinned compiler,
+  Charon, Aeneas, the checked bridge's dependencies, the reviewed standard-library UTF-8 byte
+  equality, view and copy models, and the renderer that compares reused generated declaration bodies
+  and links the reviewed external calls. The release gate recaptures source changes that put
+  trimming before fairness, admit equality at the injection threshold, and record the slot-zero
+  capital for every score, and requires Lean to reject the corresponding proofs. The generator
+  binding verifies the reviewed call and its arguments in source. Runtime reachability with valid
+  inputs, per-tile scoring and score bounds, preservation through the combined phases, concrete
+  late-feature callbacks, symmetry, and the returned `GameState` remain separate proof obligations.
+  [`post_settlement::run`](../polyfish-rs/src/mapgen/post_settlement.rs) ·
+  [`settlement_resources::visit_all`](../polyfish-rs/src/mapgen/settlement_resources.rs) ·
+  [`fairness::inject`](../polyfish-rs/src/mapgen/fairness.rs) ·
+  [`trim_resources::trim_primary`](../polyfish-rs/src/mapgen/trim_resources.rs) ·
+  [`DotNetRandom::next_index`](../polyfish-rs/src/dotnet_rng.rs) ·
+  [Reviewed continuation call site](../polyfish-rs/src/mapgen.rs) ·
+  [Reviewed continuation dispatch](../polyfish-rs/verification/anneal/mapgen_late_features_source.py) ·
+  [Whole-generator source check](../polyfish-rs/verification/aeneas/geometry/verify_structure_materialization_release.py) ·
+  [`SettlementResourceBridge.visit_all_exact`](../polyfish-rs/verification/aeneas/geometry/SettlementResourceBridgeProof.lean) ·
+  [Reviewed UTF-8 byte models](../polyfish-rs/verification/aeneas/geometry/ResourceWiringPrimitives.lean) ·
+  [`PostSettlementOrder.draw_is_next_index`](../polyfish-rs/verification/aeneas/geometry/PostSettlementProof.lean) ·
+  [`PostSettlementOrder.exact_order`](../polyfish-rs/verification/aeneas/geometry/PostSettlementProof.lean) ·
+  [`PostSettlementOrder.exact_order_concrete_visit`](../polyfish-rs/verification/aeneas/geometry/PostSettlementProof.lean) ·
+  [`PostSettlementOrder.fairness_snapshot_before_writes`](../polyfish-rs/verification/aeneas/geometry/PostSettlementProof.lean) ·
+  [`PostSettlementOrder.threshold_does_not_draw`](../polyfish-rs/verification/aeneas/geometry/PostSettlementProof.lean) ·
+  [`PostSettlementOrder.snapshot_each_capital`](../polyfish-rs/verification/aeneas/geometry/PostSettlementProof.lean) ·
+  [`PostSettlementOrder.maximum_of_scores`](../polyfish-rs/verification/aeneas/geometry/PostSettlementProof.lean) ·
+  [Continuation capture validator and renderer](../polyfish-rs/verification/aeneas/geometry/render_post_settlement.py) ·
+  [Pinned Lean and capture tools](../.github/actions/setup-aeneas/action.yml) ·
+  [Release post-settlement continuation Aeneas gate](../polyfish-rs/verification/aeneas/geometry/verify_village_release.py) ·
+  [CI workflow](../.github/workflows/aeneas-geometry.yml)
+
 - In the pinned Cargo development and release captures on `x86_64-unknown-linux-gnu` with
   default features, the captured `late_features::place` has exactly the result of calling the
   ruin helper, then the supplied starfish count callback, then the starfish helper, then the
@@ -1494,6 +1538,7 @@ captured resource chooser wiring, dense tile storage,
 captured late-feature sequencing,
 settlement resource loop ordering and modeled carry,
 concrete settlement resource bridge and carry,
+captured post-settlement continuation,
 modeled structure lookup, capital sampling, structure tag classification, quadrant candidate scoring,
 Drylands settlement handoff, combined village preservation,
 settlement visit scheduling, early resource preservation,
