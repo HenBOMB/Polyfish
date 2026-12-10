@@ -15,6 +15,7 @@ SHEET = REPO / "Specifications/mapgen.md"
 MAPGEN = REPO / "polyfish-rs/src/mapgen"
 GEOMETRY = ANNEAL.parent / "aeneas/geometry"
 GEOMETRY_WORKFLOW = REPO / ".github/workflows/aeneas-geometry.yml"
+GEOMETRY_GATE = GEOMETRY / "verify.py"
 GEOMETRY_NAMESPACE = "PolyfishGeometry"
 GEOMETRY_THEOREM = f"{GEOMETRY_NAMESPACE}.square_indices_correct"
 CAPITAL_GATE = GEOMETRY / "verify_capital.py"
@@ -51,6 +52,60 @@ LEAN_STANDARD_AXIOMS = {"propext", "Classical.choice", "Quot.sound"}
 LINK = r"\[([^\[\]\n]+)\]\(([^()\s]+)\)"
 BULLET = r"^(?:[-+*]|\d+[.)]) +"
 
+# Reviewed wording for the formal claims linked from the sheet.
+CLAIM_TEXT = {
+    ANNEAL / "capital-quadrants/request.json": (
+        "For every unsigned 64-bit player count, the capital spawn grid has 2 regions per axis for "
+        "0–4 players, 3 for 5–9, and 4 for 10 or more. The function terminates."
+    ),
+    ANNEAL / "capital-axis-start/request.json": (
+        "For board widths 11, 14, 16, 18, 20, and 30 and grid sides 2, 3, and 4, each capital spawn "
+        "interval for `0 ≤ region < side` starts at `region * floor(width / side) + 2`, capped at `width - 3`. The starting "
+        "coordinate is at least 2 and the function terminates."
+    ),
+    ANNEAL / "capital-axis-end/request.json": (
+        "For those widths and sides, given that starting coordinate, the exclusive end is the greater "
+        "of `(region + 1) * floor(width / side) - 2` and `start + 1`, capped at `width - 2`. The "
+        "interval is nonempty and ends at or before the next start when there is a neighboring "
+        "interval. The function terminates."
+    ),
+    CAPITAL_GATE: (
+        "For widths 11, 14, 16, 18, 20, and 30, every valid tile index, and every `usize` player "
+        "count, the capital classifier terminates and returns the quadrant determined by its "
+        "half-open axis windows, or `None` when either coordinate belongs to no window. Given "
+        "coordinates inside a selected pair of windows, checked index arithmetic succeeds and the "
+        "classifier recovers that quadrant."
+    ),
+    ANNEAL / "tile-rotation/request.json": (
+        "For a square board of width 1 through 30, rotating any valid row-major tile index by 180 "
+        "degrees returns a valid index whose row and column are reversed. A second rotation returns "
+        "the original index. Both calls terminate. The only fixed tile is the center of a board with "
+        "odd width."
+    ),
+    ANNEAL / "village-spacing/request.json": (
+        "For every signed 32-bit Chebyshev distance and both spacing and capital flags, a capital "
+        "blocks a village below distance 3. An ordinary village blocks below 2 with relaxed spacing "
+        "and below 3 otherwise. A candidate at the threshold is allowed. The function terminates."
+    ),
+    PLACEMENT_GATE: (
+        "The profile compatibility check accepts every input for Legacy. Each other profile "
+        "requires asymmetric Drylands with exactly two players and width 11, 14, 16, 18, 20, or "
+        "30. The village terrain check accepts only Field and Forest. Both functions return a "
+        "Boolean for every input in their Rust types."
+    ),
+    GEOMETRY_GATE: (
+        "For every signed 32-bit board size from 1 to 30, radius from 0 to 30, and center index from "
+        "0 to `size² − 1`, the square-neighborhood helper returns exactly the in-bounds cells whose "
+        "coordinates differ from the center by at most the radius on each axis. The result includes "
+        "the center. Its flat indices are strictly increasing in row-major order and contain no "
+        "duplicates."
+    ),
+    RNG_GATE: (
+        "Starting from `DotNetRandom::new(seed)` for any signed 32-bit seed, every finite sequence of "
+        "calls to `internal_sample` completes, yielding one integer in `[0, 2147483647)` per call."
+    ),
+}
+
 
 @dataclass(frozen=True)
 class Request:
@@ -71,6 +126,8 @@ def read_request(path: Path) -> Request:
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
         compilation = data["compilation"]
+        if compilation["target"] != "x86_64-unknown-linux-gnu":
+            raise ValueError("Expected the documented x86-64 Anneal compilation target")
         source_root = path.parent / compilation["source_root"]
         source = repo_file(source_root / compilation["crate_root"])
         sources = {
@@ -245,26 +302,74 @@ def check_lean_audits(proof: Path, namespace_name: str, theorems: set[str], kind
         raise ValueError(f"Every {kind} theorem must have exactly one Lean axiom audit")
 
 
+def workflow_script(step: str) -> str:
+    if not re.search(r"^        shell: bash[ \t]*$", step, re.MULTILINE):
+        return ""
+    run = re.search(r"^(?:        )?run: \|[ \t]*\n((?:          .*\n|\n)*)", step, re.MULTILINE)
+    return re.sub(r"\\\n[ \t]+", " ", run.group(1)) if run else ""
+
+
+def required_completion_outputs(step: str) -> set[str]:
+    if not re.search(r"^        if: always\(\)[ \t]*$", step, re.MULTILINE):
+        return set()
+    if re.search(r"^        ['\"]?continue-on-error['\"]?:", step, re.MULTILINE):
+        return set()
+    command = (
+        r'python3 "\$GITHUB_WORKSPACE/polyfish-rs/verification/aeneas/geometry/verify_completion\.py" '
+        r'--run-dir "\$RUNNER_TEMP" --commit "\$GITHUB_SHA" ([\w-]+(?: [\w-]+)*)'
+    )
+    script = re.sub(r"[ \t]+", " ", workflow_script(step).strip())
+    matched = re.fullmatch(command, script)
+    return set(matched[1].split()) if matched else set()
+
+
 def check_workflow_gate(gate: Path) -> None:
     workflow = GEOMETRY_WORKFLOW.read_text(encoding="utf-8")
     gate_dir = gate.parent.relative_to(REPO).as_posix()
-    steps = re.split(r"^      - (?:name|uses):", workflow, flags=re.MULTILINE)
-    commands = (
-        rf'^\s*gate="\$GITHUB_WORKSPACE/{re.escape(gate_dir)}"[ \t]*$',
-        rf'^\s*python3 "\$gate/{re.escape(gate.name)}" --repo "\$GITHUB_WORKSPACE"(?:[ \t]|$)',
-    )
-    if not re.search(r"^  pull_request:[ \t]*$", workflow, re.MULTILINE) or not any(
-        all(re.search(pattern, step, re.MULTILINE) for pattern in commands) for step in steps
-    ):
-        raise ValueError(f"The Aeneas workflow must run {gate.relative_to(REPO)} on pull requests")
+    trigger = re.search(r"^on:[ \t]*\n((?:  .+\n)*)", workflow, re.MULTILINE)
+    pull_request = re.search(r"^  pull_request:[ \t]*\n((?:    .+\n)*)",
+                             trigger.group(1), re.MULTILINE) if trigger else None
+    if not pull_request or re.search(r"^    ['\"]?(?:branches(?:-ignore)?|paths(?:-ignore)?|types)['\"]?:",
+                                     pull_request[1], re.MULTILINE):
+        raise ValueError("The Aeneas workflow must run on unfiltered pull requests")
 
+    main = next((node for node in ast.parse(gate.read_text(encoding="utf-8")).body
+                 if isinstance(node, ast.FunctionDef) and node.name == "main"), None)
+    if main is None or ast.unparse(main.body[-1]) != "record_completion(args.out, commit)":
+        raise ValueError(f"{gate.relative_to(REPO)} must record completion after its proof checks")
+
+    jobs = re.search(r"^jobs:[ \t]*\n((?:  .+\n|\n)*)", workflow, re.MULTILINE)
+    job_blocks = re.split(r"^  [\w-]+:[ \t]*$", jobs.group(1), flags=re.MULTILINE)[1:] if jobs else []
+    invocation = rf'^          python3 "\$gate/{re.escape(gate.name)}" --repo "\$GITHUB_WORKSPACE"[ \t]'
+    expected_gate = f'"$GITHUB_WORKSPACE/{gate_dir}"'
+    conditional = r"['\"]?(?:if|continue-on-error)['\"]?:"
+    for job in job_blocks:
+        if re.search(rf"^    {conditional}", job, re.MULTILINE):
+            continue
+        steps = re.split(r"^      - ", job, flags=re.MULTILINE)[1:]
+        for number, step in enumerate(steps):
+            if re.search(rf"^(?:        )?{conditional}", step, re.MULTILINE):
+                continue
+            script = workflow_script(step)
+            for call in re.finditer(invocation + r"[^\n]*$", script, re.MULTILINE):
+                prefix = script[:call.start()]
+                assignments = re.findall(r"^          gate=(.+)$", prefix, re.MULTILINE)
+                if not assignments or assignments[-1].strip() != expected_gate:
+                    continue
+                if re.search(r"[|;&]", call[0]) or re.search(r"^[ \t]*(?:exit|return)(?:[ \t]|$)", prefix, re.MULTILINE):
+                    continue
+                output = re.search(r' --out "\$RUNNER_TEMP/([\w-]+)"(?:[ \t]|$)', call[0])
+                if output and any(output[1] in required_completion_outputs(later) for later in steps[number + 1:]):
+                    return
+    raise ValueError(f"The Aeneas workflow must run {gate.relative_to(REPO)} in an unconditional bash step "
+                     "with a later completion check")
 
 
 def check_geometry_claim(links: list[tuple[str, Path]]) -> Path:
     if len(links) < 4:
         raise ValueError("Expected links to the Rust entry, Lean theorems, Aeneas gate and CI workflow")
     (entry_label, source), *theorem_links, gate_link, workflow_link = links
-    gate = GEOMETRY / "verify.py"
+    gate = GEOMETRY_GATE
     proof = GEOMETRY / "GeometryUniversal.lean"
     if gate_link != ("Aeneas gate", gate) or workflow_link != ("CI workflow", GEOMETRY_WORKFLOW):
         raise ValueError("Geometry claim must link to the Aeneas gate and CI workflow")
@@ -282,7 +387,7 @@ def check_geometry_claim(links: list[tuple[str, Path]]) -> Path:
 
     check_lean_audits(proof, GEOMETRY_NAMESPACE, theorems, "geometry")
     check_workflow_gate(gate)
-    return GEOMETRY_WORKFLOW
+    return GEOMETRY_GATE
 
 
 def capital_contract() -> tuple[Path, set[str]]:
@@ -555,6 +660,55 @@ def check_placement_claim(links: list[tuple[str, Path]]) -> Path:
     return PLACEMENT_GATE
 
 
+def check_proof_domains(requests: dict[Path, Request]) -> None:
+    widths = "def boardWidths : List Nat := [11, 14, 16, 18, 20, 30]"
+    sides = "def gridSides : List Nat := [2, 3, 4]"
+    axis_domain = (
+        "∀ width, width ∈ boardWidths → ∀ side, side ∈ gridSides → ∀ region, region < side → "
+        "let entry := entryProgForBody program program.entryDefId"
+    )
+    scopes = {
+        requests[ANNEAL / "capital-quadrants/request.json"].spec: (
+            "def playerCount (bits : BitVec 128) : ScalarVal := ⟨.isize, false, bits⟩",
+            "∀ bits : BitVec 128, truncateBits .isize bits = bits → ∃ side : Int,",
+        ),
+        requests[ANNEAL / "capital-axis-start/request.json"].spec: (widths, sides, axis_domain),
+        requests[ANNEAL / "capital-axis-end/request.json"].spec: (widths, sides, axis_domain),
+        requests[ANNEAL / "tile-rotation/request.json"].spec: (
+            "∀ width : Nat, 0 < width → width ≤ 30 → ∀ index : Nat, index < width * width → ∃ opposite : Nat,",
+        ),
+        requests[ANNEAL / "village-spacing/request.json"].spec: (
+            "∀ distance : BitVec 128, ∀ relaxed capital : Bool, "
+            "truncateBits .i32 distance = distance → ∃ answer : Bool,",
+        ),
+        GEOMETRY / "CapitalContract.lean": (
+            "private def widths : Vector Nat 6 := ⟨#[11, 14, 16, 18, 20, 30], rfl⟩",
+            "def width (kind : Fin 6) : Nat := widths[kind.val]",
+        ),
+        CAPITAL_BINDING: (
+            "theorem classifier_returns (kind : Fin 6) (players : Std.Usize) (idx : Std.I32) "
+            "(hNonNeg : 0 ≤ idx.val) (hBoard : idx.val.toNat < width kind * width kind) : "
+            "mapgen.capital_spawn_quadrant idx (i32 (width kind)) players = "
+            "Result.ok ((CapitalContract.decode (width kind) (side (playerBucket players)) idx.val.toNat).map i32)",
+            "theorem sampled_checked_construction (kind : Fin 6) (players : Std.Usize) "
+            "(qx qy : Fin (side (playerBucket players))) (x y : Nat) "
+            "(hx : fits (width kind) (side (playerBucket players)) qx.val x) "
+            "(hy : fits (width kind) (side (playerBucket players)) qy.val y) :",
+        ),
+        GEOMETRY / "GeometryUniversal.lean": (
+            "theorem square_indices_correct (idx radius size : I32) "
+            "(hs : 0 < size.val ∧ size.val ≤ 30) (hr : 0 ≤ radius.val ∧ radius.val ≤ 30) "
+            "(hi : 0 ≤ idx.val ∧ idx.val < size.val * size.val) : "
+            "polyfish.functions.get_square_indices idx radius size ⦃ sites => "
+            "sites.val.map IScalar.val = squareSites idx.val radius.val size.val ⦄",
+        ),
+    }
+    for path, fragments in scopes.items():
+        statement = " ".join(lean_source(path).split())
+        if any(fragment not in statement for fragment in fragments):
+            raise ValueError(f"Formal input domain changed in {path.relative_to(REPO)}")
+
+
 def check_claims(requests: dict[Path, Request]) -> None:
     mapgen_requests = {
         path: request
@@ -564,9 +718,8 @@ def check_claims(requests: dict[Path, Request]) -> None:
     documented = set()
     for number, bullet in enumerate(claim_bullets(), start=1):
         try:
-            links = [
-                (label, repo_file(SHEET.parent / path)) for label, path in re.findall(LINK, bullet)
-            ]
+            matches = list(re.finditer(LINK, bullet))
+            links = [(match[1], repo_file(SHEET.parent / match[2])) for match in matches]
             if len(links) >= 3 and links[-2:] == [("Aeneas gate", CAPITAL_GATE), ("CI workflow", GEOMETRY_WORKFLOW)]:
                 path = check_capital_claim(links)
             elif links[-2:] == [("Aeneas gate", RNG_GATE), ("CI workflow", GEOMETRY_WORKFLOW)]:
@@ -577,6 +730,9 @@ def check_claims(requests: dict[Path, Request]) -> None:
                 path = check_geometry_claim(links)
             else:
                 path = check_anneal_claim(links, mapgen_requests)
+            wording = " ".join(bullet[:matches[0].start()].split())
+            if wording != CLAIM_TEXT.get(path):
+                raise ValueError("Claim text differs from the reviewed wording for the linked proof")
             if path in documented:
                 raise ValueError(f"Duplicate claim for {path.relative_to(REPO)}")
             documented.add(path)
@@ -587,7 +743,7 @@ def check_claims(requests: dict[Path, Request]) -> None:
     )
     if missing:
         raise ValueError(f"Mapgen requests missing from the claim sheet: {', '.join(missing)}")
-    if GEOMETRY_WORKFLOW not in documented:
+    if GEOMETRY_GATE not in documented:
         raise ValueError("Aeneas geometry verification is missing from the claim sheet")
     if CAPITAL_GATE not in documented:
         raise ValueError("Aeneas capital verification is missing from the claim sheet")
@@ -595,6 +751,9 @@ def check_claims(requests: dict[Path, Request]) -> None:
         raise ValueError("Aeneas RNG verification is missing from the claim sheet")
     if PLACEMENT_GATE not in documented:
         raise ValueError("Aeneas placement verification is missing from the claim sheet")
+    if set(CLAIM_TEXT) != documented:
+        raise ValueError("Reviewed wording must match the verified claims")
+    check_proof_domains(requests)
 
 
 def matrix_entry(path: Path) -> dict[str, str]:

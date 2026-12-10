@@ -10,6 +10,7 @@ from verify import (
     compile_model,
     mutate,
     parse_gate_args,
+    record_completion,
     require,
     run,
 )
@@ -105,6 +106,7 @@ def main():
 
     for path, data in source_bytes.items():
         require((repo / path).read_bytes() == data, f'Production source changed during verification: {path}')
+    record_completion(args.out, commit)
 
 
 if __name__ == '__main__':
