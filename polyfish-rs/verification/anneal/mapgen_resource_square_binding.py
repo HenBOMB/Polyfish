@@ -3,6 +3,9 @@ import re
 
 from mapgen_aeneas_completion import COMPLETION_HELPERS, LANES
 from mapgen_asymmetric_tail_binding import TAIL_CLAIM, TAIL_ENTRY, TAIL_PROOF, check_asymmetric_tail_binding
+from mapgen_early_resource_binding import (
+    EARLY_RESOURCE_CLAIM, EARLY_RESOURCE_ENTRY, EARLY_RESOURCE_PROOF, check_early_resource_binding,
+)
 from mapgen_fairness_binding import FAIRNESS_CLAIM, FAIRNESS_PROOF, check_fairness_binding
 from mapgen_lighthouse_writes_binding import (
     LIGHTHOUSE_WRITES_CLAIM, LIGHTHOUSE_WRITES_PROOF, check_lighthouse_writes_binding,
@@ -61,6 +64,7 @@ RESOURCE_CLAIMS = {
     PRIMARY_TRIM_PROOF: PRIMARY_TRIM_CLAIM,
     STARFISH_PROOF: STARFISH_CLAIM,
     TAIL_PROOF: TAIL_CLAIM,
+    EARLY_RESOURCE_PROOF: EARLY_RESOURCE_CLAIM,
 }
 RESOURCE_EVIDENCE = "aeneas-village-placement-evidence"
 REVIEWED_SQUARE_SOURCE = "c6f249a6a253da83c71dd40b7e1d1d5bf19020b90bac6028d4fdcf2302ebb7d9"
@@ -147,6 +151,8 @@ def check_resource_binding(links, repo, gate, workflow, check_lean_audits):
         proof = check_starfish_binding(links, repo, gate, workflow, check_lean_audits)
     elif links and links[0][0] == TAIL_ENTRY:
         proof = check_asymmetric_tail_binding(links, repo, gate, workflow, check_lean_audits)
+    elif links and links[0][0] == EARLY_RESOURCE_ENTRY:
+        proof = check_early_resource_binding(links, repo, gate, workflow, check_lean_audits, check_square_source)
     else:
         proof = check_resource_square_binding(links, repo, gate, workflow, check_lean_audits)
     geometry = gate.parent
