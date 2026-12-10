@@ -42,7 +42,7 @@ TILE_KEY_CLAIM = (
     "original tile and optional structure to the modeled row trace. "
     "The results rely on the pinned compiler, Charon, Aeneas, and the trusted string and vector models "
     "with successful allocation. The captures use separate models. Separate proof obligations cover the "
-    "pre-terrain and biome loops, key frames for fairness, primary trimming and ruins, actual generator "
+    "pre-terrain and biome loops, actual generator "
     "reachability and model composition, and the real Rust `IndexMap` and returned `GameState`."
 )
 
