@@ -12,6 +12,7 @@ from mapgen_aeneas_completion import check_parallel_completion
 from mapgen_board_init_binding import BOARD_INIT_CLAIM, BOARD_INIT_INVOCATION, check_board_init_binding
 from mapgen_board_tiles_dense_binding import BOARD_TILES_DENSE_CLAIM, check_board_tiles_dense_binding
 from mapgen_capital_writes_binding import CAPITAL_WRITES_CLAIM, CAPITAL_WRITES_INVOCATION, check_capital_writes_binding
+from mapgen_late_features_source import check_late_feature_sources
 from mapgen_next_float_binding import NEXT_FLOAT_CLAIM, check_next_float_binding
 from mapgen_outer_village_binding import (
     OUTER_VILLAGE_CLAIM, OUTER_VILLAGE_INVOCATION, RELEASE_VILLAGE_INVOCATION,
@@ -1009,7 +1010,8 @@ def check_claims(requests: dict[Path, Request]) -> None:
                 path = check_pruning_claim(links)
             elif links[-2:] == [("Aeneas gate", OUTER_VILLAGE_GATE), ("CI workflow", GEOMETRY_WORKFLOW)]:
                 path = OUTER_VILLAGE_GATE
-                check_outer_village_binding(links, REPO, path, GEOMETRY_WORKFLOW, lean_source, check_lean_audits)
+                check_outer_village_binding(links, REPO, path, GEOMETRY_WORKFLOW, lean_source, check_lean_audits,
+                                            check_late_feature_sources)
             elif links[-2:] == [("Village placement Aeneas gate", OUTER_VILLAGE_GATE), ("CI workflow", GEOMETRY_WORKFLOW)]:
                 path = check_resource_binding(links, REPO, OUTER_VILLAGE_GATE, GEOMETRY_WORKFLOW, check_lean_audits)
             elif links[-2:] == [("Aeneas gate", ELIGIBILITY_GATE), ("CI workflow", GEOMETRY_WORKFLOW)]:

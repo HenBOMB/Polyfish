@@ -852,6 +852,9 @@ the source write index is shifted by one.
 
 ## Drylands late-writer composition
 
+The [captured Rust sequence](late-features.md) checks the three calls inside
+their shared production helper and applies the conditional preservation result.
+
 The [late-writer composition](AsymmetricTailProof.lean) sequences the
 captured ruin, starfish and lighthouse helpers in Lean under the pinned
 Cargo development configuration. The ruin water limit is zero, and the

@@ -101,7 +101,7 @@ CONTRACTS = {
 }
 
 # The gate validates and renders next_index and composes the checked prerequisite captures.
-REVIEWED_GATE_SHA256 = "2ac757aa8e274f9c27fdeb60e51b0295d35346ac4ba0e29d8c7f70714babacc0"
+REVIEWED_GATE_SHA256 = "d60ae3051ab2dd9842c437b881cbc12747a69590605c66923061006091f5e418"
 REVIEWED_WRITE_PROOFS = {
     "GenTileFrame.lean": "dd82a486b110fc843282831ee910734e0753f29dacab3cad592d1f808363f86e",
     "VillageWritesProof.lean": "2868095b4e5345fc706292a60877719563ef0a0346d3e5cba2ef044b2a5d6fc9",
@@ -141,6 +141,7 @@ def production_phase_is_bound(generator: str, writes: str) -> bool:
 def check_outer_village_binding(
     links: list[tuple[str, Path]], repo: Path, gate: Path, workflow: Path,
     lean_source: Callable[[Path], str], check_lean_audits: Callable[[Path, str, set[str], str], None],
+    check_late_feature_sources: Callable[[bytes, bytes], None],
 ) -> None:
     source = repo / "polyfish-rs/src/mapgen/village_placement.rs"
     eligibility = source.with_name("village_eligibility.rs")
@@ -205,11 +206,10 @@ def check_outer_village_binding(
     )
     if any(" ".join(writes_text.split()).count(step) != 1 for step in writer_steps):
         raise ValueError("The village loop claim requires the production tile and settlement writes")
-    lighthouse_pass = 'lighthouses::place(&mut map, size, settings.version, &|| "lighthouse".to_string());'
+    check_late_feature_sources(generator.read_bytes(), writes.with_name("late_features.rs").read_bytes())
     corner_entries = re.findall(rb"^pub\(super\) fn corners\([^\n]*\n.*?^}\n",
                                 corners.read_bytes(), re.MULTILINE | re.DOTALL)
-    if (generator_text.count(lighthouse_pass) != 1
-            or len(corner_entries) != 1
+    if (len(corner_entries) != 1
             or hashlib.sha256(corner_entries[0]).hexdigest()
             != "15fd7ccb16b37aa963db69edc518211743884638f6d6be70c84267c6265aaefb"):
         raise ValueError("The village loop claim requires the production lighthouse corner targets and call site")
