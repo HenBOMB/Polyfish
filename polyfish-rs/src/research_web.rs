@@ -387,15 +387,16 @@ async fn load(State(app): State<Arc<AppState>>, Json(state): Json<GameState>) ->
     Ok(Json(snapshot(&live, app.network.is_some(), false)))
 }
 
-fn playback_snapshot(replay: &ReplayPlayback, learned: bool) -> Value {
+fn playback_snapshot(replay: &mut ReplayPlayback, learned: bool) -> Value {
     let mut view = snapshot(replay.game(), learned, true);
     view["replay"] = json!({"position": replay.cursor(), "total": replay.total_commands()});
+    view["villageBelief"] = json!(crate::replay_villages::observe(replay));
     view
 }
 
 async fn open_replay(State(app): State<Arc<AppState>>, Json(replay): Json<Replay>) -> WebResult {
-    let playback = ReplayPlayback::new(replay).map_err(bad_request)?;
-    let view = playback_snapshot(&playback, app.network.is_some());
+    let mut playback = ReplayPlayback::new(replay).map_err(bad_request)?;
+    let view = playback_snapshot(&mut playback, app.network.is_some());
     *app.replay.lock().unwrap() = Some(playback);
     Ok(Json(view))
 }
