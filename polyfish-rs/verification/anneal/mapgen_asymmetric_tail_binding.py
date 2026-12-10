@@ -30,9 +30,9 @@ REVIEWED_WRITERS = {
 }
 REVIEWED_PREREQUISITES = {
     "BoardVillagePlacementProof.lean": "ea83a963ae78422a18563bc44f14bf3fdc6ddbe3e9f9016214168c4ad1e85f6a",
-    "RuinPassProof.lean": "651784d354d562c58f09321dbeeff5f80e3eae4b670adab96a757d88c626094a",
-    "StarfishProof.lean": "6a2794e4d7884510e947b3e6fc9d4b0fde272019d8df10b1a13beab0310d7263",
-    "LighthouseWritesProof.lean": "f41fcee4a484d8371fa729022aa4260fe0488f491f57f0a941960628d638e220",
+    "RuinPassProof.lean": "e118438598c15205a99fed1cdf3de94500a9c5a73e711be01749b848c8d5413f",
+    "StarfishProof.lean": "79949c21a9f93f65f4438274dabf4bf6008eab7fd8a069e466b8b1c203182b0b",
+    "LighthouseWritesProof.lean": "8666e80a270e21ee4429882ed36d37b266e7aea511b7021610a9e5cbe391f9f2",
 }
 REVIEWED_TAIL_PROOF = "16f1a1f4bf3793147bec50dcbeba8ddef185d1552477a64909c26c46a47fa71c"
 TAIL_THEOREMS = (

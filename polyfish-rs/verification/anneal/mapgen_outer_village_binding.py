@@ -95,14 +95,14 @@ CONTRACTS = {
 }
 
 # The gate validates and renders next_index and composes the checked prerequisite captures.
-REVIEWED_GATE_SHA256 = "cae5df7f41ca35f0dce556a72934b05d674442ef6539970fffd614192910b16f"
+REVIEWED_GATE_SHA256 = "0ddbe0079ba9aeb815c58daf8bbcec5db46a51b4f2cfd475025e42d5fc18a2c3"
 REVIEWED_WRITE_PROOFS = {
     "VillageWritesProof.lean": "2868095b4e5345fc706292a60877719563ef0a0346d3e5cba2ef044b2a5d6fc9",
     "BoardVillagePlacementProof.lean": "ea83a963ae78422a18563bc44f14bf3fdc6ddbe3e9f9016214168c4ad1e85f6a",
     "BoardVillagePlacementRng.lean": "52609f952ba183d9c6e8691e754705c066a6dcf61a263cb00024d83d92baba94",
-    "LighthouseCornersProof.lean": "69a00aaa251ecce8ba02f77873a3352ab006c05ad6ecd4690b79860733ec1836",
+    "LighthouseCornersProof.lean": "2201f6cb094475c2b84c48b3063b2aa22204e264e0ceca0cda8e767c751d4524",
     "RuinTargetProof.lean": "0734847930852e7106c60803320a9488428a4cf346465ea01129db6b32346e74",
-    "RuinPassProof.lean": "651784d354d562c58f09321dbeeff5f80e3eae4b670adab96a757d88c626094a",
+    "RuinPassProof.lean": "e118438598c15205a99fed1cdf3de94500a9c5a73e711be01749b848c8d5413f",
     "RuinPassRng.lean": "6197c92fc73989632948ea8c04a1308d936192669ff3eec121144d469e391284",
     "PrimaryResourceProof.lean": "8bb644b78e2d85116dd8948ad138f64e27b881866be88554c1468b739b88b626",
 }
