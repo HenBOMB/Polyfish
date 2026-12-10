@@ -8,6 +8,9 @@ from mapgen_lighthouse_writes_binding import (
 )
 from mapgen_outer_village_binding import REVIEWED_GATE_SHA256
 from mapgen_release_capital_binding import SHARED_HELPERS, helper_digest
+from mapgen_starting_resource_binding import (
+    STARTING_RESOURCE_CLAIM, STARTING_RESOURCE_ENTRY, STARTING_RESOURCE_PROOF, check_starting_resource_binding,
+)
 
 
 RESOURCE_SQUARE_CLAIM = (
@@ -48,6 +51,7 @@ RESOURCE_CLAIMS = {
     RESOURCE_VISIT_PROOF: RESOURCE_VISIT_CLAIM,
     FAIRNESS_PROOF: FAIRNESS_CLAIM,
     LIGHTHOUSE_WRITES_PROOF: LIGHTHOUSE_WRITES_CLAIM,
+    STARTING_RESOURCE_PROOF: STARTING_RESOURCE_CLAIM,
 }
 RESOURCE_EVIDENCE = "aeneas-village-placement-evidence"
 REVIEWED_SQUARE_SOURCE = "c6f249a6a253da83c71dd40b7e1d1d5bf19020b90bac6028d4fdcf2302ebb7d9"
@@ -60,6 +64,13 @@ REVIEWED_PROOFS = {
 REVIEWED_CAPTURE_HELPERS = "c29bcbd59c2451be94dd4c436567d35af41d4e6f706bc4000c50043dca1fdd64"
 REVIEWED_COMPLETION = "540d14dbe4048f1c47137ba13adb0bb74df368edb6d7d5ba3d879c4cff131a34"
 REVIEWED_COMPLETION_HELPERS = "193f18d3ab79f6523d2af9f160224623e7156e9b42d5b62e012711133a72ad88"
+
+
+def check_square_source(square_source):
+    definitions = re.findall(rb"^pub fn get_square_indices\([^\n]*\n.*?^}\n",
+                             square_source.read_bytes(), re.MULTILINE | re.DOTALL)
+    if len(definitions) != 1 or hashlib.sha256(definitions[0]).hexdigest() != REVIEWED_SQUARE_SOURCE:
+        raise ValueError("The resource claim requires the reviewed production square helper")
 
 
 def check_resource_square_binding(links, repo, gate, workflow, check_lean_audits):
@@ -79,11 +90,7 @@ def check_resource_square_binding(links, repo, gate, workflow, check_lean_audits
     if links != expected_links:
         raise ValueError("The capital resource square claim must link the captured entries, proofs and gate")
 
-    definitions = re.findall(rb"^pub fn get_square_indices\([^\n]*\n.*?^}\n",
-                             square_source.read_bytes(), re.MULTILINE | re.DOTALL)
-    if len(definitions) != 1 or hashlib.sha256(definitions[0]).hexdigest() != REVIEWED_SQUARE_SOURCE:
-        raise ValueError("The capital resource square claim requires the reviewed production square helper")
-
+    check_square_source(square_source)
     check_lean_audits(proof, RESOURCE_SQUARE_NAMESPACE, {RESOURCE_SQUARE_THEOREM}, "capital resource square")
     for filename, reviewed in REVIEWED_PROOFS.items():
         if hashlib.sha256((geometry / filename).read_bytes()).hexdigest() != reviewed:
@@ -123,6 +130,8 @@ def check_resource_binding(links, repo, gate, workflow, check_lean_audits):
         proof = check_fairness_binding(links, repo, gate, workflow, check_lean_audits)
     elif links and links[0][0] == "`resources::visit_unoccupied`":
         proof = check_resource_visit_binding(links, repo, gate, workflow, check_lean_audits)
+    elif links and links[0][0] == STARTING_RESOURCE_ENTRY:
+        proof = check_starting_resource_binding(links, repo, gate, workflow, check_lean_audits, check_square_source)
     else:
         proof = check_resource_square_binding(links, repo, gate, workflow, check_lean_audits)
     geometry = gate.parent

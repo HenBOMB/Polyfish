@@ -488,6 +488,36 @@ from the shared capital ranges directly.
   [Village placement Aeneas gate](../polyfish-rs/verification/aeneas/geometry/verify_village_placement.py) ·
   [CI workflow](../.github/workflows/aeneas-geometry.yml)
 
+- In the gate's checked Cargo development configuration on x86-64 Linux,
+  `starting_resources::place_drylands_from_square` completes for a supplied list of
+  at most 900 in-bounds indices, a nonnegative capital index, any signed 32-bit
+  required count, and any target terrain. The tag callback must successfully return
+  a string for the supplied state. The initial draw state must be valid. For every
+  valid draw state and length from 1 through 900, the draw must succeed, return an
+  index below that length, and leave a valid state. The result preserves the tile
+  slice length and the full contents of the capital tile if present, every tile
+  tagged on entry, and every tile outside the supplied list. The final draw state
+  is valid. The seeded theorem sequences the captured `get_square_indices` at
+  radius one with this helper and uses the checked development `DotNetRandom::next_index`.
+  For a row-major tile slice of length `width²`, width 1 through 30, and an in-bounds
+  capital, it preserves the same tiles relative to the clipped radius-one square,
+  given a valid input RNG state and a successful tag callback. The vector model
+  assumes successful allocation. Separate proof obligations cover generator
+  execution, its resource count and callback arguments, the presence of earlier
+  village tags on entry, and preservation on the final board.
+  [`starting_resources::place_drylands_from_square`](../polyfish-rs/src/mapgen/starting_resources.rs) ·
+  [`get_square_indices`](../polyfish-rs/src/functions.rs) ·
+  [`DotNetRandom::next_index`](../polyfish-rs/src/dotnet_rng.rs) ·
+  [`PolyfishGeometry.square_indices_correct`](../polyfish-rs/verification/aeneas/geometry/GeometryUniversal.lean) ·
+  [`StartingResources.remove_preserves_order`](../polyfish-rs/verification/aeneas/geometry/StartingResourceOrder.lean) ·
+  [`StartingResources.place_preserves_tagged`](../polyfish-rs/verification/aeneas/geometry/StartingResourceProof.lean) ·
+  [`StartingResources.collect_preserves_membership`](../polyfish-rs/verification/aeneas/geometry/StartingResourceSquareProof.lean) ·
+  [`StartingResources.square_preserves_tagged_and_capital`](../polyfish-rs/verification/aeneas/geometry/StartingResourceSquareProof.lean) ·
+  [`OuterVillage.nextIndex_valid`](../polyfish-rs/verification/aeneas/geometry/OuterVillageRng.lean) ·
+  [`StartingResources.radius_one_seeded`](../polyfish-rs/verification/aeneas/geometry/StartingResourceRng.lean) ·
+  [Village placement Aeneas gate](../polyfish-rs/verification/aeneas/geometry/verify_village_placement.py) ·
+  [CI workflow](../.github/workflows/aeneas-geometry.yml)
+
 - In the pinned Cargo release capture of the production library for
   `x86_64-unknown-linux-gnu` with default features,
   `quadrant_capitals::filter_candidates` terminates for every input vector of
