@@ -14,6 +14,7 @@ COMPLETION = Path('polyfish-rs/verification/aeneas/geometry/verify_completion.py
 AENEAS_OUTPUTS = (
     'aeneas-geometry-evidence', 'aeneas-capital-evidence', 'aeneas-placement-evidence', 'aeneas-rng-evidence',
     'aeneas-village-pruning-evidence', 'aeneas-range-model-evidence', 'aeneas-village-placement-evidence',
+    'aeneas-rng-release-evidence',
 )
 WORKFLOW = Path('.github/workflows/aeneas-geometry.yml')
 SHEET = Path('Specifications/mapgen.md')
@@ -27,8 +28,10 @@ OUTER_VILLAGE_GATE = PLACEMENT.with_name('verify_village_placement.py')
 COLLECTION = PLACEMENT.with_name('InitialCandidatesProof.lean')
 OUTER_VILLAGE = PLACEMENT.with_name('OuterVillageRng.lean')
 RANGE = Path('polyfish-rs/verification/aeneas/range_sampling')
+RNG_RELEASE = Path('polyfish-rs/verification/aeneas/rng/verify_release.py')
 MAPGEN = Path('polyfish-rs/src/mapgen.rs')
 RNG_STEP = '      - name: Verify the production RNG bounds\n'
+RNG_RELEASE_STEP = '      - name: Verify the production release RNG bounds\n'
 
 
 class ClaimsTest(unittest.TestCase):
@@ -95,12 +98,63 @@ class ClaimsTest(unittest.TestCase):
 
     def test_requires_separate_compilation_scopes(self):
         self.assert_rejected(
-            SHEET, 'All Aeneas claims apply to the pinned Cargo development configuration',
-            'All Aeneas claims also apply to the production release configuration', 'Aeneas compilation scope',
+            SHEET, 'The other Aeneas claims apply to the pinned\nCargo development configuration',
+            'The other Aeneas claims also apply to the Cargo release configuration', 'Aeneas compilation scope',
         )
         self.assert_rejected(
             SHEET, 'Anneal checks standalone `selected_unit` requests.',
             'Anneal checks the Cargo release library.', 'Anneal compilation scope',
+        )
+
+    def test_rejects_release_rng_claim_scope_and_link_drift(self):
+        self.assert_rejected(
+            SHEET, '`x86_64-unknown-linux-gnu` with default features', '`x86_64-unknown-linux-gnu` with any features',
+            'reviewed wording',
+        )
+        self.assert_rejected(
+            SHEET, 'aeneas/rng/verify_release.py)', 'aeneas/rng/verify.py)', 'reviewed wording',
+        )
+
+    def test_rejects_release_rng_capture_profile_and_provenance_drift(self):
+        for original, replacement, diagnostic in (
+            ("TARGET = 'x86_64-unknown-linux-gnu'", "TARGET = 'aarch64-unknown-linux-gnu'", 'x86-64 Cargo release'),
+            ("'--locked', '--release', '--target'", "'--locked', '--target'", 'x86-64 Cargo release'),
+            ("options.append('--offline')", "options.append('--all-features')", 'x86-64 Cargo release'),
+            ("prefixes = ('CARGO_PROFILE_',", "prefixes = ('CARGO_UNKNOWN_',", 'live production capture'),
+            ("crate = args.repo / 'polyfish-rs'", "crate = args.repo / 'probe'", 'live production capture'),
+            ("model['runtime_checks'] == RELEASE_CHECKS", 'True', 'runtime checks and source bytes'),
+            ("sources == [source.decode('utf-8')]", 'bool(sources)', 'runtime checks and source bytes'),
+            ("data['has_errors'] is False", "data['has_errors'] is not None", 'complete capture'),
+            ("require(rc == 0, f'Aeneas release", "require(rc in (0, 1), f'Aeneas release", 'incomplete translation'),
+            ("compile_module('Rng', dest, args, lean_env, set())", 'pass', 'complete capture as Rng.lean'),
+        ):
+            with self.subTest(replacement=replacement):
+                self.assert_rejected(RNG_RELEASE, original, replacement, diagnostic)
+
+    def test_rejects_release_rng_proof_or_axiom_audit_bypass(self):
+        self.assert_rejected(
+            RNG_RELEASE, 'shutil.copy2(GATE_DIR / path.name, path)', 'path.touch()',
+            'compile and audit every linked proof module',
+        )
+        self.assert_rejected(
+            RNG_RELEASE, '        check_proofs(dest, args, lean_env)\n', '        pass\n', 'live production capture',
+        )
+        self.assert_rejected(
+            RNG_RELEASE, "if mutant and name == 'RngSequenceProof':", "if name == 'RngSequenceProof':",
+            'compile and audit every linked proof module',
+        )
+        self.assert_rejected(
+            RNG_RELEASE, '    check_proofs(dest, args, lean_env, mutant=True)', '    pass', 'release-only mutation',
+        )
+        self.assert_rejected(
+            RNG_RELEASE.with_name('verify.py'), 'check_axioms(output, expected_axioms)', 'pass',
+            'audit the axioms reported by Lean',
+        )
+        self.assert_rejected(
+            RNG_RELEASE.with_name('RngSequenceProof.lean'),
+            'xs.length = n ∧ ∀ x ∈ xs, 0 ≤ x.val ∧ x.val < 2147483647 ⦄ := by',
+            'xs.length = n ∧ ∀ x ∈ xs, 0 ≤ x.val ∧ x.val < 2147483648 ⦄ := by',
+            'sequence theorem must cover',
         )
 
     def test_rejects_anneal_compilation_config_drift(self):
@@ -142,6 +196,10 @@ class ClaimsTest(unittest.TestCase):
         self.assert_rejected(
             WORKFLOW, range_step, range_step + '        if: ${{ false }}\n',
             'range_sampling/verify_model.py in an unconditional bash step',
+        )
+        self.assert_rejected(
+            WORKFLOW, RNG_RELEASE_STEP, RNG_RELEASE_STEP + '        continue-on-error: true\n',
+            'rng/verify_release.py in an unconditional bash step',
         )
 
     def test_rejects_disabled_or_failure_tolerant_jobs(self):
@@ -192,6 +250,7 @@ class ClaimsTest(unittest.TestCase):
             'verify.py" --repo "$GITHUB_WORKSPACE" \\\n'
             '            --out "$RUNNER_TEMP/aeneas-rng-evidence"',
             'verify_model.py" --repo "$GITHUB_WORKSPACE"',
+            'verify_release.py" --repo "$GITHUB_WORKSPACE"',
         )
         for gate in gates:
             with self.subTest(gate=gate):
@@ -199,7 +258,9 @@ class ClaimsTest(unittest.TestCase):
                 self.assert_rejected(WORKFLOW, call, '          exit 0\n' + call, 'with a later completion check')
 
     def test_requires_completion_check_for_each_gate(self):
-        outputs = ' '.join(AENEAS_OUTPUTS[:-3]) + ' \\\n            ' + ' '.join(AENEAS_OUTPUTS[-3:])
+        outputs = ' \\\n            '.join(' '.join(group) for group in (
+            AENEAS_OUTPUTS[:4], AENEAS_OUTPUTS[4:7], AENEAS_OUTPUTS[7:],
+        ))
         for name in AENEAS_OUTPUTS:
             with self.subTest(output=name):
                 self.assert_rejected(
@@ -221,6 +282,7 @@ class ClaimsTest(unittest.TestCase):
             'aeneas/geometry/verify_placement.py', 'aeneas/geometry/verify_village_pruning.py',
             'aeneas/geometry/verify_village_placement.py',
             'aeneas/rng/verify.py',
+            'aeneas/rng/verify_release.py',
         ):
             with self.subTest(gate=path):
                 self.assert_rejected(

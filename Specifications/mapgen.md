@@ -142,6 +142,21 @@ from the shared capital ranges directly.
   [Aeneas gate](../polyfish-rs/verification/aeneas/rng/verify.py) ·
   [CI workflow](../.github/workflows/aeneas-geometry.yml)
 
+- In the pinned Cargo release capture of the production library for
+  `x86_64-unknown-linux-gnu` with default features, starting from
+  `DotNetRandom::new(seed)` for any signed 32-bit seed, every finite sequence
+  of calls to `internal_sample` completes, yielding one integer in
+  `[0, 2147483647)` per call. Applying this result to Rust relies on the
+  pinned compiler, Charon, Aeneas, and their models of Rust arithmetic and
+  array operations.
+  [`DotNetRandom::new`](../polyfish-rs/src/dotnet_rng.rs) ·
+  [`DotNetRandom::internal_sample`](../polyfish-rs/src/dotnet_rng.rs) ·
+  [`PolyfishRandom.new_valid`](../polyfish-rs/verification/aeneas/rng/RngConstructorProof.lean) ·
+  [`PolyfishRandom.internal_sample_bounds`](../polyfish-rs/verification/aeneas/rng/RngSampleProof.lean) ·
+  [`PolyfishRandom.seeded_samples_bounds`](../polyfish-rs/verification/aeneas/rng/RngSequenceProof.lean) ·
+  [Aeneas gate](../polyfish-rs/verification/aeneas/rng/verify_release.py) ·
+  [CI workflow](../.github/workflows/aeneas-geometry.yml)
+
 - In the gate's checked Cargo development configuration, for ordered signed
   32-bit endpoints `lo < hi` and a valid RNG state, `next_range` completes,
   returns a value in `[lo, hi)`, and preserves the RNG invariant. When
@@ -167,9 +182,10 @@ from the shared capital ranges directly.
 
 ## Scope and verification
 
-All Aeneas claims apply to the pinned Cargo development configuration on
-x86-64 Linux. Release-specific code paths and deployed release binaries
-require separate verification.
+The integer RNG release claim applies to the pinned Cargo release
+configuration on x86-64 Linux. The other Aeneas claims apply to the pinned
+Cargo development configuration on x86-64 Linux. Deployed binaries require
+separate verification.
 
 These individual claims do not establish end-to-end properties of the final board.
 
