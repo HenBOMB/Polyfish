@@ -20,7 +20,8 @@ verification details.
    tribes, map types, versions, and symmetry settings. Supported inputs complete
    without invalid indexing or arithmetic; unsupported inputs are handled as
    specified. Board initialization is partly verified; the public input domain
-   and full generator are not.
+   and full generator are not. The handling of empty tribe lists and excessive
+   player counts still needs an explicit input-domain decision.
 2. **In progress (50%) — Profile routing.** Each public entry point selects the intended
    placement profile. Non-legacy profiles are used only for the settings they
    support. The profile compatibility decision is proved; public dispatch is not.
@@ -84,7 +85,8 @@ verification details.
 14. **In progress (40%) — Ruins, starfish, and lighthouses.** Features obey their terrain,
     spacing, version, and occupancy rules, including the intended behavior when
     they encounter settlements or other features. Individual writer and ordering
-    properties are proved; final feature behavior remains open.
+    properties are proved; final feature behavior remains open, including
+    version-dependent corner lighthouses and candidate-limited placement.
 
 ## Symmetry and returned state
 
@@ -96,13 +98,15 @@ verification details.
 16. **In progress (10%) — Symmetric maps.** Define and prove which terrain, settlements,
     resources, features, and starting positions are mirrored, including any
     permitted exceptions and post-mirroring changes. Rotation geometry is proved;
-    the complete mirroring pass is not.
+    the complete mirroring pass and subsequent capital relocation are not.
 17. **In progress (15%) — Complete, consistent board.** The returned state has exactly the
     intended in-bounds tiles; tile, structure, resource, city, unit, player,
     and capital references agree and can be retrieved correctly through the
     actual storage implementation. Some storage and materialization helpers are
     proved; real structure lookup and final-state consistency remain open.
+    [IndexMap verification research](https://github.com/HenBOMB/Polyfish/issues/233).
 18. **TODO — Playable initialization.** Each player starts with the intended
     city, unit, ownership, technology, and other initial state for its tribe and
     game version, with no unintended overlaps or dangling references. No proof
-    yet covers the actual initialized entities.
+    yet covers the actual initialized entities. The public generator's composition
+    and the separate `post_load` step also need to be connected to these properties.
