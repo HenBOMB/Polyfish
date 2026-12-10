@@ -11,6 +11,60 @@ WORKFLOW_COMPLETION = Path('polyfish-rs/verification/anneal/mapgen_aeneas_comple
 
 
 class ResourceClaimTests:
+    def test_rejects_broader_village_preservation_claims(self):
+        for old, new in (
+            ('In the pinned Cargo development configuration on native x86-64 Linux, with\n'
+             '  default features, `VillagePreservation.run`',
+             'In the pinned Cargo development and release configurations, `VillagePreservation.run`'),
+            ('In the pinned Cargo development configuration on native x86-64 Linux, with\n'
+             '  default features, `VillagePreservation.run`',
+             'For the audited `x86_64-unknown-linux-gnu` target, `VillagePreservation.run`'),
+            ('one capture of the board and\n'
+             '  writer helpers, with separately checked development RNG models.',
+             'one capture of the board, writer, and RNG helpers.'),
+            ('writers receive the updated tiles and RNG, and the same placement result\'s\n'
+             '  output settlement slice.', 'writers receive any settlement slice and restart the RNG.'),
+            ('lists are supplied. Visit centers must equal the row-major list of positions\n'
+             '  with positive status in the placement output.', 'lists are derived from the generator.'),
+            ('be in bounds. Every fairness and trim center must have status 2 in the\n'
+             '  placement input settlement slice.', 'be in bounds. Status 1 in the output is sufficient.'),
+            ('length, in-bounds center, and valid RNG state. For every valid chooser state,\n'
+             '  both inner flags, and every terrain, the chooser must successfully return an\n'
+             '  optional string tag and leave a valid RNG state.',
+             'length and in-bounds center. The chooser can return an invalid RNG state.'),
+            ('The ruin and starfish tag callbacks must successfully\n'
+             '  return strings for the supplied states, and at version 114 and above the\n'
+             '  lighthouse callback must return the supplied tag.', 'Late tag callbacks can fail.'),
+            ('sequence completes in the Lean model, whose vector operations assume\n'
+             '  successful allocation.', 'The production sequence completes regardless of allocation failure.'),
+            ('generator dispatch and the actual job lists, capital markers, arguments and\n'
+             '  callbacks, a release build composition, and final board materialization and\n'
+             '  lookup.', 'generator dispatch. The final board always preserves each village.'),
+        ):
+            with self.subTest(old=old):
+                self.assert_rejected(SHEET, old, new, 'reviewed wording')
+
+    def test_rejects_unbound_village_preservation_evidence(self):
+        proof = GEOMETRY / 'VillagePreservationProof.lean'
+        for path, old, new, diagnostic in (
+            (SHEET, '`VillagePreservation.preserves_selected`', '`VillagePreservation.run`',
+             'village preservation claim must link the placement result'),
+            (SHEET, '  [`VillagePreservation.run`](../polyfish-rs/verification/aeneas/geometry/VillagePreservationProof.lean) ·',
+             '  [`VillagePreservation.run`](../polyfish-rs/verification/aeneas/geometry/AsymmetricTailProof.lean) ·',
+             'village preservation claim must link the placement result'),
+            (proof, 'afterResources phaseOutput.2.1 width', 'afterResources (Slice.from [] (by simp)) width',
+             'Reviewed village preservation composition proof changed'),
+            (proof, '#print axioms preserves_selected', '',
+             'Every village preservation theorem must have exactly one Lean axiom audit'),
+            (OUTER_VILLAGE_GATE,
+             "compile_proof(args, baseline, baseline_env, 'VillagePreservationProof', VILLAGE_PRESERVATION_THEOREMS)",
+             'pass', 'Reviewed village loop capture, translation or audit changed'),
+            (OUTER_VILLAGE_GATE, '        status_mutation.mkdir()', '        return',
+             'Reviewed village loop capture, translation or audit changed'),
+        ):
+            with self.subTest(path=path, old=old):
+                self.assert_rejected(path, old, new, diagnostic)
+
     def test_rejects_broader_early_resource_claims(self):
         for old, new in (
             ('In the pinned Cargo development and release configurations on\n'
