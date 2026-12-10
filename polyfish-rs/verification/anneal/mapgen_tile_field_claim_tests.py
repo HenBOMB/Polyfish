@@ -2,11 +2,10 @@ import re
 from pathlib import Path
 from unittest.mock import patch
 
-from check_mapgen_claims import LINK, check_lean_audits
+from check_mapgen_claims import LINK, PROOF_LEDGER as SHEET, check_lean_audits
 from mapgen_tile_field_binding import LANES, TILE_FIELD_GATE, check_tile_field_binding
 
 
-SHEET = Path('Specifications/mapgen.md')
 GEOMETRY = Path('polyfish-rs/verification/aeneas/geometry')
 WORKFLOW = Path('.github/workflows/aeneas-geometry.yml')
 RELEASE = GEOMETRY / 'verify_village_release.py'

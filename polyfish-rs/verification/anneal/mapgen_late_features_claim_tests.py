@@ -2,11 +2,10 @@ import re
 from pathlib import Path
 from unittest.mock import patch
 
-from check_mapgen_claims import LINK, check_lean_audits
+from check_mapgen_claims import LINK, PROOF_LEDGER as SHEET, check_lean_audits
 from mapgen_late_features_binding import LANES, LATE_FEATURE_GATE, check_late_features_binding
 
 
-SHEET = Path('Specifications/mapgen.md')
 ANNEAL = Path('polyfish-rs/verification/anneal')
 GEOMETRY = Path('polyfish-rs/verification/aeneas/geometry')
 RELEASE = GEOMETRY / 'verify_village_release.py'
