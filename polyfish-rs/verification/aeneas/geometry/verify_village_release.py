@@ -63,6 +63,11 @@ CENTER_THEOREMS = ('SettlementCenters.collect_exact',)
 RESOURCE_ROLLS = SOURCE.with_name('resource_rolls.rs')
 ROLL_TARGETS = ('crate::mapgen::resource_rolls::field', 'crate::mapgen::resource_rolls::single')
 RANGE_PROOFS = ROLL_PROOF.parent
+CHOOSER_PROOF = 'ResourceChooserWiringProof'
+CHOOSER_THEOREMS = tuple(f'ResourceChooserWiring.{name}' for name in (
+    'plan_exact', 'matches_primary_exact', 'prepare_exact', 'own_borrowed_resource', 'choose_wiring',
+    'choose_carry', 'choose_skips', 'prepare_then_choose',
+))
 CHOICE_PROOFS = {
     'ResourceProbabilityProof': tuple(f'ResourceProbability.{name}' for name in (
         'fruit_threshold', 'capped_fruit_threshold', 'probability_nonnegative_finite',
@@ -368,11 +373,8 @@ def check_choice_models(args, baseline, env, roll_env):
     compile_proof(args, dest, roll_env, 'PreparedFieldProof', ('PreparedField.draw_carry',))
 
 
-def check_chooser_wiring(args, env, roll_env):
-    dest = args.out / 'resource-chooser'
-    crate = args.repo / 'polyfish-rs'
-    sysroot = Path(run(['rustc', '--print', 'sysroot'], crate, env))
-    stdlib = stdlib_digests(sysroot)
+def capture_chooser_wiring(args, repo, dest, env, roll_env, stdlib):
+    crate = repo / 'polyfish-rs'
     first, *rest = (f'crate::mapgen::resource_chooser::{name}' for name in PUBLIC_ENTRIES)
     raw_model = 'ChooserWiring'
     llbc = capture(args, crate, dest, env, raw_model, first, additional_targets=rest, opaque=OPAQUE_ROOTS)
@@ -392,10 +394,27 @@ def check_chooser_wiring(args, env, roll_env):
     lean_env = dict(roll_env, LEAN_PATH=str(dest) + os.pathsep + roll_env['LEAN_PATH'])
     compile_proof(args, dest, lean_env, 'ResourceWiringPrimitives', ())
     compile_proof(args, dest, lean_env, 'CapturedChooserWiring', ())
-    compile_proof(args, dest, lean_env, 'ResourceChooserWiringProof', tuple(f'ResourceChooserWiring.{name}' for name in (
-        'plan_exact', 'matches_primary_exact', 'prepare_exact', 'own_borrowed_resource', 'choose_wiring',
-        'choose_carry', 'choose_skips', 'prepare_then_choose',
-    )))
+    return lean_env
+
+
+def check_chooser_wiring(args, commit, chooser_source, env, roll_env, scratch):
+    dest = args.out / 'resource-chooser'
+    sysroot = Path(run(['rustc', '--print', 'sysroot'], args.repo / 'polyfish-rs', env))
+    stdlib = stdlib_digests(sysroot)
+    lean_env = capture_chooser_wiring(args, args.repo, dest, env, roll_env, stdlib)
+    compile_proof(args, dest, lean_env, CHOOSER_PROOF, CHOOSER_THEOREMS)
+
+    dest = args.out / 'resource-chooser-flag-mutation'
+    with tempfile.TemporaryDirectory(prefix='chooser-flag-', dir=scratch) as work:
+        mutant = Path(work) / 'source'
+        mutate(args.repo, commit, mutant, chooser_source, args.out, source_path=CHOOSER,
+               boundary=b'counted(primary, "fruit", inner),', replacement=b'inner,')
+        # Audit the fresh capture against the mutant bytes so the exact plan theorem checks the flag.
+        lean_env = capture_chooser_wiring(args, mutant, dest, env, roll_env, stdlib)
+        filename = f'{CHOOSER_PROOF}.lean'
+        check_proof(dest, filename, (PROOFS / filename).read_text(), lean_env, args,
+                    expected_errors=('error: unsolved goals', '⊢ inner = countWhen primary (toStr "fruit"',
+                                     "'ResourceChooserWiring.plan_exact' depends on axioms:"))
 
 
 def check_choice_mutations(args, commit, source_bytes, env, scratch):
@@ -508,7 +527,7 @@ def main():
         compile_proof(args, baseline, lean_env, 'VillagePreservationProof', VILLAGE_PRESERVATION_THEOREMS)
         roll_env = check_rolls(args, commit, source_bytes, env, lean_env, scratch)
         check_choice_models(args, baseline, env, roll_env)
-        check_chooser_wiring(args, env, roll_env)
+        check_chooser_wiring(args, commit, source_bytes[CHOOSER], env, roll_env, scratch)
         check_choice_mutations(args, commit, source_bytes, env, scratch)
         check_sequence_mutation(args, lean_env)
         compile_handoff_alias(args, baseline, lean_env)

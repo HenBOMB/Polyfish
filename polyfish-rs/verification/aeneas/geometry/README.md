@@ -733,6 +733,8 @@ the local model wiring are trusted. The generator source guard checks the
 call sequence and arguments around preparation and each chooser invocation.
 Generator reachability, the real placement inputs and resource RNG, and the
 rest of the board's construction remain separate proof obligations.
+The release gate also recaptures a mutation that uses the inner flag alone for
+fruit and requires the original exact plan theorem to reject it.
 
 ## Starfish placement
 

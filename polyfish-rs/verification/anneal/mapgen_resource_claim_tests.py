@@ -12,6 +12,16 @@ WORKFLOW_COMPLETION = Path('polyfish-rs/verification/anneal/mapgen_aeneas_comple
 
 
 class ResourceClaimTests:
+    def test_requires_hosted_chooser_flag_recapture_and_plan_rejection(self):
+        gate = GEOMETRY / 'verify_village_release.py'
+        for removed in (
+            '        check_chooser_wiring(args, commit, source_bytes[CHOOSER], env, roll_env, scratch)\n',
+            "        lean_env = capture_chooser_wiring(args, mutant, dest, env, roll_env, stdlib)\n",
+            "'⊢ inner = countWhen primary (toStr \"fruit\"',",
+        ):
+            with self.subTest(removed=removed):
+                self.assert_rejected(gate, removed, '', 'Reviewed release village capture')
+
     def test_rejects_broader_resource_choice_claims(self):
         claim = '[`PreparedField.draw_carry`]('
         for old, new in (
