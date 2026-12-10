@@ -5,6 +5,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import verify_board_init_release as board_init
+import verify_board_tiles_dense_release as board_tiles
 import verify_capital_writes_release as capital_writes
 import verify_start_board_release as start_board
 import verify_structure_materialization_release as materialization
@@ -15,6 +16,7 @@ from verify_capital_release import RELEASE_CHECKS, TARGET
 
 CAPTURES = (
     (board_init, board_init.ROOTS),
+    (board_tiles, board_tiles.ROOTS),
     (capital_writes, tuple(f'{capital_writes.ROOT}::{entry}' for entry in ('stamp_capitals', 'mark_capitals'))),
     (structure_tag, (structure_tag.ROOT,)),
     (materialization, (materialization.ROOT, materialization.INSERT_ROOT)),
@@ -46,7 +48,8 @@ class ReleaseSourceCaptureTest(unittest.TestCase):
             'target_information': [{'key': TARGET, 'value': {'target_pointer_size': 8}}],
             'runtime_checks': RELEASE_CHECKS, 'files': files,
             'fun_decls': [
-                {'item_meta': {'name': [{'Ident': [part, 0]} for part in ('polyfish', *entry.split('::')[1:])],
+                {'body': {'Structured': {}},
+                 'item_meta': {'name': [{'Ident': [part, 0]} for part in ('polyfish', *entry.split('::')[1:])],
                                'span': {'Untagged': {'data': {'file_id': gate.SOURCES.index(
                                    start_board.FUNCTIONS[entry.removeprefix('crate::')]
                                    if gate is start_board else gate.SOURCE)}}}}}
@@ -74,6 +77,20 @@ class ReleaseSourceCaptureTest(unittest.TestCase):
         with self.assertRaisesRegex(SystemExit, 'Expected one captured .*::insert_structure'):
             self.audit(materialization, model, sources)
 
+    def test_requires_the_dense_insert_body(self):
+        model, sources = self.fixture(board_tiles, board_tiles.ROOTS)
+        model['fun_decls'][-1]['body'] = None
+        with self.assertRaisesRegex(SystemExit, 'Expected one executable production .*::insert'):
+            self.audit(board_tiles, model, sources)
+
+    def test_requires_dense_capture_target_and_release_checks(self):
+        model, sources = self.fixture(board_tiles, board_tiles.ROOTS)
+        target = model['target_information'][0]
+        with self.assertRaisesRegex(SystemExit, 'Expected a 64-bit x86_64-unknown-linux-gnu capture'):
+            self.audit(board_tiles, dict(model, target_information=[dict(target, key='aarch64-apple-darwin')]), sources)
+        with self.assertRaisesRegex(SystemExit, 'Unexpected release runtime checks'):
+            self.audit(board_tiles, dict(model, runtime_checks=dict(RELEASE_CHECKS, overflow_checks=True)), sources)
+
     def test_rejects_missing_null_and_different_contents_for_each_required_source(self):
         for gate, roots in CAPTURES:
             model, sources = self.fixture(gate, roots)
@@ -90,6 +107,25 @@ class ReleaseSourceCaptureTest(unittest.TestCase):
                             self.audit(gate, model, sources)
                         self.assertEqual(str(failure.exception), f'Captured source mismatch: {path}')
                 model['files'][i] = entry
+
+
+class DenseBoardWrapperBindingTest(unittest.TestCase):
+    def test_requires_the_reviewed_default_and_dense_forwarding(self):
+        wrapper = Path(__file__).resolve().parents[4] / board_tiles.WRAPPER
+        original = wrapper.read_bytes()
+        board_tiles.audit_wrapper(original)
+        for before, after in (
+            (b'Storage::Indexed(indexed::empty())', b'Storage::Ordered(IndexMap::new())'),
+            (b'indexed::get(tiles, *key)', b'indexed::get(tiles, 0)'),
+            (b'indexed::get_mut(tiles, *key)', b'indexed::get_mut(tiles, 0)'),
+            (b'indexed::insert(tiles, key, tile)', b'indexed::insert(tiles, 0, tile)'),
+        ):
+            with self.subTest(before=before):
+                self.assertEqual(original.count(before), 1)
+                with self.assertRaisesRegex(SystemExit, 'Reviewed BoardTiles dense forwarding changed'):
+                    board_tiles.audit_wrapper(original.replace(before, after))
+        with self.assertRaisesRegex(SystemExit, 'Reviewed BoardTiles dense forwarding changed'):
+            board_tiles.audit_wrapper(original + b'\nconst OUTSIDE_TEST_SCOPE: bool = true;\n')
 
 
 class StartBoardGeneratorBindingTest(unittest.TestCase):
