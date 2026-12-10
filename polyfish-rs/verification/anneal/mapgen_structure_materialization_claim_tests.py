@@ -26,8 +26,8 @@ class StructureMaterializationClaimTests:
         ):
             with self.subTest(old=old):
                 self.assert_rejected(SHEET, old, new, 'reviewed wording')
-        self.assert_rejected(SHEET, 'structure materialization traversal, capital sampling,',
-                             'capital sampling,', 'Aeneas compilation scope')
+        self.assert_rejected(SHEET, 'board initialization, structure materialization traversal,',
+                             'board initialization,', 'Aeneas compilation scope')
 
     def test_structure_materialization_requires_bound_source_and_evidence(self):
         gate_changed = 'Reviewed release materialization capture, proof or mutation binding changed'
