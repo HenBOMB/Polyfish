@@ -32,6 +32,9 @@ from mapgen_release_capital_binding import CAPITAL_RELEASE_CLAIM, CAPITAL_RELEAS
 from mapgen_release_rng import RELEASE_CLAIM, RELEASE_INVOCATION, check_release_rng_gate
 from mapgen_release_village_binding import RELEASE_VILLAGE_CLAIM, check_release_village_binding
 from mapgen_resource_square_binding import RESOURCE_CLAIMS, check_resource_binding
+from mapgen_settlement_schedule_binding import (
+    SETTLEMENT_SCHEDULE_CLAIM, SETTLEMENT_SCHEDULE_GATE, SETTLEMENT_SCHEDULE_PROOF, check_settlement_schedule_binding,
+)
 from mapgen_start_board_claim import START_BOARD_CLAIM, START_BOARD_INVOCATION, check_start_board_binding
 from mapgen_structure_materialization_binding import (
     STRUCTURE_MATERIALIZATION_CLAIM, STRUCTURE_MATERIALIZATION_INVOCATION, check_structure_materialization_binding,
@@ -170,6 +173,7 @@ CLAIM_TEXT = {
     ),
     OUTER_VILLAGE_GATE: OUTER_VILLAGE_CLAIM,
     **{GEOMETRY / proof: claim for proof, claim in RESOURCE_CLAIMS.items()},
+    GEOMETRY / SETTLEMENT_SCHEDULE_PROOF: SETTLEMENT_SCHEDULE_CLAIM,
     ELIGIBILITY_GATE: ELIGIBILITY_CLAIM,
     GEOMETRY_GATE: (
         "For every signed 32-bit board size from 1 to 30, radius from 0 to 30, and center index from "
@@ -972,6 +976,10 @@ def check_claims(requests: dict[Path, Request]) -> None:
             elif links[-2:] == [("Aeneas gate", RELEASE_VILLAGE_GATE), ("CI workflow", GEOMETRY_WORKFLOW)]:
                 path = RELEASE_VILLAGE_GATE
                 check_release_village_binding(links, REPO, path, GEOMETRY_WORKFLOW, check_lean_audits)
+            elif links[-2:] == [(SETTLEMENT_SCHEDULE_GATE, RELEASE_VILLAGE_GATE),
+                                 ("CI workflow", GEOMETRY_WORKFLOW)]:
+                path = check_settlement_schedule_binding(links, REPO, RELEASE_VILLAGE_GATE, GEOMETRY_WORKFLOW,
+                                                         check_lean_audits)
             elif links[-2:] == [("Aeneas gate", NEXT_FLOAT_GATE), ("CI workflow", GEOMETRY_WORKFLOW)]:
                 path = NEXT_FLOAT_GATE
                 check_next_float_binding(links, REPO, path, GEOMETRY_WORKFLOW, check_lean_audits)

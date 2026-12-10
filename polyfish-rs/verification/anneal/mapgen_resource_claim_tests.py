@@ -11,6 +11,53 @@ WORKFLOW_COMPLETION = Path('polyfish-rs/verification/anneal/mapgen_aeneas_comple
 
 
 class ResourceClaimTests:
+    def test_rejects_broader_settlement_schedule_claims(self):
+        for old, new in (
+            ('In the pinned Cargo release configuration on `x86_64-unknown-linux-gnu` with\n'
+             '  default features, the captured `settlement_centers::collect`',
+             'In pinned Cargo development and release, the captured `settlement_centers::collect`'),
+            ('from 0 through 900 and a settlement status slice of that length.',
+             'from 0 through `i32::MAX` and any settlement status slice.'),
+            ('each index with strictly positive status once, in row-major order.',
+             'each index with nonnegative status once, in an arbitrary order.'),
+            ('collector takes no RNG.', 'collector consumes one RNG draw.'),
+            ('collector on the settlement slice of a checked\n  `BoardVillagePlacement.phaseResult`',
+             'collector on any settlement slice'),
+            ('chooser must succeed and retain the incoming RNG for every current tile slice\n'
+             '  of that length, in-bounds center, and valid RNG state.', 'chooser may change the RNG.'),
+            ('assumes successful allocation. Separate proof obligations cover generator\n'
+             '  dispatch and its placement inputs and resource RNG, the correspondence of\n'
+             '  its job lists and capital markers, its chooser preparation and callbacks,\n'
+             '  later writes, and final board materialization and lookup.',
+             'supports allocation failure. The proof covers the generator and final board.'),
+        ):
+            with self.subTest(old=old):
+                self.assert_rejected(SHEET, old, new, 'reviewed wording')
+        self.assert_rejected(SHEET, 'settlement visit scheduling, early resource preservation,',
+                             'early resource preservation,', 'Aeneas compilation scope')
+
+    def test_rejects_unbound_settlement_schedule_evidence(self):
+        for path, old, new, diagnostic in (
+            (SHEET, '`SettlementCenters.collect_exact`', '`SettlementCenters.collect`',
+             'settlement schedule claim must link its source, proofs and release gate'),
+            (SOURCE / 'mapgen.rs', 'settlement_centers::collect(tile_count, &village_map)',
+             'settlement_centers::collect(tile_count - 1, &village_map)', 'collector and visit-loop call site'),
+            (SOURCE / 'mapgen.rs', 'for &v in &village_positions {',
+             'for &v in village_positions.iter().rev() {', 'collector and visit-loop call site'),
+            (SOURCE / 'mapgen/settlement_centers.rs', 'settlements[index as usize] > 0',
+             'settlements[index as usize] > 1', 'Reviewed settlement schedule source changed'),
+            (SOURCE / 'mapgen/village_placement.rs', 'candidates.push(index);',
+             'candidates.insert(0, index);', 'Reviewed settlement schedule source changed'),
+            (GEOMETRY / 'InitialCandidatesProof.lean', 'let stateInv (state : Candidates × I32)',
+             'let stateInv (state : Candidates × (I32))', 'Reviewed settlement schedule collector proof dependency changed'),
+            (GEOMETRY / 'SettlementCentersProof.lean', '#print axioms collect_exact', '',
+             'Every settlement schedule theorem must have exactly one Lean axiom audit'),
+            (GEOMETRY / 'EarlyResourceSchedule.lean', 'prep => rngOf prep = state', 'prep => True',
+             'Reviewed settlement schedule proof changed'),
+        ):
+            with self.subTest(path=path, old=old):
+                self.assert_rejected(path, old, new, diagnostic)
+
     def test_rejects_broader_village_preservation_claims(self):
         for old, new in (
             ('In the pinned Cargo development configuration on native x86-64 Linux, with\n'
