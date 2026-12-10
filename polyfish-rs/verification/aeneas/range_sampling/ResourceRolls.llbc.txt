@@ -1,0 +1,131 @@
+// Full name: core::option::Option
+#[lang_item(Option)]
+#[diagnostic_item("Option")]
+pub enum Option<T> {
+  None,
+  Some { _0: T },
+}
+
+// Full name: polyfish::mapgen::resource_rolls::selected
+fn selected(tag: &'static str, count: usize, count_tag: bool) -> (Option<&'static str>, usize)
+{
+    let mut _0: (Option<&'3 str>, usize); // return
+    let tag: &'4 str; // arg #1
+    let count: usize; // arg #2
+    let count_tag: bool; // arg #3
+    let mut _4: Option<&'5 str>; // anonymous local
+    let mut _5: &'6 str; // anonymous local
+    let mut _6: usize; // anonymous local
+    let mut _7: bool; // anonymous local
+    let mut _8: usize; // anonymous local
+
+    _5 = &(*tag) with_metadata(read tag.metadata)
+    _4 = Option::Some { _0: move _5 }
+    _7 = copy count_tag
+    if move _7 {
+        _8 = copy count
+        _6 = move _8 wrap.+ const 1usize
+    } else {
+        _6 = copy count
+    }
+    _0 = (move _4, move _6)
+    return
+}
+
+// Full name: polyfish::mapgen::resource_rolls::field::{promoted_const}
+pub const {promoted_const}: str = "fruit" with_metadata(5usize)
+
+// Full name: polyfish::mapgen::resource_rolls::field
+fn field(sample: f32, fruit: f32, farm: f32, farm_tag: &'static str, count: usize, count_fruit: bool, count_farm: bool) -> (Option<&'static str>, usize)
+{
+    let mut _0: (Option<&'3 str>, usize); // return
+    let sample: f32; // arg #1
+    let fruit: f32; // arg #2
+    let farm: f32; // arg #3
+    let farm_tag: &'4 str; // arg #4
+    let count: usize; // arg #5
+    let count_fruit: bool; // arg #6
+    let count_farm: bool; // arg #7
+    let mut _8: bool; // anonymous local
+    let mut _9: f32; // anonymous local
+    let mut _10: f32; // anonymous local
+    let mut _11: usize; // anonymous local
+    let mut _12: bool; // anonymous local
+    let mut _13: bool; // anonymous local
+    let mut _14: f32; // anonymous local
+    let mut _15: f32; // anonymous local
+    let mut _16: f32; // anonymous local
+    let mut _17: f32; // anonymous local
+    let mut _18: &'5 str; // anonymous local
+    let mut _19: usize; // anonymous local
+    let mut _20: bool; // anonymous local
+    let mut _21: Option<&'6 str>; // anonymous local
+    let mut _22: usize; // anonymous local
+    let mut _23: &'7 str; // anonymous local
+
+    _9 = copy sample
+    _10 = copy fruit
+    _8 = move _9 < move _10
+    if move _8 {
+    } else {
+        _14 = copy sample
+        _16 = copy fruit
+        _17 = copy farm
+        _15 = move _16 wrap.+ move _17
+        _13 = move _14 < move _15
+        if move _13 {
+            _18 = copy farm_tag
+            _19 = copy count
+            _20 = copy count_farm
+            _0 = selected(move _18, move _19, move _20)
+            ↳⚡ unwind_continue
+        } else {
+            _21 = Option::None {  }
+            _22 = copy count
+            _0 = (move _21, move _22)
+        }
+        return
+    }
+    _11 = copy count
+    _12 = copy count_fruit
+    _23 = &{promoted_const} with_metadata(const 5usize)
+    _0 = selected(move _23, move _11, move _12)
+    ↳⚡ unwind_continue
+    return
+}
+
+// Full name: polyfish::mapgen::resource_rolls::single
+fn single(sample: f32, threshold: f32, tag: &'static str, count: usize, count_tag: bool) -> (Option<&'static str>, usize)
+{
+    let mut _0: (Option<&'3 str>, usize); // return
+    let sample: f32; // arg #1
+    let threshold: f32; // arg #2
+    let tag: &'4 str; // arg #3
+    let count: usize; // arg #4
+    let count_tag: bool; // arg #5
+    let mut _6: bool; // anonymous local
+    let mut _7: f32; // anonymous local
+    let mut _8: f32; // anonymous local
+    let mut _9: &'5 str; // anonymous local
+    let mut _10: usize; // anonymous local
+    let mut _11: bool; // anonymous local
+    let mut _12: Option<&'6 str>; // anonymous local
+    let mut _13: usize; // anonymous local
+
+    _7 = copy sample
+    _8 = copy threshold
+    _6 = move _7 < move _8
+    if move _6 {
+    } else {
+        _12 = Option::None {  }
+        _13 = copy count
+        _0 = (move _12, move _13)
+        return
+    }
+    _9 = copy tag
+    _10 = copy count
+    _11 = copy count_tag
+    _0 = selected(move _9, move _10, move _11)
+    ↳⚡ unwind_continue
+    return
+}
