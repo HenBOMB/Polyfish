@@ -549,3 +549,31 @@ row-major materialization loop calls this helper before entering its
 resource match. The proof covers classifier return values. Loop execution,
 resource materialization, and final `IndexMap` insertion and lookup remain
 separate proof obligations.
+
+## Release structure materialization traversal
+
+The [materialization proof](StructureMaterializationProof.lean) checks the
+captured `materialize::visit_materialization` loop in Cargo release on
+`x86_64-unknown-linux-gnu`. Each supplied tag must fit in the modeled string
+view. The prepare callback must succeed, and the emit callback must succeed
+and record the supplied tile and optional structure in its trace. Under
+these premises, the loop finishes with exactly the supplied tiles recorded
+in input order, including their original keys, tags, and other fields. For
+each row it supplies the exact result of the checked structure classifier.
+Filtering out rows with no structure yields the corresponding ordered
+`(tile.idx, StructureState)` events.
+
+The production generator uses this loop to prepare tile fields and then
+apply structure, resource, and tile writes. Its callbacks and the final
+`IndexMap` operations remain outside the proof. The result uses the pinned
+compiler, Charon, Aeneas, and its owned-vector iterator model. The
+[release gate](verify_structure_materialization_release.py) supplies two
+executable byte-based primitives and rejects any other generated opaque
+operation. The string equality model is the one used by the classifier
+gate. The [string view](StringByteView.lean) models the pinned
+`String::as_str` implementation as a byte-preserving view of valid UTF-8.
+The Rust source correspondence of both primitives is trusted.
+
+The gate checks the classifier theorem against the same capture. It also
+recaptures a mutation that adds one to the tile key given to `emit` and
+requires Lean to reject the unchanged traversal proof.
