@@ -369,6 +369,26 @@ The development placement gate rejects the original ruin proofs after
 changing the guard to permit status 1 on an untagged tile or removing the
 attempt counter's increase.
 
+## Quadrant score filtering
+
+[`verify_quadrant_filter_release.py`](verify_quadrant_filter_release.py) captures
+the generator's `quadrant_capitals::filter_candidates` in the pinned x86-64
+Linux release configuration. [`QuadrantFilterProof.lean`](QuadrantFilterProof.lean)
+checks that the captured scan returns every row's quadrant with a score at
+least the threshold, in input order. The input score vector can contain any
+signed scores or quadrant IDs, including repetitions. The gate mutates the
+comparison to exclude equality and checks that Lean rejects the original proof.
+
+The selector visits unused quadrants in ascending order, matching the order
+left by deleting entries from the original ascending list. For supported
+widths, the absolute coordinate difference on either axis is at most 29. The
+largest squared distance is 1682, so the original binary32 conversion and
+division by two were exact before truncation to an integer. The regression
+compares each RNG call's endpoints and result, the resulting capitals, and
+the RNG state against the original selector. A proof of the complete selector
+still needs to check the score scan and maximum witness, the RNG calls, and
+the preservation of the unused-quadrant and capital-window invariants.
+
 ## Capital resource neighborhoods
 
 The [resource square proof](CapitalResourceSquaresProof.lean) composes the

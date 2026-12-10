@@ -7,7 +7,7 @@ use crate::default_fow;
 use crate::dotnet_rng::DotNetRandom;
 use crate::functions::{
     get_chebyshev_distance as distance, get_plus_sign_indices as plus_sign,
-    get_square_indices as get_square, get_squared_euclidean_distance, idx_to_coords as get_coords,
+    get_square_indices as get_square, idx_to_coords as get_coords,
 };
 use crate::states::{GameState, TileState, TribeState};
 use crate::types::{MapSize, MapType, TerrainType, TribeType};
@@ -19,6 +19,7 @@ mod capital_writes;
 mod fairness;
 mod lighthouses;
 mod placement;
+mod quadrant_capitals;
 mod quadrants;
 mod resources;
 mod ruins;
@@ -347,72 +348,9 @@ fn generate_map(settings: MapGenSettings, profile: MapgenProfile) -> GameState {
     let use_quadrants = uses_capital_quadrants(settings.map_type);
 
     if use_quadrants {
-        let quads_per_side = quadrants_per_side(player_count);
-        let quad_count = quads_per_side * quads_per_side;
-        let quad_size = size / quads_per_side;
-
-        let mut available_quads: Vec<i32> = (0..quad_count).collect();
-
-        // --- FIX 1: Smart Quadrant Selection ---
-        for _ in 0..settings.tribes.len() {
-            if available_quads.is_empty() {
-                break;
-            }
-
-            let q_idx = if capital_cells.is_empty() {
-                // First player picks randomly
-                rng.next_index(available_quads.len())
-            } else {
-                // Subsequent players pick a quadrant that is reasonably far from existing capitals.
-                // We calculate the center of the available quadrants and compare to existing capitals.
-                let mut quads_with_dist = Vec::new();
-                let mut max_min_dist = -1;
-
-                for (idx, &quad) in available_quads.iter().enumerate() {
-                    let qx = quad % quads_per_side;
-                    let qy = quad / quads_per_side;
-                    let center_x = qx * quad_size + (quad_size / 2);
-                    let center_y = qy * quad_size + (quad_size / 2);
-                    let center_idx = center_y * size + center_x;
-
-                    let mut min_dist_to_capitals = i32::MAX;
-                    for &cap in &capital_cells {
-                        min_dist_to_capitals = min_dist_to_capitals
-                            .min(get_squared_euclidean_distance(center_idx, cap, size));
-                    }
-                    if min_dist_to_capitals > max_min_dist {
-                        max_min_dist = min_dist_to_capitals;
-                    }
-                    quads_with_dist.push((idx, min_dist_to_capitals));
-                }
-
-                // Keep quads that are at least 50% of the maximum minimum distance found.
-                // In a 2x2 grid, this allows adjacent quadrants (dist 1) as well as opposite (dist 2).
-                let threshold = (max_min_dist as f32 * 0.5) as i32;
-                let candidates: Vec<usize> = quads_with_dist
-                    .into_iter()
-                    .filter(|&(_, dist)| dist >= threshold)
-                    .map(|(idx, _)| idx)
-                    .collect();
-
-                candidates[rng.next_index(candidates.len())]
-            };
-
-            let quad = available_quads.remove(q_idx);
-
-            let qx = quad % quads_per_side;
-            let qy = quad / quads_per_side;
-
-            let x_range = capital_axis_range(qx, quad_size, size);
-            let y_range = capital_axis_range(qy, quad_size, size);
-            let cx = rng.next_range(x_range.start, x_range.end);
-            let cy = rng.next_range(y_range.start, y_range.end);
-            let chosen = cy * size + cx;
-
-            capital_cells.push(chosen);
-            // Assign affinity later when iterating tribes to match index
-        }
-
+        capital_cells = quadrant_capitals::select(size, player_count, &mut |low, high| {
+            rng.next_range(low, high)
+        });
         capital_writes::stamp_capitals(
             &capital_cells,
             &settings.tribes,
