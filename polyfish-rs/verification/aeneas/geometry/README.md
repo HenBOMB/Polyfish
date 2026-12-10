@@ -51,6 +51,39 @@ The [GitHub Actions workflow](../../../../.github/workflows/aeneas-geometry.yml)
 uses Ubuntu 24.04 x86-64 and pins action revisions and archive hashes. The gate
 ran locally on Apple Silicon. The hosted Linux workflow runs on pull requests.
 
+## Release board initialization
+
+The [board initialization gate](verify_board_init_release.py) captures
+`board_init::initial_board` and `board_init::empty_settlements` from the
+default-feature production library with Cargo
+`--lib --locked --release --target x86_64-unknown-linux-gnu`.
+It verifies the embedded production sources and requires a complete Aeneas
+translation. The [Lean proof](InitialBoardProof.lean) checks that the first
+helper terminates for all six map sizes. It returns the corresponding width,
+exactly width squared tiles and land flags, and all land flags false. The
+tiles have ascending row-major indices, Ocean terrain, and absent tags and
+tribe affinities. The second helper
+returns a vector of zero settlement statuses of the requested length for
+counts 0 through 900.
+
+The generator uses the first helper before capital placement and allocates
+settlement statuses where the previous allocation occurred. The theorem
+applies at the function boundary. Capital selection, terrain updates, and
+whether the generator later reaches the village phase remain separate proof
+obligations. Applying the theorem to Rust trusts the pinned compiler, Charon,
+Aeneas and its collection models. The vector model concerns successful
+allocation and the resulting elements.
+
+CI checks that a disposable source mutation leaving every tile index at
+zero still translates but fails the exact tile proof. The checker requires
+fresh release evidence for the current checkout and run attempt.
+
+```bash
+python3 "$GATE_DIR/verify_board_init_release.py" --repo "$REPO" \
+  --out "$TOOLS/board-init-release-evidence" --aeneas "$TOOLS/aeneas" \
+  --lean "$TOOLS/lean/bin/lean" --mathlib "$TOOLS/mathlib"
+```
+
 ## Capital composition
 
 The same workflow runs `verify_capital.py` after the square-neighborhood gate.
