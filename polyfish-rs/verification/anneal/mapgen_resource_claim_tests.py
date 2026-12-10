@@ -11,6 +11,46 @@ WORKFLOW_COMPLETION = Path('polyfish-rs/verification/anneal/mapgen_aeneas_comple
 
 
 class ResourceClaimTests:
+    def test_rejects_broader_starting_resource_claims(self):
+        for old, new in (
+            ("In the gate's checked Cargo development configuration on x86-64 Linux,\n"
+             "  `starting_resources::place_drylands_from_square`",
+             "In every Cargo build, `starting_resources::place_drylands_from_square`"),
+            ('at most 900 in-bounds indices, a nonnegative capital index',
+             'at most 900 signed indices, any capital index'),
+            ('required count, and any target terrain. The tag callback must successfully return\n'
+             '  a string for the supplied state.', 'required count, and any target terrain or callback.'),
+            ('valid draw state and length from 1 through 900, the draw must succeed, return an\n'
+             '  index below that length, and leave a valid state.', 'draw state, the draw may fail.'),
+            ('radius one with this helper and uses the checked development `DotNetRandom::next_index`.',
+             'radius two with this helper and uses any PRNG.'),
+            ('village tags on entry, and preservation on the final board.',
+             'village tags on entry. The generator always preserves all villages on the final board.'),
+        ):
+            with self.subTest(old=old):
+                self.assert_rejected(SHEET, old, new, 'reviewed wording')
+
+    def test_rejects_unbound_starting_resource_evidence(self):
+        for path, old, new, diagnostic in (
+            (SHEET, '`StartingResources.radius_one_seeded`', '`StartingResources.place_preserves_tagged`',
+             'starting resource claim must link the captured collector'),
+            (SOURCE / 'mapgen/starting_resources.rs', 'tile.above.is_none()', 'tile.above.is_some()',
+             'reviewed production collector and writer'),
+            (SOURCE / 'mapgen/starting_resources.rs', 'let tile = &mut map[index as usize];',
+             'let tile = &mut map[(index + 1) as usize];', 'reviewed production collector and writer'),
+            (GEOMETRY / 'StartingResourceRng.lean', 'get_square_indices capital 1#i32 width',
+             'get_square_indices capital 2#i32 width', 'Reviewed starting resource proof changed'),
+            (GEOMETRY / 'StartingResourceSquareProof.lean', '#print axioms collect_preserves_membership',
+             '', 'Every starting resource theorem must have exactly one Lean axiom audit'),
+            (OUTER_VILLAGE_GATE,
+             "compile_proof(args, baseline, baseline_env, 'StartingResourceRng', STARTING_RESOURCE_RNG_THEOREMS)",
+             'pass', 'Reviewed village loop capture, translation or audit changed'),
+            (OUTER_VILLAGE_GATE, "if name == 'starting-resource-write-mutation':",
+             'if False:', 'Reviewed village loop capture, translation or audit changed'),
+        ):
+            with self.subTest(path=path, old=old):
+                self.assert_rejected(path, old, new, diagnostic)
+
     def test_rejects_broader_lighthouse_write_claims(self):
         for old, new in (
             ("In the gate's checked Cargo development configuration on x86-64 Linux,\n"
