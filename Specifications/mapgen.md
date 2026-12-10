@@ -521,9 +521,26 @@ from the shared capital ranges directly.
   [Village placement Aeneas gate](../polyfish-rs/verification/aeneas/geometry/verify_village_placement.py) ·
   [CI workflow](../.github/workflows/aeneas-geometry.yml)
 
+- In the pinned Cargo release capture of the production library for
+  `x86_64-unknown-linux-gnu` with default features, `structure_tag::from_tag`
+  terminates for every modeled Rust `&str`. The exact tags `village` and `capital`
+  return `Some` with type `Village`, `lighthouse` returns `Some` with type `Lighthouse`,
+  and `ruin` returns `Some` with type `Ruin`. Each returned structure has `level` and
+  `founded` both zero. All other strings return `None`. The binding trusts the pinned
+  compiler, Charon, Aeneas, and the gate's replacement of its opaque Rust `str` equality
+  declaration with equality of Aeneas byte slices, based on the pinned Rust
+  `str` equality and `as_bytes` implementations. The proof covers classifier return values.
+  Generator execution and final `IndexMap` insertion and lookup remain separate proof obligations.
+  [`structure_tag::from_tag`](../polyfish-rs/src/mapgen/structure_tag.rs) ·
+  [`StructureTagProof.from_tag_exact`](../polyfish-rs/verification/aeneas/geometry/StructureTagProof.lean) ·
+  [`StructureTagProof.village_constructor`](../polyfish-rs/verification/aeneas/geometry/StructureTagProof.lean) ·
+  [Aeneas gate](../polyfish-rs/verification/aeneas/geometry/verify_structure_tag_release.py) ·
+  [CI workflow](../.github/workflows/aeneas-geometry.yml)
+
 ## Scope and verification
 
-The integer RNG, floating range, binary32 draw, board initialization, capital sampling,
+The integer RNG, floating range, binary32 draw, board initialization,
+capital sampling, structure tag classification,
 quadrant score filtering, capital writes, and post-terrain village release claims apply to
 the pinned Cargo release configuration on x86-64 Linux. The other Aeneas
 claims apply to the pinned Cargo development configuration on x86-64 Linux.
