@@ -414,6 +414,29 @@ class ClaimsTest(unittest.TestCase):
             with self.subTest(path=path, old=old):
                 self.assert_rejected(path, old, new, diagnostic)
 
+    def test_rejects_post_terrain_village_guard_drift(self):
+        for before, after in (
+            (
+                'if self::packs_post_terrain_villages(settings.map_type, shape_water) {',
+                'if self::packs_post_terrain_villages(settings.map_type, false) {',
+            ),
+            (
+                'if self::packs_post_terrain_villages(settings.map_type, shape_water) {',
+                'let packs_post_terrain_villages = |_: MapType, _: bool| true;\n'
+                '    if packs_post_terrain_villages(settings.map_type, shape_water) {',
+            ),
+            (
+                'uses_capital_quadrants(map_type) && (!shape_water || map_type == MapType::Lakes)',
+                'uses_capital_quadrants(map_type) || (!shape_water || map_type == MapType::Lakes)',
+            ),
+            (
+                'MapType::Drylands | MapType::Lakes | MapType::Archipelago | MapType::WaterWorld\n    )',
+                'MapType::Drylands | MapType::Lakes | MapType::Archipelago | MapType::Continents\n    )',
+            ),
+        ):
+            with self.subTest(before=before):
+                self.assert_rejected(MAPGEN, before, after, 'production village selection loop')
+
     def test_rejects_broader_eligibility_claims(self):
         for old, new in (
             ('settlement-status slices must each contain exactly', 'the settlement-status slice may contain up to'),
