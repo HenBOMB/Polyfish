@@ -38,7 +38,7 @@ THEOREM = f"{NAMESPACE}.visit_exact"
 REVIEWED_SOURCE = "7e58484d07bb0f6898b4bd47a121fa09ee807de8289299dfdbfe79dce12f7a41"
 REVIEWED_PROOF = "722803316748de921a958aa95186dd752b258440d702a6e9312e68cfc6c74d89"
 REVIEWED_VIEW = "2d9f1fb5a509127f2a4899e042d61b9135f6ea72ec9b636a79c0def7e862b846"
-REVIEWED_GATE = "beeb1308cb987d255d36bea5c3b76bb1c4bc0c95a8ba8c7b714b15a49c60c3df"
+REVIEWED_GATE = "81eadcdb026fb1dd388a96a5a748c2afcb0944c581d66011f7d24d0b821f3e23"
 
 
 def check_structure_materialization_binding(links, repo, gate, workflow, check_lean_audits):
