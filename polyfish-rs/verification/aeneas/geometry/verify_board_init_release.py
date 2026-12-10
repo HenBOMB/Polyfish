@@ -31,16 +31,18 @@ def audit_capture(crate, llbc, sources):
             f'Expected a 64-bit {TARGET} capture: {llbc}')
     require(model['runtime_checks'] == RELEASE_CHECKS, f'Unexpected release runtime checks: {llbc}')
     files = {f['id']: f for f in model['files'] if f and 'Local' in f['name']}
-    contents = {(crate / f['name']['Local']).resolve(): f['contents'].encode() for f in files.values()}
+    contents = {(crate / f['name']['Local']).resolve(): f.get('contents') for f in files.values()}
     for path, source in sources.items():
-        require(contents.get(crate / path.relative_to('polyfish-rs')) == source, f'Captured source mismatch: {path}')
+        require(contents.get(crate / path.relative_to('polyfish-rs')) == source.decode('utf-8'),
+                f'Captured source mismatch: {path}')
     for entry in ROOTS:
         name = [{'Ident': [part, 0]} for part in ('polyfish', *entry.split('::')[1:])]
         functions = [f for f in model['fun_decls'] if f and f['item_meta']['name'] == name]
         require(len(functions) == 1, f'Expected one captured {entry} implementation: {llbc}')
         span = functions[0]['item_meta']['span']['Untagged']['data']
         file = files[span['file_id']]
-        require((crate / file['name']['Local']).resolve() == crate / SOURCE.relative_to('polyfish-rs'),
+        require((crate / file['name']['Local']).resolve() == crate / SOURCE.relative_to('polyfish-rs')
+                and file.get('contents') == sources[SOURCE].decode('utf-8'),
                 f'Expected {entry} in its production source: {llbc}')
     (llbc.parent / 'capture.json').write_text(json.dumps({
         'target': TARGET, 'runtime_checks': model['runtime_checks'],
