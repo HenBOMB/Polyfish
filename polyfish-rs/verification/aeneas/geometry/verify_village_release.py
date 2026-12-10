@@ -15,7 +15,7 @@ from pathlib import Path
 from verify import check_proof, check_toolchain, compile_model, mutate, record_completion, require, run
 from verify_capital_release import RELEASE_CHECKS, TARGET as RELEASE_TARGET, require_dependencies
 from verify_village_placement import (
-    COLLECTOR, CORNERS, CORNER_THEOREMS, DEPENDENCIES, DRAW_THEOREMS, EARLY_RESOURCE_THEOREMS,
+    COLLECTOR, COLLECT_THEOREMS, CORNERS, CORNER_THEOREMS, DEPENDENCIES, DRAW_THEOREMS, EARLY_RESOURCE_THEOREMS,
     ELIGIBILITY, FAIRNESS, FAIRNESS_PHASE_THEOREMS, FAIRNESS_RNG_THEOREMS, FAIRNESS_TARGET,
     FAIRNESS_THEOREMS, GENERATOR, LIGHTHOUSE_WRITE_TARGET, LIGHTHOUSE_WRITE_THEOREMS, MODEL,
     PLACE_THEOREMS, PROOFS, PRUNING_THEOREMS, RESOURCES, RESOURCE_SQUARE_THEOREMS, RESOURCE_VISIT_TARGET,
@@ -42,6 +42,9 @@ RESOURCE_TARGETS = {
     STARTING_RESOURCE_TARGET: STARTING_RESOURCES,
     TRIM_RESOURCE_TARGET: TRIM_RESOURCES,
 }
+CENTERS = SOURCE.with_name('settlement_centers.rs')
+CENTER_TARGET = 'crate::mapgen::settlement_centers::collect'
+CENTER_THEOREMS = ('SettlementCenters.collect_exact',)
 TAIL_PROOFS = (
     ('LighthouseCornersProof', CORNER_THEOREMS),
     ('LighthouseWritesProof', LIGHTHOUSE_WRITE_THEOREMS),
@@ -66,6 +69,8 @@ RESOURCE_PROOFS = (
     ('PrimaryTrimSquare', TRIM_SQUARE_THEOREMS),
     ('PrimaryTrimPhase', TRIM_PHASE_THEOREMS),
     ('EarlyResourceCarry', EARLY_RESOURCE_THEOREMS),
+    ('SettlementCentersProof', CENTER_THEOREMS),
+    ('EarlyResourceSchedule', ('EarlyResourceSchedule.phase_carry',)),
 )
 PLACEMENT = SOURCE.with_name('placement.rs')
 
@@ -84,13 +89,15 @@ def capture(args, crate, dest, env, model, entry, *, additional_targets=()):
     return llbc
 
 
-def capture_board(args, repo, dest, env, source_bytes, dependencies, *, tail=False, resources=False):
+def capture_board(args, repo, dest, env, source_bytes, dependencies, *, tail=False, resources=False, centers=False):
     crate = repo / 'polyfish-rs'
     roots = {TARGET: SOURCE}
     if tail:
         roots.update(TAIL_TARGETS)
     if resources:
         roots.update(RESOURCE_TARGETS)
+    if resources or centers:
+        roots[CENTER_TARGET] = CENTERS
     llbc = capture(args, crate, dest, env, MODEL, TARGET, additional_targets=tuple(roots)[1:])
     data = json.loads(llbc.read_bytes())
     model = data['translated']
@@ -192,7 +199,7 @@ def check_square_mutation(args, commit, source_bytes, env, dependencies, scratch
     mutate(args.repo, commit, mutated, source_bytes[SQUARE_SOURCE], args.out, source_path=SQUARE_SOURCE,
            boundary=b'for y in (cy - radius)..=(cy + radius)',
            replacement=b'for y in (cy - radius)..=(cy + radius + 1)')
-    sources = tuple(dict.fromkeys((*BOARD_SOURCES, *RESOURCE_TARGETS.values())))
+    sources = tuple(dict.fromkeys((*BOARD_SOURCES, *RESOURCE_TARGETS.values(), CENTERS)))
     changed = {path: (mutated / path).read_bytes() for path in sources}
     require(all(changed[path] == source_bytes[path] for path in sources if path != SQUARE_SOURCE),
             'Commit and working resource sources differ')
@@ -202,6 +209,25 @@ def check_square_mutation(args, commit, source_bytes, env, dependencies, scratch
     filename = 'GeometryUniversal.lean'
     check_proof(dest, filename, (PROOFS / filename).read_text(), lean_env, args,
                 expected_errors=('Type mismatch', 'wrapping_add 1#i32'))
+
+
+def check_center_mutation(args, commit, source_bytes, env, dependencies, scratch):
+    mutated = scratch / 'settlement-center-source'
+    mutate(args.repo, commit, mutated, source_bytes[CENTERS], args.out, source_path=CENTERS,
+           boundary=b'settlements[index as usize] > 0', replacement=b'settlements[index as usize] > 1')
+    sources = (*BOARD_SOURCES, CENTERS)
+    changed = {path: (mutated / path).read_bytes() for path in sources}
+    require(all(changed[path] == source_bytes[path] for path in sources if path != CENTERS),
+            'Commit and working settlement center sources differ')
+    dest = args.out / 'settlement-center-mutation'
+    lean_env = capture_board(args, mutated, dest, env, changed, dependencies, centers=True)
+    (dest / 'VillagePlacement.lean').write_text('import VillagePruning\n')
+    compile_proof(args, dest, lean_env, 'VillagePlacement', ())
+    compile_proof(args, dest, lean_env, 'VillagePruningProof', PRUNING_THEOREMS)
+    compile_proof(args, dest, lean_env, 'InitialCandidatesProof', COLLECT_THEOREMS)
+    filename = 'SettlementCentersProof.lean'
+    check_proof(dest, filename, (PROOFS / filename).read_text(), lean_env, args,
+                expected_errors=("'change' tactic failed", '> 1#i32'))
 
 
 def main():
@@ -219,10 +245,17 @@ def main():
     args.out.mkdir(parents=True, exist_ok=False)
     commit = run(['git', 'rev-parse', 'HEAD'], args.repo)
     dependencies = require_dependencies(args, commit)
-    source_paths = dict.fromkeys((*BOARD_SOURCES, *TAIL_TARGETS.values(), *RESOURCE_TARGETS.values(), RNG_SOURCE))
+    source_paths = dict.fromkeys((*BOARD_SOURCES, *TAIL_TARGETS.values(), *RESOURCE_TARGETS.values(),
+                                 CENTERS, RNG_SOURCE))
     source_bytes = {p: (args.repo / p).read_bytes() for p in source_paths}
     require(production_phase_is_bound(source_bytes[GENERATOR].decode(), source_bytes[SOURCE].decode()),
             'Missing the production village placement call or captured collection transition')
+    generator = re.search(r'^fn generate_map\([^\n]*\{\n(.*?)^\}',
+                          source_bytes[GENERATOR].decode(), re.M | re.S)
+    center_call = ('let village_positions = settlement_centers::collect(tile_count, &village_map); '
+                   'for &v in &village_positions {')
+    require(generator and ' '.join(generator[1].split()).count(center_call) == 1,
+            'Missing the production settlement center schedule call')
     rust_env, versions = check_toolchain(args)
     (args.out / 'provenance.txt').write_text(
         f'Git commit: {commit}\nTarget: {RELEASE_TARGET}\n'
@@ -251,6 +284,7 @@ def main():
         check_mutations(args, commit, source_bytes, env, dependencies, scratch)
         check_tail_mutation(args, commit, source_bytes, env, dependencies, scratch)
         check_square_mutation(args, commit, source_bytes, env, dependencies, scratch)
+        check_center_mutation(args, commit, source_bytes, env, dependencies, scratch)
     require(all((args.repo / path).read_bytes() == data for path, data in source_bytes.items()),
             'Production village source changed during verification')
     record_completion(args.out, commit)
