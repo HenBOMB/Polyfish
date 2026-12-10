@@ -470,7 +470,8 @@ configuration. On a row-major tile slice of length `width²` with width 1
 through 30, radius 0 through 30, and an in-bounds center, the loop uses
 the captured square helper to determine its write targets. Given a valid
 initial chooser state, the chooser must return successfully for each
-terrain from a valid state and leave a valid state. The loop completes,
+terrain from a valid state and leave a valid state. Its inner flag is
+true exactly at radius one. The loop completes,
 preserves the slice length and valid chooser state, leaves every tile
 outside the square and every initially tagged tile unchanged, and
 preserves all non-tag fields. This covers the writer around the
@@ -480,6 +481,15 @@ proof obligations.
 
 The development placement gate rejects the proof after reversing the
 writer's empty-tag check.
+
+The [settlement visit proof](SettlementResourceProof.lean) checks the
+captured `resources::visit_settlement` helper used by the generator. It
+calls the radius-one visit first and passes its tile slice and chooser
+state to the radius-two visit. Given a valid initial chooser and success
+and validity of both flag cases, it retains the slice length and valid
+chooser state, every initially tagged tile, and all non-tag fields.
+The gate rejects the exact sequence proof after changing the first
+radius to two.
 
 ## Capital fairness writes
 
@@ -577,6 +587,32 @@ the capital index in that phase's input settlement slice. This theorem
 requires the matcher to succeed for every input tag. The vector model
 assumes successful allocation. Generator dispatch, its capital marker
 correspondence, and later board phases remain separate proof obligations.
+
+## Early Drylands resource composition
+
+The [early resource composition](EarlyResourceCarry.lean) sequences
+the captured guaranteed starting resource, settlement visit, fairness,
+and primary trim helpers in Lean under the pinned Cargo development
+configuration. Each stage folds a supplied ordered list of jobs. The
+settlement list must equal the row-major positive-status positions in
+the checked placement output. Preparing the chooser at each of those
+positions must succeed and retain the incoming RNG state. Each chooser
+step from a valid state, at either visit radius and for any terrain, must
+succeed and leave a valid RNG state.
+
+The proof uses the checked development `next_index` for the other
+resource stages, given a valid initial RNG. It requires in-bounds
+centers and successful supplied tag and matching callbacks. Fairness
+scores must allow the captured addition by four, and the maximum score
+must be below `i32::MAX`. Each fairness and trim center must correspond
+to status 2 in the placement input settlement slice. The board and
+settlement dimensions must agree at the checked width, from 1 through
+30. With those premises the sequence preserves the complete finished
+tiles at the placement's 0-to-1 settlement positions, the map length,
+and validity of the draw state. This supplies the carry property needed
+by the late-writer composition. Generator dispatch, its capital job
+construction and chooser implementations, and final board materialization
+remain separate proof obligations.
 
 ## Starfish placement
 

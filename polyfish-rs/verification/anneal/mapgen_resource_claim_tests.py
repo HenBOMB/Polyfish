@@ -276,6 +276,8 @@ class ResourceClaimTests:
              "  `resources::visit_unoccupied`", "In every deployment, `resources::visit_unoccupied`"),
             ('For every terrain and valid\n  chooser state, the callback must successfully return',
              'The callback may fail or return'),
+            ("The chooser's inner flag is true exactly when the\n  radius is 1.",
+             "The chooser's inner flag is true for every radius."),
             ('one captured helper invocation. Separate proof obligations cover the',
              'the completed generator, including the'),
         ):
