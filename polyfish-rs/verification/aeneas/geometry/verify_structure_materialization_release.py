@@ -137,6 +137,8 @@ def main():
         baseline = args.out / 'baseline'
         lean_env = check_capture(args, args.repo / 'polyfish-rs', baseline, env, sources)
         compile_proof(args, baseline, lean_env, PROOF, THEOREMS)
+        compile_proof(args, baseline, lean_env, 'MaterializationKeysProof',
+                      ('MaterializationKeys.visit_emits_stored_keys',))
         compile_proof(args, baseline, lean_env, 'StructureLookupModel', LOOKUP_THEOREMS)
         compile_proof(args, baseline, lean_env, INSERTION_PROOF, INSERTION_THEOREMS)
         for name, old, new, proof, dependencies, errors in (

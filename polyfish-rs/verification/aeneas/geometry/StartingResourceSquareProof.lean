@@ -106,7 +106,7 @@ theorem collect_preserves_membership (map : Slice GenTile) (square : Slice I32)
       exact ⟨by omega, hcandidates⟩
   · simp [inv, alloc.vec.Vec.new]
 
-theorem square_preserves_tagged_and_capital {Draw Tag : Type}
+theorem square_preserves_keys_tagged_and_capital {Draw Tag : Type}
     (drawInst : core.ops.function.FnMut Draw Usize Usize)
     (makeTag : core.ops.function.Fn Tag Unit String)
     (map : Slice GenTile) (square : Slice I32) (capital needed : I32)
@@ -120,7 +120,8 @@ theorem square_preserves_tagged_and_capital {Draw Tag : Type}
     starting_resources.place_drylands_from_square drawInst makeTag
       map square capital needed terrain draw tagState ⦃ result =>
       protectedFrame map result.1 square.val ∧
-        result.1.val[Position capital]? = map.val[Position capital]? ∧ valid result.2 ⦄ := by
+        result.1.val[Position capital]? = map.val[Position capital]? ∧
+        keysPreserved map result.1 ∧ valid result.2 ⦄ := by
   unfold starting_resources.place_drylands_from_square
   apply WP.spec_bind (collect_preserves_membership map square capital terrain hsize hindices)
   intro candidates ⟨hlen, hmem⟩
@@ -130,11 +131,11 @@ theorem square_preserves_tagged_and_capital {Draw Tag : Type}
     intro index hindex
     obtain ⟨hsquare, _, hempty⟩ := hmem index hindex
     exact ⟨(hindices index hsquare).1, (hindices index hsquare).2, hempty⟩
-  apply WP.spec_bind (place_preserves_tagged drawInst makeTag map candidates.slice needed terrain
+  apply WP.spec_bind (place_preserves_keys_and_tagged drawInst makeTag map candidates.slice needed terrain
     draw tagState valid (hlen.trans hsize) hvalid hDraw hTag hCandidates)
-  rintro ⟨updated, _, next⟩ ⟨hframe, hnext⟩
+  rintro ⟨updated, _, next⟩ ⟨hframe, keys, hnext⟩
   apply (WP.spec_ok _).mpr
-  refine ⟨⟨hframe.1, ?_⟩, ?_, hnext⟩
+  refine ⟨⟨hframe.1, ?_⟩, ?_, keys, hnext⟩
   · intro pos hprotected
     apply hframe.2
     obtain hexcluded | htagged := hprotected
@@ -152,7 +153,28 @@ theorem square_preserves_tagged_and_capital {Draw Tag : Type}
     unfold Position at hpos
     exact hnotCapital (by scalar_tac)
 
+theorem square_preserves_tagged_and_capital {Draw Tag : Type}
+    (drawInst : core.ops.function.FnMut Draw Usize Usize)
+    (makeTag : core.ops.function.Fn Tag Unit String)
+    (map : Slice GenTile) (square : Slice I32) (capital needed : I32)
+    (terrain : types.TerrainType) (draw : Draw) (tagState : Tag) (valid : Draw → Prop)
+    (hsize : square.length ≤ 900) (hvalid : valid draw)
+    (hDraw : ∀ state len, valid state → 0 < len.val → len.val ≤ 900 →
+      drawInst.call_mut state len ⦃ r => r.1.val < len.val ∧ valid r.2 ⦄)
+    (hTag : makeTag.call tagState () ⦃ _ => True ⦄)
+    (hindices : ∀ index ∈ square.val, 0 ≤ index.val ∧ Position index < map.length)
+    (hcapital : 0 ≤ capital.val) :
+    starting_resources.place_drylands_from_square drawInst makeTag
+      map square capital needed terrain draw tagState ⦃ result =>
+      protectedFrame map result.1 square.val ∧
+        result.1.val[Position capital]? = map.val[Position capital]? ∧ valid result.2 ⦄ := by
+  apply WP.spec_mono (square_preserves_keys_tagged_and_capital drawInst makeTag map square capital
+    needed terrain draw tagState valid hsize hvalid hDraw hTag hindices hcapital)
+  rintro _ ⟨frame, capitalTile, _, validDone⟩
+  exact ⟨frame, capitalTile, validDone⟩
+
 #print axioms collect_preserves_membership
+#print axioms square_preserves_keys_tagged_and_capital
 #print axioms square_preserves_tagged_and_capital
 
 end StartingResources
