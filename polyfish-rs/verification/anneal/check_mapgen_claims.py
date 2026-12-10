@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Optional
 
 from mapgen_aeneas_completion import check_parallel_completion
+from mapgen_board_init_binding import BOARD_INIT_CLAIM, BOARD_INIT_INVOCATION, check_board_init_binding
 from mapgen_next_float_binding import NEXT_FLOAT_CLAIM, check_next_float_binding
 from mapgen_outer_village_binding import (
     OUTER_VILLAGE_CLAIM, OUTER_VILLAGE_INVOCATION, RELEASE_VILLAGE_INVOCATION,
@@ -32,6 +33,7 @@ MAPGEN = REPO / "polyfish-rs/src/mapgen"
 GEOMETRY = ANNEAL.parent / "aeneas/geometry"
 GEOMETRY_WORKFLOW = REPO / ".github/workflows/aeneas-geometry.yml"
 GEOMETRY_GATE = GEOMETRY / "verify.py"
+BOARD_INIT_GATE = GEOMETRY / "verify_board_init_release.py"
 GEOMETRY_NAMESPACE = "PolyfishGeometry"
 GEOMETRY_THEOREM = f"{GEOMETRY_NAMESPACE}.square_indices_correct"
 CAPITAL_GATE = GEOMETRY / "verify_capital.py"
@@ -152,6 +154,7 @@ CLAIM_TEXT = {
     RELEASE_VILLAGE_GATE: RELEASE_VILLAGE_CLAIM,
     RANGE_RELEASE_GATE: RELEASE_RANGE_CLAIM,
     NEXT_FLOAT_GATE: NEXT_FLOAT_CLAIM,
+    BOARD_INIT_GATE: BOARD_INIT_CLAIM,
     RANGE_GATE: (
         "In the gate's checked Cargo development configuration, for ordered signed 32-bit endpoints "
         "`lo < hi` and a valid RNG state, `next_range` completes, "
@@ -892,7 +895,7 @@ def check_claims(requests: dict[Path, Request]) -> None:
     check_workflow_gate(OUTER_VILLAGE_GATE, OUTER_VILLAGE_INVOCATION, job_name="geometry-development")
     check_workflow_gate(RELEASE_VILLAGE_GATE, RELEASE_VILLAGE_INVOCATION, job_name="geometry-release")
     check_workflow_gate(NEXT_FLOAT_GATE, NEXT_FLOAT_INVOCATION, job_name="geometry-release")
-    check_workflow_gate(GEOMETRY / "verify_board_init_release.py", job_name="geometry-release")
+    check_workflow_gate(BOARD_INIT_GATE, BOARD_INIT_INVOCATION, job_name="geometry-release")
     check_workflow_gate(ELIGIBILITY_GATE, ELIGIBILITY_INVOCATION)
     mapgen_requests = {
         path: request
@@ -933,6 +936,9 @@ def check_claims(requests: dict[Path, Request]) -> None:
             elif links[-2:] == [("Aeneas gate", NEXT_FLOAT_GATE), ("CI workflow", GEOMETRY_WORKFLOW)]:
                 path = NEXT_FLOAT_GATE
                 check_next_float_binding(links, REPO, path, GEOMETRY_WORKFLOW, check_lean_audits)
+            elif links[-2:] == [("Aeneas gate", BOARD_INIT_GATE), ("CI workflow", GEOMETRY_WORKFLOW)]:
+                path = BOARD_INIT_GATE
+                check_board_init_binding(links, REPO, path, GEOMETRY_WORKFLOW, check_lean_audits)
             elif any(links[-2:] == [("Aeneas gate", gate), ("CI workflow", GEOMETRY_WORKFLOW)]
                      for gate in (RANGE_GATE, RANGE_RELEASE_GATE)):
                 path = links[-2][1]

@@ -51,6 +51,9 @@ RESOURCE_SQUARE_PROOF = GEOMETRY.with_name('CapitalResourceSquaresProof.lean')
 RANGE = Path('polyfish-rs/verification/aeneas/range_sampling')
 NEXT_FLOAT_PROOF = RANGE / 'NextFloatProof.lean'
 NEXT_FLOAT_GATE = RANGE / 'verify_next_float_release.py'
+BOARD_INIT_PROOF = GEOMETRY.with_name('InitialBoardProof.lean')
+BOARD_INIT_GATE = GEOMETRY.with_name('verify_board_init_release.py')
+BOARD_INIT_SOURCE = Path('polyfish-rs/src/mapgen/board_init.rs')
 RNG_RELEASE = Path('polyfish-rs/verification/aeneas/rng/verify_release.py')
 MAPGEN = Path('polyfish-rs/src/mapgen.rs')
 FUNCTIONS = MAPGEN.with_name('functions.rs')
@@ -660,7 +663,7 @@ class ClaimsTest(unittest.TestCase):
 
     def test_rejects_unbound_eligibility_source_or_evidence(self):
         self.assert_rejected(
-            Path('polyfish-rs/src/mapgen/board_init.rs'),
+            BOARD_INIT_SOURCE,
             'let tile_count = size * size;', 'let tile_count = size * size - 1;',
             'production square-board collection call',
         )
@@ -890,6 +893,58 @@ class ClaimsTest(unittest.TestCase):
         self.assert_rejected(
             WORKFLOW_COMPLETION, "        'aeneas-next-float-release-evidence',\n", '',
             'The next-float claim requires current-attempt release completion evidence',
+        )
+
+    def test_board_initialization_claim_requires_exact_widths_fields_and_scope(self):
+        for original, replacement in (
+            ('with default features, `board_init::initial_board`',
+             'with any Cargo features, `board_init::initial_board`'),
+            ('widths 11, 14, 16, 18, 20, and 30 respectively.',
+             'all widths from 11 through 30.'),
+            ('tribe affinity, or original tribe affinity, and every land flag is false.',
+             'or tribe affinity, and every land flag is true.'),
+            ('an integer count from 0 through 900, `board_init::empty_settlements`',
+             'any signed count, `board_init::empty_settlements`'),
+            ("A structural check matches the generator's allocation call sites. Their\n"
+             '  execution and the later generator phases are separate proof obligations.',
+             'This proves the generator initializes and returns a final board.'),
+        ):
+            with self.subTest(replacement=replacement):
+                self.assert_rejected(SHEET, original, replacement, 'reviewed wording')
+        self.assert_rejected(
+            SHEET, '[`InitialBoardProof.empty_settlements_exact`]', '[`InitialBoardProof.final_board_exact`]',
+            'must link the production entries',
+        )
+
+    def test_board_initialization_requires_source_theorems_and_capture(self):
+        self.assert_rejected(
+            MAPGEN, 'board_init::empty_settlements(tile_count)', 'board_init::empty_settlements(tile_count - 1)',
+            'requires the production allocation call sites',
+        )
+        self.assert_rejected(
+            BOARD_INIT_SOURCE, 'vec![false; tile_count as usize]', 'vec![true; tile_count as usize]',
+            'Reviewed production board initialization source changed',
+        )
+        self.assert_rejected(
+            BOARD_INIT_PROOF, '#print axioms empty_settlements_exact', '',
+            'Every board initialization theorem must have exactly one Lean axiom audit',
+        )
+        self.assert_rejected(
+            BOARD_INIT_PROOF, '| .Massive => 30#i32', '| .Massive => 31#i32',
+            'Reviewed board initialization contract changed',
+        )
+        for original, replacement in (
+            ("'--locked', '--release', '--target', TARGET", "'--locked', '--target', TARGET"),
+            ('    audit_capture(crate, llbc, sources)', '    pass'),
+            ('expected_errors=("\'change\' tactic failed", \'idx := 0#i32\')', 'expected_errors=()'),
+        ):
+            with self.subTest(replacement=replacement):
+                self.assert_rejected(BOARD_INIT_GATE, original, replacement, 'Reviewed release board initialization')
+
+    def test_board_initialization_requires_the_current_release_attempt(self):
+        self.assert_rejected(
+            WORKFLOW_COMPLETION, "        'aeneas-board-init-release-evidence',\n", '',
+            'The board initialization claim requires current-attempt release completion evidence',
         )
 
     def test_release_range_rejects_broader_wording_and_wrong_theorem_links(self):
