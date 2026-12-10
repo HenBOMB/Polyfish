@@ -23,6 +23,7 @@ from map_range_slice import main as render_range
 
 SOURCE = Path('polyfish-rs/src/mapgen/village_writes.rs')
 CORNERS = SOURCE.with_name('lighthouses.rs')
+RUINS = SOURCE.with_name('ruins.rs')
 COLLECTOR = SOURCE.with_name('village_placement.rs')
 ELIGIBILITY = Path('polyfish-rs/src/mapgen/village_eligibility.rs')
 GENERATOR = Path('polyfish-rs/src/mapgen.rs')
@@ -36,6 +37,8 @@ DEPENDENCIES = (
 )
 TARGET = 'crate::mapgen::village_writes::place_post_terrain'
 CORNER_TARGET = 'crate::mapgen::lighthouses::corners'
+RUIN_TARGET = 'crate::mapgen::ruins::try_place'
+PRIMARY_RESOURCE_TARGET = 'crate::mapgen::primary_resource'
 MODEL = 'VillagePruning'
 PRUNING_THEOREMS = tuple(f'PolyfishVillagePruning.{name}' for name in (
     'distance_spec', 'prune_exact', 'prune_shrinks', 'pruning_trace',
@@ -55,6 +58,12 @@ CORNER_THEOREMS = tuple(f'LighthouseCorners.{name}' for name in (
     'corners_exact', 'corners_exclude_village_edges', 'eligible_disjoint_from_corners',
     'placement_excludes_lighthouse_corners',
 ))
+RUIN_THEOREMS = tuple(f'RuinTarget.{name}' for name in (
+    'target_excluded_exact', 'target_excluded_at_positive_status', 'try_place_preserves_excluded_tile',
+    'try_place_preserves_other_tiles', 'try_place_preserves_all_positive_statuses',
+    'selected_villages_reject_ruin_targets',
+))
+PRIMARY_RESOURCE_THEOREMS = ('PrimaryResource.primary_resource_excludes_settlement_tags',)
 
 
 def render_index(raw, llbc, source):
@@ -146,16 +155,17 @@ def compile_proof(args, dest, env, module, audits):
 
 def prepare(args, repo, dest, env, extra):
     capture(repo / 'polyfish-rs', dest, env, args, model=MODEL, target=TARGET, source_path=SOURCE,
-            additional_targets=(CORNER_TARGET,))
+            additional_targets=(CORNER_TARGET, RUIN_TARGET, PRIMARY_RESOURCE_TARGET))
     metadata = json.loads((dest / f'{MODEL}.llbc').read_bytes())['translated']
     require(metadata['runtime_checks'] == {'ub_checks': True, 'overflow_checks': True, 'contract_checks': False},
             'Expected the checked Cargo development capture')
-    corner_sources = [
-        item['contents'] for item in metadata['files']
-        if item and item['name'].get('Local', '').endswith('src/mapgen/lighthouses.rs')
-    ]
-    require(corner_sources == [(repo / CORNERS).read_text()],
-            'Expected the exact production lighthouse corner source')
+    for path in (CORNERS, RUINS, GENERATOR):
+        relative = path.relative_to('polyfish-rs').as_posix()
+        captured_sources = [
+            item['contents'].encode('utf-8') for item in metadata['files']
+            if item and item['name'].get('Local', '').endswith(relative)
+        ]
+        require(captured_sources == [(repo / path).read_bytes()], f'Expected the exact production source: {path}')
     lean_env = compile_model(dest, args, MODEL)
     lean_env['LEAN_PATH'] += os.pathsep + os.pathsep.join(map(str, extra))
     return lean_env
@@ -183,7 +193,7 @@ def main():
         require(json.loads((directory / MARKER).read_text()) == completion_record(commit),
                 f'Expected current-run proof prerequisites at {directory}')
     source_bytes = {path: (args.repo / path).read_bytes()
-                    for path in (SOURCE, CORNERS, COLLECTOR, ELIGIBILITY, GENERATOR, RNG_SOURCE, *DEPENDENCIES)}
+                    for path in (SOURCE, CORNERS, RUINS, COLLECTOR, ELIGIBILITY, GENERATOR, RNG_SOURCE, *DEPENDENCIES)}
     require(source_bytes[ELIGIBILITY].count(b'village_placement::collect(tile_count, |index| {') == 1,
             'Missing the production row-major collection call')
     call = (b'village_writes::place_post_terrain(\n            tile_count,\n            size,\n            profile,'
@@ -220,6 +230,8 @@ def main():
         compile_proof(args, baseline, baseline_env, 'OuterVillageRng', DRAW_THEOREMS)
         compile_proof(args, baseline, baseline_env, 'BoardVillagePlacementRng', SEEDED_THEOREMS)
         compile_proof(args, baseline, baseline_env, 'LighthouseCornersProof', CORNER_THEOREMS)
+        compile_proof(args, baseline, baseline_env, 'RuinTargetProof', RUIN_THEOREMS)
+        compile_proof(args, baseline, baseline_env, 'PrimaryResourceProof', PRIMARY_RESOURCE_THEOREMS)
 
         for name, source, boundary, replacement, module, errors in (
             ('draw-mutation', SOURCE, b'candidates[draw(candidates.len())]', b'candidates[draw(candidates.len()) + 1]',
@@ -228,6 +240,8 @@ def main():
              'VillageWritesProof', ('unsolved goals', 'settlements.update i 2#i32')),
             ('corner-mutation', CORNERS, b'size * size - 1', b'size + 1',
              'LighthouseCornersProof', ('`simp` made no progress', 'LighthouseCorners.corners_exact')),
+            ('ruin-target-mutation', RUINS, b'settlements[index as usize] > 0', b'settlements[index as usize] > 1',
+             'RuinTargetProof', ('unsolved goals', '⊢ 1 <')),
         ):
             mutated = args.out / f'{name}-source'
             mutate(args.repo, commit, mutated, source_bytes[source], args.out, source_path=source,
@@ -238,9 +252,9 @@ def main():
             mutation = args.out / name
             mutation_env = prepare(args, mutated, mutation, env, dependencies)
             filename = f'{module}.lean'
-            if name in ('draw-mutation', 'corner-mutation'):
+            if name in ('draw-mutation', 'corner-mutation', 'ruin-target-mutation'):
                 compile_board_rules(args, mutation, mutation_env)
-            if name == 'corner-mutation':
+            if name in ('corner-mutation', 'ruin-target-mutation'):
                 compile_proof(args, mutation, mutation_env, 'BoardVillagePlacementProof', PLACE_THEOREMS)
             check_proof(mutation, filename, (PROOFS / filename).read_text(), mutation_env, args,
                         expected_errors=errors)

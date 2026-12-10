@@ -225,3 +225,24 @@ is a separate proof obligation.
 The gate requires the original proof to fail after changing the capital marker
 test from 2 to 1 in a disposable copy. The Rust tests compare candidate lists
 with the previous filter and check the ordinary and capital distance boundary.
+
+## Ruin attempts and primary resource tags
+
+The [ruin attempt proof](RuinTargetProof.lean) checks the extracted
+`ruins::try_place` helper in the checked Cargo development configuration.
+For an in-bounds target, the helper rejects a present tag or a positive
+settlement status, and a rejected target leaves the entire tile slice intact.
+With successful adjacency and tag callbacks, one attempt preserves every
+tile other than its target and every tile with positive settlement status.
+Given the placement result's settlement slice and an aligned tile slice,
+an attempt targeting a selected village returns no placement and preserves
+the entire supplied tile slice without premises on either callback.
+
+The [primary resource proof](PrimaryResourceProof.lean) checks that the
+extracted `primary_resource` selector returns a tag different from
+`village` and `capital` for every tribe. The resource-removal loop, the
+generator's complete ruin pass, and the final structure insertion are
+separate proof obligations.
+
+The placement gate checks both helpers. It rejects the original ruin proof
+when the captured guard is changed to permit status 1 on an untagged tile.
