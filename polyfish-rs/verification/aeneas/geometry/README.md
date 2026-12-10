@@ -333,6 +333,14 @@ RNG state. Earlier terrain and settlement construction, later village, ruin,
 and lighthouse passes, mirroring, and final structure materialization are
 separate proof obligations.
 
+The [coverage proof](VillageCoverageProof.lean) uses the same captured phase
+and input bounds. Each original eligible candidate either survives a pruning
+trace or lies strictly closer than the profile's village spacing to a selected
+site. The phase ends with an empty candidate list, so every original eligible
+site is covered by a selected site recorded in the phase's outputs. The gate
+rejects a proof mutation that reduces the coverage radius by one. Eligibility
+in the returned `GameState` requires a separate proof.
+
 The gate matches a fresh release capture of `next_index` to the verified release
 binary64 range model. The link to Rust relies on the pinned Rust compiler,
 Charon, Aeneas, and the narrow float translator described by the

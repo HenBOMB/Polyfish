@@ -61,6 +61,9 @@ HANDOFF_THEOREMS = tuple(f'DrylandsSettlementHandoff.{name}' for name in (
     'new_keeps_statuses', 'shape_water_disabled', 'marks_keep_statuses',
     'water_cannot_borrow', 'placement_receives_statuses', 'handoff_after_marks',
 ))
+COVERAGE_THEOREMS = tuple(f'VillageCoverage.{name}' for name in (
+    'trace_covers_or_survives', 'phase_covers_initial_eligible', 'place_post_terrain_covers_initial_eligible',
+))
 TAIL_PROOFS = (
     ('LighthouseCornersProof', CORNER_THEOREMS),
     ('LighthouseWritesProof', LIGHTHOUSE_WRITE_THEOREMS),
@@ -267,6 +270,17 @@ def check_sequence_mutation(args, lean_env):
                 lean_env, args, expected_errors=("'change' tactic failed", 'phaseOutput.2.2'))
 
 
+def check_coverage_mutation(args, lean_env):
+    filename = 'VillageCoverageProof.lean'
+    source = (PROOFS / filename).read_text()
+    radius = 'distance candidate.val selected.val width.val < spacing profile :='
+    require(source.count(radius) == 1, 'Expected one pruning trace coverage bound')
+    dest = args.out / 'village-coverage-radius-mutation'
+    dest.mkdir()
+    check_proof(dest, filename, source.replace(radius, radius.replace(' :=', ' - 1 :=')),
+                lean_env, args, expected_errors=('Application type mismatch', '¬spacing profile - 1'))
+
+
 def capture_rolls(args, repo, dest, env):
     first, *rest = ROLL_TARGETS
     llbc = capture(args, repo / 'polyfish-rs', dest, env, 'ResourceRolls', first, additional_targets=rest)
@@ -376,6 +390,8 @@ def main():
         shutil.copyfile(index / 'NextIndexSlice.lean', baseline / 'NextIndexSlice.lean')
         compile_proof(args, baseline, lean_env, 'NextIndexSlice', ())
         compile_proof(args, baseline, lean_env, 'BoardVillagePlacementProof', PLACE_THEOREMS)
+        compile_proof(args, baseline, lean_env, 'VillageCoverageProof', COVERAGE_THEOREMS)
+        check_coverage_mutation(args, lean_env)
         compile_proof(args, baseline, lean_env, 'OuterVillageRng', DRAW_THEOREMS)
         compile_proof(args, baseline, lean_env, 'BoardVillagePlacementRng', SEEDED_THEOREMS)
         for module, theorems in TAIL_PROOFS:
