@@ -6,6 +6,7 @@ SOURCE = Path('polyfish-rs/src/mapgen/materialize.rs')
 GEOMETRY = Path('polyfish-rs/verification/aeneas/geometry')
 PROOF = GEOMETRY / 'StructureMaterializationProof.lean'
 LOOKUP_MODEL = GEOMETRY / 'StructureLookupModel.lean'
+INSERTION_PROOF = GEOMETRY / 'StructureInsertionProof.lean'
 VIEW = GEOMETRY / 'StringByteView.lean'
 GATE = GEOMETRY / 'verify_structure_materialization_release.py'
 WORKFLOW_COMPLETION = Path('polyfish-rs/verification/anneal/mapgen_aeneas_completion.py')
@@ -89,6 +90,46 @@ class StructureMaterializationClaimTests:
              'Reviewed release materialization capture, proof or mutation binding changed'),
             (WORKFLOW_COMPLETION, "        'aeneas-materialization-release-evidence',\n", '',
              'The materialization claim requires current-attempt release completion evidence'),
+        ):
+            with self.subTest(path=path, old=old):
+                self.assert_rejected(path, old, new, diagnostic)
+
+    def test_structure_insertion_requires_the_reviewed_premises(self):
+        claim = '[`StructureInsertionProof.lookup_after_visit`]('
+        for old, new in (
+            ('In the pinned Cargo release configuration on `x86_64-unknown-linux-gnu` with default features,',
+             'In every Cargo build,'),
+            ('stored `GenTile.idx` and `Some(structure)`', 'current traversal counter and `Some(structure)`'),
+            ('starts from an empty model store.', 'starts from any existing store.'),
+            ('must have stored keys equal to its zero-based slot indices, so the keys are distinct.',
+             'may have repeated keys and any order.'),
+            ('have UTF-8 byte length at most `usize::MAX`, and preparation must succeed for every prepare state and tile.',
+             'have unbounded byte lengths, and preparation may fail.'),
+            ('give `Some(v)` in raw lookup at `k` and preserve lookup at every other key.',
+             'give `Some(v)` at any key.'),
+            ('raw lookup in the model returns `Some(Some(value))`', 'the real Rust `IndexMap` returns `Some(value)`'),
+            ('generator link pins its production source.', 'generator link proves it reaches both callbacks.'),
+            ('row-major keys on the actual input, actual preparation, the real Rust `IndexMap` laws and allocation, '
+             'and preservation through the continuation to the returned `GameState`.',
+             'the supplied input. Every returned `GameState` contains the exact structures.'),
+        ):
+            with self.subTest(old=old):
+                self.assert_rejected(SHEET, old, new, 'reviewed wording', claim=claim)
+        self.assert_rejected(SHEET, 'structure materialization traversal, modeled structure insertion,',
+                             'structure materialization traversal,', 'Aeneas compilation scope')
+
+    def test_structure_insertion_requires_reviewed_callbacks_and_proof(self):
+        for path, old, new, diagnostic in (
+            (SHEET, '`StructureInsertionProof.lookup_at_classified_row`', '`StructureInsertionProof.lookup_after_visit`',
+             'The structure insertion claim must link the helper, generator source, proofs and release gate'),
+            (Path('polyfish-rs/src/mapgen.rs'), 'game_state.structures.insert(key, value);',
+             'game_state.structures.insert(0, value);', 'Reviewed generator materialization source changed'),
+            (Path('polyfish-rs/src/mapgen.rs'), '\n    materialize::visit_materialization(',
+             '\n    #[cfg(any())]\n    materialize::visit_materialization(', 'Reviewed generator materialization source changed'),
+            (INSERTION_PROOF, '#print axioms row_major_key_at', '',
+             'Every structure insertion theorem must have exactly one Lean axiom audit'),
+            (INSERTION_PROOF, '(List.range tiles.val.length).map Int.ofNat',
+             '(List.range (tiles.val.length + 1)).map Int.ofNat', 'Reviewed structure insertion proof changed'),
         ):
             with self.subTest(path=path, old=old):
                 self.assert_rejected(path, old, new, diagnostic)

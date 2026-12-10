@@ -50,6 +50,8 @@ from mapgen_settlement_schedule_binding import (
 )
 from mapgen_start_board_claim import START_BOARD_CLAIM, START_BOARD_INVOCATION, check_start_board_binding
 from mapgen_structure_materialization_binding import (
+    STRUCTURE_INSERTION_CLAIM, STRUCTURE_INSERTION_GATE, STRUCTURE_INSERTION_PROOF, check_structure_insertion_binding,
+    check_structure_insertion_source,
     STRUCTURE_MATERIALIZATION_CLAIM, STRUCTURE_MATERIALIZATION_INVOCATION, check_structure_materialization_binding,
     STRUCTURE_LOOKUP_MODEL_CLAIM, check_structure_lookup_model_binding,
 )
@@ -159,6 +161,7 @@ CLAIM_TEXT = {
     STRUCTURE_TAG_GATE: STRUCTURE_TAG_CLAIM,
     STRUCTURE_MATERIALIZATION_GATE: STRUCTURE_MATERIALIZATION_CLAIM,
     STRUCTURE_LOOKUP_MODEL: STRUCTURE_LOOKUP_MODEL_CLAIM,
+    GEOMETRY / STRUCTURE_INSERTION_PROOF: STRUCTURE_INSERTION_CLAIM,
     ANNEAL / "tile-rotation/request.json": (
         "For a square board of width 1 through 30, rotating any valid row-major tile index by 180 "
         "degrees returns a valid index whose row and column are reversed. A second rotation returns "
@@ -1041,6 +1044,10 @@ def check_claims(requests: dict[Path, Request]) -> None:
                 path = STRUCTURE_LOOKUP_MODEL
                 check_structure_lookup_model_binding(links, REPO, STRUCTURE_MATERIALIZATION_GATE,
                                                      GEOMETRY_WORKFLOW, check_lean_audits)
+            elif links[-2:] == [(STRUCTURE_INSERTION_GATE, STRUCTURE_MATERIALIZATION_GATE),
+                                 ("CI workflow", GEOMETRY_WORKFLOW)]:
+                path = check_structure_insertion_binding(links, REPO, STRUCTURE_MATERIALIZATION_GATE,
+                                                         GEOMETRY_WORKFLOW, check_lean_audits)
             elif any(links[-2:] == [("Aeneas gate", gate), ("CI workflow", GEOMETRY_WORKFLOW)]
                      for gate in (RANGE_GATE, RANGE_RELEASE_GATE)):
                 path = links[-2][1]
@@ -1081,8 +1088,9 @@ def check_claims(requests: dict[Path, Request]) -> None:
         raise ValueError("Reviewed wording must match the verified claims")
     check_proof_domains(requests)
     source = REPO / "polyfish-rs/src"
-    check_settlement_handoff_source((source / "mapgen.rs").read_bytes(),
-                                    (source / "mapgen/settlement_handoff.rs").read_bytes())
+    generator = (source / "mapgen.rs").read_bytes()
+    check_settlement_handoff_source(generator, (source / "mapgen/settlement_handoff.rs").read_bytes())
+    check_structure_insertion_source(generator, STRUCTURE_MATERIALIZATION_GATE)
 
 
 def matrix_entry(path: Path) -> dict[str, str]:
