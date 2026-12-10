@@ -25,6 +25,7 @@ mod quadrants;
 mod resources;
 mod ruins;
 mod starfish;
+mod start_board;
 mod starting_resources;
 mod structure_tag;
 mod symmetry;
@@ -339,35 +340,31 @@ pub fn generate_with_profile(
 
 fn generate_map(settings: MapGenSettings, profile: MapgenProfile) -> GameState {
     // Use .NET sampling methods directly. The internal sample only has 31 bits.
-    let mut rng = DotNetRandom::new(settings.seed as i32);
-    let (size, tile_count, mut map, mut is_land) = board_init::initial_board(settings.size);
+    let mut rng = DotNetRandom::new(start_board::rng_seed(settings.seed));
 
     // 1. Capital Placement
+    let start_board::InitialBoard {
+        size,
+        tile_count,
+        mut map,
+        mut is_land,
+        mut capital_cells,
+        mut village_map,
+    } = start_board::initialize(
+        settings.size,
+        settings.map_type,
+        &settings.tribes,
+        &mut |low, high| rng.next_range(low, high),
+        &|| "capital".to_string(),
+    );
+
     let player_count = settings.tribes.len();
     // The v1.1 simulator exposes non-symmetric 1v1 maps. Keep the legacy
     // generation path for the other modes and Drylands seed compatibility.
     let shape_water = uses_shaped_water(settings.map_type, player_count, settings.symmetric);
-    let mut capital_cells: Vec<i32> = Vec::new();
     let mut fishing_capitals = Vec::new();
 
-    let use_quadrants = uses_capital_quadrants(settings.map_type);
-
-    if use_quadrants {
-        capital_cells = quadrant_capitals::select(size, player_count, &mut |low, high| {
-            rng.next_range(low, high)
-        });
-        capital_writes::stamp_capitals(
-            &capital_cells,
-            &settings.tribes,
-            &mut map,
-            &mut is_land,
-            &|| "capital".to_string(),
-        );
-    }
-
     // 2. Village Spawning (Pre-terrain / Suburbs)
-    let mut village_map = board_init::empty_settlements(tile_count);
-    capital_writes::mark_capitals(&capital_cells, &mut village_map);
 
     if settings.map_type == MapType::Lakes || settings.map_type == MapType::Archipelago {
         // Suburbs (1-2 per capital, within radius 3, distance >= 3)
@@ -605,6 +602,10 @@ fn generate_map(settings: MapGenSettings, profile: MapgenProfile) -> GameState {
         };
     }
 
+    let use_quadrants = matches!(
+        settings.map_type,
+        MapType::Drylands | MapType::Lakes | MapType::Archipelago | MapType::WaterWorld
+    );
     if !shape_water && !use_quadrants {
         if settings.map_type == MapType::Continents {
             // Continents: Identify landmasses and place villages

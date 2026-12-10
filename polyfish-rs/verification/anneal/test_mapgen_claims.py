@@ -35,6 +35,7 @@ RELEASE_OUTPUTS = (
     'aeneas-quadrant-scores-release-evidence',
     'aeneas-materialization-release-evidence',
     'aeneas-quadrant-select-release-evidence',
+    'aeneas-start-board-release-evidence',
 )
 AENEAS_OUTPUTS = DEVELOPMENT_OUTPUTS + RELEASE_OUTPUTS
 WORKFLOW = Path('.github/workflows/aeneas-geometry.yml')
@@ -72,6 +73,7 @@ CAPITAL_WRITES_GATE = GEOMETRY.with_name('verify_capital_writes_release.py')
 CAPITAL_WRITES_SOURCE = Path('polyfish-rs/src/mapgen/capital_writes.rs')
 RNG_RELEASE = Path('polyfish-rs/verification/aeneas/rng/verify_release.py')
 MAPGEN = Path('polyfish-rs/src/mapgen.rs')
+START_BOARD = Path('polyfish-rs/src/mapgen/start_board.rs')
 WRITES = Path('polyfish-rs/src/mapgen/village_writes.rs')
 LIGHTHOUSES = Path('polyfish-rs/src/mapgen/lighthouses.rs')
 RUINS = Path('polyfish-rs/src/mapgen/ruins.rs')
@@ -314,6 +316,7 @@ class ClaimsTest(QuadrantFilterClaimTests, QuadrantScoresClaimTests, QuadrantSel
             'verify_quadrant_filter_release.py" --repo "$GITHUB_WORKSPACE"',
             'verify_quadrant_scores_release.py" --repo "$GITHUB_WORKSPACE"',
             'verify_quadrant_select_release.py" --repo "$GITHUB_WORKSPACE"',
+            'verify_start_board_release.py" --repo "$GITHUB_WORKSPACE"',
             'verify_structure_tag_release.py" --repo "$GITHUB_WORKSPACE"',
             'verify_structure_materialization_release.py" --repo "$GITHUB_WORKSPACE"',
             'verify_placement.py" --repo "$GITHUB_WORKSPACE"',
@@ -337,7 +340,7 @@ class ClaimsTest(QuadrantFilterClaimTests, QuadrantScoresClaimTests, QuadrantSel
         for lane, groups in ((DEVELOPMENT_OUTPUTS, (DEVELOPMENT_OUTPUTS[:4], DEVELOPMENT_OUTPUTS[4:7],
                                                      DEVELOPMENT_OUTPUTS[7:])),
                              (RELEASE_OUTPUTS, (RELEASE_OUTPUTS[:3], RELEASE_OUTPUTS[3:6], RELEASE_OUTPUTS[6:8],
-                                                RELEASE_OUTPUTS[8:10], RELEASE_OUTPUTS[10:]))):
+                                                RELEASE_OUTPUTS[8:10], RELEASE_OUTPUTS[10:12], RELEASE_OUTPUTS[12:]))):
             outputs = ' \\\n            '.join(' '.join(group) for group in groups)
             for name in lane:
                 with self.subTest(output=name):
@@ -432,6 +435,7 @@ class ClaimsTest(QuadrantFilterClaimTests, QuadrantScoresClaimTests, QuadrantSel
             'aeneas/geometry/verify_quadrant_filter_release.py',
             'aeneas/geometry/verify_quadrant_scores_release.py',
             'aeneas/geometry/verify_quadrant_select_release.py',
+            'aeneas/geometry/verify_start_board_release.py',
             'aeneas/geometry/verify_structure_tag_release.py',
             'aeneas/geometry/verify_structure_materialization_release.py',
             'aeneas/geometry/verify_placement.py', 'aeneas/geometry/verify_village_pruning.py',
@@ -662,7 +666,7 @@ class ClaimsTest(QuadrantFilterClaimTests, QuadrantScoresClaimTests, QuadrantSel
             'production square-board collection call',
         )
         self.assert_rejected(
-            MAPGEN, 'board_init::initial_board(settings.size)', 'board_init::initial_board(MapSize::Tiny)',
+            START_BOARD, 'board_init::initial_board(map_size)', 'board_init::initial_board(MapSize::Tiny)',
             'production square-board collection call',
         )
         self.assert_rejected(
@@ -913,7 +917,7 @@ class ClaimsTest(QuadrantFilterClaimTests, QuadrantScoresClaimTests, QuadrantSel
 
     def test_board_initialization_requires_source_theorems_and_capture(self):
         self.assert_rejected(
-            MAPGEN, 'board_init::empty_settlements(tile_count)', 'board_init::empty_settlements(tile_count - 1)',
+            START_BOARD, 'board_init::empty_settlements(tile_count)', 'board_init::empty_settlements(tile_count - 1)',
             'requires the production allocation call sites',
         )
         self.assert_rejected(
@@ -970,7 +974,7 @@ class ClaimsTest(QuadrantFilterClaimTests, QuadrantScoresClaimTests, QuadrantSel
             'requires the production write call sites and tag callback',
         )
         self.assert_rejected(
-            MAPGEN, 'capital_writes::mark_capitals(&capital_cells, &mut village_map);',
+            START_BOARD, 'capital_writes::mark_capitals(&capital_cells, &mut village_map);',
             'capital_writes::mark_capitals(&[], &mut village_map);',
             'requires the production write call sites and tag callback',
         )

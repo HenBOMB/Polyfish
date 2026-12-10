@@ -25,6 +25,7 @@ LANES = {
         'aeneas-quadrant-scores-release-evidence',
         'aeneas-materialization-release-evidence',
         'aeneas-quadrant-select-release-evidence',
+        'aeneas-start-board-release-evidence',
     ),
 }
 SCRIPT = '"$GITHUB_WORKSPACE/polyfish-rs/verification/anneal/mapgen_aeneas_completion.py"'

@@ -423,6 +423,27 @@ board phases are separate proof obligations. The proofs use the pinned
 translation and its integer, array, and vector models, including successful
 vector allocation.
 
+## Drylands duel capital initialization
+
+The [release start-board gate](verify_start_board_release.py) captures
+`start_board::initialize`, its signed seed conversion, and the selector,
+board allocation, and capital writers in one x86-64 Linux Cargo release
+model. [The proof](StartBoardProof.lean) checks that the Drylands branch
+completes for two tribes and each supported map width. It retains the two
+in-bounds, distinctly classified capitals and returns the selector's
+exact final draw state. It records the exact ordered tile writes, true
+land flags, and status-2 markers on the initial board. The seeded theorem
+uses the captured conversion to interpret the low 32 bits of any signed
+64-bit seed and the checked RNG constructor and range model.
+
+The gate checks that `generate_map` passes the production settings,
+`next_range` closure, and capital tag supplier at the start of generation.
+The theorem takes a tag supplier that returns `"capital"` successfully.
+The initialization branch depends on map type. Symmetry and profile matter
+to later generator phases, whose writes and final game state are outside
+this proof. The gate requires Lean to reject a fresh capture that omits
+Drylands from the quadrant dispatch.
+
 ## Capital resource neighborhoods
 
 The [resource square proof](CapitalResourceSquaresProof.lean) composes the

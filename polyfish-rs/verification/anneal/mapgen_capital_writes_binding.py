@@ -1,11 +1,11 @@
 import hashlib
-import re
 
 from mapgen_aeneas_completion import LANES
 from mapgen_release_capital_binding import SHARED_HELPERS, helper_digest
 from mapgen_release_village_binding import (
     REVIEWED_CAPTURE_HELPERS, REVIEWED_COMPLETION_HELPERS, REVIEWED_GATE as REVIEWED_CAPTURE,
 )
+from mapgen_start_board_binding import start_board_dispatch_is_bound, start_board_sources
 
 
 CAPITAL_WRITES_CLAIM = (
@@ -58,18 +58,15 @@ def check_capital_writes_binding(links, repo, gate, workflow, check_lean_audits)
     ]
     if links != expected_links:
         raise ValueError("The capital writes claim must link the production entries, theorem proofs and release gate")
-    implementation = re.search(r"^fn generate_map\([^\n]*\{\n(.*?)^\}", generator.read_text(encoding="utf-8"),
-                               re.MULTILINE | re.DOTALL)
-    calls = " ".join(implementation[1].split()) if implementation else ""
-    stamp = (
-        'capital_writes::stamp_capitals( &capital_cells, &settings.tribes, &mut map, &mut is_land, '
-        '&|| "capital".to_string(), );'
-    )
+    generator_body, prefix_body = start_board_sources(generator)
+    tag = '&mut |low, high| rng.next_range(low, high), &|| "capital".to_string(), );'
+    stamp = 'capital_writes::stamp_capitals(&capital_cells, tribes, &mut map, &mut is_land, capital_tag);'
     markers = (
         "let mut village_map = board_init::empty_settlements(tile_count); "
         "capital_writes::mark_capitals(&capital_cells, &mut village_map);"
     )
-    if calls.count(stamp) != 1 or calls.count(markers) != 1:
+    if (not start_board_dispatch_is_bound(generator_body)
+            or generator_body.count(tag) != 1 or prefix_body.count(stamp) != 1 or prefix_body.count(markers) != 1):
         raise ValueError("The capital writes claim requires the production write call sites and tag callback")
     if hashlib.sha256(source.read_bytes()).hexdigest() != REVIEWED_SOURCE:
         raise ValueError("Reviewed production capital write source changed")
