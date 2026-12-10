@@ -1370,31 +1370,23 @@ fn generate_map(settings: MapGenSettings, profile: MapgenProfile) -> GameState {
     } else {
         0
     };
-    let mut placed = 0;
-    let mut water_ruins = 0;
-    for _ in 0..2000 {
-        if placed >= ruin_count {
-            break;
-        }
-        let idx = rng.next_range(0, tile_count);
-        if let Some(is_water) = ruins::try_place(
-            &mut map,
-            &village_map,
-            idx,
-            water_ruins < max_water_ruins,
-            &|map, settlements, index| {
-                get_square(index, RUIN_SETTLEMENT_CLEARANCE, size)
-                    .into_iter()
-                    .all(|n| map[n as usize].above.as_deref() != Some("ruin") && settlements[n as usize] <= 0)
-            },
-            &|| "ruin".to_string(),
-        ) {
-            placed += 1;
-            if is_water {
-                water_ruins += 1;
-            }
-        }
-    }
+    ruins::place(
+        &mut map,
+        &village_map,
+        tile_count,
+        ruin_count,
+        max_water_ruins,
+        &mut |count| rng.next_range(0, count),
+        &|map, settlements, index| {
+            get_square(index, RUIN_SETTLEMENT_CLEARANCE, size)
+                .into_iter()
+                .all(|n| {
+                    map[n as usize].above.as_deref() != Some("ruin")
+                        && settlements[n as usize] <= 0
+                })
+        },
+        &|| "ruin".to_string(),
+    );
 
     let starfish_count = if shape_water {
         is_land.iter().filter(|&&land| !land).count() as i32 / 25

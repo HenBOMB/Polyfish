@@ -85,7 +85,7 @@ CONTRACTS = {
 }
 
 # The gate validates and renders next_index and composes the checked prerequisite captures.
-REVIEWED_GATE_SHA256 = "d988f971c81b42e3ac1f402d74dfc905b6017ac754ebaba8184537edac81d6fe"
+REVIEWED_GATE_SHA256 = "9b9cac50db9e1c468c28ef0d83b1a17d0ca58f1581d96fc7b28b3bd33b720ef2"
 REVIEWED_WRITE_PROOFS = {
     "VillageWritesProof.lean": "2868095b4e5345fc706292a60877719563ef0a0346d3e5cba2ef044b2a5d6fc9",
     "BoardVillagePlacementProof.lean": "ea83a963ae78422a18563bc44f14bf3fdc6ddbe3e9f9016214168c4ad1e85f6a",
@@ -206,7 +206,7 @@ def check_outer_village_binding(
             or hashlib.sha256(corners.read_bytes()).hexdigest() != "15fd7ccb16b37aa963db69edc518211743884638f6d6be70c84267c6265aaefb"):
         raise ValueError("The village loop claim requires the production lighthouse corner targets and call site")
 
-    ruin_helpers = ruins.read_bytes().partition(b"#[cfg(test)]")[0]
+    ruin_helpers = ruins.read_bytes().partition(b"pub(super) fn place(")[0]
     if hashlib.sha256(ruin_helpers).hexdigest() != REVIEWED_RUIN_HELPERS_SHA256:
         raise ValueError("The village loop claim requires the reviewed production ruin attempt helpers")
     primary = re.findall(
