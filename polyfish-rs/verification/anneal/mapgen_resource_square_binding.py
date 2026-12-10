@@ -3,6 +3,9 @@ import re
 
 from mapgen_aeneas_completion import LANES
 from mapgen_fairness_binding import FAIRNESS_CLAIM, FAIRNESS_PROOF, check_fairness_binding
+from mapgen_lighthouse_writes_binding import (
+    LIGHTHOUSE_WRITES_CLAIM, LIGHTHOUSE_WRITES_PROOF, check_lighthouse_writes_binding,
+)
 from mapgen_outer_village_binding import REVIEWED_GATE_SHA256
 from mapgen_release_capital_binding import SHARED_HELPERS, helper_digest
 
@@ -44,6 +47,7 @@ RESOURCE_CLAIMS = {
     RESOURCE_SQUARE_PROOF: RESOURCE_SQUARE_CLAIM,
     RESOURCE_VISIT_PROOF: RESOURCE_VISIT_CLAIM,
     FAIRNESS_PROOF: FAIRNESS_CLAIM,
+    LIGHTHOUSE_WRITES_PROOF: LIGHTHOUSE_WRITES_CLAIM,
 }
 RESOURCE_EVIDENCE = "aeneas-village-placement-evidence"
 REVIEWED_SQUARE_SOURCE = "c6f249a6a253da83c71dd40b7e1d1d5bf19020b90bac6028d4fdcf2302ebb7d9"
@@ -113,7 +117,9 @@ def check_resource_visit_binding(links, repo, gate, workflow, check_lean_audits)
 
 
 def check_resource_binding(links, repo, gate, workflow, check_lean_audits):
-    if links and links[0][0] == "`fairness::inject`":
+    if links and links[0][0] == "`lighthouses::place`":
+        proof = check_lighthouse_writes_binding(links, repo, gate, workflow, check_lean_audits)
+    elif links and links[0][0] == "`fairness::inject`":
         proof = check_fairness_binding(links, repo, gate, workflow, check_lean_audits)
     elif links and links[0][0] == "`resources::visit_unoccupied`":
         proof = check_resource_visit_binding(links, repo, gate, workflow, check_lean_audits)
