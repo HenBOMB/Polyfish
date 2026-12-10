@@ -4,7 +4,8 @@ from pathlib import Path
 
 
 AENEAS_SCOPE = (
-    "The integer RNG, floating range, binary32 draw, board initialization, structure materialization traversal, "
+    "The integer RNG, floating range, binary32 draw, binary32 resource rolls, board initialization, "
+    "structure materialization traversal, "
     "modeled structure lookup, capital sampling, "
     "structure tag classification, quadrant candidate scoring, combined village preservation, "
     "settlement visit scheduling, early resource preservation, late village preservation, two-player quadrant selection, "
