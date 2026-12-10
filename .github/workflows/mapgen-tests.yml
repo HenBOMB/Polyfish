@@ -27,6 +27,9 @@ jobs:
       - name: Test seeded board generation
         run: cargo test --locked --test drylands_placement --test capital_quadrants
 
+      - name: Check quadrant selector RNG and capital parity
+        run: 'cargo test --locked --lib mapgen::quadrant_capitals::tests::'
+
       - name: Test stable village pruning
         run: 'cargo test --locked --lib mapgen::village_candidates::tests::'
 

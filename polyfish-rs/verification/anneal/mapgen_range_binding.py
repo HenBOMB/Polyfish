@@ -114,13 +114,21 @@ def check_capital_calls(generator: Path) -> None:
         "let qy = quad / quads_per_side;",
         "let x_range = capital_axis_range(qx, quad_size, size);",
         "let y_range = capital_axis_range(qy, quad_size, size);",
-        "let cx = rng.next_range(x_range.start, x_range.end);",
-        "let cy = rng.next_range(y_range.start, y_range.end);",
+        "let cx = draw(x_range.start, x_range.end);",
+        "let cy = draw(y_range.start, y_range.end);",
         "let chosen = cy * size + cx;",
         "capital_cells.push(chosen);",
     )
-    shape = r"^fn generate_map\([^\n]*\{\n(?:(?!^\}).)*?" + r"\s+".join(map(re.escape, sequence))
-    if not re.search(shape, generator.read_text(encoding="utf-8"), re.MULTILINE | re.DOTALL):
+    selector = generator.parent / 'mapgen/quadrant_capitals.rs'
+    flags = re.MULTILINE | re.DOTALL
+    caller = r"^fn generate_map\([^\n]*\{\n(?:(?!^\}).)*?" + r"\s*".join(map(re.escape, (
+        "capital_cells = quadrant_capitals::select(size, player_count, &mut |low, high| {",
+        "rng.next_range(low, high)",
+        "});",
+    )))
+    shape = r"^pub\(super\) fn select\((?:(?!^\}).)*?" + r"\s+".join(map(re.escape, sequence))
+    if not (re.search(caller, generator.read_text(encoding="utf-8"), flags)
+            and re.search(shape, selector.read_text(encoding="utf-8"), flags)):
         raise ValueError("The ranged claim requires the two production capital draws and row-major flattening")
 
 
