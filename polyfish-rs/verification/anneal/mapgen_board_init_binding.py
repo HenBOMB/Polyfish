@@ -1,9 +1,9 @@
 import hashlib
-import re
 
 from mapgen_aeneas_completion import LANES
 from mapgen_release_capital_binding import SHARED_HELPERS, helper_digest
 from mapgen_release_village_binding import REVIEWED_CAPTURE_HELPERS, REVIEWED_COMPLETION_HELPERS
+from mapgen_start_board_binding import start_board_calls_are_bound, start_board_sources
 
 
 BOARD_INIT_CLAIM = (
@@ -49,12 +49,9 @@ def check_board_init_binding(links, repo, gate, workflow, check_lean_audits):
     ]
     if links != expected_links:
         raise ValueError("The board initialization claim must link the production entries, theorem proofs and release gate")
-    implementation = re.search(r"^fn generate_map\([^\n]*\{\n(.*?)^\}", generator.read_text(encoding="utf-8"),
-                               re.MULTILINE | re.DOTALL)
-    if not implementation or any(implementation[1].count(call) != 1 for call in (
-        "let (size, tile_count, mut map, mut is_land) = board_init::initial_board(settings.size);",
-        "let mut village_map = board_init::empty_settlements(tile_count);",
-    )):
+    generator_body, prefix_body = start_board_sources(generator)
+    if (not start_board_calls_are_bound(generator_body, prefix_body)
+            or prefix_body.count("let mut village_map = board_init::empty_settlements(tile_count);") != 1):
         raise ValueError("The board initialization claim requires the production allocation call sites")
     if hashlib.sha256(source.read_bytes()).hexdigest() != REVIEWED_SOURCE:
         raise ValueError("Reviewed production board initialization source changed")

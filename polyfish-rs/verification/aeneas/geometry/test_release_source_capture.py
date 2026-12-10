@@ -5,6 +5,7 @@ from pathlib import Path
 
 import verify_board_init_release as board_init
 import verify_capital_writes_release as capital_writes
+import verify_start_board_release as start_board
 import verify_structure_materialization_release as materialization
 import verify_structure_tag_release as structure_tag
 from verify_capital_release import RELEASE_CHECKS, TARGET
@@ -15,6 +16,7 @@ CAPTURES = (
     (capital_writes, tuple(f'{capital_writes.ROOT}::{entry}' for entry in ('stamp_capitals', 'mark_capitals'))),
     (structure_tag, (structure_tag.ROOT,)),
     (materialization, (materialization.ROOT,)),
+    (start_board, tuple(f'crate::{entry}' for entry in start_board.FUNCTIONS)),
 )
 
 
@@ -43,7 +45,9 @@ class ReleaseSourceCaptureTest(unittest.TestCase):
             'runtime_checks': RELEASE_CHECKS, 'files': files,
             'fun_decls': [
                 {'item_meta': {'name': [{'Ident': [part, 0]} for part in ('polyfish', *entry.split('::')[1:])],
-                               'span': {'Untagged': {'data': {'file_id': gate.SOURCES.index(gate.SOURCE)}}}}}
+                               'span': {'Untagged': {'data': {'file_id': gate.SOURCES.index(
+                                   start_board.FUNCTIONS[entry.removeprefix('crate::')]
+                                   if gate is start_board else gate.SOURCE)}}}}}
                 for entry in roots
             ],
         }
@@ -79,6 +83,27 @@ class ReleaseSourceCaptureTest(unittest.TestCase):
                             self.audit(gate, model, sources)
                         self.assertEqual(str(failure.exception), f'Captured source mismatch: {path}')
                 model['files'][i] = entry
+
+
+class StartBoardGeneratorBindingTest(unittest.TestCase):
+    def test_requires_the_production_seed_map_inputs_draw_and_tag(self):
+        source = Path(__file__).resolve().parents[4] / start_board.MAPGEN_SOURCE
+        start_board.check_generator_call(source)
+        original = source.read_text()
+        with tempfile.TemporaryDirectory() as temp:
+            fixture = Path(temp) / source.name
+            for before, after in (
+                ('mod start_board;', 'mod other_start_board;'),
+                ('start_board::rng_seed(settings.seed)', 'start_board::rng_seed(0)'),
+                ('settings.map_type,\n        &settings.tribes,', 'MapType::Drylands,\n        &settings.tribes,'),
+                ('&mut |low, high| rng.next_range(low, high)', '&mut |low, _| low'),
+                ('&|| "capital".to_string(),', '&|| "village".to_string(),'),
+            ):
+                with self.subTest(before=before):
+                    self.assertIn(before, original)
+                    fixture.write_text(original.replace(before, after, 1))
+                    with self.assertRaises(SystemExit):
+                        start_board.check_generator_call(fixture)
 
 
 class StringEqualityModelTest(unittest.TestCase):
