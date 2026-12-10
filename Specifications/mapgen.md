@@ -643,6 +643,52 @@ from the shared capital ranges directly.
   [Release settlement schedule Aeneas gate](../polyfish-rs/verification/aeneas/geometry/verify_village_release.py) ·
   [CI workflow](../.github/workflows/aeneas-geometry.yml)
 
+- In the pinned Cargo release configuration on `x86_64-unknown-linux-gnu` with
+  default features, the gate captures `resource_rolls::field` and
+  `resource_rolls::single` with their shared helper. The validator checks the
+  captured instruction shapes and the promoted `"fruit"` literal. On recaptured
+  Rust mutations, the opcode audit rejects an inclusive fruit comparison and
+  the exact instruction snapshot check rejects a counter increment of two. The
+  lowering trusts the pinned compiler, Charon and its pretty printer for the
+  instructions and storage lifetimes, and the local LLBC validator and
+  translator. It uses `Float32.Model` from the checksum-pinned Lean 4.36.0
+  `Init.Data.Float.Model` library for IEEE binary32 ordered less-than and
+  round-to-nearest, ties-to-even addition, with canonical NaN in the model.
+  Borrowed UTF-8 tags are modeled as Lean strings, and release `usize` is modeled
+  by wrapping `UInt64`. Given a supplied sample and two thresholds, the Field
+  helper returns `Some("fruit")` when the sample is strictly below the fruit
+  threshold. Otherwise it returns the supplied farm tag when the sample is
+  strictly below the binary32 sum of the two thresholds, or `None`. Given a
+  sample and one threshold, the single-threshold helper returns the supplied
+  tag when the sample is strictly below that threshold, or `None`. With
+  `count.toNat + 1 < 2^64`, each helper increments the supplied count by one
+  exactly when it takes a tag branch whose count flag is true, and otherwise
+  retains the count. Each cap theorem bounds the next count
+  by `max(3, count)` given a nonnegative finite sample. When the incoming count
+  is at least 3, each true count flag requires its corresponding input threshold
+  to equal positive zero. The Field cap theorem also requires the fruit threshold
+  to be positive zero or the modeled binary32 product of `0.06f32` or `0.18f32`
+  with one of `0.1f32`, `0.5f32`,
+  `1.0f32`, `1.5f32`, or `2.0f32`. The generator link audits the source shape of
+  the roll calls. Separate proof obligations cover the actual chooser and its
+  preparation, probability lookup and multiplication, composition with the
+  captured `next_float`, the real cap and count inputs, and conversion of
+  borrowed tags to owned strings.
+  [`resource_rolls::field`](../polyfish-rs/src/mapgen/resource_rolls.rs) ·
+  [`resource_rolls::single`](../polyfish-rs/src/mapgen/resource_rolls.rs) ·
+  [`generate_map` resource roll call sites](../polyfish-rs/src/mapgen.rs) ·
+  [`ResourceRoll.field_exact`](../polyfish-rs/verification/aeneas/range_sampling/ResourceRollProof.lean) ·
+  [`ResourceRoll.single_exact`](../polyfish-rs/verification/aeneas/range_sampling/ResourceRollProof.lean) ·
+  [`ResourceRoll.field_count_step`](../polyfish-rs/verification/aeneas/range_sampling/ResourceRollProof.lean) ·
+  [`ResourceRoll.single_count_step`](../polyfish-rs/verification/aeneas/range_sampling/ResourceRollProof.lean) ·
+  [`ResourceRoll.field_primary_cap`](../polyfish-rs/verification/aeneas/range_sampling/ResourceRollProof.lean) ·
+  [`ResourceRoll.single_primary_cap`](../polyfish-rs/verification/aeneas/range_sampling/ResourceRollProof.lean) ·
+  [Captured roll instructions](../polyfish-rs/verification/aeneas/range_sampling/ResourceRolls.llbc.txt) ·
+  [Resource roll validator and translator](../polyfish-rs/verification/aeneas/range_sampling/render_resource_rolls.py) ·
+  [Pinned Lean and capture tools](../.github/actions/setup-aeneas/action.yml) ·
+  [Release resource roll Aeneas gate](../polyfish-rs/verification/aeneas/geometry/verify_village_release.py) ·
+  [CI workflow](../.github/workflows/aeneas-geometry.yml)
+
 - In the gate's checked Cargo development configuration on x86-64 Linux,
   `starfish::place` completes on a tile slice of length `tile_count` for any
   signed 32-bit requested starfish count under the following premises. The
@@ -930,7 +976,8 @@ from the shared capital ranges directly.
 
 ## Scope and verification
 
-The integer RNG, floating range, binary32 draw, board initialization, structure materialization traversal,
+The integer RNG, floating range, binary32 draw, binary32 resource rolls, board initialization,
+structure materialization traversal,
 modeled structure lookup, capital sampling, structure tag classification, quadrant candidate scoring,
 combined village preservation,
 settlement visit scheduling, early resource preservation,
