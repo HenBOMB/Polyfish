@@ -14,6 +14,7 @@ AENEAS_SCOPE = (
     "settlement resource loop ordering and modeled carry, "
     "concrete settlement resource bridge and carry, "
     "captured post-settlement continuation, "
+    "captured preservation through primary trimming, "
     "modeled structure lookup, capital sampling, "
     "structure tag classification, quadrant candidate scoring, Drylands settlement handoff, "
     "combined village preservation, "
