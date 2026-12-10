@@ -48,9 +48,49 @@ pub(super) fn place_post_terrain(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::functions::get_square_indices;
     use crate::mapgen::village_placement;
     use crate::types::TribeType;
     use std::cell::Cell;
+
+    #[test]
+    fn village_at_capital_clearance_is_outside_radius_two() {
+        let width = 11;
+        let capital = 24;
+        let village = 57;
+        assert!(!get_square_indices(capital, 2, width).contains(&village));
+        assert!(get_square_indices(capital, 3, width).contains(&village));
+
+        for profile in [
+            MapgenProfile::Legacy,
+            MapgenProfile::DrylandsEdge,
+            MapgenProfile::DrylandsSpacing,
+            MapgenProfile::DenseDrylands,
+        ] {
+            let tile_count = width * width;
+            let mut map: Vec<_> = (0..tile_count).map(GenTile::new).collect();
+            map[village as usize].terrain_type = TerrainType::Field;
+            let mut land = vec![false; tile_count as usize];
+            land[village as usize] = true;
+            let mut settlements = vec![0; tile_count as usize];
+            settlements[capital as usize] = 2;
+            place_post_terrain(
+                tile_count,
+                width,
+                profile,
+                &mut map,
+                &land,
+                &mut settlements,
+                &mut |len| {
+                    assert_eq!(len, 1);
+                    0
+                },
+                &|| "village".to_string(),
+            );
+            assert_eq!(settlements[village as usize], 1);
+            assert_eq!(map[village as usize].above.as_deref(), Some("village"));
+        }
+    }
 
     #[test]
     fn post_terrain_matches_former_phase() {

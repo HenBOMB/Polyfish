@@ -94,7 +94,7 @@ CONTRACTS = {
 }
 
 # The gate validates and renders next_index and composes the checked prerequisite captures.
-REVIEWED_GATE_SHA256 = "9b9cac50db9e1c468c28ef0d83b1a17d0ca58f1581d96fc7b28b3bd33b720ef2"
+REVIEWED_GATE_SHA256 = "7ba058fcc18abe850d40c4d2a21f8038e5350a6348c1a15c205605a594ddeb89"
 REVIEWED_WRITE_PROOFS = {
     "VillageWritesProof.lean": "2868095b4e5345fc706292a60877719563ef0a0346d3e5cba2ef044b2a5d6fc9",
     "BoardVillagePlacementProof.lean": "ea83a963ae78422a18563bc44f14bf3fdc6ddbe3e9f9016214168c4ad1e85f6a",
