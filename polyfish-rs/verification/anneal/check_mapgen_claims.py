@@ -36,6 +36,9 @@ from mapgen_resource_roll_binding import (
     RESOURCE_ROLL_CLAIM, RESOURCE_ROLL_GATE, RESOURCE_ROLL_PROOF, check_resource_roll_binding,
 )
 from mapgen_resource_square_binding import RESOURCE_CLAIMS, check_resource_binding
+from mapgen_settlement_handoff_binding import (
+    SETTLEMENT_HANDOFF_CLAIM, SETTLEMENT_HANDOFF_GATE, SETTLEMENT_HANDOFF_PROOF, check_settlement_handoff_binding,
+)
 from mapgen_settlement_schedule_binding import (
     SETTLEMENT_SCHEDULE_CLAIM, SETTLEMENT_SCHEDULE_GATE, SETTLEMENT_SCHEDULE_PROOF, check_settlement_schedule_binding,
 )
@@ -179,6 +182,7 @@ CLAIM_TEXT = {
     **{GEOMETRY / proof: claim for proof, claim in RESOURCE_CLAIMS.items()},
     RANGE / RESOURCE_ROLL_PROOF: RESOURCE_ROLL_CLAIM,
     GEOMETRY / SETTLEMENT_SCHEDULE_PROOF: SETTLEMENT_SCHEDULE_CLAIM,
+    GEOMETRY / SETTLEMENT_HANDOFF_PROOF: SETTLEMENT_HANDOFF_CLAIM,
     ELIGIBILITY_GATE: ELIGIBILITY_CLAIM,
     GEOMETRY_GATE: (
         "For every signed 32-bit board size from 1 to 30, radius from 0 to 30, and center index from "
@@ -985,6 +989,9 @@ def check_claims(requests: dict[Path, Request]) -> None:
                                  ("CI workflow", GEOMETRY_WORKFLOW)]:
                 path = check_settlement_schedule_binding(links, REPO, RELEASE_VILLAGE_GATE, GEOMETRY_WORKFLOW,
                                                          check_lean_audits)
+            elif links[-2:] == [(SETTLEMENT_HANDOFF_GATE, RELEASE_VILLAGE_GATE), ("CI workflow", GEOMETRY_WORKFLOW)]:
+                path = check_settlement_handoff_binding(links, REPO, RELEASE_VILLAGE_GATE, GEOMETRY_WORKFLOW,
+                                                        check_lean_audits)
             elif links[-2:] == [(RESOURCE_ROLL_GATE, RELEASE_VILLAGE_GATE), ("CI workflow", GEOMETRY_WORKFLOW)]:
                 path = check_resource_roll_binding(links, REPO, RELEASE_VILLAGE_GATE, GEOMETRY_WORKFLOW,
                                                    check_lean_audits)
