@@ -24,8 +24,26 @@ RESOURCE_SQUARE_CLAIM = (
 RESOURCE_SQUARE_PROOF = "CapitalResourceSquaresProof.lean"
 RESOURCE_SQUARE_NAMESPACE = "CapitalResourceSquares"
 RESOURCE_SQUARE_THEOREM = f"{RESOURCE_SQUARE_NAMESPACE}.excludes_selected_villages"
-RESOURCE_SQUARE_EVIDENCE = "aeneas-village-placement-evidence"
+RESOURCE_VISIT_CLAIM = (
+    "In the gate's checked Cargo development configuration on x86-64 Linux, "
+    "`resources::visit_unoccupied` completes on a row-major tile slice of length `width²` "
+    "for width 1 through 30, radius 0 through 30, and an in-bounds center index. "
+    "The initial chooser state must be valid. For every terrain and valid chooser state, "
+    "the callback must successfully return an optional string tag and leave a valid state. "
+    "The loop leaves a valid chooser state and preserves the tile slice length, every tile "
+    "outside the captured square, every tile with a tag on entry, and all non-tag fields of every tile. "
+    "The result covers one captured helper invocation. Separate proof obligations cover the "
+    "generator's call sequence, the actual chooser satisfying its premises, the other resource passes, "
+    "and preservation on the final board."
+)
+RESOURCE_VISIT_PROOF = "ResourceVisitProof.lean"
+RESOURCE_VISIT_NAMESPACE = "ResourceVisit"
+RESOURCE_VISIT_THEOREM = f"{RESOURCE_VISIT_NAMESPACE}.visit_preserves_frame"
+RESOURCE_CLAIMS = {RESOURCE_SQUARE_PROOF: RESOURCE_SQUARE_CLAIM, RESOURCE_VISIT_PROOF: RESOURCE_VISIT_CLAIM}
+RESOURCE_EVIDENCE = "aeneas-village-placement-evidence"
 REVIEWED_SQUARE_SOURCE = "c6f249a6a253da83c71dd40b7e1d1d5bf19020b90bac6028d4fdcf2302ebb7d9"
+REVIEWED_VISIT_SOURCE = "e63687ad7f7250c225c001b4e8a47d51723ca458c427959cd9e57b161c08fd9a"
+REVIEWED_VISIT_PROOF = "a97f07266ac64ff8949fc017ed4ad78fc18731a8452f3df852a77ba388051767"
 REVIEWED_PROOFS = {
     RESOURCE_SQUARE_PROOF: "073a8cc65147bc5833f1fb41ed377f8151a102f7f8d701133c77dc97fff77c8a",
     "GeometryUniversal.lean": "a3e538c3de7b157f00e2063ac5c4952310fcedbd049dbe31940da7d6dc2aa5f3",
@@ -61,17 +79,51 @@ def check_resource_square_binding(links, repo, gate, workflow, check_lean_audits
     for filename, reviewed in REVIEWED_PROOFS.items():
         if hashlib.sha256((geometry / filename).read_bytes()).hexdigest() != reviewed:
             raise ValueError(f"Reviewed capital resource square proof changed in {filename}")
+    return proof
 
+
+def check_resource_visit_binding(links, repo, gate, workflow, check_lean_audits):
+    geometry = gate.parent
+    src = repo / "polyfish-rs/src"
+    visit_source = src / "mapgen/resources.rs"
+    proof = geometry / RESOURCE_VISIT_PROOF
+    expected_links = [
+        ("`resources::visit_unoccupied`", visit_source),
+        ("`get_square_indices`", src / "functions.rs"),
+        ("`PolyfishGeometry.square_indices_correct`", geometry / "GeometryUniversal.lean"),
+        (f"`{RESOURCE_VISIT_THEOREM}`", proof),
+        ("Village placement Aeneas gate", gate),
+        ("CI workflow", workflow),
+    ]
+    if links != expected_links:
+        raise ValueError("The resource visit claim must link the captured entries, proofs and gate")
+    definitions = re.findall(rb"^pub\(super\) fn visit_unoccupied\([^\n]*\n.*?^}\n",
+                             visit_source.read_bytes(), re.MULTILINE | re.DOTALL)
+    if len(definitions) != 1 or hashlib.sha256(definitions[0]).hexdigest() != REVIEWED_VISIT_SOURCE:
+        raise ValueError("The resource visit claim requires the reviewed production writer")
+    check_lean_audits(proof, RESOURCE_VISIT_NAMESPACE, {RESOURCE_VISIT_THEOREM}, "resource visit")
+    if hashlib.sha256(proof.read_bytes()).hexdigest() != REVIEWED_VISIT_PROOF:
+        raise ValueError("Reviewed resource visit proof changed")
+    return proof
+
+
+def check_resource_binding(links, repo, gate, workflow, check_lean_audits):
+    if links and links[0][0] == "`resources::visit_unoccupied`":
+        proof = check_resource_visit_binding(links, repo, gate, workflow, check_lean_audits)
+    else:
+        proof = check_resource_square_binding(links, repo, gate, workflow, check_lean_audits)
+    geometry = gate.parent
     if (hashlib.sha256(gate.read_bytes()).hexdigest() != REVIEWED_GATE_SHA256
             or helper_digest(geometry / "verify.py", SHARED_HELPERS | {"capture", "compile_model"})
             != REVIEWED_CAPTURE_HELPERS):
-        raise ValueError("Reviewed capital resource square capture, translation or audit changed")
+        raise ValueError("Reviewed resource capture, translation or audit changed")
 
     completion = geometry.parents[1] / "anneal/mapgen_aeneas_completion.py"
     if (
-        LANES["development"].count(RESOURCE_SQUARE_EVIDENCE) != 1
-        or RESOURCE_SQUARE_EVIDENCE in LANES["release"]
+        LANES["development"].count(RESOURCE_EVIDENCE) != 1
+        or RESOURCE_EVIDENCE in LANES["release"]
         or hashlib.sha256((geometry / "verify_completion.py").read_bytes()).hexdigest() != REVIEWED_COMPLETION
         or helper_digest(completion, {"check_records", "main"}) != REVIEWED_COMPLETION_HELPERS
     ):
-        raise ValueError("The capital resource square claim requires current-attempt development completion evidence")
+        raise ValueError("The resource claim requires current-attempt development completion evidence")
+    return proof
