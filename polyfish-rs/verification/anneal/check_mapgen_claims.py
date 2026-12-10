@@ -27,6 +27,13 @@ GEOMETRY_GATE = GEOMETRY / "verify.py"
 GEOMETRY_NAMESPACE = "PolyfishGeometry"
 GEOMETRY_THEOREM = f"{GEOMETRY_NAMESPACE}.square_indices_correct"
 CAPITAL_GATE = GEOMETRY / "verify_capital.py"
+CAPITAL_RELEASE_GATE = GEOMETRY / "verify_capital_release.py"
+CAPITAL_RELEASE_INVOCATION = (
+    'python3 "$gate/verify_capital_release.py" --repo "$GITHUB_WORKSPACE" '
+    '--out "$RUNNER_TEMP/aeneas-capital-release-evidence" --aeneas "$tools/aeneas" '
+    '--lean "$tools/lean/bin/lean" --mathlib "$tools/mathlib" '
+    '--rng "$RUNNER_TEMP/aeneas-rng-release-evidence" --range "$RUNNER_TEMP/aeneas-range-release-evidence"'
+)
 CAPITAL_BINDING = GEOMETRY / "CapitalBinding.lean"
 CAPITAL_NAMESPACE = "CapitalBinding"
 CAPITAL_THEOREM = f"{CAPITAL_NAMESPACE}.classifier_returns"
@@ -872,6 +879,7 @@ def check_claims(requests: dict[Path, Request]) -> None:
         (GEOMETRY_GATE, CAPITAL_GATE, PLACEMENT_GATE, PRUNING_GATE, RNG_GATE, RANGE_GATE, OUTER_VILLAGE_GATE,
          ELIGIBILITY_GATE),
     )
+    check_workflow_gate(CAPITAL_RELEASE_GATE, CAPITAL_RELEASE_INVOCATION)
     check_workflow_gate(OUTER_VILLAGE_GATE, OUTER_VILLAGE_INVOCATION)
     check_workflow_gate(ELIGIBILITY_GATE, ELIGIBILITY_INVOCATION)
     mapgen_requests = {
