@@ -30,10 +30,13 @@ ELIGIBILITY_RULES = PLACEMENT.with_name('VillageEligibilityProof.lean')
 ELIGIBILITY_BOARD = PLACEMENT.with_name('BoardEligibilityProof.lean')
 ELIGIBILITY_SOURCE = Path('polyfish-rs/src/mapgen/village_eligibility.rs')
 COLLECTION = PLACEMENT.with_name('InitialCandidatesProof.lean')
-OUTER_VILLAGE = PLACEMENT.with_name('OuterVillageRng.lean')
+BOARD_PLACEMENT = PLACEMENT.with_name('BoardVillagePlacementProof.lean')
+BOARD_PLACEMENT_RNG = PLACEMENT.with_name('BoardVillagePlacementRng.lean')
+WRITES_PROOF = PLACEMENT.with_name('VillageWritesProof.lean')
 RANGE = Path('polyfish-rs/verification/aeneas/range_sampling')
 RNG_RELEASE = Path('polyfish-rs/verification/aeneas/rng/verify_release.py')
 MAPGEN = Path('polyfish-rs/src/mapgen.rs')
+WRITES = Path('polyfish-rs/src/mapgen/village_writes.rs')
 RNG_STEP = '      - name: Verify the production RNG bounds\n'
 RNG_RELEASE_STEP = '      - name: Verify the production release RNG bounds\n'
 
@@ -316,8 +319,8 @@ class ClaimsTest(unittest.TestCase):
             'capture the production method',
         )
         self.assert_rejected(
-            MAPGEN, 'profile.prune_village_candidates(&mut candidates, idx, size);',
-            '// profile.prune_village_candidates(&mut candidates, idx, size);', 'production village selection loop',
+            WRITES, 'profile.prune_village_candidates(&mut candidates, selected, width);',
+            '// profile.prune_village_candidates(&mut candidates, selected, width);', 'production village selection loop',
         )
 
     def test_rejects_overstated_ranged_claim_and_missing_trust_boundary(self):
@@ -336,7 +339,7 @@ class ClaimsTest(unittest.TestCase):
         for old, new in (
             ('and an eligibility callback that returns the\n  specified Boolean on each index, the candidate scan',
              'the candidate scan'),
-            ('and whose calls succeed and extend those histories by the selected\n  index', 'for every final board'),
+            ('and successful\n  allocation of the village tag', 'for every final board'),
             ("gate's checked Cargo development configuration on x86-64 Linux", 'deployed release configuration'),
         ):
             with self.subTest(old=old):
@@ -346,15 +349,15 @@ class ClaimsTest(unittest.TestCase):
         for path, old, new, diagnostic in (
             (COLLECTION, 'keepInst.call keep i = .ok (eligible i.val)', 'keepInst.call keep i = .ok false',
              'Village loop contract changed'),
-            (OUTER_VILLAGE, '(hlen : candidates.length ≤ 900)', '(hlen : candidates.length ≤ 899)',
+            (BOARD_PLACEMENT, '(hlen : candidates.length ≤ 900)', '(hlen : candidates.length ≤ 899)',
              'Village loop contract changed'),
-            (OUTER_VILLAGE, '(hmarkInit : marks [] mark)', '(hmarkInit : marks [0#i32] mark)',
+            (BOARD_PLACEMENT, 'recorded map finishedTile chosen r.1', 'recorded map finishedTile [] r.1',
              'Village loop contract changed'),
-            (OUTER_VILLAGE, 'finishes (chosen ++ [selected]) r.2', 'finishes chosen r.2',
+            (WRITES_PROOF, 'above := some "village"', 'above := none',
              'Village loop contract changed'),
-            (OUTER_VILLAGE, 'call_mut := nextIndex', 'call_mut := fun rng len => ok (len, rng)',
+            (BOARD_PLACEMENT_RNG, 'call_mut := OuterVillage.nextIndex', 'call_mut := fun rng len => ok (len, rng)',
              'Village loop contract changed'),
-            (OUTER_VILLAGE, '#print axioms place_with_seeded_draws', '',
+            (BOARD_PLACEMENT_RNG, '#print axioms place_post_terrain_seeded', '',
              'Every village loop theorem must have exactly one Lean axiom audit'),
         ):
             with self.subTest(path=path, old=old):
@@ -362,8 +365,12 @@ class ClaimsTest(unittest.TestCase):
 
     def test_rejects_unbound_village_loop_source_or_evidence(self):
         self.assert_rejected(
-            MAPGEN, 'map[idx as usize].above = Some("village".to_string());\n            },',
-            'map[idx as usize].above = None;\n            },', 'production scan and placement call sites',
+            MAPGEN, '&|| "village".to_string()', '&|| "ruin".to_string()',
+            'production village selection loop',
+        )
+        self.assert_rejected(
+            WRITES, 'settlements[index as usize] = 1;', 'settlements[index as usize] = 2;',
+            'production tile and settlement writes',
         )
         self.assert_rejected(
             OUTER_VILLAGE_GATE, "compile_proof(args, baseline, baseline_env, 'OuterVillageRng', DRAW_THEOREMS)",

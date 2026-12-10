@@ -105,11 +105,10 @@ separate output directory.
 
 ## Post-terrain village collection and placement loops
 
-The [placement loop gate](verify_village_placement.py) captures the actual
-`village_placement::collect` and `village_placement::place` helpers in the
-pinned Cargo development configuration on x86-64 Linux. The helpers run in
-the generator's post-terrain placement pass. The local prototype used the
-same Rust helper source as a standalone checked Rust 2024 library.
+The [placement loop gate](verify_village_placement.py) captures
+`village_writes::place_post_terrain` and its dependencies in the pinned Cargo
+development configuration on x86-64 Linux. This helper runs in the generator's
+post-terrain placement pass.
 
 The [collection proof](InitialCandidatesProof.lean) assumes that the eligibility
 callback returns the specified Boolean for each index. With a tile count from
@@ -117,23 +116,31 @@ callback returns the specified Boolean for each index. With a tile count from
 indices, all in bounds and with length at most the tile count. The board
 eligibility gate below composes this result with the actual callback.
 
-The [placement proof](OuterVillageProof.lean) checks the loop's draw, index,
-mark, prune, and finish order. The [RNG composition](OuterVillageRng.lean)
-checks the captured `next_index` wrapper against the already verified binary64
-range model and uses the exact production pruning contract. With valid RNG
-state, a width from 1 through 30, at most 900 in-bounds initial candidates,
-and successful mark and finish callbacks that preserve their stated history
-relations, the loop finishes with an empty candidate list and valid RNG
-state. It selects only initial candidates, selects at most the initial count,
-and every pair of selected tiles has the profile's Chebyshev clearance.
-The contracts for the two board-writing callbacks and later map phases are
-separate. Release binaries require separate verification.
+The [placement proof](BoardVillagePlacementProof.lean) composes the eligibility
+collector with the loop's draw, mark, prune, and finish operations.
+The [writer proof](VillageWritesProof.lean) checks the indexed writes.
+The [RNG composition](BoardVillagePlacementRng.lean) uses the bound
+[`next_index` proof](OuterVillageRng.lean), whose wrapper is matched against
+the checked binary64 range model. The phase requires valid RNG state,
+width 1 through 30, tile count `width²`, tile, land-flag, and settlement-status
+slices of that length in row-major order, and a successful return of the
+literal village tag from the allocation callback.
+
+The phase exhausts the eligible list and returns valid RNG state. Each
+selected tile was eligible on input and selected pairs meet the profile's
+Chebyshev spacing. Selected tiles receive status one and the village tag.
+Forest becomes Field. Their other fields and all unselected entries retain
+their input values. This result is about the intermediate tile and
+settlement arrays. Subsequent island placement can add villages, the
+lighthouse and symmetry passes can change tile tags, and symmetry can change
+terrain and settlement statuses before final structure materialization.
 
 The gate checks that every prerequisite completed for the same checkout and
-run attempt. It rejects the original proof when a disposable Rust mutation
-uses the sampled index plus one. The map generation test workflow exercises
-the original seed fixtures and compares the extracted scan and placement order
-with the previous Rust operations.
+run attempt. It rejects the original proofs when a disposable Rust mutation
+uses the sampled index plus one or writes settlement status two. The map
+generation test workflow exercises the original seed fixtures and compares
+the new phase with the previous Rust operations. The parity test compares
+draw lengths, exact tile fields and settlement statuses.
 
 ## Post-terrain village eligibility
 
@@ -156,9 +163,8 @@ The [board callback proof](BoardEligibilityProof.lean) establishes the array
 reads and composes the rule with the row-major collector. It returns exactly
 the eligible indices in row-major order. Every returned index respects the
 existing settlement clearances, including distance at least 3 from every
-capital marker in the supplied slice. The earlier creation of those arrays,
-the two placement write callbacks, and later map phases are separate proof
-obligations. Release builds require separate verification.
+capital marker in the supplied slice. The earlier creation of those arrays
+is a separate proof obligation.
 
 The gate requires the original proof to fail after changing the capital marker
 test from 2 to 1 in a disposable copy. The Rust tests compare candidate lists

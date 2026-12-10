@@ -12,9 +12,10 @@ GENERATED_TARGET = 'polyfish::mapgen::placement::{polyfish::mapgen::placement::M
 SOURCE = Path('polyfish-rs/src/mapgen/placement.rs')
 CANDIDATES = Path('polyfish-rs/src/mapgen/village_candidates.rs')
 GENERATOR = Path('polyfish-rs/src/mapgen.rs')
+WRITES = SOURCE.with_name('village_writes.rs')
 DISTANCE = Path('polyfish-rs/src/functions.rs')
 SPACING = Path('polyfish-rs/src/mapgen/placement/village_spacing.rs')
-CALL = b'profile.prune_village_candidates(&mut candidates, idx, size);'
+CALL = b'profile.prune_village_candidates(&mut candidates, selected, width);'
 MODEL = 'VillagePruning'
 PROOF = 'VillagePruningProof.lean'
 THEOREMS = {
@@ -34,8 +35,9 @@ def prepare(repo, dest, env, args):
 def main():
     args = parse_gate_args('Check production village candidate pruning in Lean')
     commit = run(['git', 'rev-parse', 'HEAD'], args.repo)
-    sources = {path: (args.repo / path).read_bytes() for path in (SOURCE, CANDIDATES, GENERATOR, DISTANCE, SPACING)}
-    require(sources[GENERATOR].count(CALL) == 1, 'Expected one production pruning call')
+    sources = {path: (args.repo / path).read_bytes() for path in (SOURCE, CANDIDATES, GENERATOR, WRITES, DISTANCE, SPACING)}
+    require(sources[WRITES].count(CALL) == 1 and sources[GENERATOR].count(b'village_writes::place_post_terrain(') == 1,
+            'Expected one production pruning call')
     rust_env, versions = check_toolchain(args)
     (args.out / 'provenance.txt').write_text(
         f'Git commit: {commit}\n'

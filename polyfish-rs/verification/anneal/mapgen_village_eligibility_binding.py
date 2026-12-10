@@ -2,6 +2,7 @@ import hashlib
 import re
 from collections.abc import Callable
 from pathlib import Path
+from mapgen_outer_village_binding import production_phase_is_bound
 
 
 ELIGIBILITY_CLAIM = (
@@ -101,7 +102,7 @@ CONTRACTS = {
 }
 
 # The proof gate selects the production roots and checks all linked rule and list theorems.
-REVIEWED_GATE_SHA256 = "65cd29f67b838c0a9d216382123ff72d69e6550743373126cca750df96dab88d"
+REVIEWED_GATE_SHA256 = "3cd3f3d4b5d666e65b158bfb896f8475f427486add832252d530b4524bc708ff"
 
 
 def check_village_eligibility_binding(
@@ -127,14 +128,10 @@ def check_village_eligibility_binding(
     if hashlib.sha256(gate.read_bytes()).hexdigest() != REVIEWED_GATE_SHA256:
         raise ValueError("Reviewed eligibility capture or audit changed")
 
-    implementation = re.search(
-        r"^fn generate_map\([^\n]*\{\n(.*?)^\}",
-        generator.read_text(encoding="utf-8"), re.MULTILINE | re.DOTALL,
-    )
-    calls = " ".join(implementation[1].split()) if implementation else ""
-    dimensions = "let tile_count = size * size;"
-    collect = "let candidates = village_eligibility::collect(tile_count, size, profile, &map, &is_land, &village_map);"
-    if calls.count(dimensions) != 1 or calls.count(collect) != 1 or calls.index(dimensions) > calls.index(collect):
+    generator_text = generator.read_text(encoding="utf-8")
+    dimensions = r"^    let tile_count = size \* size;$"
+    if (len(re.findall(dimensions, generator_text, re.MULTILINE)) != 1
+            or not production_phase_is_bound(generator_text, (mapgen / "village_writes.rs").read_text(encoding="utf-8"))):
         raise ValueError("The eligibility claim requires the production square-board collection call")
     callback = (
         "village_placement::collect(tile_count, |index| { profile.village_candidate_allows( index, width, "

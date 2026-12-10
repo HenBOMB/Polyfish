@@ -96,20 +96,27 @@ from the shared capital ranges directly.
   a tile count from 0 to 900 and an eligibility callback that returns the
   specified Boolean on each index, the candidate scan terminates and returns
   exactly the accepted indices in row-major order. Given a valid initial RNG
-  state, width 1 through 30, at most 900 in-bounds initial candidates, and mark
-  and finish callbacks whose initial states satisfy their respective empty-history
-  relations and whose calls succeed and extend those histories by the selected
-  index, the placement loop terminates with no remaining candidates and a valid
-  RNG state. It selects only initial candidates, at most the initial count, and
-  every pair of selected villages meets the profile's Chebyshev spacing threshold.
+  state, width 1 through 30, a tile count of width squared, tile, land-flag
+  and settlement-status slices of that length in row-major order, and successful
+  allocation of the village tag, the post-terrain placement phase exhausts
+  its eligible candidate list and leaves a valid RNG state. Each selected
+  tile was eligible on input, including at least 3 tiles of Chebyshev clearance
+  from status-2 capital markers. Selected pairs meet the profile spacing
+  threshold. The phase sets each selected settlement status to 1, sets its
+  tile tag to village, and converts its Forest terrain to Field. Other tile
+  fields and all unselected tile and settlement entries retain their input
+  values.
   [`village_placement::collect`](../polyfish-rs/src/mapgen/village_placement.rs) ·
   [`OuterVillage.collect_exact`](../polyfish-rs/verification/aeneas/geometry/InitialCandidatesProof.lean) ·
   [`OuterVillage.collect_bounds`](../polyfish-rs/verification/aeneas/geometry/InitialCandidatesProof.lean) ·
   [`DotNetRandom::next_index`](../polyfish-rs/src/dotnet_rng.rs) ·
   [`OuterVillage.nextIndex_valid`](../polyfish-rs/verification/aeneas/geometry/OuterVillageRng.lean) ·
-  [`village_placement::place`](../polyfish-rs/src/mapgen/village_placement.rs) ·
-  [`OuterVillage.place_terminates`](../polyfish-rs/verification/aeneas/geometry/OuterVillageProof.lean) ·
-  [`OuterVillage.place_with_seeded_draws`](../polyfish-rs/verification/aeneas/geometry/OuterVillageRng.lean) ·
+  [`village_writes::place_post_terrain`](../polyfish-rs/src/mapgen/village_writes.rs) ·
+  [`VillageWrites.mark_exact`](../polyfish-rs/verification/aeneas/geometry/VillageWritesProof.lean) ·
+  [`VillageWrites.finish_exact`](../polyfish-rs/verification/aeneas/geometry/VillageWritesProof.lean) ·
+  [`BoardVillagePlacement.place_on_board_exact`](../polyfish-rs/verification/aeneas/geometry/BoardVillagePlacementProof.lean) ·
+  [`BoardVillagePlacement.place_post_terrain_exact`](../polyfish-rs/verification/aeneas/geometry/BoardVillagePlacementProof.lean) ·
+  [`BoardVillagePlacement.place_post_terrain_seeded`](../polyfish-rs/verification/aeneas/geometry/BoardVillagePlacementRng.lean) ·
   [`generate_map` call sites](../polyfish-rs/src/mapgen.rs) ·
   [Aeneas gate](../polyfish-rs/verification/aeneas/geometry/verify_village_placement.py) ·
   [CI workflow](../.github/workflows/aeneas-geometry.yml)
@@ -238,9 +245,8 @@ require separate verification.
 
 These individual claims do not establish end-to-end properties of the final board.
 
-The village eligibility proof begins with the supplied arrays. Their construction,
-the placement callbacks that write to the board, and later map phases remain
-separate proof obligations.
+The village phase proof begins with the supplied arrays. Their construction,
+the resulting game state, and later map phases remain separate proof obligations.
 
 The initial capital sampling proof begins with a selected quadrant and ends
 with classification of the resulting index. Quadrant selection, later moves

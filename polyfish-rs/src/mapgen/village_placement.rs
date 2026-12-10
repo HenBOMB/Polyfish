@@ -10,6 +10,7 @@ pub(super) fn collect(tile_count: i32, keep: impl Fn(i32) -> bool) -> Vec<i32> {
     candidates
 }
 
+#[cfg(test)]
 pub(super) fn place(
     mut candidates: Vec<i32>,
     draw: &mut impl FnMut(usize) -> usize,
