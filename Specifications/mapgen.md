@@ -702,6 +702,56 @@ from the shared capital ranges directly.
   [Village placement Aeneas gate](../polyfish-rs/verification/aeneas/geometry/verify_village_placement.py) ·
   [CI workflow](../.github/workflows/aeneas-geometry.yml)
 
+- In the pinned Cargo development configuration on native x86-64 Linux, with
+  default features, `VillagePreservation.run` is a Lean sequence that runs
+  starting resource, settlement visit, fairness, and primary trim jobs followed
+  by the captured ruin, starfish, and lighthouse writers in that order. The
+  development gate checks the composition against one capture of the board and
+  writer helpers, with separately checked development RNG models. The width
+  must be 1 through 30. The tile count must be `width²`, and
+  the placement input tile and settlement slices must have that length. One
+  checked `BoardVillagePlacement.phaseResult` for the supplied profile, width,
+  and tile count provides the early sequence's tiles and valid RNG. The late
+  writers receive the updated tiles and RNG, and the same placement result's
+  output settlement slice. The early proof establishes their tile carry premise
+  at positions whose settlement status changed from 0 to 1. The resource job
+  lists are supplied. Visit centers must equal the row-major list of positions
+  with positive status in the placement output. Preparing the chooser must
+  succeed and retain the incoming RNG for every current tile slice of that
+  length, in-bounds center, and valid RNG state. For every valid chooser state,
+  both inner flags, and every terrain, the chooser must successfully return an
+  optional string tag and leave a valid RNG state. Starting resource, fairness,
+  and trim jobs use the checked development `next_index`. Those job centers must
+  be in bounds. Every fairness and trim center must have status 2 in the
+  placement input settlement slice. Each fairness score is at most
+  `i32::MAX - 4`, and its maximum score is below `i32::MAX`. The starting
+  resource and fairness tag callbacks must successfully return strings for the
+  supplied states, and trim matchers must succeed for every optional tag. The
+  late sequence takes the ruin and starfish counts and lighthouse version as
+  inputs. It uses a zero ruin water limit and the checked development
+  `next_range(0, tile_count)` for the two random stages. For every current tile slice of that
+  length and every in-bounds index, the ruin and starfish proximity callbacks
+  must successfully return a Boolean. The ruin callback receives the placement
+  output settlement slice. The ruin and starfish tag callbacks must successfully
+  return strings for the supplied states, and at version 114 and above the
+  lighthouse callback must return the supplied tag. With these premises, the
+  sequence completes in the Lean model, whose vector operations assume
+  successful allocation. It retains the tile slice length and a valid RNG state,
+  and preserves the full placement output tile record at each position whose
+  settlement status changed from 0 to 1. Separate proof obligations cover
+  generator dispatch and the actual job lists, capital markers, arguments and
+  callbacks, a release build composition, and final board materialization and
+  lookup.
+  [`VillagePreservation.run`](../polyfish-rs/verification/aeneas/geometry/VillagePreservationProof.lean) ·
+  [`BoardVillagePlacement.phaseResult`](../polyfish-rs/verification/aeneas/geometry/BoardVillagePlacementProof.lean) ·
+  [`EarlyResourceCarry.phase_carry`](../polyfish-rs/verification/aeneas/geometry/EarlyResourceCarry.lean) ·
+  [`AsymmetricTail.late_writers_preserve_selected`](../polyfish-rs/verification/aeneas/geometry/AsymmetricTailProof.lean) ·
+  [`DotNetRandom::next_range`](../polyfish-rs/src/dotnet_rng.rs) ·
+  [`PolyfishBinary64.nextRange_positive`](../polyfish-rs/verification/aeneas/range_sampling/CertifiedRange.lean) ·
+  [`VillagePreservation.preserves_selected`](../polyfish-rs/verification/aeneas/geometry/VillagePreservationProof.lean) ·
+  [Village placement Aeneas gate](../polyfish-rs/verification/aeneas/geometry/verify_village_placement.py) ·
+  [CI workflow](../.github/workflows/aeneas-geometry.yml)
+
 - In the pinned Cargo release capture of the production library for
   `x86_64-unknown-linux-gnu` with default features, `structure_tag::from_tag`
   terminates for every modeled Rust `&str`. The exact tags `village` and `capital`
