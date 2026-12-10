@@ -1,4 +1,4 @@
-name: Aeneas geometry proof
+name: Aeneas geometry and RNG proofs
 
 on:
   workflow_dispatch:
@@ -48,6 +48,17 @@ jobs:
             --out "$RUNNER_TEMP/aeneas-geometry-evidence" --aeneas "$tools/aeneas" \
             --lean "$tools/lean/bin/lean" --mathlib "$tools/mathlib"
 
+      - name: Verify the production RNG bounds
+        shell: bash
+        run: |
+          tools="$RUNNER_TEMP/aeneas-geometry-tools"
+          gate="$GITHUB_WORKSPACE/polyfish-rs/verification/aeneas/rng"
+          export RUSTUP_HOME="$tools/rustup"
+          export CARGO_HOME="$tools/cargo"
+          python3 "$gate/verify.py" --repo "$GITHUB_WORKSPACE" \
+            --out "$RUNNER_TEMP/aeneas-rng-evidence" --aeneas "$tools/aeneas" \
+            --lean "$tools/lean/bin/lean" --mathlib "$tools/mathlib"
+
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with:
@@ -59,4 +70,17 @@ jobs:
             ${{ runner.temp }}/aeneas-geometry-evidence/mutation/*.lean
             ${{ runner.temp }}/aeneas-geometry-evidence/mutation/*.log
             ${{ runner.temp }}/aeneas-geometry-tools/aeneas-import-cache.log
+          if-no-files-found: ignore
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: aeneas-rng-evidence
+          path: |
+            ${{ runner.temp }}/aeneas-rng-evidence/provenance.txt
+            ${{ runner.temp }}/aeneas-rng-evidence/mutation-source-sha256.txt
+            ${{ runner.temp }}/aeneas-rng-evidence/baseline/*.lean
+            ${{ runner.temp }}/aeneas-rng-evidence/baseline/*.log
+            ${{ runner.temp }}/aeneas-rng-evidence/mutation/*.lean
+            ${{ runner.temp }}/aeneas-rng-evidence/mutation/*.log
           if-no-files-found: ignore
