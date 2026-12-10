@@ -31,7 +31,7 @@ from verify_village_placement import (
 from render_resource_rolls import (
     INSTRUCTION_ERROR, PROOF as ROLL_PROOF, SNAPSHOT_ERROR, THEOREMS as ROLL_THEOREMS, render_capture,
 )
-from render_resource_probability import render_probability
+from render_resource_probability import CAP_CONSTANT_ERROR, PROBABILITY_ERROR, render_probability
 from verify_completion import completion_record
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
@@ -337,12 +337,15 @@ def check_rolls(args, commit, source_bytes, env, lean_env, scratch):
     return roll_env
 
 
+def capture_probability(args, repo, dest, env):
+    return capture(args, repo / 'polyfish-rs', dest, env, 'ResourceProbability', f'{PROBABILITY_ROOT}::chance',
+                   additional_targets=(f'{PROBABILITY_ROOT}::capped',))
+
+
 def check_choice_models(args, baseline, env, roll_env):
     dest = args.out / 'resource-rolls'
-    crate = args.repo / 'polyfish-rs'
     bits = baseline / f'{MODEL}.llbc'
-    chance = capture(args, crate, dest / 'probability', env, 'ResourceProbability', f'{PROBABILITY_ROOT}::chance',
-                     additional_targets=(f'{PROBABILITY_ROOT}::capped',))
+    chance = capture_probability(args, args.repo, dest / 'probability', env)
     render_probability(bits, chance, args.repo / PROBABILITY, args.repo / PROBABILITY_TYPES,
                        args.repo / GENERATOR, args.aeneas / 'charon', dest, RELEASE_TARGET)
     (dest / 'probability-capture.json').write_text(json.dumps({
@@ -357,6 +360,30 @@ def check_choice_models(args, baseline, env, roll_env):
         shutil.copyfile(RANGE_PROOFS / f'{module}.lean', dest / f'{module}.lean')
         compile_proof(args, dest, roll_env, module, theorems)
     compile_proof(args, dest, roll_env, 'PreparedFieldProof', ('PreparedField.draw_carry',))
+
+
+def check_choice_mutations(args, commit, source_bytes, env, scratch):
+    for name, path, boundary, replacement, expected_error in (
+        ('resource-probability-product', PROBABILITY, b'f32::from_bits(base) * f32::from_bits(multiplier)',
+         b'f32::from_bits(base) + f32::from_bits(multiplier)', PROBABILITY_ERROR),
+        ('resource-probability-cap', GENERATOR, b'const PRIMARY_RESOURCE_CAP: usize = 3;',
+         b'const PRIMARY_RESOURCE_CAP: usize = 4;', CAP_CONSTANT_ERROR),
+    ):
+        dest = args.out / f'{name}-mutation'
+        with tempfile.TemporaryDirectory(prefix=f'{name}-', dir=scratch) as work:
+            mutant = Path(work) / 'source'
+            mutate(args.repo, commit, mutant, source_bytes[path], args.out, source_path=path,
+                   boundary=boundary, replacement=replacement)
+            capture_path = capture_probability(args, mutant, dest, env)
+            try:
+                # The wrapper capture includes the mutated crate's transitive factor table.
+                render_probability(capture_path, capture_path, mutant / PROBABILITY, mutant / PROBABILITY_TYPES,
+                                   mutant / GENERATOR, args.aeneas / 'charon', dest, RELEASE_TARGET)
+            except ValueError as error:
+                require(str(error) == expected_error, f'Wrong {name} mutation result: {error}')
+                (dest / 'validator.log').write_text(f'Rejected {name} mutation: {error}\n')
+            else:
+                raise SystemExit(f'The resource probability validator accepted the {name} mutation')
 
 
 def compile_handoff_alias(args, dest, lean_env):
@@ -403,7 +430,7 @@ def main():
             'Expected the release next_float proof from this checkout and run')
     dependencies.append(args.next_float)
     source_paths = dict.fromkeys((*BOARD_SOURCES, *TAIL_TARGETS.values(), *RESOURCE_TARGETS.values(),
-                                 CENTERS, RESOURCE_ROLLS, HANDOFF, RNG_SOURCE))
+                                 CENTERS, RESOURCE_ROLLS, PROBABILITY_TYPES, HANDOFF, RNG_SOURCE))
     source_bytes = {p: (args.repo / p).read_bytes() for p in source_paths}
     require(production_phase_is_bound(source_bytes[GENERATOR].decode(), source_bytes[SOURCE].decode()),
             'Missing the production village placement call or captured collection transition')
@@ -453,6 +480,7 @@ def main():
         compile_proof(args, baseline, lean_env, 'VillagePreservationProof', VILLAGE_PRESERVATION_THEOREMS)
         roll_env = check_rolls(args, commit, source_bytes, env, lean_env, scratch)
         check_choice_models(args, baseline, env, roll_env)
+        check_choice_mutations(args, commit, source_bytes, env, scratch)
         check_sequence_mutation(args, lean_env)
         compile_handoff_alias(args, baseline, lean_env)
         compile_proof(args, baseline, lean_env, 'SettlementHandoffProof', HANDOFF_THEOREMS)

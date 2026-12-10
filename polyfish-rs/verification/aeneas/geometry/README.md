@@ -676,9 +676,12 @@ to those helpers and how they compose in Lean.
 The [probability model](../range_sampling/ResourceProbabilityProof.lean)
 uses an Aeneas capture of the typed input table. The table stores the
 binary32 constants as integer bits. A separate [wrapper validator](../range_sampling/render_resource_probability.py)
-binds the captured table call and verifies the two `f32::from_bits` calls and
-the binary32 product. The lowering relies on the standard-library bit
-reinterpretation and Lean's IEEE multiplication model. The checked table
+binds the captured table call, verifies that both `f32::from_bits` calls
+resolve to the pinned sysroot declaration, and checks the binary32 product.
+The lowering trusts the local validator and translator, the standard-library
+bit reinterpretation semantics, and Lean's IEEE multiplication model. The gate
+recaptures multiplication changed to addition and a cap of four and requires
+the corresponding instruction and constant diagnostics. The checked table
 produces nonnegative finite probabilities and admits the fruit values used
 by the Field cap proof. The public string-to-resource adapter is outside
 the capture.

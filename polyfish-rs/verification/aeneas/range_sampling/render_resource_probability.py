@@ -12,6 +12,7 @@ CAPPED = f'{MODULE}::capped'
 CAP = 'polyfish::mapgen::PRIMARY_RESOURCE_CAP'
 TYPE_NAMES = ('polyfish::types::ResourceType', 'polyfish::types::TribeType')
 PROBABILITY_ERROR = 'Captured resource probability instructions differ from the checked multiplication'
+CAP_CONSTANT_ERROR = 'Expected the captured resource cap of three'
 EXPECTED = '''fn chance(resource: ResourceType, tribe: TribeType, inner: bool) -> f32
 {
     let mut _0: f32; // return
@@ -128,6 +129,14 @@ def audit_chance(module, entry, factors):
                  decl['item_meta']['name'][:2] == path_of('core::f32') and
                  decl['item_meta']['name'][-1] == {'Ident': ['from_bits', 0]}]
     (from_bits,) = from_bits
+    primitive = from_bits['item_meta']
+    primitive_file_id = primitive['span']['Untagged']['data']['file_id']
+    (primitive_file,) = [file for file in module['files'] if file and file['id'] == primitive_file_id]
+    must(len(primitive['name']) == 4 and
+         primitive['name'][2].get('Impl', {}).get('Ty', {}).get('kind') == 'InherentImplBlock' and
+         not primitive['is_local'] and not primitive['has_errors'] and
+         primitive_file['name'].get('Local') == '/rustc/library/core/src/num/f32.rs',
+         'Expected the pinned sysroot core f32::from_bits declaration')
     calls = []
     for instruction in entry['body']['Structured']['body']['statements']:
         value = instruction['kind']
@@ -160,7 +169,7 @@ def audit_capped(module, wrapper, generator):
     destination, rhs = assignment['Assign']
     must(destination['kind'] == {'Local': 0} and
          rhs['Use'][0]['Const']['Value'][1]['kind'] == {'Integer': {'Unsigned': ['Usize', '3']}},
-         'Expected the captured resource cap of three')
+         CAP_CONSTANT_ERROR)
     outer = wrapper['body']['Structured']['body']['statements']
     (branch,) = [line['kind']['Switch'] for line in outer if isinstance(line['kind'], dict) and 'Switch' in line['kind']]
     (comparison,) = [node['kind']['Assign'][1]['BinaryOp'] for node in branch['branches'][0]['statements']

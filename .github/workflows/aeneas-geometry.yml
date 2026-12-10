@@ -340,6 +340,9 @@ jobs:
             ${{ runner.temp }}/aeneas-village-release-evidence/*/*.lean
             ${{ runner.temp }}/aeneas-village-release-evidence/*/*.log
             ${{ runner.temp }}/aeneas-village-release-evidence/*/*.txt
+            ${{ runner.temp }}/aeneas-village-release-evidence/resource-rolls/probability-capture.json
+            ${{ runner.temp }}/aeneas-village-release-evidence/resource-rolls/probability/ResourceProbability.llbc
+            ${{ runner.temp }}/aeneas-village-release-evidence/resource-rolls/probability/charon.log
           if-no-files-found: ignore
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
