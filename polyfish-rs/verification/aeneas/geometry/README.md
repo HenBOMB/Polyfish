@@ -404,3 +404,30 @@ proof obligations.
 
 The development placement gate rejects the proof after reversing the
 writer's empty-tag check.
+
+## Capital fairness writes
+
+The [fairness write proof](CapitalFairnessProof.lean) checks the captured
+`fairness::inject` helper in the pinned Cargo development configuration.
+It completes on a row-major tile slice of length `width²` for widths 1
+through 30 and an in-bounds center. The input score must leave room for
+adding 4, and the maximum score must be below signed 32-bit maximum. The
+tag callback must succeed. From a valid initial draw state, each draw
+with length 1 through 900 from a valid state must succeed, return an
+index below the length, and leave a valid state. The proof checks that
+the shuffle retains the original radius-two square's membership as an
+upper bound on the write targets. The returned tile slice keeps its
+length and all tiles outside that square unchanged. The
+[seeded theorem](CapitalFairnessRng.lean) satisfies the draw premise with
+the checked development `next_index` model.
+
+The [placement composition](CapitalFairnessPhase.lean) also shows that
+the helper preserves the current contents of the indices selected by a
+checked post-terrain placement result, provided the same-width center is
+an in-bounds index with status 2 in that phase's input settlement slice.
+Generator execution, its score and capital-marker premises, the state of
+the selected tiles on entry to fairness, and later writes remain separate
+proof obligations.
+
+The development placement gate rejects the original proof after shifting
+the board write target by one row-major index.
