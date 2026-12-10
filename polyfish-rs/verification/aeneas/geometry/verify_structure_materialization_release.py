@@ -20,9 +20,12 @@ MODEL = 'StructureTag'
 PROOF = 'StructureMaterializationProof'
 ROOT = 'crate::mapgen::materialize::visit_materialization'
 INSERT_ROOT = 'crate::mapgen::materialize::insert_structure'
+FRAME_ROOT = 'crate::mapgen::final_structure_frame::preserve'
 SOURCE = Path('polyfish-rs/src/mapgen/materialize.rs')
+FRAME_SOURCE = SOURCE.with_name('final_structure_frame.rs')
 GENERATOR = Path('polyfish-rs/src/mapgen.rs')
-SOURCES = (SOURCE, GENERATOR, *TAG_SOURCES)
+SOURCES = (SOURCE, FRAME_SOURCE, GENERATOR, *TAG_SOURCES)
+ROOT_SOURCES = {ROOT: SOURCE, INSERT_ROOT: SOURCE, FRAME_ROOT: FRAME_SOURCE}
 THEOREMS = ('StructureMaterializationProof.visit_exact', 'StructureMaterializationProof.visit_exact_with_invariant')
 LOOKUP_THEOREMS = tuple(f'StructureLookupModel.{name}' for name in (
     'lookup_from_empty_unique', 'findStructure_of_event', 'lookup_after_materialization', 'emitted_keys',
@@ -32,8 +35,11 @@ INSERTION_THEOREMS = tuple(f'{INSERTION_PROOF}.{name}' for name in (
     'insert_some_exact', 'insert_none_exact', 'row_major_keys_unique',
     'row_major_key_at', 'lookup_after_visit', 'lookup_at_classified_row',
 ))
+FRAME_PROOF = 'FinalStructureFrameProof'
+FRAME_THEOREMS = tuple(f'{FRAME_PROOF}.{name}' for name in ('preserve_exact', 'preserve_success'))
 GENERATOR_TESTS = b'\n#[cfg(test)]\nmod tests {\n'
-REVIEWED_GENERATOR = "3915726565c636e0de08ae4aedbe2fa23931ea4d7306322c9e5515913198fed3"
+REVIEWED_GENERATOR = "8c4b06f888865deec4c9df7518399a2ddb9d0e03ce9a9056bcda74b292ba157c"
+REVIEWED_FRAME_SOURCE = "0fc4bb3fef2fb3b8b1195cadbcd69fcee4e9df4987d62e787ac0d8edc9ab0061"
 STRING_VIEW = (
     '@[rust_fun "alloc::string::{alloc::string::String}::as_str"]\n'
     'axiom alloc.string.String.as_str : String → Result Str'
@@ -59,6 +65,11 @@ def audit_generator_source(generator):
             'Reviewed generator materialization source changed')
 
 
+def audit_frame_source(source):
+    require(hashlib.sha256(source).hexdigest() == REVIEWED_FRAME_SOURCE,
+            'Reviewed final structure-field frame source changed')
+
+
 def audit_capture(crate, llbc, sources):
     data = json.loads(llbc.read_bytes())
     model = data['translated']
@@ -73,14 +84,16 @@ def audit_capture(crate, llbc, sources):
     for path, source in sources.items():
         require(contents.get(crate / path.relative_to('polyfish-rs')) == source.decode('utf-8'),
                 f'Captured source mismatch: {path}')
-    for root in (ROOT, INSERT_ROOT):
+    for root, source in ROOT_SOURCES.items():
         name = [{'Ident': [part, 0]} for part in ('polyfish', *root.split('::')[1:])]
         functions = [f for f in model['fun_decls'] if f and f['item_meta']['name'] == name]
         require(len(functions) == 1, f'Expected one captured {root}: {llbc}')
+        require('Structured' in (functions[0].get('body') or {}),
+                f'Expected an executable captured {root}: {llbc}')
         span = functions[0]['item_meta']['span']['Untagged']['data']
         file = files[span['file_id']]
-        require((crate / file['name']['Local']).resolve() == crate / SOURCE.relative_to('polyfish-rs')
-                and file.get('contents') == sources[SOURCE].decode('utf-8'),
+        require((crate / file['name']['Local']).resolve() == crate / source.relative_to('polyfish-rs')
+                and file.get('contents') == sources[source].decode('utf-8'),
                 f'Expected {root} in its production source: {llbc}')
     (llbc.parent / 'capture.json').write_text(json.dumps({
         'target': TARGET, 'runtime_checks': model['runtime_checks'],
@@ -90,7 +103,7 @@ def audit_capture(crate, llbc, sources):
 
 
 def check_capture(args, crate, dest, env, sources):
-    llbc = capture(args, crate, dest, env, MODEL, ROOT, additional_targets=(INSERT_ROOT,))
+    llbc = capture(args, crate, dest, env, MODEL, ROOT, additional_targets=(INSERT_ROOT, FRAME_ROOT))
     audit_capture(crate, llbc, sources)
     log = dest / 'aeneas.log'
     rc, _ = run([args.aeneas / 'aeneas', '-backend', 'lean', '-dest', dest, '-no-progress-bar',
@@ -117,6 +130,7 @@ def main():
             'The structure materialization gate requires default Cargo and compiler environment settings')
     sources = {p: (args.repo / p).read_bytes() for p in SOURCES}
     audit_generator_source(sources[GENERATOR])
+    audit_frame_source(sources[FRAME_SOURCE])
     commit = run(['git', 'rev-parse', 'HEAD'], args.repo)
     rust_env, versions = check_toolchain(args)
     check_stdlib(args, rust_env)
@@ -141,20 +155,23 @@ def main():
                       ('MaterializationKeys.visit_emits_stored_keys',))
         compile_proof(args, baseline, lean_env, 'StructureLookupModel', LOOKUP_THEOREMS)
         compile_proof(args, baseline, lean_env, INSERTION_PROOF, INSERTION_THEOREMS)
-        for name, old, new, proof, dependencies, errors in (
-            ('mutation', b'emit(tile, prepared, structure);',
+        compile_proof(args, baseline, lean_env, FRAME_PROOF, FRAME_THEOREMS)
+        for name, source, old, new, proof, dependencies, errors in (
+            ('mutation', SOURCE, b'emit(tile, prepared, structure);',
              b'emit(GenTile { idx: tile.idx.wrapping_add(1), ..tile }, prepared, structure);', PROOF, (),
              ("'change' tactic failed", 'core.num.I32.wrapping_add tile.idx 1#i32')),
-            ('insert-key-mutation', b'insert(index, Some(value));',
+            ('insert-key-mutation', SOURCE, b'insert(index, Some(value));',
              b'insert(index.wrapping_add(1), Some(value));', INSERTION_PROOF,
              ((PROOF, THEOREMS), ('StructureLookupModel', LOOKUP_THEOREMS)),
              ('Tactic `rfl` failed', 'wrapping_add index 1#i32')),
+            ('frame-skip-finish-mutation', FRAME_SOURCE, b'    finish();\n    structures',
+             b'    structures', FRAME_PROOF, (), ('Tactic `rfl` failed', 'finish.call_mut')),
         ):
             mutant = scratch / f'{name}-source'
-            mutate(args.repo, commit, mutant, sources[SOURCE], args.out, source_path=SOURCE,
+            mutate(args.repo, commit, mutant, sources[source], args.out, source_path=source,
                    boundary=old, replacement=new)
             changed = {p: (mutant / p).read_bytes() for p in SOURCES}
-            require(all(changed[p] == sources[p] for p in SOURCES if p != SOURCE),
+            require(all(changed[p] == sources[p] for p in SOURCES if p != source),
                     'Commit and working materialization sources differ')
             dest = args.out / name
             lean_env = check_capture(args, mutant / 'polyfish-rs', dest, env, changed)
