@@ -54,6 +54,9 @@ jobs:
       - name: Test guaranteed Drylands starting-resource writes
         run: 'cargo test --locked --lib mapgen::starting_resources::tests::'
 
+      - name: Test primary-resource trimming
+        run: 'cargo test --locked --lib mapgen::trim_resources::tests::'
+
       - name: Test ruin attempt writes
         run: 'cargo test --locked --lib mapgen::ruins::tests::'
 
