@@ -22,6 +22,7 @@ LANES = {
         'aeneas-capital-writes-release-evidence',
         'aeneas-quadrant-filter-release-evidence',
         'aeneas-structure-tag-release-evidence',
+        'aeneas-quadrant-scores-release-evidence',
     ),
 }
 SCRIPT = '"$GITHUB_WORKSPACE/polyfish-rs/verification/anneal/mapgen_aeneas_completion.py"'
