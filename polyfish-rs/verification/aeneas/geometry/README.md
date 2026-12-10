@@ -1057,6 +1057,24 @@ Showing that the generator supplies such a row-major vector, that the real
 prepare and `IndexMap` operations satisfy the hypotheses, and that later work
 retains the lookup in the returned state remain separate proof obligations.
 
+## Release final structure-field frame
+
+The [frame proof](FinalStructureFrameProof.lean) checks the generic production
+`final_structure_frame::preserve` helper against the same pinned release
+capture. It invokes the supplied finish callback once, threads its resulting
+state, and returns the identical structures value if that call succeeds. The
+theorems quantify the store type and use no `IndexMap` operations or laws.
+
+In the reviewed Rust source, `generate_map` moves its structures field into
+this helper after materialization. The callback supplies only mutable tile
+and tribe fields and the starting-board inputs to `populate_starting_board`.
+The returned `GameState` uses the helper's structures field directly. The
+release gate pins both source files, captures the helper, and requires Lean
+to reject a recapture that skips the callback. The concrete callback and
+the generator return are source-reviewed wiring. The proof does not establish
+that the generator reaches the helper, that final setup succeeds, or that
+the incoming store implements the modeled lookup laws.
+
 ## Stored tile keys in captured helpers
 
 The [initializer corollary](StartBoardKeysProof.lean) gives the complete
