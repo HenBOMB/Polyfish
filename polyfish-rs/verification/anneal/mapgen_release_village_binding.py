@@ -1,6 +1,6 @@
 import hashlib
 
-from mapgen_aeneas_completion import LANES
+from mapgen_aeneas_completion import COMPLETION_HELPERS, LANES
 from mapgen_outer_village_binding import AUDITS, production_phase_is_bound
 from mapgen_release_capital_binding import SHARED_HELPERS, helper_digest
 from mapgen_village_eligibility_binding import BOARD_AUDITS, BOARD_PROOF, RULE_AUDITS, RULE_PROOF
@@ -32,7 +32,7 @@ RELEASE_VILLAGE_CLAIM = (
 RELEASE_VILLAGE_EVIDENCE = "aeneas-village-release-evidence"
 REVIEWED_GATE = "6550740bb8be3387bf0d4d231e48c1968a5d87b2c13b740122f43a61818a28f9"
 REVIEWED_CAPTURE_HELPERS = "26ca96303b1467763a749d07936e6770fe8d922cad6ea48d9879fe4c9a545950"
-REVIEWED_COMPLETION_HELPERS = "193f18d3ab79f6523d2af9f160224623e7156e9b42d5b62e012711133a72ad88"
+REVIEWED_COMPLETION_HELPERS = "85099e0d71ea723c88139a3afb9b22f5b6e5ccea23d83e94a5b0463470a3e4c9"
 PROOF_AUDITS = {
     "VillagePruningProof.lean": ("PolyfishVillagePruning", (
         "distance_spec", "prune_exact", "prune_shrinks", "pruning_trace",
@@ -56,7 +56,7 @@ def check_release_village_capture(gate):
     if (
         LANES["release"].count(RELEASE_VILLAGE_EVIDENCE) != 1
         or RELEASE_VILLAGE_EVIDENCE in LANES["development"]
-        or helper_digest(completion, {"check_records", "main"}) != REVIEWED_COMPLETION_HELPERS
+        or helper_digest(completion, COMPLETION_HELPERS) != REVIEWED_COMPLETION_HELPERS
     ):
         raise ValueError("The release village claim requires current-attempt release completion evidence")
 

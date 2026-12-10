@@ -925,16 +925,17 @@ def check_claims(requests: dict[Path, Request]) -> None:
          ELIGIBILITY_GATE),
     )
     check_workflow_gate(OUTER_VILLAGE_GATE, OUTER_VILLAGE_INVOCATION, job_name="geometry-development")
-    check_workflow_gate(RELEASE_VILLAGE_GATE, RELEASE_VILLAGE_INVOCATION, job_name="geometry-release")
-    check_workflow_gate(NEXT_FLOAT_GATE, NEXT_FLOAT_INVOCATION, job_name="geometry-release")
-    check_workflow_gate(BOARD_INIT_GATE, BOARD_INIT_INVOCATION, job_name="geometry-release")
-    check_workflow_gate(CAPITAL_WRITES_GATE, CAPITAL_WRITES_INVOCATION, job_name="geometry-release")
-    check_workflow_gate(QUADRANT_FILTER_GATE, QUADRANT_FILTER_INVOCATION, job_name="geometry-release")
-    check_workflow_gate(QUADRANT_SCORES_GATE, QUADRANT_SCORES_INVOCATION, job_name="geometry-release")
-    check_workflow_gate(QUADRANT_SELECT_GATE, QUADRANT_SELECT_INVOCATION, job_name="geometry-release")
-    check_workflow_gate(START_BOARD_GATE, START_BOARD_INVOCATION, job_name="geometry-release")
-    check_workflow_gate(STRUCTURE_TAG_GATE, STRUCTURE_TAG_INVOCATION, job_name="geometry-release")
-    check_workflow_gate(STRUCTURE_MATERIALIZATION_GATE, STRUCTURE_MATERIALIZATION_INVOCATION, job_name="geometry-release")
+    check_workflow_gate(RELEASE_VILLAGE_GATE, RELEASE_VILLAGE_INVOCATION, job_name="geometry-release-rng")
+    check_workflow_gate(NEXT_FLOAT_GATE, NEXT_FLOAT_INVOCATION, job_name="geometry-release-rng")
+    check_workflow_gate(BOARD_INIT_GATE, BOARD_INIT_INVOCATION, job_name="geometry-release-independent")
+    check_workflow_gate(CAPITAL_WRITES_GATE, CAPITAL_WRITES_INVOCATION, job_name="geometry-release-independent")
+    check_workflow_gate(QUADRANT_FILTER_GATE, QUADRANT_FILTER_INVOCATION, job_name="geometry-release-independent")
+    check_workflow_gate(QUADRANT_SCORES_GATE, QUADRANT_SCORES_INVOCATION, job_name="geometry-release-independent")
+    check_workflow_gate(QUADRANT_SELECT_GATE, QUADRANT_SELECT_INVOCATION, job_name="geometry-release-rng")
+    check_workflow_gate(START_BOARD_GATE, START_BOARD_INVOCATION, job_name="geometry-release-rng")
+    check_workflow_gate(STRUCTURE_TAG_GATE, STRUCTURE_TAG_INVOCATION, job_name="geometry-release-independent")
+    check_workflow_gate(STRUCTURE_MATERIALIZATION_GATE, STRUCTURE_MATERIALIZATION_INVOCATION,
+                        job_name="geometry-release-independent")
     check_workflow_gate(ELIGIBILITY_GATE, ELIGIBILITY_INVOCATION)
     mapgen_requests = {
         path: request
