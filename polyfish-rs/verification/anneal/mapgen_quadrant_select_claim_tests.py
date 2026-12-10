@@ -57,11 +57,12 @@ class QuadrantSelectClaimTests:
                 self.assert_rejected(path, old, new, diagnostic)
 
     def test_quadrant_selector_does_not_bind_generator_dispatch(self):
-        source = self.repo / GENERATOR
+        source = self.repo / SOURCE.parent / 'start_board.rs'
         content = source.read_text(encoding='utf-8')
-        dispatch = 'if use_quadrants {'
+        dispatch = 'MapType::Drylands | MapType::Lakes | MapType::Archipelago | MapType::WaterWorld'
         self.assertIn(dispatch, content)
-        source.write_text(content.replace(dispatch, 'if use_quadrants && !settings.symmetric {', 1), encoding='utf-8')
+        source.write_text(content.replace(dispatch, 'MapType::Lakes | MapType::Archipelago | MapType::WaterWorld', 1),
+                          encoding='utf-8')
         try:
             result = self.run_checker()
         finally:

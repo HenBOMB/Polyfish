@@ -2,6 +2,11 @@ import hashlib
 import re
 from pathlib import Path
 
+if __package__:
+    from .mapgen_start_board_binding import start_board_dispatch_is_bound, start_board_sources
+else:
+    from mapgen_start_board_binding import start_board_dispatch_is_bound, start_board_sources
+
 
 # The gate and translator sit on the trusted side of the Rust-to-Lean boundary.
 # Changes to these files require reviewing how the gate constructs and checks its model.
@@ -121,13 +126,12 @@ def check_capital_calls(generator: Path) -> None:
     )
     selector = generator.parent / 'mapgen/quadrant_capitals.rs'
     flags = re.MULTILINE | re.DOTALL
-    caller = r"^fn generate_map\([^\n]*\{\n(?:(?!^\}).)*?" + r"\s*".join(map(re.escape, (
-        "capital_cells = quadrant_capitals::select(size, player_count, &mut |low, high| {",
-        "rng.next_range(low, high)",
-        "});",
-    )))
+    generator_body, prefix_body = start_board_sources(generator)
+    draw = "&settings.tribes, &mut |low, high| rng.next_range(low, high),"
+    select = "capital_cells = quadrant_capitals::select(size, tribes.len(), draw);"
     shape = r"^pub\(super\) fn select\((?:(?!^\}).)*?" + r"\s+".join(map(re.escape, sequence))
-    if not (re.search(caller, generator.read_text(encoding="utf-8"), flags)
+    if not (start_board_dispatch_is_bound(generator_body)
+            and generator_body.count(draw) == 1 and prefix_body.count(select) == 1
             and re.search(shape, selector.read_text(encoding="utf-8"), flags)):
         raise ValueError("The ranged claim requires the two production capital draws and row-major flattening")
 

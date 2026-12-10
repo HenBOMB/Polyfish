@@ -3,6 +3,7 @@ import re
 from collections.abc import Callable
 from pathlib import Path
 from mapgen_outer_village_binding import production_phase_is_bound
+from mapgen_start_board_binding import start_board_calls_are_bound, start_board_sources
 
 
 ELIGIBILITY_CLAIM = (
@@ -129,10 +130,10 @@ def check_village_eligibility_binding(
         raise ValueError("Reviewed eligibility capture or audit changed")
 
     generator_text = generator.read_text(encoding="utf-8")
-    init_call = r"^    let \(size, tile_count, mut map, mut is_land\) = board_init::initial_board\(settings\.size\);$"
+    generator_body, prefix_body = start_board_sources(generator)
     init_source = (mapgen / "board_init.rs").read_text(encoding="utf-8")
     dimensions = r"^    let tile_count = size \* size;$"
-    if (len(re.findall(init_call, generator_text, re.MULTILINE)) != 1
+    if (not start_board_calls_are_bound(generator_body, prefix_body)
             or len(re.findall(dimensions, init_source, re.MULTILINE)) != 1
             or not production_phase_is_bound(generator_text, (mapgen / "village_writes.rs").read_text(encoding="utf-8"))):
         raise ValueError("The eligibility claim requires the production square-board collection call")
