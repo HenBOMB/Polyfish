@@ -22,6 +22,9 @@ from mapgen_quadrant_filter_binding import (
 from mapgen_quadrant_scores_binding import (
     QUADRANT_SCORES_CLAIM, QUADRANT_SCORES_INVOCATION, check_quadrant_scores_binding,
 )
+from mapgen_quadrant_select_binding import (
+    QUADRANT_SELECT_CLAIM, QUADRANT_SELECT_INVOCATION, check_quadrant_select_binding,
+)
 from mapgen_range_binding import (
     NEXT_FLOAT_INVOCATION, RANGE_INVOCATION, RELEASE_RANGE_CLAIM, RELEASE_RANGE_INVOCATION, check_range_binding,
 )
@@ -53,12 +56,6 @@ CAPITAL_WRITES_GATE = GEOMETRY / "verify_capital_writes_release.py"
 QUADRANT_FILTER_GATE = GEOMETRY / "verify_quadrant_filter_release.py"
 QUADRANT_SCORES_GATE = GEOMETRY / "verify_quadrant_scores_release.py"
 QUADRANT_SELECT_GATE = GEOMETRY / "verify_quadrant_select_release.py"
-QUADRANT_SELECT_INVOCATION = (
-    'python3 "$gate/verify_quadrant_select_release.py" --repo "$GITHUB_WORKSPACE" '
-    '--out "$RUNNER_TEMP/aeneas-quadrant-select-release-evidence" --aeneas "$tools/aeneas" '
-    '--lean "$tools/lean/bin/lean" --mathlib "$tools/mathlib" '
-    '--rng "$RUNNER_TEMP/aeneas-rng-release-evidence" --range "$RUNNER_TEMP/aeneas-range-release-evidence"'
-)
 STRUCTURE_TAG_GATE = GEOMETRY / "verify_structure_tag_release.py"
 STRUCTURE_MATERIALIZATION_GATE = GEOMETRY / "verify_structure_materialization_release.py"
 CAPITAL_BINDING = GEOMETRY / "CapitalBinding.lean"
@@ -137,6 +134,7 @@ CLAIM_TEXT = {
     CAPITAL_WRITES_GATE: CAPITAL_WRITES_CLAIM,
     QUADRANT_FILTER_GATE: QUADRANT_FILTER_CLAIM,
     QUADRANT_SCORES_GATE: QUADRANT_SCORES_CLAIM,
+    QUADRANT_SELECT_GATE: QUADRANT_SELECT_CLAIM,
     STRUCTURE_TAG_GATE: STRUCTURE_TAG_CLAIM,
     STRUCTURE_MATERIALIZATION_GATE: STRUCTURE_MATERIALIZATION_CLAIM,
     ANNEAL / "tile-rotation/request.json": (
@@ -981,6 +979,9 @@ def check_claims(requests: dict[Path, Request]) -> None:
             elif links[-2:] == [("Aeneas gate", QUADRANT_SCORES_GATE), ("CI workflow", GEOMETRY_WORKFLOW)]:
                 path = QUADRANT_SCORES_GATE
                 check_quadrant_scores_binding(links, REPO, path, GEOMETRY_WORKFLOW, check_lean_audits)
+            elif links[-2:] == [("Aeneas gate", QUADRANT_SELECT_GATE), ("CI workflow", GEOMETRY_WORKFLOW)]:
+                path = QUADRANT_SELECT_GATE
+                check_quadrant_select_binding(links, REPO, path, GEOMETRY_WORKFLOW, check_lean_audits)
             elif links[-2:] == [("Aeneas gate", STRUCTURE_TAG_GATE), ("CI workflow", GEOMETRY_WORKFLOW)]:
                 path = STRUCTURE_TAG_GATE
                 check_structure_tag_binding(links, REPO, path, GEOMETRY_WORKFLOW, check_lean_audits)

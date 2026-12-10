@@ -609,10 +609,37 @@ from the shared capital ranges directly.
   [Aeneas gate](../polyfish-rs/verification/aeneas/geometry/verify_structure_materialization_release.py) ·
   [CI workflow](../.github/workflows/aeneas-geometry.yml)
 
+- In the pinned Cargo release capture of the production library for
+  `x86_64-unknown-linux-gnu` with default features, `quadrant_capitals::select`
+  terminates for two players and widths 11, 14, 16, 18, 20, and 30. The initial
+  draw state must be valid. From any valid state and signed 32-bit endpoints
+  `lo < hi`, each draw must complete with an integer in `[lo, hi)` and a valid
+  next state. The selector returns exactly two in-bounds capital indices
+  whose replay classifier returns distinct quadrants. Its final draw state
+  is valid. The seeded theorem meets the draw contract with the checked release
+  `next_range` model starting at the captured `DotNetRandom::new` for every
+  signed 32-bit seed. The source check matches the generator's draw callback
+  and coordinate-sampling sequence. Generator dispatch, its conversion of the
+  map seed to `i32`, and later board writes remain separate proof obligations.
+  The result relies on the pinned compiler, Charon, Aeneas, and the checked
+  floating-range translation. The vector model assumes successful allocation.
+  [`quadrant_capitals::select`](../polyfish-rs/src/mapgen/quadrant_capitals.rs) ·
+  [`capital_spawn_quadrant`](../polyfish-rs/src/mapgen.rs) ·
+  [`generate_map` draw callback](../polyfish-rs/src/mapgen.rs) ·
+  [`DotNetRandom::new`](../polyfish-rs/src/dotnet_rng.rs) ·
+  [`DotNetRandom::next_range`](../polyfish-rs/src/dotnet_rng.rs) ·
+  [`QuadrantSelectProof.select_two`](../polyfish-rs/verification/aeneas/geometry/QuadrantSelectProof.lean) ·
+  [`QuadrantSelectRng.select_seeded`](../polyfish-rs/verification/aeneas/geometry/QuadrantSelectRng.lean) ·
+  [Release RNG gate](../polyfish-rs/verification/aeneas/rng/verify_release.py) ·
+  [Release range gate](../polyfish-rs/verification/aeneas/range_sampling/verify_release.py) ·
+  [Aeneas gate](../polyfish-rs/verification/aeneas/geometry/verify_quadrant_select_release.py) ·
+  [CI workflow](../.github/workflows/aeneas-geometry.yml)
+
 ## Scope and verification
 
 The integer RNG, floating range, binary32 draw, board initialization, structure materialization traversal,
 capital sampling, structure tag classification, quadrant candidate scoring,
+two-player quadrant selection,
 quadrant score filtering, capital writes, and post-terrain village release claims apply to
 the pinned Cargo release configuration on x86-64 Linux. The other Aeneas
 claims apply to the pinned Cargo development configuration on x86-64 Linux.
@@ -627,8 +654,9 @@ lighthouse call sites in the Rust source. This structural check does not prove
 that either call executes.
 
 The initial capital sampling proof begins with a selected quadrant and ends
-with classification of the resulting index. Quadrant selection, later moves
-of capital tiles, and the final board have separate proof obligations.
+with classification of the resulting index. The two-player selector proof
+also covers choosing distinct quadrants. Later moves of capital tiles and the
+final board have separate proof obligations.
 The [capital](../polyfish-rs/tests/capital_quadrants.rs) and
 [Drylands village](../polyfish-rs/tests/drylands_placement.rs) integration
 tests exercise those connections on fixed seeds.
