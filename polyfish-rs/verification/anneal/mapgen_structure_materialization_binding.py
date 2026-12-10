@@ -60,7 +60,25 @@ STRUCTURE_INSERTION_CLAIM = (
     "`game_state.structures.insert` receives the supplied key and value. The proof relies on the pinned compiler, "
     "Charon, Aeneas, and the trusted string and owned-vector models. Separate proof obligations cover generator "
     "reachability, row-major keys on the actual input, actual preparation, the real Rust `IndexMap` laws and "
-    "allocation, and preservation through the continuation to the returned `GameState`."
+    "allocation, and composition with the generator's concrete callbacks through the returned `GameState`."
+)
+FINAL_STRUCTURE_FRAME_GATE = "Final structure-frame Aeneas gate"
+FINAL_STRUCTURE_FRAME_PROOF = "FinalStructureFrameProof.lean"
+FINAL_STRUCTURE_FRAME_CLAIM = (
+    "In the pinned Cargo release capture of the production library for "
+    "`x86_64-unknown-linux-gnu` with default features, the captured generic "
+    "`final_structure_frame::preserve` calls the supplied finish callback once. "
+    "If the callback succeeds, the Rust helper returns the identical supplied structures value. "
+    "The translated result also carries the callback's updated state. The proof quantifies over both types "
+    "and uses no `IndexMap` operations or laws. It relies on the pinned compiler, "
+    "Charon, and Aeneas. The release gate freshly captures a Rust change that skips "
+    "the callback and requires the unchanged proof to fail. "
+    "The reviewed generator source moves the post-materialization structures field "
+    "through the helper and uses the returned field in `GameState`. The concrete "
+    "callback passes only the mutable tile and tribe fields and the starting-board "
+    "inputs to `populate_starting_board`. This wiring is checked by source pins. "
+    "Generator reachability, concrete callback success and effects, actual store "
+    "contents, and final `IndexMap` lookup remain separate proof obligations."
 )
 EVIDENCE = "aeneas-materialization-release-evidence"
 STRUCTURE_MATERIALIZATION_INVOCATION = (
@@ -81,6 +99,10 @@ INSERTION_THEOREMS = tuple(f"{INSERTION_NAMESPACE}.{name}" for name in (
     "insert_some_exact", "insert_none_exact", "row_major_keys_unique", "row_major_key_at",
     "lookup_after_visit", "lookup_at_classified_row",
 ))
+FRAME_NAMESPACE = "FinalStructureFrameProof"
+FRAME_THEOREMS = tuple(f"{FRAME_NAMESPACE}.{name}" for name in ("preserve_exact", "preserve_success"))
+REVIEWED_FRAME_SOURCE = "0fc4bb3fef2fb3b8b1195cadbcd69fcee4e9df4987d62e787ac0d8edc9ab0061"
+REVIEWED_FRAME_PROOF = "c77868bdba08fd45538b9926a38bcaa2060e303a826b73326b3e114760140650"
 REVIEWED_INSERTION_PROOF = "00c15d07ed02768e2589183bda8c3ce022bd21cd9eff018f80b62517365d2a19"
 REVIEWED_LOOKUP = "810e0892a71631a68ff0afd82b2e9a5327f7a2b1a03d82725bd218839127b85c"
 REVIEWED_SOURCE = "95faa37d173bc9acf3ab18cdd8e61801e86ad30b3f8f03587b109e20a5ca1169"
@@ -158,6 +180,28 @@ def check_structure_insertion_source(generator, gate):
     production, _, _ = generator.partition(boundary)
     if generator.count(boundary) != 1 or hashlib.sha256(production).hexdigest() != reviewed:
         raise ValueError("Reviewed generator materialization source changed")
+
+
+def check_final_structure_frame_binding(links, repo, gate, workflow, check_lean_audits):
+    generator = repo / "polyfish-rs/src/mapgen.rs"
+    source = generator.with_suffix("") / "final_structure_frame.rs"
+    proof = gate.with_name(FINAL_STRUCTURE_FRAME_PROOF)
+    expected_links = [
+        ("`final_structure_frame::preserve`", source),
+        ("Reviewed generator return source", generator),
+        *((f"`{theorem}`", proof) for theorem in FRAME_THEOREMS),
+        (FINAL_STRUCTURE_FRAME_GATE, gate),
+        ("CI workflow", workflow),
+    ]
+    if links != expected_links:
+        raise ValueError("The final structure-frame claim must link the helper, generator return source, proof and release gate")
+    check_reviewed_materialization(repo, gate, check_lean_audits)
+    check_lean_audits(proof, FRAME_NAMESPACE, set(FRAME_THEOREMS), "final structure frame")
+    if hashlib.sha256(source.read_bytes()).hexdigest() != REVIEWED_FRAME_SOURCE:
+        raise ValueError("Reviewed final structure-frame source changed")
+    if hashlib.sha256(proof.read_bytes()).hexdigest() != REVIEWED_FRAME_PROOF:
+        raise ValueError("Reviewed final structure-frame proof changed")
+    return proof
 
 
 def check_reviewed_materialization(repo, gate, check_lean_audits):

@@ -7,7 +7,7 @@ AENEAS_SCOPE = (
     "The initial village candidate coverage, integer RNG, floating range, binary32 draw, binary32 resource rolls, "
     "resource preparation and modeled choices, "
     "board initialization, "
-    "structure materialization traversal, modeled structure insertion, stored tile keys, "
+    "structure materialization traversal, modeled structure insertion, final structure-field frame, stored tile keys, "
     "fairness, trimming, and ruin tile field frames, "
     "captured resource chooser wiring, dense tile storage, "
     "captured late-feature sequencing, "
