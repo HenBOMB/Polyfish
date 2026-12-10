@@ -124,15 +124,19 @@ from the shared capital ranges directly.
   specified Boolean on each index, the candidate scan terminates and returns
   exactly the accepted indices in row-major order. Given a valid initial RNG
   state, width 1 through 30, a tile count of width squared, tile, land-flag
-  and settlement-status slices of that length in row-major order, and successful
-  allocation of the village tag, the post-terrain placement phase exhausts
-  its eligible candidate list and leaves a valid RNG state. Each selected
-  tile was eligible on input, including at least 3 tiles of Chebyshev clearance
+  and settlement-status slices of that length in row-major order, and a tag
+  callback that successfully returns `"village"`, `village_writes::place_post_terrain`
+  exhausts its eligible candidate list and leaves a valid RNG state. Each selected
+  tile was eligible on input, including Chebyshev distance at least 3
   from status-2 capital markers. Selected pairs meet the profile spacing
   threshold. The phase sets each selected settlement status to 1, sets its
   tile tag to village, and converts its Forest terrain to Field. Other tile
   fields and all unselected tile and settlement entries retain their input
-  values.
+  values. For every profile and the same width range, the lighthouse corner
+  helper returns the top-left, top-right, bottom-left and bottom-right
+  row-major indices, all within the board. The village placement helper
+  selects none of these indices and preserves the tile and settlement entries
+  at each one.
   [`village_placement::collect`](../polyfish-rs/src/mapgen/village_placement.rs) ·
   [`OuterVillage.collect_exact`](../polyfish-rs/verification/aeneas/geometry/InitialCandidatesProof.lean) ·
   [`OuterVillage.collect_bounds`](../polyfish-rs/verification/aeneas/geometry/InitialCandidatesProof.lean) ·
@@ -144,6 +148,11 @@ from the shared capital ranges directly.
   [`BoardVillagePlacement.place_on_board_exact`](../polyfish-rs/verification/aeneas/geometry/BoardVillagePlacementProof.lean) ·
   [`BoardVillagePlacement.place_post_terrain_exact`](../polyfish-rs/verification/aeneas/geometry/BoardVillagePlacementProof.lean) ·
   [`BoardVillagePlacement.place_post_terrain_seeded`](../polyfish-rs/verification/aeneas/geometry/BoardVillagePlacementRng.lean) ·
+  [`lighthouses::corners`](../polyfish-rs/src/mapgen/lighthouses.rs) ·
+  [`LighthouseCorners.corners_exact`](../polyfish-rs/verification/aeneas/geometry/LighthouseCornersProof.lean) ·
+  [`LighthouseCorners.corners_exclude_village_edges`](../polyfish-rs/verification/aeneas/geometry/LighthouseCornersProof.lean) ·
+  [`LighthouseCorners.eligible_disjoint_from_corners`](../polyfish-rs/verification/aeneas/geometry/LighthouseCornersProof.lean) ·
+  [`LighthouseCorners.placement_excludes_lighthouse_corners`](../polyfish-rs/verification/aeneas/geometry/LighthouseCornersProof.lean) ·
   [`generate_map` call sites](../polyfish-rs/src/mapgen.rs) ·
   [Aeneas gate](../polyfish-rs/verification/aeneas/geometry/verify_village_placement.py) ·
   [CI workflow](../.github/workflows/aeneas-geometry.yml)
@@ -274,6 +283,9 @@ These individual claims do not establish end-to-end properties of the final boar
 
 The village phase proof begins with the supplied arrays. Their construction,
 the resulting game state, and later map phases remain separate proof obligations.
+The binding checker matches the shape of the generator's village placement and
+lighthouse call sites in the Rust source. This structural check does not prove
+that either call executes.
 
 The initial capital sampling proof begins with a selected quadrant and ends
 with classification of the resulting index. Quadrant selection, later moves
