@@ -30,6 +30,7 @@ ELIGIBILITY = Path('polyfish-rs/src/mapgen/village_eligibility.rs')
 GENERATOR = Path('polyfish-rs/src/mapgen.rs')
 RESOURCES = SOURCE.with_name('resources.rs')
 FAIRNESS = SOURCE.with_name('fairness.rs')
+STARTING_RESOURCES = SOURCE.with_name('starting_resources.rs')
 RNG_SOURCE = Path('polyfish-rs/src/dotnet_rng.rs')
 DEPENDENCIES = (
     Path('polyfish-rs/src/types.rs'),
@@ -45,6 +46,7 @@ RUIN_TARGET = 'crate::mapgen::ruins::place'
 PRIMARY_RESOURCE_TARGET = 'crate::mapgen::primary_resource'
 RESOURCE_VISIT_TARGET = 'crate::mapgen::resources::visit_unoccupied'
 FAIRNESS_TARGET = 'crate::mapgen::fairness::inject'
+STARTING_RESOURCE_TARGET = 'crate::mapgen::starting_resources::place_drylands_from_square'
 MODEL = 'VillagePruning'
 PRUNING_THEOREMS = tuple(f'PolyfishVillagePruning.{name}' for name in (
     'distance_spec', 'prune_exact', 'prune_shrinks', 'pruning_trace',
@@ -78,6 +80,12 @@ RESOURCE_VISIT_THEOREMS = ('ResourceVisit.visit_preserves_frame',)
 FAIRNESS_THEOREMS = ('CapitalFairness.inject_preserves_outside',)
 FAIRNESS_PHASE_THEOREMS = ('CapitalFairness.preserves_selected_villages',)
 FAIRNESS_RNG_THEOREMS = ('CapitalFairness.inject_seeded',)
+STARTING_RESOURCE_ORDER_THEOREMS = ('StartingResources.remove_preserves_order',)
+STARTING_RESOURCE_WRITE_THEOREMS = ('StartingResources.place_preserves_tagged',)
+STARTING_RESOURCE_SQUARE_THEOREMS = tuple(f'StartingResources.{name}' for name in (
+    'collect_preserves_membership', 'square_preserves_tagged_and_capital',
+))
+STARTING_RESOURCE_RNG_THEOREMS = ('StartingResources.radius_one_seeded',)
 
 
 def render_index(raw, llbc, source, relative_to=None):
@@ -173,11 +181,11 @@ def compile_proof(args, dest, env, module, audits):
 def prepare(args, repo, dest, env, extra):
     capture(repo / 'polyfish-rs', dest, env, args, model=MODEL, target=TARGET, source_path=SOURCE,
             additional_targets=(CORNER_TARGET, LIGHTHOUSE_WRITE_TARGET, RUIN_TARGET, RESOURCE_VISIT_TARGET, FAIRNESS_TARGET,
-                                PRIMARY_RESOURCE_TARGET, SQUARE_TARGET))
+                                STARTING_RESOURCE_TARGET, PRIMARY_RESOURCE_TARGET, SQUARE_TARGET))
     metadata = json.loads((dest / f'{MODEL}.llbc').read_bytes())['translated']
     require(metadata['runtime_checks'] == {'ub_checks': True, 'overflow_checks': True, 'contract_checks': False},
             'Expected the checked Cargo development capture')
-    for path in (CORNERS, RUINS, GENERATOR, SQUARE_SOURCE, RESOURCES, FAIRNESS):
+    for path in (CORNERS, RUINS, GENERATOR, SQUARE_SOURCE, RESOURCES, FAIRNESS, STARTING_RESOURCES):
         relative = path.relative_to('polyfish-rs').as_posix()
         captured_sources = [
             item['contents'].encode('utf-8') for item in metadata['files']
@@ -216,8 +224,8 @@ def main():
         require(json.loads((directory / MARKER).read_text()) == completion_record(commit),
                 f'Expected current-run proof prerequisites at {directory}')
     source_bytes = {path: (args.repo / path).read_bytes()
-                    for path in (SOURCE, CORNERS, RUINS, COLLECTOR, ELIGIBILITY, GENERATOR, RESOURCES, FAIRNESS, RNG_SOURCE,
-                                 *DEPENDENCIES)}
+                    for path in (SOURCE, CORNERS, RUINS, COLLECTOR, ELIGIBILITY, GENERATOR, RESOURCES, FAIRNESS,
+                                 STARTING_RESOURCES, RNG_SOURCE, *DEPENDENCIES)}
     require(source_bytes[ELIGIBILITY].count(b'village_placement::collect(tile_count, |index| {') == 1,
             'Missing the production row-major collection call')
     call = (b'village_writes::place_post_terrain(\n            tile_count,\n            size,\n            profile,'
@@ -259,6 +267,10 @@ def main():
         compile_proof(args, baseline, baseline_env, 'CapitalFairnessProof', FAIRNESS_THEOREMS)
         compile_proof(args, baseline, baseline_env, 'CapitalFairnessPhase', FAIRNESS_PHASE_THEOREMS)
         compile_proof(args, baseline, baseline_env, 'CapitalFairnessRng', FAIRNESS_RNG_THEOREMS)
+        compile_proof(args, baseline, baseline_env, 'StartingResourceOrder', STARTING_RESOURCE_ORDER_THEOREMS)
+        compile_proof(args, baseline, baseline_env, 'StartingResourceProof', STARTING_RESOURCE_WRITE_THEOREMS)
+        compile_proof(args, baseline, baseline_env, 'StartingResourceSquareProof', STARTING_RESOURCE_SQUARE_THEOREMS)
+        compile_proof(args, baseline, baseline_env, 'StartingResourceRng', STARTING_RESOURCE_RNG_THEOREMS)
 
         resource_proof = (PROOFS / 'CapitalResourceSquaresProof.lean').read_text()
         radius_bound = 'radius.val ≤ 2)'
@@ -290,6 +302,9 @@ def main():
             ('fairness-write-mutation', FAIRNESS, b'map[candidates[slot] as usize]',
              b'map[(candidates[slot] + 1) as usize]', 'CapitalFairnessProof',
              ("'change' tactic failed", 'slot + 1#usize')),
+            ('starting-resource-write-mutation', STARTING_RESOURCES, b'let tile = &mut map[index as usize];',
+             b'let tile = &mut map[(index + 1) as usize];', 'StartingResourceProof',
+             ("'change' tactic failed", 'index + 1#i32')),
         ):
             mutated = args.out / f'{name}-source'
             mutate(args.repo, commit, mutated, source_bytes[source], args.out, source_path=source,
@@ -317,6 +332,8 @@ def main():
             if name == 'fairness-write-mutation':
                 compile_square_alias(args, mutation, mutation_env)
                 compile_proof(args, mutation, mutation_env, 'GeometryUniversal', UNIVERSAL_THEOREMS)
+            if name == 'starting-resource-write-mutation':
+                compile_proof(args, mutation, mutation_env, 'StartingResourceOrder', STARTING_RESOURCE_ORDER_THEOREMS)
             check_proof(mutation, filename, (PROOFS / filename).read_text(), mutation_env, args,
                         expected_errors=errors)
     for path, data in source_bytes.items():

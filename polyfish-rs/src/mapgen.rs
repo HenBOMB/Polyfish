@@ -23,6 +23,7 @@ mod quadrant_capitals;
 mod quadrants;
 mod resources;
 mod ruins;
+mod starting_resources;
 mod structure_tag;
 mod symmetry;
 mod village_candidates;
@@ -1053,6 +1054,19 @@ fn generate_map(settings: MapGenSettings, profile: MapgenProfile) -> GameState {
 
         let needed = quantity - existing;
         if needed <= 0 {
+            continue;
+        }
+
+        if settings.map_type == MapType::Drylands {
+            starting_resources::place_drylands_from_square(
+                &mut map,
+                &radius1,
+                cap,
+                needed,
+                target_terrain,
+                &mut |len| rng.next_index(len),
+                &|| resource.to_string(),
+            );
             continue;
         }
 
