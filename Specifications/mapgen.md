@@ -607,6 +607,42 @@ from the shared capital ranges directly.
   [Village placement Aeneas gate](../polyfish-rs/verification/aeneas/geometry/verify_village_placement.py) ·
   [CI workflow](../.github/workflows/aeneas-geometry.yml)
 
+- In the gate's checked Cargo development configuration on x86-64 Linux,
+  `AsymmetricTail.run` is a Lean sequence of the captured ruin, starfish, and
+  lighthouse helpers in that order. It passes a zero ruin water limit, threads
+  one draw state through both random stages, and takes the ruin and starfish
+  counts and lighthouse version as inputs. The width must be 1 through 30, and
+  the placement input tile and settlement slices and the tail input tile slice
+  must each have length `width²`. The sequence uses the output settlement slice
+  from a checked `BoardVillagePlacement.phaseResult` for the same width and
+  `width²` tile count. That result identifies the selected village positions
+  exactly by settlement changes from 0 to 1. At every such position the tail
+  input tile must equal the recorded finished tile in the placement result.
+  The initial tail draw state must be valid. A draw at `width²` from every valid
+  state must succeed, return an in-bounds index, and leave a valid state. For
+  every current tile slice of that length and every in-bounds index, the ruin and
+  starfish proximity callbacks must successfully return a Boolean. The ruin
+  callback receives the placement output settlement slice. The ruin and starfish
+  tag callbacks must succeed, and at version 114 and above the lighthouse callback
+  must return the supplied tag. With these premises, the sequence completes,
+  retains the tile slice length and a valid draw state, and keeps each selected
+  village tile equal to its recorded finished tile. Separate proof obligations
+  cover generator dispatch and its actual call sequence and arguments, the carry
+  through earlier resource passes, and final structure materialization and lookup.
+  [`AsymmetricTail.run`](../polyfish-rs/verification/aeneas/geometry/AsymmetricTailProof.lean) ·
+  [`ruins::place`](../polyfish-rs/src/mapgen/ruins.rs) ·
+  [`starfish::place`](../polyfish-rs/src/mapgen/starfish.rs) ·
+  [`lighthouses::place`](../polyfish-rs/src/mapgen/lighthouses.rs) ·
+  [`BoardVillagePlacement.phaseResult`](../polyfish-rs/verification/aeneas/geometry/BoardVillagePlacementProof.lean) ·
+  [`RuinPass.place_preserves_settled_tiles`](../polyfish-rs/verification/aeneas/geometry/RuinPassProof.lean) ·
+  [`Starfish.place_preserves_tagged`](../polyfish-rs/verification/aeneas/geometry/StarfishProof.lean) ·
+  [`LighthouseWrites.place_exact`](../polyfish-rs/verification/aeneas/geometry/LighthouseWritesProof.lean) ·
+  [`AsymmetricTail.late_writers_preserve_protected`](../polyfish-rs/verification/aeneas/geometry/AsymmetricTailProof.lean) ·
+  [`AsymmetricTail.phase_positions_are_protected`](../polyfish-rs/verification/aeneas/geometry/AsymmetricTailProof.lean) ·
+  [`AsymmetricTail.late_writers_preserve_selected`](../polyfish-rs/verification/aeneas/geometry/AsymmetricTailProof.lean) ·
+  [Village placement Aeneas gate](../polyfish-rs/verification/aeneas/geometry/verify_village_placement.py) ·
+  [CI workflow](../.github/workflows/aeneas-geometry.yml)
+
 - In the pinned Cargo release capture of the production library for
   `x86_64-unknown-linux-gnu` with default features, `structure_tag::from_tag`
   terminates for every modeled Rust `&str`. The exact tags `village` and `capital`
