@@ -2,6 +2,7 @@ import hashlib
 import re
 
 from mapgen_release_village_binding import check_release_village_capture
+from mapgen_resource_chooser_source import check_resource_chooser_source
 
 
 RESOURCE_ROLL_GATE = "Release resource roll Aeneas gate"
@@ -73,9 +74,8 @@ def check_resource_roll_binding(links, repo, gate, workflow, check_lean_audits):
     check_release_village_capture(gate)
     if hashlib.sha256(setup.read_bytes()).hexdigest() != REVIEWED_SETUP:
         raise ValueError("Reviewed resource roll toolchain setup changed")
-    function = re.search(r"^fn generate_map\([^\n]*\{\n(.*?)^\}",
-                         generator.read_text(encoding="utf-8"), re.M | re.S)
-    if not function or re.findall(r"resource_rolls::(field|single)\s*\(", function[1]) != [
+    chooser = check_resource_chooser_source(generator, source.with_name("resource_chooser.rs"))
+    if re.findall(r"resource_rolls::(field|single)\s*\(", chooser) != [
         "field", "single", "single", "single",
     ]:
         raise ValueError("The resource roll claim requires the production roll call sites")

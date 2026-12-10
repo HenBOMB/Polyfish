@@ -1,10 +1,8 @@
 import json
-import shutil
 import tempfile
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import patch
 
 import verify_board_init_release as board_init
 import verify_capital_writes_release as capital_writes
@@ -116,48 +114,35 @@ class StartBoardGeneratorBindingTest(unittest.TestCase):
 
 
 class ResourceChooserCallerScopeTest(unittest.TestCase):
-    def test_release_source_checks_do_not_bind_chooser_radius_flags_or_output_tag(self):
-        class CaptureRequired(Exception):
-            pass
-
+    def test_release_source_checks_bind_chooser_radius_flags_and_output(self):
         repo = Path(__file__).resolve().parents[4]
-        with tempfile.TemporaryDirectory() as temp, patch.dict(village.os.environ, clear=True):
+        with tempfile.TemporaryDirectory() as temp:
             fixture = Path(temp)
-            shutil.copytree(repo / 'polyfish-rs/src', fixture / 'polyfish-rs/src')
-            generator = fixture / village.GENERATOR
-            original = generator.read_text()
-            (fixture / 'completion.json').write_text(json.dumps(village.completion_record('test-commit')))
+            generator = fixture / 'mapgen.rs'
+            chooser = fixture / 'resource_chooser.rs'
+            sources = {generator: (repo / village.GENERATOR).read_text(), chooser: (repo / village.CHOOSER).read_text()}
+            for path, source in sources.items():
+                path.write_text(source)
+            village.check_resource_chooser_source(generator, chooser)
             cases = (
-                ('unchanged', '', ''),
-                ('preparation radius', 'let r1 = get_square(v, 1, size)', 'let r1 = get_square(v, 2, size)'),
-                ('primary fruit count flag', 'let count_fruit = primary_res == "fruit" && inner',
-                 'let count_fruit = inner'),
-                ('farm output tag', 'ResourceType::Crop, tribe, inner), "crop"',
-                 'ResourceType::Crop, tribe, inner), "village"'),
-                ('missing cap call', 'resource_probability::capped(fp, current_res_count, count_fruit)', 'fp'),
+                (chooser, 'get_square_indices(center, 1, width)', 'get_square_indices(center, 2, width)'),
+                (chooser, 'counted(primary, "fruit", inner)', 'inner'),
+                (chooser, '_ => "crop",', '_ => "village",'),
+                (chooser, 'value.as_str() == primary', 'value.as_str() != primary'),
+                (chooser, 'Some(String::from(value))', 'Some(String::from("capital"))'),
+                (chooser, 'resource_probability::capped(fruit, *count, count_fruit)', 'fruit'),
+                (generator, 'resource_chooser::prepare(&map, v, size, primary_res)',
+                 'resource_chooser::prepare(&map, v + 1, size, primary_res)'),
+                (generator, 'resource_chooser::choose(&mut rng,', 'resource_chooser::choose(&mut other_rng,'),
             )
-            for index, (case, before, after) in enumerate(cases):
-                with self.subTest(case=case):
-                    if before:
-                        self.assertEqual(original.count(before), 1)
-                    generator.write_text(original.replace(before, after, 1) if before else original)
-                    args = SimpleNamespace(repo=fixture, out=fixture / f'case-{index}', next_float=fixture)
-                    with (
-                        patch.object(village.argparse.ArgumentParser, 'parse_args', return_value=args),
-                        patch.object(village.platform, 'system', return_value='Linux'),
-                        patch.object(village.platform, 'machine', return_value='x86_64'),
-                        patch.object(village, 'run', return_value='test-commit'),
-                        patch.object(village, 'require_dependencies', return_value=[]),
-                        patch.object(village, 'check_toolchain', side_effect=CaptureRequired),
-                    ):
-                        if case == 'missing cap call':
-                            with self.assertRaisesRegex(
-                                SystemExit, 'Missing the production probability or preparation call sites',
-                            ):
-                                village.main()
-                        else:
-                            with self.assertRaises(CaptureRequired):
-                                village.main()
+            for path, before, after in cases:
+                with self.subTest(before=before):
+                    original = sources[path]
+                    self.assertEqual(original.count(before), 1)
+                    path.write_text(original.replace(before, after, 1))
+                    with self.assertRaisesRegex(ValueError, 'resource (preparation and chooser|chooser wiring)'):
+                        village.check_resource_chooser_source(generator, chooser)
+                    path.write_text(original)
 
 
 class MaterializationCallbackBindingTest(unittest.TestCase):

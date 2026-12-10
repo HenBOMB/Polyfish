@@ -9,10 +9,10 @@ def matchingPrefix (map : Slice GenTile) (sites : Slice I32) (predicate : Option
   ((sites.val.take slot).filter fun index =>
     map.val[index.val.toNat]?.any fun tile => predicate tile.above).length
 
-theorem count_exact {Match : Type} (matchInst : core.ops.function.Fn Match (Option String) Bool)
+theorem count_exact_on_map {Match : Type} (matchInst : core.ops.function.Fn Match (Option String) Bool)
     (map : Slice GenTile) (sites : Slice I32) (matcher : Match) (predicate : Option String → Bool)
     (hindices : ∀ index ∈ sites.val, 0 ≤ index.val ∧ index.val.toNat < map.length)
-    (hmatch : ∀ tag, matchInst.call matcher tag = ok (predicate tag)) :
+    (hmatch : ∀ tile ∈ map.val, matchInst.call matcher tile.above = ok (predicate tile.above)) :
     resource_preparation.count_matching matchInst map sites matcher ⦃ count =>
       count.val = matchingPrefix map sites predicate sites.length ∧ count.val ≤ sites.length ⦄ := by
   let inv (state : Usize × Usize) : Prop :=
@@ -41,7 +41,8 @@ theorem count_exact {Match : Type} (matchInst : core.ops.function.Fn Match (Opti
       have ha : address.val < map.length := by simpa only [hai] using hindexBound
       apply WP.spec_bind (Slice.index_usize_spec map address ha)
       intro tile htile
-      simp only [hmatch, lift, bind_ok, WP.spec_ok]
+      have hmatching := hmatch tile (by rw [htile]; exact List.getElem_mem _)
+      simp only [hmatching, lift, bind_ok, WP.spec_ok]
       let increment := UScalar.cast_fromBool .Usize (predicate tile.above)
       have hincrement : increment.val = (predicate tile.above).toNat := UScalar.cast_fromBool_val_eq ..
       have hsmall : increment.val ≤ 1 := UScalar.cast_fromBool_bound_eq ..
@@ -82,6 +83,14 @@ theorem count_exact {Match : Type} (matchInst : core.ops.function.Fn Match (Opti
       exact ⟨by simpa only [heq] using hprefix, by omega⟩
   · simp [inv, matchingPrefix]
 
+theorem count_exact {Match : Type} (matchInst : core.ops.function.Fn Match (Option String) Bool)
+    (map : Slice GenTile) (sites : Slice I32) (matcher : Match) (predicate : Option String → Bool)
+    (hindices : ∀ index ∈ sites.val, 0 ≤ index.val ∧ index.val.toNat < map.length)
+    (hmatch : ∀ tag, matchInst.call matcher tag = ok (predicate tag)) :
+    resource_preparation.count_matching matchInst map sites matcher ⦃ count =>
+      count.val = matchingPrefix map sites predicate sites.length ∧ count.val ≤ sites.length ⦄ :=
+  count_exact_on_map matchInst map sites matcher predicate hindices (fun tile _ => hmatch tile.above)
+
 theorem radius_one_count {Match : Type} (matchInst : core.ops.function.Fn Match (Option String) Bool)
     (map : Slice GenTile) (center width : I32) (matcher : Match) (predicate : Option String → Bool)
     (hw : 0 < width.val ∧ width.val ≤ 30) (hc : 0 ≤ center.val ∧ center.val < width.val * width.val)
@@ -112,6 +121,7 @@ theorem radius_one_count {Match : Type} (matchInst : core.ops.function.Fn Match 
   exact hcount.trans hlen
 
 #print axioms count_exact
+#print axioms count_exact_on_map
 #print axioms radius_one_count
 
 end ResourcePreparation
