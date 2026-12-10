@@ -46,6 +46,21 @@ PROOF_AUDITS = {
 }
 
 
+def check_release_village_capture(gate):
+    geometry = gate.parent
+    if hashlib.sha256(gate.read_bytes()).hexdigest() != REVIEWED_GATE:
+        raise ValueError("Reviewed release village capture, dependency, proof, mutation or completion binding changed")
+    if helper_digest(geometry / "verify.py", SHARED_HELPERS | {"compile_model"}) != REVIEWED_CAPTURE_HELPERS:
+        raise ValueError("Reviewed release village toolchain, translation or proof helper changed")
+    completion = geometry.parents[1] / "anneal/mapgen_aeneas_completion.py"
+    if (
+        LANES["release"].count(RELEASE_VILLAGE_EVIDENCE) != 1
+        or RELEASE_VILLAGE_EVIDENCE in LANES["development"]
+        or helper_digest(completion, {"check_records", "main"}) != REVIEWED_COMPLETION_HELPERS
+    ):
+        raise ValueError("The release village claim requires current-attempt release completion evidence")
+
+
 def check_release_village_binding(links, repo, gate, workflow, check_lean_audits):
     geometry = gate.parent
     aeneas = geometry.parent
@@ -73,17 +88,7 @@ def check_release_village_binding(links, repo, gate, workflow, check_lean_audits
         raise ValueError("The release village claim must link the production entries, theorem audits and release gates")
     if not production_phase_is_bound(generator.read_text(encoding="utf-8"), writes.read_text(encoding="utf-8")):
         raise ValueError("The release village claim requires the production call and callback sequence")
-    if hashlib.sha256(gate.read_bytes()).hexdigest() != REVIEWED_GATE:
-        raise ValueError("Reviewed release village capture, dependency, proof, mutation or completion binding changed")
-    if helper_digest(geometry / "verify.py", SHARED_HELPERS | {"compile_model"}) != REVIEWED_CAPTURE_HELPERS:
-        raise ValueError("Reviewed release village toolchain, translation or proof helper changed")
-    completion = aeneas.parent / "anneal/mapgen_aeneas_completion.py"
-    if (
-        LANES["release"].count(RELEASE_VILLAGE_EVIDENCE) != 1
-        or RELEASE_VILLAGE_EVIDENCE in LANES["development"]
-        or helper_digest(completion, {"check_records", "main"}) != REVIEWED_COMPLETION_HELPERS
-    ):
-        raise ValueError("The release village claim requires current-attempt release completion evidence")
+    check_release_village_capture(gate)
 
     for filename, (namespace, names) in PROOF_AUDITS.items():
         check_lean_audits(geometry / filename, namespace, {f"{namespace}.{name}" for name in names}, "release village")
