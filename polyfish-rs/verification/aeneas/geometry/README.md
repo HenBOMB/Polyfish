@@ -1020,7 +1020,9 @@ emit callback premises. The materialization release gate checks this
 corollary.
 
 The initializer, village writers and materialization use separate generated
-tile types. The remaining executable key frames include the pre-terrain
-and biome loops, fairness, primary trimming and the ruin pass. The actual
-generator chain into materialization and the concrete output stores remain
-outside these corollaries.
+tile types. Executable key preservation across the pre-terrain and biome
+loops and the actual generator chain into materialization remain open. The
+corollaries also leave the concrete output stores outside their scope.
+
+The [fairness, trimming and ruin field frames](tile-field-frames.md) preserve
+all fields other than tags, including stored keys and terrain.

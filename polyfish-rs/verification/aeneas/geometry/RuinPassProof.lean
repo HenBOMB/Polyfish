@@ -10,7 +10,7 @@ def preservesSettledTiles (initial current : Slice GenTile) (settlements : Slice
     ∀ cell : Fin settlements.length, 0 < (settlements.val[cell.val]'cell.isLt).val →
       current.val[cell.val]? = initial.val[cell.val]?
 
-theorem place_preserves_settled_tiles {Draw Neighbors Tag : Type}
+theorem place_preserves_non_tag_and_settled {Draw Neighbors Tag : Type}
     (drawInst : core.ops.function.FnMut Draw I32 I32)
     (neighborsInst : core.ops.function.Fn Neighbors (Slice GenTile × Slice I32 × I32) Bool)
     (tagInst : core.ops.function.Fn Tag Unit String)
@@ -25,16 +25,16 @@ theorem place_preserves_settled_tiles {Draw Neighbors Tag : Type}
     (htag : tagInst.call tagState () ⦃ _ => True ⦄) :
     ruins.place drawInst neighborsInst tagInst map settlements tileCount ruinCount
       waterLimit draw neighbors tagState ⦃ result =>
-      preservesSettledTiles map result.1 settlements ∧ drawValid result.2 ⦄ := by
+      preservesSettledTiles map result.1 settlements ∧ GenTileFrame.nonTag map result.1 ∧ drawValid result.2 ⦄ := by
   let stateInv (state : Slice GenTile × Draw × I32 × I32 × I32) : Prop :=
     let (current, rng, attempted, placed, water) := state
-    preservesSettledTiles map current settlements ∧ drawValid rng ∧
+    preservesSettledTiles map current settlements ∧ GenTileFrame.nonTag map current ∧ drawValid rng ∧
       0 ≤ water.val ∧ water.val ≤ placed.val ∧ placed.val ≤ attempted.val ∧ attempted.val ≤ 2000
   unfold ruins.place ruins.place_loop
   refine loop.spec_decr_nat
     (fun (state : Slice GenTile × Draw × I32 × I32 × I32) => (2000 - state.2.2.1.val).toNat)
     stateInv _ _ _ ?_ ?_
-  · rintro ⟨current, rng, attempted, placed, water⟩ ⟨hcurrent, hrng, hwater, hwplaced, hplaced, hattempted⟩
+  · rintro ⟨current, rng, attempted, placed, water⟩ ⟨hcurrent, fields, hrng, hwater, hwplaced, hplaced, hattempted⟩
     unfold ruins.place_loop.body
     by_cases hmore : attempted.val < 2000
     · have hmore' : attempted < 2000#i32 := by simpa [IScalar.lt_equiv] using hmore
@@ -48,11 +48,11 @@ theorem place_preserves_settled_tiles {Draw Neighbors Tag : Type}
         have hlength := hcurrent.1
         have hidxMap : Position index < current.length := by unfold Position; omega
         have hidxSettlements : Position index < settlements.length := by unfold Position; omega
-        apply WP.spec_bind (RuinTarget.try_place_preserves_all_positive_statuses neighborsInst
+        apply WP.spec_bind (RuinTarget.try_place_preserves_non_tag_and_positive neighborsInst
           tagInst current settlements index (water < waterLimit) neighbors tagState
           hpos hidxMap hidxSettlements (hneighbors current index hlength hpos hupp) htag)
-        rintro ⟨outcome, nextMap⟩ ⟨hnextLength, hnextTiles⟩
-        dsimp only at hnextLength hnextTiles ⊢
+        rintro ⟨outcome, nextMap⟩ ⟨hnextLength, hnextTiles, nextFields⟩
+        dsimp only at hnextLength hnextTiles nextFields ⊢
         have hnext : preservesSettledTiles map nextMap settlements := by
           refine ⟨hnextLength.trans hlength, fun cell hcell => ?_⟩
           exact (hnextTiles cell hcell).trans (hcurrent.2 cell hcell)
@@ -122,14 +122,36 @@ theorem place_preserves_settled_tiles {Draw Neighbors Tag : Type}
         intro nextAttempted hinc
         have hinc' : nextAttempted.val = attempted.val + 1 := by scalar_tac
         apply (WP.spec_ok _).mpr
-        refine ⟨⟨hnext, hnextRng, hw, hwp, by omega, by omega⟩, ?_⟩
+        refine ⟨⟨hnext, fun pos => (nextFields pos).trans (fields pos), hnextRng, hw, hwp, by omega, by omega⟩, ?_⟩
         change (2000 - nextAttempted.val).toNat < (2000 - attempted.val).toNat
         omega
-      · simp [hneeded, WP.spec_ok, hcurrent, hrng]
+      · simp [hneeded, WP.spec_ok, hcurrent, fields, hrng]
     · have hmore' : ¬ attempted < 2000#i32 := by simpa [IScalar.lt_equiv] using hmore
-      simp [hmore', WP.spec_ok, hcurrent, hrng]
-  · exact ⟨⟨rfl, fun _ _ => rfl⟩, hvalid, by decide, le_refl _, le_refl _, by decide⟩
+      simp [hmore', WP.spec_ok, hcurrent, fields, hrng]
+  · exact ⟨⟨rfl, fun _ _ => rfl⟩, fun _ => rfl, hvalid, by decide, le_refl _, le_refl _, by decide⟩
+
+theorem place_preserves_settled_tiles {Draw Neighbors Tag : Type}
+    (drawInst : core.ops.function.FnMut Draw I32 I32)
+    (neighborsInst : core.ops.function.Fn Neighbors (Slice GenTile × Slice I32 × I32) Bool)
+    (tagInst : core.ops.function.Fn Tag Unit String)
+    (map : Slice GenTile) (settlements : Slice I32) (tileCount ruinCount waterLimit : I32)
+    (draw : Draw) (neighbors : Neighbors) (tagState : Tag) (drawValid : Draw → Prop)
+    (hmap : (map.length : Int) = tileCount.val) (hsettlements : (settlements.length : Int) = tileCount.val)
+    (hvalid : drawValid draw)
+    (hdraw : ∀ rng, drawValid rng → drawInst.call_mut rng tileCount ⦃ r =>
+      (0 ≤ r.1.val ∧ r.1.val < tileCount.val) ∧ drawValid r.2 ⦄)
+    (hneighbors : ∀ current index, current.length = map.length → 0 ≤ index.val →
+      index.val < tileCount.val → neighborsInst.call neighbors (current, settlements, index) ⦃ _ => True ⦄)
+    (htag : tagInst.call tagState () ⦃ _ => True ⦄) :
+    ruins.place drawInst neighborsInst tagInst map settlements tileCount ruinCount
+      waterLimit draw neighbors tagState ⦃ result =>
+      preservesSettledTiles map result.1 settlements ∧ drawValid result.2 ⦄ := by
+  apply WP.spec_mono (place_preserves_non_tag_and_settled drawInst neighborsInst tagInst map settlements
+    tileCount ruinCount waterLimit draw neighbors tagState drawValid hmap hsettlements hvalid hdraw hneighbors htag)
+  rintro _ ⟨settledTiles, _, validDone⟩
+  exact ⟨settledTiles, validDone⟩
 
 #print axioms place_preserves_settled_tiles
+#print axioms place_preserves_non_tag_and_settled
 
 end RuinPass

@@ -30,11 +30,11 @@ REVIEWED_DEPENDENCIES = {
 PRIMARY_TRIM_AUDITS = {
     "PrimaryTrimProof.lean": (
         "PrimaryTrim", ("clear_preserves",),
-        "5cb1f5b3695883dd544be3e22cdb903801ebc524b6ee28c9909bd4f29dfb0469",
+        "ac40c184a3a6f3b783574cbb63d1140bfa98cd528f6a2d79cc5885a9e99cc2e8",
     ),
     "PrimaryTrimSquare.lean": (
         "PrimaryTrim", ("collect_sound", "trim_preserves"),
-        "255d015534d2d913705955a430f6558f17aa3c327a1234fa133fab6bd77b1fe8",
+        "090b8fe13df9f38e27364e296620549e8b06c8c923a4a31fdfa18401095fb554",
     ),
     "CapitalResourceSquaresProof.lean": (
         "CapitalResourceSquares", ("excludes_selected_villages",),
@@ -48,6 +48,10 @@ PRIMARY_TRIM_AUDITS = {
         "PrimaryTrim", ("trim_seeded_preserves_selected",),
         "a3306c7a247460e3c21437b1a4d6cb41261e708909d6fe30b6487850c0693967",
     ),
+}
+PRIMARY_TRIM_FIELD_AUDITS = {
+    "PrimaryTrimProof.lean": ("clear_preserves_non_tag",),
+    "PrimaryTrimSquare.lean": ("trim_preserves_non_tag",),
 }
 
 
@@ -82,7 +86,8 @@ def check_primary_trim_binding(links, repo, gate, workflow, check_lean_audits, c
             raise ValueError(f"Reviewed primary trim proof dependency changed in {filename}")
     for filename, (namespace, theorems, reviewed) in PRIMARY_TRIM_AUDITS.items():
         proof = geometry / filename
-        check_lean_audits(proof, namespace, {f"{namespace}.{theorem}" for theorem in theorems}, "primary trim")
+        audits = {f"{namespace}.{theorem}" for theorem in (*theorems, *PRIMARY_TRIM_FIELD_AUDITS.get(filename, ()))}
+        check_lean_audits(proof, namespace, audits, "primary trim")
         if hashlib.sha256(proof.read_bytes()).hexdigest() != reviewed:
             raise ValueError(f"Reviewed primary trim proof changed in {filename}")
     return geometry / PRIMARY_TRIM_PROOF

@@ -1,5 +1,6 @@
 import GeometryUniversal
 import VillagePruningProof
+import GenTileFrame
 
 open Aeneas Aeneas.Std Result
 open polyfish.mapgen PolyfishGeometry VillageArithmetic
@@ -99,14 +100,14 @@ private theorem apply_targets {Tag : Type} (makeTag : core.ops.function.Fn Tag U
     (htag : makeTag.call tagState () ⦃ _ => True ⦄)
     (hsubset : ∀ site ∈ sites.val, site.val ∈ squareSites center.val 2 width.val) :
     fairness.inject_loop makeTag map score maxScore terrain tagState sites 0#usize ⦃ result =>
-      outsideFrame map result (squareSites center.val 2 width.val) ⦄ := by
+      outsideFrame map result (squareSites center.val 2 width.val) ∧ GenTileFrame.nonTag map result ⦄ := by
   let targets := squareSites center.val 2 width.val
   let inv (state : Slice GenTile × I32 × Usize) : Prop :=
-    outsideFrame map state.1 targets ∧ state.2.1.val ≤ I32.max - 4
+    outsideFrame map state.1 targets ∧ GenTileFrame.nonTag map state.1 ∧ state.2.1.val ≤ I32.max - 4
   unfold fairness.inject_loop
   refine loop.spec_decr_nat (fun (state : Slice GenTile × I32 × Usize) => sites.length - state.2.2.val)
-    inv _ _ _ ?_ ⟨⟨rfl, fun _ _ => rfl⟩, hscore⟩
-  rintro ⟨current, count, slot⟩ ⟨hframe, hcount⟩
+    inv _ _ _ ?_ ⟨⟨rfl, fun _ _ => rfl⟩, fun _ => rfl, hscore⟩
+  rintro ⟨current, count, slot⟩ ⟨hframe, fields, hcount⟩
   change outsideFrame map current targets at hframe
   change count.val ≤ I32.max - 4 at hcount
   unfold fairness.inject_loop.body
@@ -119,7 +120,7 @@ private theorem apply_targets {Tag : Type} (makeTag : core.ops.function.Fn Tag U
     intro threshold hthreshold
     have hthresholdVal : threshold.val = count.val + 4 := by scalar_tac
     by_cases hstop : maxScore ≤ threshold
-    · simp [hstop, WP.spec_ok, hframe, targets]
+    · simp [hstop, WP.spec_ok, hframe, fields, targets]
     · simp only [hstop, ite_false]
       have hcontinues : threshold.val < maxScore.val := by
         simpa [IScalar.le_equiv] using hstop
@@ -158,7 +159,7 @@ private theorem apply_targets {Tag : Type} (makeTag : core.ops.function.Fn Tag U
         have hlength := hframe.1
         omega
       apply WP.spec_bind (Slice.index_mut_usize_spec current position hpos)
-      rintro ⟨tile, back⟩ ⟨_, hback⟩
+      rintro ⟨tile, back⟩ ⟨htile, hback⟩
       have hstep (wrap : Bool) : tagStep wrap tile ⦃ r => r.1.val ≤ I32.max - 4 ⦄ := by
         unfold tagStep
         by_cases hnone : core.option.Option.is_none tile.above
@@ -195,15 +196,17 @@ private theorem apply_targets {Tag : Type} (makeTag : core.ops.function.Fn Tag U
       intro nextSlot hnextSlot
       have hval : nextSlot.val = slot.val + 1 := by scalar_tac
       apply (WP.spec_ok _).mpr
-      refine ⟨⟨?_, hnextCount⟩, ?_⟩
+      refine ⟨⟨?_, ?_, hnextCount⟩, ?_⟩
       · rw [hback]
         apply frame_update map current targets position _ hframe
         change (position.val : Int) ∈ targets
         rwa [hpositionVal]
+      · rw [hback]
+        exact GenTileFrame.setting_tag map current position tile tag hpos htile fields
       · change sites.length - nextSlot.val < sites.length - slot.val
         omega
   · have hcondition : ¬ slot < sites.len := by simpa [UScalar.lt_equiv] using hmore
-    simp [hcondition, WP.spec_ok, hframe, targets]
+    simp [hcondition, WP.spec_ok, hframe, fields, targets]
 
 private theorem square_count (center width : I32) (hw : 0 < width.val ∧ width.val ≤ 30) :
     (squareSites center.val 2 width.val).length ≤ 900 := by
@@ -218,7 +221,7 @@ private theorem square_count (center width : I32) (hw : 0 < width.val ∧ width.
     exact ⟨index.toNat, List.mem_range.mpr (by omega), Int.toNat_of_nonneg hb.1⟩
   simpa only [List.length_map, List.length_range] using hdistinct.length_le_of_subset hsubset
 
-theorem inject_preserves_outside {Draw Tag : Type}
+theorem inject_preserves_non_tag {Draw Tag : Type}
     (drawInst : core.ops.function.FnMut Draw Usize Usize)
     (makeTag : core.ops.function.Fn Tag Unit String)
     (map : Slice GenTile) (center width score maxScore : I32)
@@ -232,7 +235,8 @@ theorem inject_preserves_outside {Draw Tag : Type}
       drawInst.call_mut state len ⦃ r => r.1.val < len.val ∧ valid r.2 ⦄)
     (htag : makeTag.call tagState () ⦃ _ => True ⦄) :
     fairness.inject drawInst makeTag map center width score maxScore terrain draw tagState ⦃ result =>
-      outsideFrame map result.1 (squareSites center.val 2 width.val) ∧ valid result.2 ⦄ := by
+      outsideFrame map result.1 (squareSites center.val 2 width.val) ∧
+        GenTileFrame.nonTag map result.1 ∧ valid result.2 ⦄ := by
   unfold fairness.inject
   apply WP.spec_bind (square_indices_correct center 2#i32 width hw (by decide) hcenter)
   intro sites hsites
@@ -252,9 +256,30 @@ theorem inject_preserves_outside {Draw Tag : Type}
     exact List.mem_map_of_mem (hshuffled site hsite)
   apply WP.spec_bind (apply_targets makeTag map center width score maxScore terrain tagState
     ⟨shuffled⟩ hw.1 hmap hscore hmax htag hsubset)
-  intro result hresult
-  exact (WP.spec_ok _).mpr ⟨hresult, hnext⟩
+  rintro result ⟨hresult, fields⟩
+  exact (WP.spec_ok _).mpr ⟨hresult, fields, hnext⟩
+
+theorem inject_preserves_outside {Draw Tag : Type}
+    (drawInst : core.ops.function.FnMut Draw Usize Usize)
+    (makeTag : core.ops.function.Fn Tag Unit String)
+    (map : Slice GenTile) (center width score maxScore : I32)
+    (terrain : polyfish.types.TerrainType) (draw : Draw) (tagState : Tag) (valid : Draw → Prop)
+    (hw : 0 < width.val ∧ width.val ≤ 30)
+    (hcenter : 0 ≤ center.val ∧ center.val < width.val * width.val)
+    (hmap : (map.length : Int) = width.val * width.val)
+    (hscore : score.val ≤ I32.max - 4) (hmax : maxScore.val < I32.max)
+    (hvalid : valid draw)
+    (hdraw : ∀ state len, valid state → 0 < len.val → len.val ≤ 900 →
+      drawInst.call_mut state len ⦃ r => r.1.val < len.val ∧ valid r.2 ⦄)
+    (htag : makeTag.call tagState () ⦃ _ => True ⦄) :
+    fairness.inject drawInst makeTag map center width score maxScore terrain draw tagState ⦃ result =>
+      outsideFrame map result.1 (squareSites center.val 2 width.val) ∧ valid result.2 ⦄ := by
+  apply WP.spec_mono (inject_preserves_non_tag drawInst makeTag map center width score maxScore
+    terrain draw tagState valid hw hcenter hmap hscore hmax hvalid hdraw htag)
+  rintro _ ⟨outside, _, validDone⟩
+  exact ⟨outside, validDone⟩
 
 #print axioms inject_preserves_outside
+#print axioms inject_preserves_non_tag
 
 end CapitalFairness
