@@ -31,6 +31,9 @@ from mapgen_range_binding import (
 from mapgen_release_capital_binding import CAPITAL_RELEASE_CLAIM, CAPITAL_RELEASE_INVOCATION, check_release_capital_binding
 from mapgen_release_rng import RELEASE_CLAIM, RELEASE_INVOCATION, check_release_rng_gate
 from mapgen_release_village_binding import RELEASE_VILLAGE_CLAIM, check_release_village_binding
+from mapgen_resource_roll_binding import (
+    RESOURCE_ROLL_CLAIM, RESOURCE_ROLL_GATE, RESOURCE_ROLL_PROOF, check_resource_roll_binding,
+)
 from mapgen_resource_square_binding import RESOURCE_CLAIMS, check_resource_binding
 from mapgen_settlement_schedule_binding import (
     SETTLEMENT_SCHEDULE_CLAIM, SETTLEMENT_SCHEDULE_GATE, SETTLEMENT_SCHEDULE_PROOF, check_settlement_schedule_binding,
@@ -173,6 +176,7 @@ CLAIM_TEXT = {
     ),
     OUTER_VILLAGE_GATE: OUTER_VILLAGE_CLAIM,
     **{GEOMETRY / proof: claim for proof, claim in RESOURCE_CLAIMS.items()},
+    RANGE / RESOURCE_ROLL_PROOF: RESOURCE_ROLL_CLAIM,
     GEOMETRY / SETTLEMENT_SCHEDULE_PROOF: SETTLEMENT_SCHEDULE_CLAIM,
     ELIGIBILITY_GATE: ELIGIBILITY_CLAIM,
     GEOMETRY_GATE: (
@@ -980,6 +984,9 @@ def check_claims(requests: dict[Path, Request]) -> None:
                                  ("CI workflow", GEOMETRY_WORKFLOW)]:
                 path = check_settlement_schedule_binding(links, REPO, RELEASE_VILLAGE_GATE, GEOMETRY_WORKFLOW,
                                                          check_lean_audits)
+            elif links[-2:] == [(RESOURCE_ROLL_GATE, RELEASE_VILLAGE_GATE), ("CI workflow", GEOMETRY_WORKFLOW)]:
+                path = check_resource_roll_binding(links, REPO, RELEASE_VILLAGE_GATE, GEOMETRY_WORKFLOW,
+                                                   check_lean_audits)
             elif links[-2:] == [("Aeneas gate", NEXT_FLOAT_GATE), ("CI workflow", GEOMETRY_WORKFLOW)]:
                 path = NEXT_FLOAT_GATE
                 check_next_float_binding(links, REPO, path, GEOMETRY_WORKFLOW, check_lean_audits)

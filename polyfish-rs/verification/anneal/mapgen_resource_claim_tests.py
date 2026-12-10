@@ -4,6 +4,7 @@ from pathlib import Path
 SHEET = Path('Specifications/mapgen.md')
 SOURCE = Path('polyfish-rs/src')
 GEOMETRY = Path('polyfish-rs/verification/aeneas/geometry')
+RANGE_SAMPLING = GEOMETRY.parent / 'range_sampling'
 RESOURCE_SQUARE_PROOF = GEOMETRY / 'CapitalResourceSquaresProof.lean'
 RESOURCE_VISIT_PROOF = GEOMETRY / 'ResourceVisitProof.lean'
 OUTER_VILLAGE_GATE = GEOMETRY / 'verify_village_placement.py'
@@ -11,6 +12,56 @@ WORKFLOW_COMPLETION = Path('polyfish-rs/verification/anneal/mapgen_aeneas_comple
 
 
 class ResourceClaimTests:
+    def test_rejects_broader_binary32_resource_roll_claims(self):
+        claim = '[`ResourceRoll.field_exact`]('
+        for old, new in (
+            ('In the pinned Cargo release configuration on `x86_64-unknown-linux-gnu` with default features,',
+             'In every Cargo build,'),
+            ('`Init.Data.Float.Model` library for IEEE binary32 ordered less-than and round-to-nearest, ties-to-even addition,'
+             ' with canonical NaN in the model.', 'a binary64 model that accepts all NaN bit patterns unchanged.'),
+            ('the local LLBC validator and translator.', 'a translation proved correct for every Rust program.'),
+            ('and the exact instruction snapshot check rejects a counter increment of two.',
+             'and the checker permits any counter increment.'),
+            ('the sample is strictly below the fruit threshold.', 'the sample is at or below the fruit threshold.'),
+            ('With `count.toNat + 1 < 2^64`,', 'With any initial count,'),
+            ('given a nonnegative finite sample.', 'for every signed or non-finite sample.'),
+            ('each true count flag requires its corresponding input threshold to equal positive zero.',
+             'an input threshold may remain positive after reaching the cap.'),
+            ('The Field cap theorem also requires the fruit threshold to be positive zero or the modeled binary32 product '
+             'of `0.06f32` or `0.18f32` with one of `0.1f32`, `0.5f32`, `1.0f32`, `1.5f32`, or `2.0f32`.',
+             'The Field cap theorem accepts any fruit threshold.'),
+            ('Separate proof obligations cover the actual chooser and its preparation, probability lookup and multiplication, '
+             'composition with the captured `next_float`, the real cap and count inputs, and conversion of borrowed tags to '
+             'owned strings.', 'The whole production chooser and owned string conversion are checked.'),
+        ):
+            with self.subTest(old=old):
+                self.assert_rejected(SHEET, old, new, 'reviewed wording', claim=claim)
+        self.assert_rejected(SHEET, 'binary32 draw, binary32 resource rolls, board initialization,',
+                             'binary32 draw, board initialization,', 'Aeneas compilation scope')
+
+    def test_rejects_unbound_binary32_resource_roll_evidence(self):
+        proof = RANGE_SAMPLING / 'ResourceRollProof.lean'
+        for path, old, new, diagnostic in (
+            (SHEET, '`ResourceRoll.field_primary_cap`', '`ResourceRoll.field_capped`',
+             'resource roll claim must link the helpers, proofs, instruction validator and release gate'),
+            (SOURCE / 'mapgen.rs', 'resource_rolls::field(', 'resource_rolls::single(', 'requires the production roll call sites'),
+            (SOURCE / 'mapgen/resource_rolls.rs', 'if sample < fruit {',
+             'if sample <= fruit {', 'Reviewed resource roll source changed'),
+            (RANGE_SAMPLING / 'ResourceRolls.llbc.txt', '_8 = move _9 < move _10',
+             '_8 = move _9 <= move _10', 'Reviewed resource roll capture or translation changed'),
+            (RANGE_SAMPLING / 'render_resource_rolls.py', 'sample.lt (fruit.add farm)',
+             'sample.lt (fruit.sub farm)', 'Reviewed resource roll capture or translation changed'),
+            (Path('.github/actions/setup-aeneas/action.yml'),
+             '2b7ab1ed8b92d2e6abfaf41344823b510064dbc9c0260cac73eb496ab2dea6eb',
+             '3b7ab1ed8b92d2e6abfaf41344823b510064dbc9c0260cac73eb496ab2dea6eb',
+             'Reviewed resource roll toolchain setup changed'),
+            (proof, '#print axioms field_primary_cap', '',
+             'Every resource roll theorem must have exactly one Lean axiom audit'),
+            (proof, 'hfruit : fruit ∈ fruitThresholds', 'hfruit : fruit ∈ []', 'Reviewed resource roll proof changed'),
+        ):
+            with self.subTest(path=path, old=old):
+                self.assert_rejected(path, old, new, diagnostic)
+
     def test_rejects_broader_settlement_schedule_claims(self):
         claim = '[`EarlyResourceSchedule.phase_carry`]('
         for old, new in (
