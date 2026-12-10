@@ -587,6 +587,10 @@ fn generate_map(settings: MapGenSettings, profile: MapgenProfile) -> GameState {
         };
     }
 
+    let use_quadrants = matches!(
+        settings.map_type,
+        MapType::Drylands | MapType::Lakes | MapType::Archipelago | MapType::WaterWorld
+    );
     if !shape_water && !use_quadrants {
         if settings.map_type == MapType::Continents {
             // Continents: Identify landmasses and place villages
