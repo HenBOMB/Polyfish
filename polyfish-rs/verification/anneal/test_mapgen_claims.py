@@ -23,6 +23,7 @@ RELEASE_OUTPUTS = (
     'aeneas-rng-release-evidence', 'aeneas-range-release-evidence', 'aeneas-capital-release-evidence',
     'aeneas-village-release-evidence', 'aeneas-next-float-release-evidence',
     'aeneas-board-init-release-evidence',
+    'aeneas-capital-writes-release-evidence',
 )
 AENEAS_OUTPUTS = DEVELOPMENT_OUTPUTS + RELEASE_OUTPUTS
 WORKFLOW = Path('.github/workflows/aeneas-geometry.yml')
@@ -285,6 +286,7 @@ class ClaimsTest(ResourceClaimTests, unittest.TestCase):
             'verify_village_release.py" --repo "$GITHUB_WORKSPACE"',
             'verify_next_float_release.py" --repo "$GITHUB_WORKSPACE"',
             'verify_board_init_release.py" --repo "$GITHUB_WORKSPACE"',
+            'verify_capital_writes_release.py" --repo "$GITHUB_WORKSPACE"',
             'verify_placement.py" --repo "$GITHUB_WORKSPACE"',
             'verify_village_pruning.py" --repo "$GITHUB_WORKSPACE"',
             'verify_village_placement.py" --repo "$GITHUB_WORKSPACE"',
@@ -396,6 +398,7 @@ class ClaimsTest(ResourceClaimTests, unittest.TestCase):
             'aeneas/geometry/verify_village_release.py',
             'aeneas/range_sampling/verify_next_float_release.py',
             'aeneas/geometry/verify_board_init_release.py',
+            'aeneas/geometry/verify_capital_writes_release.py',
             'aeneas/geometry/verify_placement.py', 'aeneas/geometry/verify_village_pruning.py',
             'aeneas/geometry/verify_village_placement.py',
             'aeneas/geometry/verify_village_eligibility.py',
