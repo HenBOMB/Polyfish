@@ -12,6 +12,16 @@ WORKFLOW_COMPLETION = Path('polyfish-rs/verification/anneal/mapgen_aeneas_comple
 
 
 class ResourceClaimTests:
+    def test_requires_hosted_chooser_flag_recapture_and_plan_rejection(self):
+        gate = GEOMETRY / 'verify_village_release.py'
+        for removed in (
+            '        check_chooser_wiring(args, commit, source_bytes[CHOOSER], env, roll_env, scratch)\n',
+            "        lean_env = capture_chooser_wiring(args, mutant, dest, env, roll_env, stdlib)\n",
+            "'⊢ inner = countWhen primary (toStr \"fruit\"',",
+        ):
+            with self.subTest(removed=removed):
+                self.assert_rejected(gate, removed, '', 'Reviewed release village capture')
+
     def test_rejects_broader_resource_choice_claims(self):
         claim = '[`PreparedField.draw_carry`]('
         for old, new in (
@@ -44,8 +54,8 @@ class ResourceClaimTests:
         for path, old, new, diagnostic in (
             (SHEET, '`PreparedField.draw_carry`', '`PreparedField.draw`',
              'resource choice claim must link its source, model proofs, translator and release gates'),
-            (SOURCE / 'mapgen.rs', 'resource_probability::chance(ResourceType::Fruit, tribe, inner)',
-             'resource_probability::chance(ResourceType::Game, tribe, inner)', 'requires the production probability'),
+            (SOURCE / 'mapgen/resource_chooser.rs', 'resource_probability::chance(ResourceType::Fruit, tribe, inner)',
+             'resource_probability::chance(ResourceType::Game, tribe, inner)', 'production resource chooser wiring changed'),
             (SOURCE / 'mapgen/resource_preparation.rs', 'count += matches(&map[index].above) as usize;',
              'count += 1;', 'Reviewed resource choice dependency changed'),
             (RANGE_SAMPLING / 'render_resource_probability.py', 'Float32.Model.ofBits (UInt32.ofNat bits.val)',
@@ -120,7 +130,8 @@ class ResourceClaimTests:
         for path, old, new, diagnostic in (
             (SHEET, '`ResourceRoll.field_primary_cap`', '`ResourceRoll.field_capped`',
              'resource roll claim must link the helpers, proofs, instruction validator and release gate'),
-            (SOURCE / 'mapgen.rs', 'resource_rolls::field(', 'resource_rolls::single(', 'requires the production roll call sites'),
+            (SOURCE / 'mapgen/resource_chooser.rs', 'resource_rolls::field(', 'resource_rolls::single(',
+             'production resource chooser wiring changed'),
             (SOURCE / 'mapgen/resource_rolls.rs', 'if sample < fruit {',
              'if sample <= fruit {', 'Reviewed resource roll source changed'),
             (RANGE_SAMPLING / 'ResourceRolls.llbc.txt', '_8 = move _9 < move _10',

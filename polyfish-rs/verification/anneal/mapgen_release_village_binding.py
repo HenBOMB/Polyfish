@@ -60,7 +60,7 @@ PROBABILITY_ARTIFACTS = (
     "resource-rolls/probability/ResourceProbability.llbc",
     "resource-rolls/probability/charon.log",
 )
-REVIEWED_GATE = "0a4d2d45b01ed538d8a7e555adea050a5c7b3d81885a6bd7fbda6d5bd23076fe"
+REVIEWED_GATE = "d258b65a032aef8dd524e20a044a0b08df1965816cfabdfa0b417b3f0a1a0c2b"
 REVIEWED_CAPTURE_HELPERS = "26ca96303b1467763a749d07936e6770fe8d922cad6ea48d9879fe4c9a545950"
 REVIEWED_COMPLETION_HELPERS = "85099e0d71ea723c88139a3afb9b22f5b6e5ccea23d83e94a5b0463470a3e4c9"
 PROOF_AUDITS = {
