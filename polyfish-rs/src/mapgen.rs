@@ -1042,7 +1042,7 @@ fn generate_map(settings: MapGenSettings, profile: MapgenProfile) -> GameState {
     }
 
     // Post-terrain Villages (only for quadrant-based maps: Drylands, Lakes, Archipelago, WaterWorld)
-    if packs_post_terrain_villages(settings.map_type, shape_water) {
+    if self::packs_post_terrain_villages(settings.map_type, shape_water) {
         village_writes::place_post_terrain(
             tile_count,
             size,
