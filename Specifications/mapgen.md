@@ -691,6 +691,37 @@ from the shared capital ranges directly.
   [Aeneas gate](../polyfish-rs/verification/aeneas/geometry/verify_quadrant_select_release.py) ·
   [CI workflow](../.github/workflows/aeneas-geometry.yml)
 
+- In the pinned Cargo release capture of the production library for
+  `x86_64-unknown-linux-gnu` with default features, the seeded `start_board::initialize`
+  composition terminates for Drylands, exactly two tribe entries, and widths
+  11, 14, 16, 18, 20, and 30. The tag callback must successfully return `"capital"`
+  on each call. Every signed 64-bit seed is narrowed to its low 32 bits interpreted
+  as a signed 32-bit integer. The captured `DotNetRandom::new` takes that value, and
+  the checked release `next_range` model supplies the draws. The returned initial
+  board has `width²` tiles and exactly two in-bounds capital indices whose replay classifier returns distinct
+  quadrants. In capital selection order the initializer writes Field terrain,
+  the capital tag, both affinities from the corresponding tribe entry, and
+  a true land flag at each selected index. The settlement slice has status 2
+  at those indices and zero elsewhere. All other tile and land entries match
+  the freshly allocated board. The returned RNG state is valid and equals the selector's
+  state after its draws. The `generate_map` link is a structural source check of its initial call,
+  seed and settings arguments, and draw and tag callbacks.
+  Later generator phases and the returned `GameState` are outside the proof.
+  The result relies on the pinned compiler, Charon, Aeneas, and the checked
+  floating-range translation. The vector model assumes successful allocation.
+  [`start_board::initialize`](../polyfish-rs/src/mapgen/start_board.rs) ·
+  [`start_board::rng_seed`](../polyfish-rs/src/mapgen/start_board.rs) ·
+  [`generate_map` initial call](../polyfish-rs/src/mapgen.rs) ·
+  [`DotNetRandom::new`](../polyfish-rs/src/dotnet_rng.rs) ·
+  [`DotNetRandom::next_range`](../polyfish-rs/src/dotnet_rng.rs) ·
+  [`StartBoardProof.rng_seed_exact`](../polyfish-rs/verification/aeneas/geometry/StartBoardProof.lean) ·
+  [`StartBoardProof.initialize_drylands_duel`](../polyfish-rs/verification/aeneas/geometry/StartBoardProof.lean) ·
+  [`StartBoardProof.initializeFromSeed_exact`](../polyfish-rs/verification/aeneas/geometry/StartBoardProof.lean) ·
+  [Release RNG gate](../polyfish-rs/verification/aeneas/rng/verify_release.py) ·
+  [Release range gate](../polyfish-rs/verification/aeneas/range_sampling/verify_release.py) ·
+  [Aeneas gate](../polyfish-rs/verification/aeneas/geometry/verify_start_board_release.py) ·
+  [CI workflow](../.github/workflows/aeneas-geometry.yml)
+
 - The captured materialization loop in the pinned Cargo release configuration for
   `x86_64-unknown-linux-gnu` with default features uses a Lean model writer in this proof.
   The supplied tile vector must have distinct signed 32-bit keys, and modeled string tags must have
@@ -715,7 +746,7 @@ from the shared capital ranges directly.
 
 The integer RNG, floating range, binary32 draw, board initialization, structure materialization traversal,
 modeled structure lookup, capital sampling, structure tag classification, quadrant candidate scoring,
-two-player quadrant selection,
+two-player quadrant selection, Drylands duel capital initialization,
 quadrant score filtering, capital writes, and post-terrain village release claims apply to
 the pinned Cargo release configuration on x86-64 Linux. The other Aeneas
 claims apply to the pinned Cargo development configuration on x86-64 Linux.
@@ -731,8 +762,9 @@ that either call executes.
 
 The initial capital sampling proof begins with a selected quadrant and ends
 with classification of the resulting index. The two-player selector proof
-also covers choosing distinct quadrants. Later moves of capital tiles and the
-final board have separate proof obligations.
+also covers choosing distinct quadrants. The seeded Drylands initializer proof
+checks the board writes and returned RNG state at initialization. Later moves
+of capital tiles and the final board have separate proof obligations.
 The [capital](../polyfish-rs/tests/capital_quadrants.rs) and
 [Drylands village](../polyfish-rs/tests/drylands_placement.rs) integration
 tests exercise those connections on fixed seeds.

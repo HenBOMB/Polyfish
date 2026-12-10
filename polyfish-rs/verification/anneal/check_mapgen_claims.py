@@ -32,6 +32,7 @@ from mapgen_release_capital_binding import CAPITAL_RELEASE_CLAIM, CAPITAL_RELEAS
 from mapgen_release_rng import RELEASE_CLAIM, RELEASE_INVOCATION, check_release_rng_gate
 from mapgen_release_village_binding import RELEASE_VILLAGE_CLAIM, check_release_village_binding
 from mapgen_resource_square_binding import RESOURCE_CLAIMS, check_resource_binding
+from mapgen_start_board_claim import START_BOARD_CLAIM, START_BOARD_INVOCATION, check_start_board_binding
 from mapgen_structure_materialization_binding import (
     STRUCTURE_MATERIALIZATION_CLAIM, STRUCTURE_MATERIALIZATION_INVOCATION, check_structure_materialization_binding,
     STRUCTURE_LOOKUP_MODEL_CLAIM, check_structure_lookup_model_binding,
@@ -58,12 +59,6 @@ QUADRANT_FILTER_GATE = GEOMETRY / "verify_quadrant_filter_release.py"
 QUADRANT_SCORES_GATE = GEOMETRY / "verify_quadrant_scores_release.py"
 QUADRANT_SELECT_GATE = GEOMETRY / "verify_quadrant_select_release.py"
 START_BOARD_GATE = GEOMETRY / "verify_start_board_release.py"
-START_BOARD_INVOCATION = (
-    'python3 "$gate/verify_start_board_release.py" --repo "$GITHUB_WORKSPACE" '
-    '--out "$RUNNER_TEMP/aeneas-start-board-release-evidence" --aeneas "$tools/aeneas" '
-    '--lean "$tools/lean/bin/lean" --mathlib "$tools/mathlib" '
-    '--rng "$RUNNER_TEMP/aeneas-rng-release-evidence" --range "$RUNNER_TEMP/aeneas-range-release-evidence"'
-)
 STRUCTURE_TAG_GATE = GEOMETRY / "verify_structure_tag_release.py"
 STRUCTURE_MATERIALIZATION_GATE = GEOMETRY / "verify_structure_materialization_release.py"
 STRUCTURE_LOOKUP_MODEL = GEOMETRY / "StructureLookupModel.lean"
@@ -144,6 +139,7 @@ CLAIM_TEXT = {
     QUADRANT_FILTER_GATE: QUADRANT_FILTER_CLAIM,
     QUADRANT_SCORES_GATE: QUADRANT_SCORES_CLAIM,
     QUADRANT_SELECT_GATE: QUADRANT_SELECT_CLAIM,
+    START_BOARD_GATE: START_BOARD_CLAIM,
     STRUCTURE_TAG_GATE: STRUCTURE_TAG_CLAIM,
     STRUCTURE_MATERIALIZATION_GATE: STRUCTURE_MATERIALIZATION_CLAIM,
     STRUCTURE_LOOKUP_MODEL: STRUCTURE_LOOKUP_MODEL_CLAIM,
@@ -993,6 +989,9 @@ def check_claims(requests: dict[Path, Request]) -> None:
             elif links[-2:] == [("Aeneas gate", QUADRANT_SELECT_GATE), ("CI workflow", GEOMETRY_WORKFLOW)]:
                 path = QUADRANT_SELECT_GATE
                 check_quadrant_select_binding(links, REPO, path, GEOMETRY_WORKFLOW, check_lean_audits)
+            elif links[-2:] == [("Aeneas gate", START_BOARD_GATE), ("CI workflow", GEOMETRY_WORKFLOW)]:
+                path = START_BOARD_GATE
+                check_start_board_binding(links, REPO, path, GEOMETRY_WORKFLOW, check_lean_audits)
             elif links[-2:] == [("Aeneas gate", STRUCTURE_TAG_GATE), ("CI workflow", GEOMETRY_WORKFLOW)]:
                 path = STRUCTURE_TAG_GATE
                 check_structure_tag_binding(links, REPO, path, GEOMETRY_WORKFLOW, check_lean_audits)
