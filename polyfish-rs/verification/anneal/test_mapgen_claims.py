@@ -56,6 +56,9 @@ NEXT_FLOAT_GATE = RANGE / 'verify_next_float_release.py'
 BOARD_INIT_PROOF = GEOMETRY.with_name('InitialBoardProof.lean')
 BOARD_INIT_GATE = GEOMETRY.with_name('verify_board_init_release.py')
 BOARD_INIT_SOURCE = Path('polyfish-rs/src/mapgen/board_init.rs')
+CAPITAL_WRITES_PROOF = GEOMETRY.with_name('CapitalWritesProof.lean')
+CAPITAL_WRITES_GATE = GEOMETRY.with_name('verify_capital_writes_release.py')
+CAPITAL_WRITES_SOURCE = Path('polyfish-rs/src/mapgen/capital_writes.rs')
 RNG_RELEASE = Path('polyfish-rs/verification/aeneas/rng/verify_release.py')
 MAPGEN = Path('polyfish-rs/src/mapgen.rs')
 WRITES = Path('polyfish-rs/src/mapgen/village_writes.rs')
@@ -924,6 +927,62 @@ class ClaimsTest(ResourceClaimTests, unittest.TestCase):
         self.assert_rejected(
             WORKFLOW_COMPLETION, "        'aeneas-board-init-release-evidence',\n", '',
             'The board initialization claim requires current-attempt release completion evidence',
+        )
+
+    def test_capital_writes_require_exact_inputs_marker_scope_and_links(self):
+        for original, replacement in (
+            ('with default features, `capital_writes::stamp_capitals`',
+             'with all Cargo features, `capital_writes::stamp_capitals`'),
+            ('terminates for supplied nonnegative positions within both the tile and land-flag',
+             'terminates for all possible positions in the tile'),
+            ('and the tag callback must successfully return `"capital"`.',
+             'and the tag callback may return any tag.'),
+            ('From a zero-filled settlement slice the result is 2 exactly at',
+             'From any settlement slice the result is 2 exactly at'),
+            ('Capital selection, whether the generator\n'
+             '  executes the calls with these inputs, and later board phases are separate proof\n'
+             '  obligations.',
+             'The generator selects and marks every final capital.'),
+        ):
+            with self.subTest(replacement=replacement):
+                self.assert_rejected(SHEET, original, replacement, 'reviewed wording')
+        self.assert_rejected(
+            SHEET, '[`CapitalWritesProof.markers_from_empty`]', '[`CapitalWritesProof.final_capital_positions`]',
+            'must link the production entries',
+        )
+
+    def test_capital_writes_require_source_theorems_and_capture(self):
+        self.assert_rejected(
+            MAPGEN, '&|| "capital".to_string(),', '&|| "village".to_string(),',
+            'requires the production write call sites and tag callback',
+        )
+        self.assert_rejected(
+            MAPGEN, 'capital_writes::mark_capitals(&capital_cells, &mut village_map);',
+            'capital_writes::mark_capitals(&[], &mut village_map);',
+            'requires the production write call sites and tag callback',
+        )
+        self.assert_rejected(
+            CAPITAL_WRITES_SOURCE, 'settlements[capitals[i] as usize] = 2;',
+            'settlements[capitals[i] as usize] = 1;', 'Reviewed production capital write source changed',
+        )
+        self.assert_rejected(
+            CAPITAL_WRITES_PROOF, '#print axioms stamp_capitals_exact', '',
+            'Every capital writes theorem must have exactly one Lean axiom audit',
+        )
+        self.assert_rejected(
+            CAPITAL_WRITES_PROOF, 'if cell ∈ capitals.val.map Position then 2#i32 else 0#i32',
+            'if cell ∈ capitals.val.map Position then 1#i32 else 0#i32',
+            'Reviewed capital write contract changed',
+        )
+        self.assert_rejected(
+            CAPITAL_WRITES_GATE, "'current.update cell 1#i32'", "'current.update cell 2#i32'",
+            'Reviewed release capital write capture',
+        )
+
+    def test_capital_writes_require_current_release_completion(self):
+        self.assert_rejected(
+            WORKFLOW_COMPLETION, "        'aeneas-capital-writes-release-evidence',\n", '',
+            'The capital writes claim requires current-attempt release completion evidence',
         )
 
     def test_release_range_rejects_broader_wording_and_wrong_theorem_links(self):

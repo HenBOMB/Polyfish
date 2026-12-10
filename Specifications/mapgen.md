@@ -415,6 +415,34 @@ from the shared capital ranges directly.
   [Aeneas gate](../polyfish-rs/verification/aeneas/geometry/verify_board_init_release.py) ·
   [CI workflow](../.github/workflows/aeneas-geometry.yml)
 
+- In the pinned Cargo release capture of the production library for
+  `x86_64-unknown-linux-gnu` with default features, `capital_writes::stamp_capitals`
+  terminates for supplied nonnegative positions within both the tile and land-flag
+  slices. The tribe slice must have at least one entry per supplied position,
+  and the tag callback must successfully return `"capital"`. In input order,
+  the helper sets each supplied tile's terrain to Field, applies the capital tag,
+  sets both tribe affinities from the corresponding tribe entry, and sets its
+  land flag to true. It preserves tile indices, slice lengths, and all entries
+  outside the supplied positions. If a position repeats, its last corresponding
+  tribe entry determines both affinities.
+  Given nonnegative positions within the settlement slice, `capital_writes::mark_capitals`
+  terminates, keeps its length, writes status 2 at those positions, and preserves
+  other entries. From a zero-filled settlement slice the result is 2 exactly at
+  the supplied positions and zero elsewhere. The generator link checks the call
+  and callback shapes in the source. Capital selection, whether the generator
+  executes the calls with these inputs, and later board phases are separate proof
+  obligations. The binding trusts the pinned compiler, Charon, Aeneas, and its
+  slice and integer models.
+  [`capital_writes::stamp_capitals`](../polyfish-rs/src/mapgen/capital_writes.rs) ·
+  [`capital_writes::mark_capitals`](../polyfish-rs/src/mapgen/capital_writes.rs) ·
+  [`generate_map` write sites](../polyfish-rs/src/mapgen.rs) ·
+  [`CapitalWritesProof.stamp_capitals_exact`](../polyfish-rs/verification/aeneas/geometry/CapitalWritesProof.lean) ·
+  [`CapitalWritesProof.mark_capitals_exact`](../polyfish-rs/verification/aeneas/geometry/CapitalWritesProof.lean) ·
+  [`CapitalWritesProof.markers_from_empty`](../polyfish-rs/verification/aeneas/geometry/CapitalWritesProof.lean) ·
+  [`CapitalWritesProof.flag_at`](../polyfish-rs/verification/aeneas/geometry/CapitalWritesProof.lean) ·
+  [Aeneas gate](../polyfish-rs/verification/aeneas/geometry/verify_capital_writes_release.py) ·
+  [CI workflow](../.github/workflows/aeneas-geometry.yml)
+
 - In the gate's checked Cargo development configuration on x86-64 Linux,
   `resources::visit_unoccupied` completes on a row-major tile slice of length
   `width²` for width 1 through 30, radius 0 through 30, and an in-bounds center
@@ -435,7 +463,7 @@ from the shared capital ranges directly.
 
 ## Scope and verification
 
-The integer RNG, floating range, binary32 draw, board initialization, capital sampling, and
+The integer RNG, floating range, binary32 draw, board initialization, capital sampling, capital writes, and
 post-terrain village release claims apply to the pinned Cargo release configuration on x86-64 Linux. The other Aeneas
 claims apply to the pinned Cargo development configuration on x86-64 Linux.
 Deployed binaries require separate verification.
