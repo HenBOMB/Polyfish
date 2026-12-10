@@ -22,6 +22,7 @@ mod materialize;
 mod placement;
 mod quadrant_capitals;
 mod quadrants;
+mod resource_rolls;
 mod resources;
 mod ruins;
 mod settlement_centers;
@@ -1168,19 +1169,17 @@ fn generate_map(settings: MapGenSettings, profile: MapgenProfile) -> GameState {
                     }
 
                     let r = rng.next_float();
-                    if r < fp {
-                        if primary_res == "fruit" && inner {
-                            current_res_count += 1;
-                        }
-                        Some("fruit".to_string())
-                    } else if r < fp + cp {
-                        if primary_res == res_name && inner {
-                            current_res_count += 1;
-                        }
-                        Some(res_name.to_string())
-                    } else {
-                        None
-                    }
+                    let (tag, count) = resource_rolls::field(
+                        r,
+                        fp,
+                        cp,
+                        res_name,
+                        current_res_count,
+                        primary_res == "fruit" && inner,
+                        primary_res == res_name && inner,
+                    );
+                    current_res_count = count;
+                    tag.map(|value| value.to_string())
                 }
                 TerrainType::Forest => {
                     let mut gp = get_resource_prob("game", tribe, inner);
@@ -1189,21 +1188,25 @@ fn generate_map(settings: MapGenSettings, profile: MapgenProfile) -> GameState {
                         gp = 0.0;
                     }
 
-                    if rng.next_float() < gp {
-                        if primary_res == "game" && inner {
-                            current_res_count += 1;
-                        }
-                        Some("game".to_string())
-                    } else {
-                        None
-                    }
+                    let (tag, count) = resource_rolls::single(
+                        rng.next_float(),
+                        gp,
+                        "game",
+                        current_res_count,
+                        primary_res == "game" && inner,
+                    );
+                    current_res_count = count;
+                    tag.map(|value| value.to_string())
                 }
                 TerrainType::Mountain => {
-                    if rng.next_float() < get_resource_prob("metal", tribe, inner) {
-                        Some("metal".to_string())
-                    } else {
-                        None
-                    }
+                    let (tag, _) = resource_rolls::single(
+                        rng.next_float(),
+                        get_resource_prob("metal", tribe, inner),
+                        "metal",
+                        current_res_count,
+                        false,
+                    );
+                    tag.map(|value| value.to_string())
                 }
                 TerrainType::Water => {
                     let mut fip = get_resource_prob("fish", tribe, inner);
@@ -1212,14 +1215,15 @@ fn generate_map(settings: MapGenSettings, profile: MapgenProfile) -> GameState {
                         fip = 0.0;
                     }
 
-                    if rng.next_float() < fip {
-                        if primary_res == "fish" && inner {
-                            current_res_count += 1;
-                        }
-                        Some("fish".to_string())
-                    } else {
-                        None
-                    }
+                    let (tag, count) = resource_rolls::single(
+                        rng.next_float(),
+                        fip,
+                        "fish",
+                        current_res_count,
+                        primary_res == "fish" && inner,
+                    );
+                    current_res_count = count;
+                    tag.map(|value| value.to_string())
                 }
                 _ => None,
             }

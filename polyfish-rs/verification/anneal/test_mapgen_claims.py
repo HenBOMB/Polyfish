@@ -744,6 +744,8 @@ class ClaimsTest(CompletionTests, ClaimMutationTests, QuadrantFilterClaimTests, 
             ('        check_sequence_mutation(args, lean_env)\n', ''),
             ('        check_tail_mutation(args, commit, source_bytes, env, dependencies, scratch)\n', ''),
             ('        check_square_mutation(args, commit, source_bytes, env, dependencies, scratch)\n', ''),
+            ('        check_rolls(args, commit, source_bytes, env, lean_env, scratch)\n', ''),
+            ("b'if count_tag { count + 2 }', SNAPSHOT_ERROR", "b'if count_tag { count + 2 }', INSTRUCTION_ERROR"),
             ('        check_center_mutation(args, commit, source_bytes, env, dependencies, scratch)\n', ''),
         ):
             with self.subTest(replacement=replacement):
