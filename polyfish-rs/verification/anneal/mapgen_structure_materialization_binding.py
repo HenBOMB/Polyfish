@@ -1,3 +1,4 @@
+import ast
 import hashlib
 
 from mapgen_aeneas_completion import COMPLETION_HELPERS, LANES
@@ -41,6 +42,26 @@ STRUCTURE_LOOKUP_MODEL_CLAIM = (
     "allocation success, the actual generator callbacks, and lookup in the returned `GameState` remain "
     "separate proof obligations."
 )
+STRUCTURE_INSERTION_GATE = "Structure insertion Aeneas gate"
+STRUCTURE_INSERTION_PROOF = "StructureInsertionProof.lean"
+STRUCTURE_INSERTION_CLAIM = (
+    "In the pinned Cargo release configuration on `x86_64-unknown-linux-gnu` with default features, "
+    "the captured `materialize::insert_structure` helper calls the supplied insert once for a classified structure, "
+    "passing the stored `GenTile.idx` and `Some(structure)`. It returns true after a successful insert. "
+    "With no structure, it leaves the insert state unchanged and returns false. The Lean composition uses this "
+    "helper inside the captured materialization traversal and starts from an empty model store. "
+    "The supplied tile vector must have stored keys equal to its zero-based slot indices, so the keys are distinct. "
+    "Modeled string tags must have UTF-8 byte length at most `usize::MAX`, and preparation must succeed for every "
+    "prepare state and tile. The store laws require raw lookup in the empty store to return `None`. Inserting "
+    "an optional value `v` at `k` must give `Some(v)` in raw lookup at `k` and preserve lookup at every other key. "
+    "After the traversal, raw lookup in the model returns `Some(Some(value))` at every classified row's stored "
+    "key and `None` at keys with no structure event. The flattened lookup returns `Some(value)` or `None`, "
+    "respectively. The generator link pins its production source. In the reviewed emit callback, "
+    "`game_state.structures.insert` receives the supplied key and value. The proof relies on the pinned compiler, "
+    "Charon, Aeneas, and the trusted string and owned-vector models. Separate proof obligations cover generator "
+    "reachability, row-major keys on the actual input, actual preparation, the real Rust `IndexMap` laws and "
+    "allocation, and preservation through the continuation to the returned `GameState`."
+)
 EVIDENCE = "aeneas-materialization-release-evidence"
 STRUCTURE_MATERIALIZATION_INVOCATION = (
     'python3 "$gate/verify_structure_materialization_release.py" --repo "$GITHUB_WORKSPACE" '
@@ -55,6 +76,12 @@ LOOKUP_THEOREMS = tuple(f"{LOOKUP_NAMESPACE}.{name}" for name in (
     "lookup_from_empty_unique", "findStructure_of_event", "lookup_after_materialization",
 ))
 LOOKUP_AUDITS = {*LOOKUP_THEOREMS, f"{LOOKUP_NAMESPACE}.emitted_keys"}
+INSERTION_NAMESPACE = "StructureInsertionProof"
+INSERTION_THEOREMS = tuple(f"{INSERTION_NAMESPACE}.{name}" for name in (
+    "insert_some_exact", "insert_none_exact", "row_major_keys_unique", "row_major_key_at",
+    "lookup_after_visit", "lookup_at_classified_row",
+))
+REVIEWED_INSERTION_PROOF = "00c15d07ed02768e2589183bda8c3ce022bd21cd9eff018f80b62517365d2a19"
 REVIEWED_LOOKUP = "810e0892a71631a68ff0afd82b2e9a5327f7a2b1a03d82725bd218839127b85c"
 REVIEWED_SOURCE = "95faa37d173bc9acf3ab18cdd8e61801e86ad30b3f8f03587b109e20a5ca1169"
 REVIEWED_PROOF = "6b19f522b934fcbeef21a6a7b7803146d0099800bc9d62b79c615f8163695995"
@@ -95,6 +122,42 @@ def check_structure_lookup_model_binding(links, repo, gate, workflow, check_lean
     if hashlib.sha256(model.read_bytes()).hexdigest() != REVIEWED_LOOKUP:
         raise ValueError("Reviewed structure lookup laws, modeled writer or proof changed")
     check_reviewed_materialization(repo, gate, check_lean_audits)
+
+
+def check_structure_insertion_binding(links, repo, gate, workflow, check_lean_audits):
+    geometry = gate.parent
+    generator = repo / "polyfish-rs/src/mapgen.rs"
+    source = generator.with_suffix("") / "materialize.rs"
+    proof = geometry / STRUCTURE_INSERTION_PROOF
+    expected_links = [
+        ("`materialize::insert_structure`", source),
+        ("Reviewed generator materialization source", generator),
+        ("`StructureMaterializationProof.visit_exact_with_invariant`", geometry / "StructureMaterializationProof.lean"),
+        ("Structure store laws", geometry / "StructureLookupModel.lean"),
+        *((f"`{theorem}`", proof) for theorem in INSERTION_THEOREMS),
+        (STRUCTURE_INSERTION_GATE, gate),
+        ("CI workflow", workflow),
+    ]
+    if links != expected_links:
+        raise ValueError("The structure insertion claim must link the helper, generator source, proofs and release gate")
+    check_reviewed_materialization(repo, gate, check_lean_audits)
+    check_lean_audits(proof, INSERTION_NAMESPACE, set(INSERTION_THEOREMS), "structure insertion")
+    if hashlib.sha256(proof.read_bytes()).hexdigest() != REVIEWED_INSERTION_PROOF:
+        raise ValueError("Reviewed structure insertion proof changed")
+    return proof
+
+
+def check_structure_insertion_source(generator, gate):
+    settings = {
+        node.targets[0].id: node.value
+        for node in ast.parse(gate.read_text(encoding="utf-8")).body
+        if isinstance(node, ast.Assign) and isinstance(node.targets[0], ast.Name)
+    }
+    boundary = ast.literal_eval(settings["GENERATOR_TESTS"])
+    reviewed = ast.literal_eval(settings["REVIEWED_GENERATOR"])
+    production, _, _ = generator.partition(boundary)
+    if generator.count(boundary) != 1 or hashlib.sha256(production).hexdigest() != reviewed:
+        raise ValueError("Reviewed generator materialization source changed")
 
 
 def check_reviewed_materialization(repo, gate, check_lean_audits):

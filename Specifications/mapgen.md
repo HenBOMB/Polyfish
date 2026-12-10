@@ -1097,11 +1097,47 @@ from the shared capital ranges directly.
   [Materialization Aeneas gate](../polyfish-rs/verification/aeneas/geometry/verify_structure_materialization_release.py) ·
   [CI workflow](../.github/workflows/aeneas-geometry.yml)
 
+- In the pinned Cargo release configuration on `x86_64-unknown-linux-gnu`
+  with default features, the captured `materialize::insert_structure` helper
+  calls the supplied insert once for a classified structure, passing the
+  stored `GenTile.idx` and `Some(structure)`. It returns true after a
+  successful insert. With no structure, it leaves the insert state unchanged
+  and returns false. The Lean composition uses this helper inside the captured
+  materialization traversal and starts from an empty model store.
+  The supplied tile vector must have stored keys equal to its zero-based slot
+  indices, so the keys are distinct. Modeled string tags must have UTF-8 byte
+  length at most `usize::MAX`, and preparation must succeed for every prepare
+  state and tile. The store laws require raw lookup in the empty store to
+  return `None`. Inserting an optional value `v` at `k` must give `Some(v)` in
+  raw lookup at `k` and preserve lookup at every other key.
+  After the traversal, raw lookup in the model returns `Some(Some(value))` at
+  every classified row's stored key and `None` at keys with no structure event.
+  The flattened lookup returns `Some(value)` or `None`, respectively. The
+  generator link pins its production source. In the reviewed emit callback,
+  `game_state.structures.insert` receives the supplied key and value.
+  The proof relies on the pinned compiler, Charon, Aeneas, and the trusted string
+  and owned-vector models. Separate proof obligations cover generator
+  reachability, row-major keys on the actual input, actual preparation, the real
+  Rust `IndexMap` laws and allocation, and preservation through the continuation
+  to the returned `GameState`.
+  [`materialize::insert_structure`](../polyfish-rs/src/mapgen/materialize.rs) ·
+  [Reviewed generator materialization source](../polyfish-rs/src/mapgen.rs) ·
+  [`StructureMaterializationProof.visit_exact_with_invariant`](../polyfish-rs/verification/aeneas/geometry/StructureMaterializationProof.lean) ·
+  [Structure store laws](../polyfish-rs/verification/aeneas/geometry/StructureLookupModel.lean) ·
+  [`StructureInsertionProof.insert_some_exact`](../polyfish-rs/verification/aeneas/geometry/StructureInsertionProof.lean) ·
+  [`StructureInsertionProof.insert_none_exact`](../polyfish-rs/verification/aeneas/geometry/StructureInsertionProof.lean) ·
+  [`StructureInsertionProof.row_major_keys_unique`](../polyfish-rs/verification/aeneas/geometry/StructureInsertionProof.lean) ·
+  [`StructureInsertionProof.row_major_key_at`](../polyfish-rs/verification/aeneas/geometry/StructureInsertionProof.lean) ·
+  [`StructureInsertionProof.lookup_after_visit`](../polyfish-rs/verification/aeneas/geometry/StructureInsertionProof.lean) ·
+  [`StructureInsertionProof.lookup_at_classified_row`](../polyfish-rs/verification/aeneas/geometry/StructureInsertionProof.lean) ·
+  [Structure insertion Aeneas gate](../polyfish-rs/verification/aeneas/geometry/verify_structure_materialization_release.py) ·
+  [CI workflow](../.github/workflows/aeneas-geometry.yml)
+
 ## Scope and verification
 
 The initial village candidate coverage, integer RNG, floating range, binary32 draw, binary32 resource rolls,
 resource preparation and modeled choices, board initialization,
-structure materialization traversal,
+structure materialization traversal, modeled structure insertion,
 modeled structure lookup, capital sampling, structure tag classification, quadrant candidate scoring,
 Drylands settlement handoff, combined village preservation,
 settlement visit scheduling, early resource preservation,
