@@ -26,6 +26,7 @@ from map_range_slice import main as render_range
 SOURCE = Path('polyfish-rs/src/mapgen/village_writes.rs')
 CORNERS = SOURCE.with_name('lighthouses.rs')
 LATE_FEATURES = SOURCE.with_name('late_features.rs')
+POST_SETTLEMENT = SOURCE.with_name('post_settlement.rs')
 RUINS = SOURCE.with_name('ruins.rs')
 COLLECTOR = SOURCE.with_name('village_placement.rs')
 ELIGIBILITY = Path('polyfish-rs/src/mapgen/village_eligibility.rs')
@@ -270,15 +271,15 @@ def main():
         require(json.loads((directory / MARKER).read_text()) == completion_record(commit),
                 f'Expected current-run proof prerequisites at {directory}')
     source_bytes = {path: (args.repo / path).read_bytes()
-                    for path in (SOURCE, CORNERS, LATE_FEATURES, RUINS, COLLECTOR, ELIGIBILITY, GENERATOR, RESOURCES, FAIRNESS,
-                                 STARTING_RESOURCES, TRIM_RESOURCES, STARFISH, RNG_SOURCE, *DEPENDENCIES)}
+                    for path in (SOURCE, CORNERS, LATE_FEATURES, POST_SETTLEMENT, RUINS, COLLECTOR, ELIGIBILITY, GENERATOR,
+                                 RESOURCES, FAIRNESS, STARTING_RESOURCES, TRIM_RESOURCES, STARFISH, RNG_SOURCE, *DEPENDENCIES)}
     require(source_bytes[ELIGIBILITY].count(b'village_placement::collect(tile_count, |index| {') == 1,
             'Missing the production row-major collection call')
     call = (b'village_writes::place_post_terrain(\n            tile_count,\n            size,\n            profile,'
             b'\n            &mut map,\n            &is_land,\n            &mut village_map,'
             b'\n            &mut |len| rng.next_index(len),\n            &|| "village".to_string(),\n        );')
     require(source_bytes[GENERATOR].count(call) == 1, 'Missing the production village placement call')
-    check_late_feature_sources(source_bytes[GENERATOR], source_bytes[LATE_FEATURES])
+    check_late_feature_sources(source_bytes[GENERATOR], source_bytes[LATE_FEATURES], source_bytes[POST_SETTLEMENT])
     rust_env, versions = check_toolchain(args)
     env = dict(rust_env, CARGO_PROFILE_DEV_DEBUG='0', CARGO_PROFILE_DEV_INCREMENTAL='false')
     (args.out / 'provenance.txt').write_text(

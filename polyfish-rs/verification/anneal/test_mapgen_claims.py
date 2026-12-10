@@ -465,11 +465,10 @@ class ClaimsTest(CompletionTests, ClaimMutationTests, BoardTilesDenseClaimTests,
             (LIGHTHOUSE_PROOF, '#print axioms placement_excludes_lighthouse_corners', '',
              'Every village loop theorem must have exactly one Lean axiom audit'),
             (LIGHTHOUSES, 'size * size - 1', 'size + 1', 'production lighthouse corner targets and call site'),
-            (MAPGEN, 'width: size,\n            version: settings.version,',
-             'width: size - 1,\n            version: settings.version,',
-             'Reviewed generator late-feature dispatch changed'),
-            (MAPGEN, '    late_features::place(', '    #[cfg(any())]\n    late_features::place(',
-             'Reviewed generator late-feature dispatch changed'),
+            (MAPGEN.with_suffix('') / 'post_settlement.rs', 'width: size,\n            version: version,',
+             'width: size - 1,\n            version: version,', 'Reviewed post-settlement continuation changed'),
+            (MAPGEN.with_suffix('') / 'post_settlement.rs', '    late_features::place(',
+             '    #[cfg(any())]\n    late_features::place(', 'Reviewed post-settlement continuation changed'),
             (LATE_FEATURES, 'lighthouses::place(map, settings.width, settings.version, lighthouse_tag);',
              'lighthouses::place(map, settings.width - 1, settings.version, lighthouse_tag);',
              'Reviewed late-feature wrapper changed'),
@@ -484,6 +483,16 @@ class ClaimsTest(CompletionTests, ClaimMutationTests, BoardTilesDenseClaimTests,
             RELEASE_VILLAGE_GATE, '        check_late_feature_mutation(args, commit, source_bytes, env, dependencies, scratch)',
             '        pass', 'Reviewed release village capture, dependency, proof, mutation or completion binding changed',
         )
+
+    def test_requires_reviewed_post_settlement_proof_and_renderer(self):
+        for file, before, after in (
+            ('PostSettlementProof.lean', '#print axioms exact_order\n', ''),
+            ('render_post_settlement.py', 'def render_post_settlement(generated, shared):',
+             'def render_post_settlement(generated, shared=None):'),
+        ):
+            with self.subTest(file=file):
+                self.assert_rejected(RELEASE_VILLAGE_GATE.with_name(file), before, after,
+                                     f'Reviewed post-settlement proof or renderer changed in {file}')
 
     def test_rejects_disabled_late_feature_region(self):
         source = (self.repo / MAPGEN).read_text()

@@ -11,6 +11,7 @@ import verify_start_board_release as start_board
 import verify_structure_materialization_release as materialization
 import verify_structure_tag_release as structure_tag
 import verify_village_release as village
+from render_post_settlement import EXPECTED_EXTERNALS, render_post_settlement
 from verify_capital_release import RELEASE_CHECKS, TARGET
 
 
@@ -183,12 +184,36 @@ class FinalStructureFrameBindingTest(unittest.TestCase):
                     audit(original.replace(before, after))
 
 
+class PostSettlementRenderingTest(unittest.TestCase):
+    def test_requires_matching_shared_semantics_and_exact_external_set(self):
+        header = 'module\npublic import Aeneas\n@[expose] public section\nnamespace polyfish\n'
+        shared_definition = '/-- [polyfish::mapgen::GenTile] -/\ndef mapgen.GenTile := Unit\n\n'
+        externals = ''.join(f'/-- [external {index}] -/\naxiom {signature}\n\n'
+                            for index, signature in enumerate(sorted(EXPECTED_EXTERNALS)))
+        root = (
+            '/-- [polyfish::mapgen::post_settlement::run]:\n    Source: fixture -/\n'
+            'def mapgen.post_settlement.run := do\n'
+            '  let board ← mapgen.settlement_resources.visit_all\n'
+            '  mapgen.post_settlement.place_features board\n\n'
+        )
+        generated = header + shared_definition + externals + root + 'end polyfish\n'
+        shared = header + shared_definition + 'end polyfish\n'
+        linked = render_post_settlement(generated, shared)
+        self.assertIn('  let board ← visitAll\n  placeFeatures board', linked)
+        self.assertNotIn('axiom ', linked)
+        with self.assertRaisesRegex(ValueError, 'Previously captured definition changed'):
+            render_post_settlement(generated, shared.replace(':= Unit', ':= Bool'))
+        with self.assertRaisesRegex(ValueError, 'seven external declarations'):
+            render_post_settlement(generated.replace('axiom dotnet_rng.DotNetRandom : Type',
+                                                     'axiom unreviewed : Type'), shared)
+
+
 class ResourceChooserCallerScopeTest(unittest.TestCase):
     def test_chooser_source_shape_does_not_establish_reachability(self):
         repo = Path(__file__).resolve().parents[4]
         generator = (repo / village.GENERATOR).read_bytes()
-        beginning = b'    settlement_resources::visit_all(&mut map, &village_map, tile_count, size, &mut rng);\n'
-        following = b'    // --- Starting Territory Fairness Pass'
+        beginning = b'    rng = post_settlement::run(\n'
+        following = b'    // --- Symmetric Map Preset'
         self.assertEqual(generator.count(beginning), 1)
         self.assertEqual(generator.count(following), 1)
         disabled = generator.replace(beginning, b'    if false {\n' + beginning, 1)
@@ -208,10 +233,12 @@ class ResourceChooserCallerScopeTest(unittest.TestCase):
             generator = fixture / 'mapgen.rs'
             chooser = fixture / 'resource_chooser.rs'
             loop = fixture / 'settlement_resources.rs'
+            continuation = fixture / 'post_settlement.rs'
             sources = {
                 generator: (repo / village.GENERATOR).read_text(),
                 chooser: (repo / village.CHOOSER).read_text(),
                 loop: (repo / village.SETTLEMENT_LOOP).read_text(),
+                continuation: (repo / village.POST_SETTLEMENT).read_text(),
             }
             for path, source in sources.items():
                 path.write_text(source)
@@ -226,15 +253,16 @@ class ResourceChooserCallerScopeTest(unittest.TestCase):
                 (loop, 'resource_chooser::prepare(map, center, width, primary)',
                  'resource_chooser::prepare(map, center + 1, width, primary)'),
                 (loop, 'resource_chooser::choose(rng,', 'resource_chooser::choose(other_rng,'),
-                (generator, 'settlement_resources::visit_all(&mut map, &village_map, tile_count, size, &mut rng);',
-                 'settlement_resources::visit_all(&mut map, &village_map, tile_count, size, &mut other_rng);'),
+                (generator, 'shape_water,\n        rng,\n    );', 'shape_water,\n        other_rng,\n    );'),
+                (continuation, 'settlement_resources::visit_all(map, village_map, tile_count, size, &mut rng);',
+                 'settlement_resources::visit_all(map, village_map, tile_count, size, &mut other_rng);'),
             )
             for path, before, after in cases:
                 with self.subTest(before=before):
                     original = sources[path]
                     self.assertEqual(original.count(before), 1)
                     path.write_text(original.replace(before, after, 1))
-                    with self.assertRaisesRegex(ValueError, 'resource (preparation and chooser|chooser wiring)|visit-loop call site'):
+                    with self.assertRaisesRegex(ValueError, 'resource (preparation and chooser|chooser wiring)|visit-loop call site|settlement visit call'):
                         village.check_resource_chooser_source(generator, chooser)
                     path.write_text(original)
 
@@ -243,9 +271,11 @@ class ResourceChooserCallerScopeTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             loop = Path(temp) / 'settlement_resources.rs'
             writer = Path(temp) / 'resources.rs'
+            continuation = Path(temp) / 'post_settlement.rs'
             generator = repo / village.GENERATOR
             loop.write_bytes((repo / village.SETTLEMENT_LOOP).read_bytes())
             writer.write_bytes((repo / village.RESOURCES).read_bytes())
+            continuation.write_bytes((repo / village.POST_SETTLEMENT).read_bytes())
             village.check_settlement_resource_bridge_source(generator, loop, writer)
             for path, before, after, diagnostic in (
                 (loop, 'resources::visit_settlement_with_roll(', 'resources::visit_settlement(', 'visit-loop call site'),

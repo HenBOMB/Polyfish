@@ -25,7 +25,7 @@ class ResourceClaimTests:
     def test_requires_hosted_settlement_count_recapture(self):
         gate = GEOMETRY / 'verify_village_release.py'
         for removed in (
-            '        check_settlement_resource_bridge(args, commit, source_bytes, env, loop_env, scratch)\n',
+            '        bridge_env = check_settlement_resource_bridge(args, commit, source_bytes, env, loop_env, scratch)\n',
             '        lean_env = capture_settlement_resource_bridge(args, mutant, dest, env, loop_env)\n',
             "'0#usize',",
         ):

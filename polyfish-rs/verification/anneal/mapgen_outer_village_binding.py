@@ -101,7 +101,7 @@ CONTRACTS = {
 }
 
 # The gate validates and renders next_index and composes the checked prerequisite captures.
-REVIEWED_GATE_SHA256 = "9637d0ddae74d0d783f3aefe4c9f0010a98a8a2a394a931d7fafc1b90fd13c9c"
+REVIEWED_GATE_SHA256 = "feec9f111ac5c21d2e86e106464dbe03f2d8d923fd134238f63397a408d9d824"
 REVIEWED_WRITE_PROOFS = {
     "GenTileFrame.lean": "dd82a486b110fc843282831ee910734e0753f29dacab3cad592d1f808363f86e",
     "VillageWritesProof.lean": "2868095b4e5345fc706292a60877719563ef0a0346d3e5cba2ef044b2a5d6fc9",
@@ -141,7 +141,7 @@ def production_phase_is_bound(generator: str, writes: str) -> bool:
 def check_outer_village_binding(
     links: list[tuple[str, Path]], repo: Path, gate: Path, workflow: Path,
     lean_source: Callable[[Path], str], check_lean_audits: Callable[[Path, str, set[str], str], None],
-    check_late_feature_sources: Callable[[bytes, bytes], None],
+    check_late_feature_sources: Callable[[bytes, bytes, bytes], None],
 ) -> None:
     source = repo / "polyfish-rs/src/mapgen/village_placement.rs"
     eligibility = source.with_name("village_eligibility.rs")
@@ -206,7 +206,8 @@ def check_outer_village_binding(
     )
     if any(" ".join(writes_text.split()).count(step) != 1 for step in writer_steps):
         raise ValueError("The village loop claim requires the production tile and settlement writes")
-    check_late_feature_sources(generator.read_bytes(), writes.with_name("late_features.rs").read_bytes())
+    check_late_feature_sources(generator.read_bytes(), writes.with_name("late_features.rs").read_bytes(),
+                               writes.with_name("post_settlement.rs").read_bytes())
     corner_entries = re.findall(rb"^pub\(super\) fn corners\([^\n]*\n.*?^}\n",
                                 corners.read_bytes(), re.MULTILINE | re.DOTALL)
     if (len(corner_entries) != 1
