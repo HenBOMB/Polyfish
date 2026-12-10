@@ -24,6 +24,7 @@ mod quadrant_capitals;
 mod quadrants;
 mod resources;
 mod ruins;
+mod settlement_centers;
 mod starfish;
 mod start_board;
 mod starting_resources;
@@ -1114,9 +1115,7 @@ fn generate_map(settings: MapGenSettings, profile: MapgenProfile) -> GameState {
 
     // Resources: Iterate villages and their 2-tile radius
     // Pre-compute village positions for efficiency
-    let village_positions: Vec<i32> = (0..tile_count)
-        .filter(|&i| village_map[i as usize] > 0)
-        .collect();
+    let village_positions = settlement_centers::collect(tile_count, &village_map);
 
     for &v in &village_positions {
         let tribe = map[v as usize]

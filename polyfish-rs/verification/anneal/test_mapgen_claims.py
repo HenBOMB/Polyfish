@@ -738,8 +738,11 @@ class ClaimsTest(CompletionTests, QuadrantFilterClaimTests, QuadrantScoresClaimT
              'baseline, env, source_bytes, dependencies, tail=True, resources=False)'),
             ("('AsymmetricTailProof', TAIL_THEOREMS),", ''),
             ("('EarlyResourceCarry', EARLY_RESOURCE_THEOREMS),", ''),
+            ("('SettlementCentersProof', CENTER_THEOREMS),", ''),
+            ("('EarlyResourceSchedule', ('EarlyResourceSchedule.phase_carry',)),", ''),
             ('        check_tail_mutation(args, commit, source_bytes, env, dependencies, scratch)\n', ''),
             ('        check_square_mutation(args, commit, source_bytes, env, dependencies, scratch)\n', ''),
+            ('        check_center_mutation(args, commit, source_bytes, env, dependencies, scratch)\n', ''),
         ):
             with self.subTest(replacement=replacement):
                 self.assert_rejected(RELEASE_VILLAGE_GATE, original, replacement, 'Reviewed release village capture')
