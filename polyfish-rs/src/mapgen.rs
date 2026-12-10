@@ -10,7 +10,7 @@ use crate::functions::{
     get_square_indices as get_square, idx_to_coords as get_coords,
 };
 use crate::states::{GameState, TileState, TribeState};
-use crate::types::{MapSize, MapType, TerrainType, TribeType};
+use crate::types::{MapSize, MapType, ResourceType, TerrainType, TribeType};
 use std::collections::HashSet;
 
 mod board_init;
@@ -22,6 +22,8 @@ mod materialize;
 mod placement;
 mod quadrant_capitals;
 mod quadrants;
+mod resource_preparation;
+mod resource_probability;
 mod resource_rolls;
 mod resources;
 mod ruins;
@@ -172,68 +174,16 @@ pub fn get_tribe_biome_rates(tribe: TribeType) -> BiomeRates {
 }
 
 pub fn get_resource_prob(key: &str, tribe: TribeType, inner: bool) -> f32 {
-    let base = match key {
-        "fruit" => {
-            if inner {
-                0.18
-            } else {
-                0.06
-            }
-        }
-        "crop" | "spores" => {
-            if inner {
-                0.18
-            } else {
-                0.06
-            }
-        }
-        "game" => {
-            if inner {
-                0.19
-            } else {
-                0.06
-            }
-        }
-        "metal" => {
-            if inner {
-                0.11
-            } else {
-                0.03
-            }
-        }
-        "fish" => 0.50,
-        _ => 0.0,
+    let resource = match key {
+        "fruit" => ResourceType::Fruit,
+        "crop" => ResourceType::Crop,
+        "spores" => ResourceType::Spores,
+        "game" => ResourceType::Game,
+        "metal" => ResourceType::Metal,
+        "fish" => ResourceType::Fish,
+        _ => ResourceType::None,
     };
-
-    let mult = match (key, tribe) {
-        // Metal modifiers
-        ("metal", TribeType::XinXi) => 1.5,
-        ("metal", TribeType::Vengir) => 2.0,
-        // Fruit modifiers
-        ("fruit", TribeType::Imperius) => 2.0,
-        ("fruit", TribeType::Vengir) => 0.1,
-        ("fruit", TribeType::Zebasi) => 0.5,
-        ("fruit", TribeType::Quetzali) => 2.0,
-        ("fruit", TribeType::Yadakk) => 1.5,
-        // Game modifiers
-        ("game", TribeType::Bardur) => 2.0,
-        ("game", TribeType::Imperius) => 0.5,
-        ("game", TribeType::Oumaji) => 0.2,
-        ("game", TribeType::Vengir) => 0.1,
-        // Crop modifiers
-        ("crop", TribeType::Zebasi) => 2.0,
-        ("crop", TribeType::Bardur) => 0.0,
-        ("crop", TribeType::AiMo) => 0.1,
-        ("crop", TribeType::Quetzali) => 0.1,
-        ("crop", TribeType::Elyrion) => 1.5,
-        ("crop", TribeType::Cymanti) => 0.0,
-        // Fish modifiers
-        ("fish", TribeType::Kickoo) => 1.5,
-        ("fish", TribeType::Vengir) => 0.1,
-        _ => 1.0,
-    };
-
-    base * mult
+    resource_probability::chance(resource, tribe, inner)
 }
 
 fn primary_resource(tribe: TribeType) -> &'static str {
@@ -1146,36 +1096,29 @@ fn generate_map(settings: MapGenSettings, profile: MapgenProfile) -> GameState {
         // User report: "5 or 6 fruit... is overkill". Guaranteed is 2. Cap at 3 for strictness.
         let primary_res = primary_resource(tribe);
 
-        let mut current_res_count = 0;
         // Count existing primary resources in inner territory (radius 1)
-        if !primary_res.is_empty() {
+        let mut current_res_count = if primary_res.is_empty() {
+            0
+        } else {
             let r1 = get_square(v, 1, size);
-            for &idx in &r1 {
-                if map[idx as usize].above.as_deref() == Some(primary_res) {
-                    current_res_count += 1;
-                }
-            }
-        }
+            resource_preparation::count_matching(&map, &r1, &|tag| tag.as_deref() == Some(primary_res))
+        };
 
         resources::visit_settlement(&mut map, v, size, &mut |inner, terrain| {
             match terrain {
                 TerrainType::Field => {
-                    let mut fp = get_resource_prob("fruit", tribe, inner);
-                    // Apply cap for fruit
-                    if primary_res == "fruit" && inner && current_res_count >= PRIMARY_RESOURCE_CAP {
-                        fp = 0.0;
-                    }
+                    let fp = resource_probability::chance(ResourceType::Fruit, tribe, inner);
+                    let count_fruit = primary_res == "fruit" && inner;
+                    let fp = resource_probability::capped(fp, current_res_count, count_fruit);
 
-                    let (mut cp, res_name) = if tribe == TribeType::Cymanti {
-                        (get_resource_prob("spores", tribe, inner), "spores")
+                    let (cp, res_name) = if tribe == TribeType::Cymanti {
+                        (resource_probability::chance(ResourceType::Spores, tribe, inner), "spores")
                     } else {
-                        (get_resource_prob("crop", tribe, inner), "crop")
+                        (resource_probability::chance(ResourceType::Crop, tribe, inner), "crop")
                     };
 
-                    // Apply cap for crop/spores
-                    if primary_res == res_name && inner && current_res_count >= PRIMARY_RESOURCE_CAP {
-                        cp = 0.0;
-                    }
+                    let count_farm = primary_res == res_name && inner;
+                    let cp = resource_probability::capped(cp, current_res_count, count_farm);
 
                     let r = rng.next_float();
                     let (tag, count) = resource_rolls::field(
@@ -1184,25 +1127,23 @@ fn generate_map(settings: MapGenSettings, profile: MapgenProfile) -> GameState {
                         cp,
                         res_name,
                         current_res_count,
-                        primary_res == "fruit" && inner,
-                        primary_res == res_name && inner,
+                        count_fruit,
+                        count_farm,
                     );
                     current_res_count = count;
                     tag.map(|value| value.to_string())
                 }
                 TerrainType::Forest => {
-                    let mut gp = get_resource_prob("game", tribe, inner);
-                    // Apply cap for game
-                    if primary_res == "game" && inner && current_res_count >= PRIMARY_RESOURCE_CAP {
-                        gp = 0.0;
-                    }
+                    let gp = resource_probability::chance(ResourceType::Game, tribe, inner);
+                    let count_game = primary_res == "game" && inner;
+                    let gp = resource_probability::capped(gp, current_res_count, count_game);
 
                     let (tag, count) = resource_rolls::single(
                         rng.next_float(),
                         gp,
                         "game",
                         current_res_count,
-                        primary_res == "game" && inner,
+                        count_game,
                     );
                     current_res_count = count;
                     tag.map(|value| value.to_string())
@@ -1210,7 +1151,7 @@ fn generate_map(settings: MapGenSettings, profile: MapgenProfile) -> GameState {
                 TerrainType::Mountain => {
                     let (tag, _) = resource_rolls::single(
                         rng.next_float(),
-                        get_resource_prob("metal", tribe, inner),
+                        resource_probability::chance(ResourceType::Metal, tribe, inner),
                         "metal",
                         current_res_count,
                         false,
@@ -1218,18 +1159,16 @@ fn generate_map(settings: MapGenSettings, profile: MapgenProfile) -> GameState {
                     tag.map(|value| value.to_string())
                 }
                 TerrainType::Water => {
-                    let mut fip = get_resource_prob("fish", tribe, inner);
-                    // Apply cap for fish
-                    if primary_res == "fish" && inner && current_res_count >= PRIMARY_RESOURCE_CAP {
-                        fip = 0.0;
-                    }
+                    let fip = resource_probability::chance(ResourceType::Fish, tribe, inner);
+                    let count_fish = primary_res == "fish" && inner;
+                    let fip = resource_probability::capped(fip, current_res_count, count_fish);
 
                     let (tag, count) = resource_rolls::single(
                         rng.next_float(),
                         fip,
                         "fish",
                         current_res_count,
-                        primary_res == "fish" && inner,
+                        count_fish,
                     );
                     current_res_count = count;
                     tag.map(|value| value.to_string())

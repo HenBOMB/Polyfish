@@ -12,6 +12,24 @@ WORKFLOW_COMPLETION = Path('polyfish-rs/verification/anneal/mapgen_aeneas_comple
 
 
 class ResourceClaimTests:
+    def test_requires_hosted_resource_probability_mutations_and_artifacts(self):
+        gate = GEOMETRY / 'verify_village_release.py'
+        for removed in (
+            '        check_choice_mutations(args, commit, source_bytes, env, scratch)\n',
+            "b'f32::from_bits(base) + f32::from_bits(multiplier)', PROBABILITY_ERROR",
+            "b'const PRIMARY_RESOURCE_CAP: usize = 4;', CAP_CONSTANT_ERROR",
+        ):
+            with self.subTest(removed=removed):
+                self.assert_rejected(gate, removed, '', 'Reviewed release village capture')
+        workflow = Path('.github/workflows/aeneas-geometry.yml')
+        for artifact in ('resource-rolls/probability-capture.json', 'resource-rolls/probability/ResourceProbability.llbc',
+                         'resource-rolls/probability/charon.log'):
+            with self.subTest(artifact=artifact):
+                self.assert_rejected(
+                    workflow, f'            ${{{{ runner.temp }}}}/aeneas-village-release-evidence/{artifact}\n',
+                    '', 'release village artifact must include the resource probability capture and provenance',
+                )
+
     def test_rejects_broader_binary32_resource_roll_claims(self):
         claim = '[`ResourceRoll.field_exact`]('
         for old, new in (

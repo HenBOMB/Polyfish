@@ -27,6 +27,7 @@ UNIVERSAL_THEOREMS = {
     'PolyfishGeometry.center_mem_squareSites',
     'PolyfishGeometry.squareSites_index_in_bounds',
     'PolyfishGeometry.squareSites_sorted',
+    'PolyfishGeometry.length_square_le',
 }
 EDGE_THEOREM = {'right_edge_neighborhood'}
 
