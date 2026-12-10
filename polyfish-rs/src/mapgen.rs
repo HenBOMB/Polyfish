@@ -18,6 +18,7 @@ mod capital_geometry;
 mod capital_writes;
 mod fairness;
 mod lighthouses;
+mod materialize;
 mod placement;
 mod quadrant_capitals;
 mod quadrants;
@@ -1481,81 +1482,86 @@ fn generate_map(settings: MapGenSettings, profile: MapgenProfile) -> GameState {
         game_state.tribes.insert(id, t_state);
     }
 
-    for gen_tile in map {
-        let mut t_state = TileState::default();
-        let (cx, cy) = get_coords(gen_tile.idx, size);
-        t_state.coords = Coords {
-            x: cx,
-            y: cy,
-            idx: gen_tile.idx,
-        };
-        t_state.terrain_type = gen_tile.terrain_type;
-        if gen_tile.terrain_type == TerrainType::Water
-            || gen_tile.terrain_type == TerrainType::Ocean
-        {
-            t_state.climate = TribeType::Nature;
-        } else if let Some(tribe) = gen_tile.tribe_affinity {
-            t_state.climate = tribe_to_climate(tribe);
-        }
-        let tag = gen_tile.above.as_deref();
-        if let Some(structure) = tag.and_then(structure_tag::from_tag) {
-            game_state.structures.insert(gen_tile.idx, Some(structure));
-        } else if let Some(tag) = tag {
-            match tag {
-                "fruit" => {
-                    use crate::states::ResourceState;
-                    use crate::types::ResourceType;
-                    let mut r_state = ResourceState::default();
-                    r_state.resource_type = ResourceType::Fruit;
-                    game_state.resources.insert(gen_tile.idx, Some(r_state));
-                }
-                "crop" => {
-                    use crate::states::ResourceState;
-                    use crate::types::ResourceType;
-                    let mut r_state = ResourceState::default();
-                    r_state.resource_type = ResourceType::Crop;
-                    game_state.resources.insert(gen_tile.idx, Some(r_state));
-                }
-                "game" => {
-                    use crate::states::ResourceState;
-                    use crate::types::ResourceType;
-                    let mut r_state = ResourceState::default();
-                    r_state.resource_type = ResourceType::Game;
-                    game_state.resources.insert(gen_tile.idx, Some(r_state));
-                }
-                "fish" => {
-                    use crate::states::ResourceState;
-                    use crate::types::ResourceType;
-                    let mut r_state = ResourceState::default();
-                    r_state.resource_type = ResourceType::Fish;
-                    game_state.resources.insert(gen_tile.idx, Some(r_state));
-                }
-                "metal" => {
-                    use crate::states::ResourceState;
-                    use crate::types::ResourceType;
-                    let mut r_state = ResourceState::default();
-                    r_state.resource_type = ResourceType::Metal;
-                    game_state.resources.insert(gen_tile.idx, Some(r_state));
-                }
-                "starfish" => {
-                    use crate::states::ResourceState;
-                    use crate::types::ResourceType;
-                    let mut r_state = ResourceState::default();
-                    r_state.resource_type = ResourceType::Starfish;
-                    game_state.resources.insert(gen_tile.idx, Some(r_state));
-                }
-                "spores" => {
-                    use crate::states::ResourceState;
-                    use crate::types::ResourceType;
-                    let mut r_state = ResourceState::default();
-                    r_state.resource_type = ResourceType::Spores;
-                    game_state.resources.insert(gen_tile.idx, Some(r_state));
-                }
-                _ => {}
+    materialize::visit_materialization(
+        map,
+        &mut |gen_tile| {
+            let mut t_state = TileState::default();
+            let (cx, cy) = get_coords(gen_tile.idx, size);
+            t_state.coords = Coords {
+                x: cx,
+                y: cy,
+                idx: gen_tile.idx,
+            };
+            t_state.terrain_type = gen_tile.terrain_type;
+            if gen_tile.terrain_type == TerrainType::Water
+                || gen_tile.terrain_type == TerrainType::Ocean
+            {
+                t_state.climate = TribeType::Nature;
+            } else if let Some(tribe) = gen_tile.tribe_affinity {
+                t_state.climate = tribe_to_climate(tribe);
             }
-        }
-        game_state.tiles.insert(gen_tile.idx, t_state);
-    }
+            t_state
+        },
+        &mut |gen_tile, t_state, structure| {
+            if let Some(structure) = structure {
+                game_state.structures.insert(gen_tile.idx, Some(structure));
+            } else if let Some(tag) = gen_tile.above.as_deref() {
+                match tag {
+                    "fruit" => {
+                        use crate::states::ResourceState;
+                        use crate::types::ResourceType;
+                        let mut r_state = ResourceState::default();
+                        r_state.resource_type = ResourceType::Fruit;
+                        game_state.resources.insert(gen_tile.idx, Some(r_state));
+                    }
+                    "crop" => {
+                        use crate::states::ResourceState;
+                        use crate::types::ResourceType;
+                        let mut r_state = ResourceState::default();
+                        r_state.resource_type = ResourceType::Crop;
+                        game_state.resources.insert(gen_tile.idx, Some(r_state));
+                    }
+                    "game" => {
+                        use crate::states::ResourceState;
+                        use crate::types::ResourceType;
+                        let mut r_state = ResourceState::default();
+                        r_state.resource_type = ResourceType::Game;
+                        game_state.resources.insert(gen_tile.idx, Some(r_state));
+                    }
+                    "fish" => {
+                        use crate::states::ResourceState;
+                        use crate::types::ResourceType;
+                        let mut r_state = ResourceState::default();
+                        r_state.resource_type = ResourceType::Fish;
+                        game_state.resources.insert(gen_tile.idx, Some(r_state));
+                    }
+                    "metal" => {
+                        use crate::states::ResourceState;
+                        use crate::types::ResourceType;
+                        let mut r_state = ResourceState::default();
+                        r_state.resource_type = ResourceType::Metal;
+                        game_state.resources.insert(gen_tile.idx, Some(r_state));
+                    }
+                    "starfish" => {
+                        use crate::states::ResourceState;
+                        use crate::types::ResourceType;
+                        let mut r_state = ResourceState::default();
+                        r_state.resource_type = ResourceType::Starfish;
+                        game_state.resources.insert(gen_tile.idx, Some(r_state));
+                    }
+                    "spores" => {
+                        use crate::states::ResourceState;
+                        use crate::types::ResourceType;
+                        let mut r_state = ResourceState::default();
+                        r_state.resource_type = ResourceType::Spores;
+                        game_state.resources.insert(gen_tile.idx, Some(r_state));
+                    }
+                    _ => {}
+                }
+            }
+            game_state.tiles.insert(gen_tile.idx, t_state);
+        },
+    );
 
     // Assign capital_of to tiles
     for (i, &cap) in capital_cells.iter().enumerate() {

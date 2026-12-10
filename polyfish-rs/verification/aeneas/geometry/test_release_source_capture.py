@@ -5,6 +5,7 @@ from pathlib import Path
 
 import verify_board_init_release as board_init
 import verify_capital_writes_release as capital_writes
+import verify_structure_materialization_release as materialization
 import verify_structure_tag_release as structure_tag
 from verify_capital_release import RELEASE_CHECKS, TARGET
 
@@ -13,6 +14,7 @@ CAPTURES = (
     (board_init, board_init.ROOTS),
     (capital_writes, tuple(f'{capital_writes.ROOT}::{entry}' for entry in ('stamp_capitals', 'mark_capitals'))),
     (structure_tag, (structure_tag.ROOT,)),
+    (materialization, (materialization.ROOT,)),
 )
 
 
@@ -93,6 +95,18 @@ class StringEqualityModelTest(unittest.TestCase):
                        f'{equality}\ndef other : Bool := sorry'):
             with self.subTest(source=source), self.assertRaises(SystemExit):
                 structure_tag.model_byte_equality(source)
+
+    def test_string_view_requires_exact_declaration_and_allows_only_two_models(self):
+        header = 'public import Aeneas\n'
+        both = f'{header}{materialization.STRING_VIEW}\n\n{structure_tag.STR_EQ}\n'
+        modeled = materialization.model_string_view(both)
+        self.assertIn('public import StringByteView\n', modeled)
+        self.assertIn('def alloc.string.String.as_str : String → Result Str := PolyfishStringView.view', modeled)
+        self.assertIn('ok (decide (a = b))', modeled)
+        for invalid in (both + materialization.STRING_VIEW, both + '\naxiom other : Bool',
+                        both.replace(materialization.STRING_VIEW, ''), both.replace(header, '')):
+            with self.subTest(source=invalid), self.assertRaises(SystemExit):
+                materialization.model_string_view(invalid)
 
 
 if __name__ == '__main__':
