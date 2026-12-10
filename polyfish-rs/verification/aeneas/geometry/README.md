@@ -405,6 +405,24 @@ proof to fail. The score magnitudes and the outer selector's RNG calls,
 flag updates, capital coordinates, and generator integration have separate
 proof obligations.
 
+## Two-player quadrant selection
+
+[`verify_quadrant_select_release.py`](verify_quadrant_select_release.py) captures
+`quadrant_capitals::select` and `capital_spawn_quadrant` in one production
+x86-64 Linux release model. [`QuadrantSelectProof.lean`](QuadrantSelectProof.lean)
+checks that the two-player selector terminates for widths 11, 14, 16, 18, 20,
+and 30 with exactly two in-bounds indices whose replay classifier returns
+distinct quadrants. The supplied draw state must be valid. A draw from a valid
+state with a positive interval must finish, return a value in that interval,
+and leave the state valid. The final state is valid.
+[`QuadrantSelectRng.lean`](QuadrantSelectRng.lean) satisfies the draw premises
+with the checked release `next_range` model and the captured RNG constructor
+for every signed 32-bit seed. The source check matches the generator's draw
+closure and flattening sequence. Generator dispatch, its seed cast, and later
+board phases are separate proof obligations. The proofs use the pinned
+translation and its integer, array, and vector models, including successful
+vector allocation.
+
 ## Capital resource neighborhoods
 
 The [resource square proof](CapitalResourceSquaresProof.lean) composes the
