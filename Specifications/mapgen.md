@@ -750,6 +750,68 @@ from the shared capital ranges directly.
   [Release resource roll Aeneas gate](../polyfish-rs/verification/aeneas/geometry/verify_village_release.py) ·
   [CI workflow](../.github/workflows/aeneas-geometry.yml)
 
+- In the pinned Cargo release configuration on `x86_64-unknown-linux-gnu` with
+  default features, the gate captures the production typed probability table,
+  multiplication and cap wrappers, and ordered counting loop. The probability
+  model returns a nonnegative finite value for each typed resource, tribe, and
+  inner flag. The cap substitutes positive binary32 zero when the supplied count
+  flag is true and the count is at least the captured cap of 3, and otherwise
+  retains the supplied threshold. The fruit threshold before and after the cap
+  belongs to the roll proof's admissible set. The release gate recaptures
+  multiplication changed to addition and a cap of 4 and requires distinct
+  instruction and constant diagnostics. The lowering trusts the pinned compiler,
+  Charon and its pretty printer for instructions, borrows and storage lifetimes,
+  Aeneas for translated Rust, and the local validators and translators. The
+  arithmetic uses the checksum-pinned Lean 4.36.0 `Init.Data.Float.Model` library,
+  including the binary64 sample model and binary32 narrowing, multiplication,
+  addition and ordered comparison. The multiplication wrapper relies on the
+  standard-library bit reinterpretation semantics of the pinned sysroot
+  `core::f32::from_bits` declaration identified by the validator. The modeled tags
+  are Lean strings and the release roll counts are wrapping `UInt64` values. With
+  a valid input RNG state, the release `next_float` model completes with a
+  nonnegative finite sample and a valid state. The chooser gate requires that draw
+  evidence from the same commit, run, and attempt. The Lean Field composition
+  takes a supplied farm kind and uses the typed probabilities, cap and roll. The
+  single composition takes a supplied probability and uses the cap and roll. With
+  valid RNG and supplied count flags, the Field composition requires a farm tag of
+  `crop` or `spores`, and the single composition requires a tag of `game`,
+  `metal`, or `fish`. Each completes, preserves RNG validity, bounds the returned
+  count by `max(3, count)`, and projects exactly the RNG state of one
+  `internal_sample` call. Any returned tag belongs to `{fruit, crop, spores, game,
+  metal, fish}`, which excludes village and capital tags. Given in-bounds indices
+  and a matcher that succeeds and returns the specified predicate for every input
+  tag, the counting loop returns the number of matches in the supplied ordered
+  site list, including repeated indices. The combined Lean preparation and Field
+  model uses a square of radius one, a width from 1 through 30, an in-bounds
+  center, and a tile slice of length width squared. With the matcher and Field
+  premises and successful allocation of the site vector, it completes with count
+  at most 9, valid RNG, and the same tag restriction. The generator link binds
+  helper call sites by source shape. Separate proof obligations cover the public
+  string-to-resource adapter, the actual generator terrain dispatch and its
+  callbacks, the empty-primary-resource branch, the preparation radius, matcher
+  and count flags, correspondence of the real chooser probabilities, tags, counts
+  and RNG, conversion to owned strings, and the resulting board.
+  [Typed resource probability and cap](../polyfish-rs/src/mapgen/resource_probability.rs) ·
+  [`resource_preparation::count_matching`](../polyfish-rs/src/mapgen/resource_preparation.rs) ·
+  [`generate_map` resource choice call sites](../polyfish-rs/src/mapgen.rs) ·
+  [`ResourceProbability.fruit_threshold`](../polyfish-rs/verification/aeneas/range_sampling/ResourceProbabilityProof.lean) ·
+  [`ResourceProbability.capped_fruit_threshold`](../polyfish-rs/verification/aeneas/range_sampling/ResourceProbabilityProof.lean) ·
+  [`ResourceProbability.probability_nonnegative_finite`](../polyfish-rs/verification/aeneas/range_sampling/ResourceProbabilityProof.lean) ·
+  [`ResourceSample.next_float_nonnegative_finite`](../polyfish-rs/verification/aeneas/range_sampling/ResourceSampleProof.lean) ·
+  [`ResourceChoice.field_carry`](../polyfish-rs/verification/aeneas/range_sampling/ResourceChoiceProof.lean) ·
+  [`ResourceChoice.single_carry`](../polyfish-rs/verification/aeneas/range_sampling/ResourceChoiceProof.lean) ·
+  [`ResourceChoice.draw_outcome_state`](../polyfish-rs/verification/aeneas/range_sampling/ResourceChoiceProof.lean) ·
+  [`ResourceChoice.field_state`](../polyfish-rs/verification/aeneas/range_sampling/ResourceChoiceProof.lean) ·
+  [`ResourceChoice.resource_tags_exclude_settlements`](../polyfish-rs/verification/aeneas/range_sampling/ResourceChoiceProof.lean) ·
+  [`ResourcePreparation.count_exact`](../polyfish-rs/verification/aeneas/geometry/ResourcePreparationProof.lean) ·
+  [`ResourcePreparation.radius_one_count`](../polyfish-rs/verification/aeneas/geometry/ResourcePreparationProof.lean) ·
+  [`PreparedField.draw_carry`](../polyfish-rs/verification/aeneas/geometry/PreparedFieldProof.lean) ·
+  [Probability wrapper validator and translator](../polyfish-rs/verification/aeneas/range_sampling/render_resource_probability.py) ·
+  [Pinned Lean and capture tools](../.github/actions/setup-aeneas/action.yml) ·
+  [Release next-float Aeneas gate](../polyfish-rs/verification/aeneas/range_sampling/verify_next_float_release.py) ·
+  [Release resource choice Aeneas gate](../polyfish-rs/verification/aeneas/geometry/verify_village_release.py) ·
+  [CI workflow](../.github/workflows/aeneas-geometry.yml)
+
 - In the gate's checked Cargo development configuration on x86-64 Linux,
   `starfish::place` completes on a tile slice of length `tile_count` for any
   signed 32-bit requested starfish count under the following premises. The
@@ -1038,7 +1100,7 @@ from the shared capital ranges directly.
 ## Scope and verification
 
 The initial village candidate coverage, integer RNG, floating range, binary32 draw, binary32 resource rolls,
-board initialization,
+resource preparation and modeled choices, board initialization,
 structure materialization traversal,
 modeled structure lookup, capital sampling, structure tag classification, quadrant candidate scoring,
 Drylands settlement handoff, combined village preservation,

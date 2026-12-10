@@ -5,6 +5,7 @@ from pathlib import Path
 
 AENEAS_SCOPE = (
     "The initial village candidate coverage, integer RNG, floating range, binary32 draw, binary32 resource rolls, "
+    "resource preparation and modeled choices, "
     "board initialization, "
     "structure materialization traversal, "
     "modeled structure lookup, capital sampling, "
