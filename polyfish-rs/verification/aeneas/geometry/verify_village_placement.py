@@ -47,6 +47,7 @@ LIGHTHOUSE_WRITE_TARGET = 'crate::mapgen::lighthouses::place'
 RUIN_TARGET = 'crate::mapgen::ruins::place'
 PRIMARY_RESOURCE_TARGET = 'crate::mapgen::primary_resource'
 RESOURCE_VISIT_TARGET = 'crate::mapgen::resources::visit_unoccupied'
+SETTLEMENT_RESOURCE_TARGET = 'crate::mapgen::resources::visit_settlement'
 FAIRNESS_TARGET = 'crate::mapgen::fairness::inject'
 STARTING_RESOURCE_TARGET = 'crate::mapgen::starting_resources::place_drylands_from_square'
 TRIM_RESOURCE_TARGET = 'crate::mapgen::trim_resources::trim_primary'
@@ -81,6 +82,10 @@ SEEDED_RUIN_PASS_THEOREMS = ('RuinPass.place_seeded_preserves_settled_tiles',)
 PRIMARY_RESOURCE_THEOREMS = ('PrimaryResource.primary_resource_excludes_settlement_tags',)
 RESOURCE_SQUARE_THEOREMS = ('CapitalResourceSquares.excludes_selected_villages',)
 RESOURCE_VISIT_THEOREMS = ('ResourceVisit.visit_preserves_frame',)
+SETTLEMENT_RESOURCE_THEOREMS = tuple(f'SettlementResource.{name}' for name in (
+    'visit_settlement_exact', 'visit_settlement_preserves',
+))
+EARLY_RESOURCE_THEOREMS = ('EarlyResourceCarry.phase_carry',)
 FAIRNESS_THEOREMS = ('CapitalFairness.inject_preserves_outside',)
 FAIRNESS_PHASE_THEOREMS = ('CapitalFairness.preserves_selected_villages',)
 FAIRNESS_RNG_THEOREMS = ('CapitalFairness.inject_seeded',)
@@ -192,7 +197,8 @@ def compile_proof(args, dest, env, module, audits):
 
 def prepare(args, repo, dest, env, extra):
     capture(repo / 'polyfish-rs', dest, env, args, model=MODEL, target=TARGET, source_path=SOURCE,
-            additional_targets=(CORNER_TARGET, LIGHTHOUSE_WRITE_TARGET, RUIN_TARGET, RESOURCE_VISIT_TARGET, FAIRNESS_TARGET,
+            additional_targets=(CORNER_TARGET, LIGHTHOUSE_WRITE_TARGET, RUIN_TARGET, RESOURCE_VISIT_TARGET,
+                                SETTLEMENT_RESOURCE_TARGET, FAIRNESS_TARGET,
                                 STARTING_RESOURCE_TARGET, TRIM_RESOURCE_TARGET, STARFISH_TARGET,
                                 PRIMARY_RESOURCE_TARGET, SQUARE_TARGET))
     metadata = json.loads((dest / f'{MODEL}.llbc').read_bytes())['translated']
@@ -277,6 +283,7 @@ def main():
         compile_proof(args, baseline, baseline_env, 'GeometryUniversal', UNIVERSAL_THEOREMS)
         compile_proof(args, baseline, baseline_env, 'CapitalResourceSquaresProof', RESOURCE_SQUARE_THEOREMS)
         compile_proof(args, baseline, baseline_env, 'ResourceVisitProof', RESOURCE_VISIT_THEOREMS)
+        compile_proof(args, baseline, baseline_env, 'SettlementResourceProof', SETTLEMENT_RESOURCE_THEOREMS)
         compile_proof(args, baseline, baseline_env, 'CapitalFairnessProof', FAIRNESS_THEOREMS)
         compile_proof(args, baseline, baseline_env, 'CapitalFairnessPhase', FAIRNESS_PHASE_THEOREMS)
         compile_proof(args, baseline, baseline_env, 'CapitalFairnessRng', FAIRNESS_RNG_THEOREMS)
@@ -287,6 +294,7 @@ def main():
         compile_proof(args, baseline, baseline_env, 'PrimaryTrimProof', TRIM_WRITE_THEOREMS)
         compile_proof(args, baseline, baseline_env, 'PrimaryTrimSquare', TRIM_SQUARE_THEOREMS)
         compile_proof(args, baseline, baseline_env, 'PrimaryTrimPhase', TRIM_PHASE_THEOREMS)
+        compile_proof(args, baseline, baseline_env, 'EarlyResourceCarry', EARLY_RESOURCE_THEOREMS)
         compile_proof(args, baseline, baseline_env, 'StarfishProof', STARFISH_THEOREMS)
         compile_proof(args, baseline, baseline_env, 'StarfishRng', STARFISH_RNG_THEOREMS)
         compile_proof(args, baseline, baseline_env, 'AsymmetricTailProof', TAIL_THEOREMS)
@@ -326,6 +334,9 @@ def main():
              b'for y in (cy - radius)..=(cy + radius + 1)', 'GeometryUniversal', ('Type mismatch', 'yhi + 1#i32')),
             ('resource-visit-mutation', RESOURCES, b'if tile.above.is_none() {', b'if tile.above.is_some() {',
              'ResourceVisitProof', ("'change' tactic failed", 'is_some tile.above')),
+            ('settlement-visit-order-mutation', RESOURCES, b'visit_unoccupied(map, center, 1, width, choose);',
+             b'visit_unoccupied(map, center, 2, width, choose);', 'SettlementResourceProof',
+             ('`rfl` failed', 'resources.visit_unoccupied chooseInst map center 2#i32 width choose')),
             ('fairness-write-mutation', FAIRNESS, b'map[candidates[slot] as usize]',
              b'map[(candidates[slot] + 1) as usize]', 'CapitalFairnessProof',
              ("'change' tactic failed", 'slot + 1#usize')),
@@ -361,6 +372,10 @@ def main():
             if name == 'resource-visit-mutation':
                 compile_square_alias(args, mutation, mutation_env)
                 compile_proof(args, mutation, mutation_env, 'GeometryUniversal', UNIVERSAL_THEOREMS)
+            if name == 'settlement-visit-order-mutation':
+                compile_square_alias(args, mutation, mutation_env)
+                compile_proof(args, mutation, mutation_env, 'GeometryUniversal', UNIVERSAL_THEOREMS)
+                compile_proof(args, mutation, mutation_env, 'ResourceVisitProof', RESOURCE_VISIT_THEOREMS)
             if name == 'fairness-write-mutation':
                 compile_square_alias(args, mutation, mutation_env)
                 compile_proof(args, mutation, mutation_env, 'GeometryUniversal', UNIVERSAL_THEOREMS)

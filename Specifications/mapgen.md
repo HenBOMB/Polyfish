@@ -448,7 +448,8 @@ from the shared capital ranges directly.
   `width²` for width 1 through 30, radius 0 through 30, and an in-bounds center
   index. The initial chooser state must be valid. For every terrain and valid
   chooser state, the callback must successfully return an optional string tag
-  and leave a valid state. The loop leaves a valid chooser state and preserves
+  and leave a valid state. The chooser's inner flag is true exactly when the
+  radius is 1. The loop leaves a valid chooser state and preserves
   the tile slice length, every tile outside the captured square, every tile
   with a tag on entry, and all non-tag fields of every tile. The result covers
   one captured helper invocation. Separate proof obligations cover the
