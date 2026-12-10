@@ -834,16 +834,29 @@ class MapRenderer {
 
         // Render suspected enemy capitals
         const suspects = prediction._enemy_capital_suspects || prediction.enemyCapitalSuspects || prediction._enemyCapitalSuspects;
+        const probabilities = prediction._enemyCapitalProbabilities || prediction.enemyCapitalProbabilities || prediction._enemy_capital_probabilities;
         if (suspects && suspects.length > 0) {
-            suspects.forEach(idx => {
+            const currentTribeId = this.currentPovId || 1;
+            suspects.slice(0, 5).forEach(idx => {
                 const tile = GAME_STATE.tiles[idx];
-                if (!tile) return;
+                if (!tile || tile.explorers?.includes(currentTribeId)) return;
 
                 const pos = this.getPos(tile.coords.x, tile.coords.y);
                 const marker = document.createElement('div');
                 marker.classList.add('village-marker');
                 marker.textContent = '👑';
                 marker.title = 'Suspected enemy capital';
+                const probability = probabilities?.[idx];
+                if (Number.isFinite(probability)) {
+                    const crown = document.createElement('span');
+                    crown.textContent = marker.textContent;
+                    crown.style.opacity = 0.4 + 0.6 * probability;
+                    const confidence = document.createElement('span');
+                    confidence.classList.add('predicted-capital-confidence');
+                    confidence.textContent = `${Math.round(100 * probability)}%`;
+                    marker.replaceChildren(crown, confidence);
+                    marker.classList.add('predicted-capital-marker');
+                }
                 marker.style.left = `${pos.x}px`;
                 marker.style.top = `${pos.y}px`;
                 marker.style.zIndex = Math.floor(pos.y + 16000);

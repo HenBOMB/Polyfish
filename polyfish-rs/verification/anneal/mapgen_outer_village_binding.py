@@ -95,9 +95,25 @@ REVIEWED_PRIMARY_RESOURCE_SHA256 = "ef6a9a0e1eb1e94a25df7ad68dfc7aa951e0fcdd3b1b
 def production_phase_is_bound(generator: str, writes: str) -> bool:
     implementation = re.search(r"^fn generate_map\([^\n]*\{\n(.*?)^\}", generator, re.MULTILINE | re.DOTALL)
     calls = " ".join(implementation[1].split()) if implementation else ""
+    guards = {
+        "uses_capital_quadrants": (
+            "pub(crate) fn uses_capital_quadrants(map_type: MapType) -> bool { "
+            "matches!( map_type, MapType::Drylands | MapType::Lakes | MapType::Archipelago | MapType::WaterWorld ) }"
+        ),
+        "packs_post_terrain_villages": (
+            "pub(crate) fn packs_post_terrain_villages(map_type: MapType, shape_water: bool) -> bool { "
+            "uses_capital_quadrants(map_type) && (!shape_water || map_type == MapType::Lakes) }"
+        ),
+    }
+    for name, reviewed in guards.items():
+        definitions = re.findall(
+            rf"^pub\(crate\) fn {name}\([^\n]*\{{\n.*?^\}}",
+            generator, re.MULTILINE | re.DOTALL,
+        )
+        if [" ".join(definition.split()) for definition in definitions] != [reviewed]:
+            return False
     phase = (
-        'if (!shape_water || settings.map_type == MapType::Lakes) && matches!( settings.map_type, '
-        'MapType::Drylands | MapType::Lakes | MapType::Archipelago | MapType::WaterWorld ) { '
+        'if self::packs_post_terrain_villages(settings.map_type, shape_water) { '
         'village_writes::place_post_terrain( tile_count, size, profile, &mut map, &is_land, '
         '&mut village_map, &mut |len| rng.next_index(len), &|| "village".to_string(), ); }'
     )
