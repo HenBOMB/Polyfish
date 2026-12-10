@@ -17,7 +17,16 @@ OUTER_VILLAGE_CLAIM = (
     "Other tile fields and all unselected tile and settlement entries retain their input values. "
     "For every profile and the same width range, the lighthouse corner helper returns the top-left, top-right, "
     "bottom-left and bottom-right row-major indices, all within the board. The village placement helper "
-    "selects none of these indices and preserves the tile and settlement entries at each one."
+    "selects none of these indices and preserves the tile and settlement entries at each one. "
+    "For a nonnegative signed 32-bit index within the tile and settlement-status slices, the captured "
+    "`ruins::try_place` helper returns `None` with the original tile slice when the target has a tag or positive "
+    "settlement status, for any adjacency and tag callbacks. When the adjacency callback successfully returns "
+    "a Boolean for the supplied slices and index and the tag callback successfully returns a string, one attempt "
+    "completes, preserves the tile slice length, and leaves every tile outside the target index and every tile "
+    "with positive settlement status unchanged. Given the checked village placement result's settlement slice "
+    "and a row-major tile slice of the same board size, an attempt at a recorded selection returns `None` with that tile slice "
+    "unchanged for any callbacks. For each tribe, the captured `primary_resource` selector returns a tag different "
+    'from `"village"` and `"capital"`.'
 )
 OUTER_VILLAGE_INVOCATION = (
     'python3 "$gate/verify_village_placement.py" --repo "$GITHUB_WORKSPACE" '
@@ -37,6 +46,12 @@ AUDITS = {
         "corners_exact", "corners_exclude_village_edges", "eligible_disjoint_from_corners",
         "placement_excludes_lighthouse_corners",
     )),
+    "RuinTargetProof.lean": ("RuinTarget", (
+        "target_excluded_exact", "target_excluded_at_positive_status", "try_place_preserves_excluded_tile",
+        "try_place_preserves_other_tiles", "try_place_preserves_all_positive_statuses",
+        "selected_villages_reject_ruin_targets",
+    )),
+    "PrimaryResourceProof.lean": ("PrimaryResource", ("primary_resource_excludes_settlement_tags",)),
 }
 COLLECT_INPUTS = (
     "(tileCount : I32) (eligible : Int → Bool) (htiles : 0 ≤ tileCount.val ∧ tileCount.val ≤ 900) "
@@ -70,7 +85,11 @@ REVIEWED_WRITE_PROOFS = {
     "BoardVillagePlacementProof.lean": "ea83a963ae78422a18563bc44f14bf3fdc6ddbe3e9f9016214168c4ad1e85f6a",
     "BoardVillagePlacementRng.lean": "52609f952ba183d9c6e8691e754705c066a6dcf61a263cb00024d83d92baba94",
     "LighthouseCornersProof.lean": "69a00aaa251ecce8ba02f77873a3352ab006c05ad6ecd4690b79860733ec1836",
+    "RuinTargetProof.lean": "0734847930852e7106c60803320a9488428a4cf346465ea01129db6b32346e74",
+    "PrimaryResourceProof.lean": "8bb644b78e2d85116dd8948ad138f64e27b881866be88554c1468b739b88b626",
 }
+REVIEWED_RUIN_HELPERS_SHA256 = "9e64c6d1e24c429a03824646fd38e9219de55c1d259adcad1fa0f3a82249fb39"
+REVIEWED_PRIMARY_RESOURCE_SHA256 = "ef6a9a0e1eb1e94a25df7ad68dfc7aa951e0fcdd3b1b63aee9df1247e2d41f8f"
 
 
 def production_phase_is_bound(generator: str, writes: str) -> bool:
@@ -113,6 +132,7 @@ def check_outer_village_binding(
     eligibility = source.with_name("village_eligibility.rs")
     writes = source.with_name("village_writes.rs")
     corners = source.with_name("lighthouses.rs")
+    ruins = source.with_name("ruins.rs")
     rng = repo / "polyfish-rs/src/dotnet_rng.rs"
     generator = repo / "polyfish-rs/src/mapgen.rs"
     geometry = gate.parent
@@ -131,6 +151,10 @@ def check_outer_village_binding(
         ("`lighthouses::corners`", corners),
         *((f"`LighthouseCorners.{name}`", geometry / "LighthouseCornersProof.lean")
           for name in AUDITS["LighthouseCornersProof.lean"][1]),
+        ("`ruins::try_place`", ruins),
+        *((f"`RuinTarget.{name}`", geometry / "RuinTargetProof.lean") for name in AUDITS["RuinTargetProof.lean"][1]),
+        ("`primary_resource`", generator),
+        ("`PrimaryResource.primary_resource_excludes_settlement_tags`", geometry / "PrimaryResourceProof.lean"),
         ("`generate_map` call sites", generator),
         ("Aeneas gate", gate),
         ("CI workflow", workflow),
@@ -175,6 +199,17 @@ def check_outer_village_binding(
     if (generator_text.count(lighthouse_pass) != 1
             or hashlib.sha256(corners.read_bytes()).hexdigest() != "15fd7ccb16b37aa963db69edc518211743884638f6d6be70c84267c6265aaefb"):
         raise ValueError("The village loop claim requires the production lighthouse corner targets and call site")
+
+    ruin_helpers = ruins.read_bytes().partition(b"#[cfg(test)]")[0]
+    if hashlib.sha256(ruin_helpers).hexdigest() != REVIEWED_RUIN_HELPERS_SHA256:
+        raise ValueError("The village loop claim requires the reviewed production ruin attempt helpers")
+    primary = re.findall(
+        r"^fn primary_resource\(tribe: TribeType\) -> &'static str \{\n.*?^\}\n",
+        generator_text, re.MULTILINE | re.DOTALL,
+    )
+    if (len(primary) != 1
+            or hashlib.sha256(primary[0].encode("utf-8")).hexdigest() != REVIEWED_PRIMARY_RESOURCE_SHA256):
+        raise ValueError("The village loop claim requires the reviewed production primary resource selector")
 
     for file, (namespace, names) in AUDITS.items():
         proof = geometry / file

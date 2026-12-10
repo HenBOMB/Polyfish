@@ -35,11 +35,14 @@ BOARD_PLACEMENT = PLACEMENT.with_name('BoardVillagePlacementProof.lean')
 BOARD_PLACEMENT_RNG = PLACEMENT.with_name('BoardVillagePlacementRng.lean')
 WRITES_PROOF = PLACEMENT.with_name('VillageWritesProof.lean')
 LIGHTHOUSE_PROOF = PLACEMENT.with_name('LighthouseCornersProof.lean')
+RUIN_PROOF = PLACEMENT.with_name('RuinTargetProof.lean')
+PRIMARY_RESOURCE_PROOF = PLACEMENT.with_name('PrimaryResourceProof.lean')
 RANGE = Path('polyfish-rs/verification/aeneas/range_sampling')
 RNG_RELEASE = Path('polyfish-rs/verification/aeneas/rng/verify_release.py')
 MAPGEN = Path('polyfish-rs/src/mapgen.rs')
 WRITES = Path('polyfish-rs/src/mapgen/village_writes.rs')
 LIGHTHOUSES = Path('polyfish-rs/src/mapgen/lighthouses.rs')
+RUINS = Path('polyfish-rs/src/mapgen/ruins.rs')
 RNG_STEP = '      - name: Verify the production RNG bounds\n'
 RNG_RELEASE_STEP = '      - name: Verify the production release RNG bounds\n'
 
@@ -372,6 +375,27 @@ class ClaimsTest(unittest.TestCase):
                 self.assert_rejected(path, old, new, diagnostic)
 
     def test_rejects_unbound_village_loop_source_or_evidence(self):
+        for before, after in (
+            (
+                'if self::packs_post_terrain_villages(settings.map_type, shape_water) {',
+                'if self::packs_post_terrain_villages(settings.map_type, false) {',
+            ),
+            (
+                'if self::packs_post_terrain_villages(settings.map_type, shape_water) {',
+                'let packs_post_terrain_villages = |_: MapType, _: bool| true;\n'
+                '    if packs_post_terrain_villages(settings.map_type, shape_water) {',
+            ),
+            (
+                'uses_capital_quadrants(map_type) && (!shape_water || map_type == MapType::Lakes)',
+                'uses_capital_quadrants(map_type) || (!shape_water || map_type == MapType::Lakes)',
+            ),
+            (
+                'MapType::Drylands | MapType::Lakes | MapType::Archipelago | MapType::WaterWorld\n    )',
+                'MapType::Drylands | MapType::Lakes | MapType::Archipelago | MapType::Continents\n    )',
+            ),
+        ):
+            with self.subTest(before=before):
+                self.assert_rejected(MAPGEN, before, after, 'production village selection loop')
         self.assert_rejected(
             MAPGEN, '&|| "village".to_string()', '&|| "ruin".to_string()',
             'production village selection loop',
@@ -395,9 +419,9 @@ class ClaimsTest(unittest.TestCase):
             (SHEET, 'selects none of these indices and preserves the tile and settlement entries',
              'preserves every village on the final board and preserves the tile and settlement entries',
              'reviewed wording'),
-            (SHEET, 'at each one.\n  [`village_placement::collect`]',
+            (SHEET, 'at each one. For a nonnegative',
              "at each one. The generator's lighthouse pass uses those indices at version\n"
-             '  114 and above.\n  [`village_placement::collect`]', 'reviewed wording'),
+             '  114 and above. For a nonnegative', 'reviewed wording'),
             (SHEET, '`LighthouseCorners.placement_excludes_lighthouse_corners`',
              '`LighthouseCorners.corners_only`', 'must link the production entries'),
             (LIGHTHOUSE_PROOF, 'theorem corners_exact (width : I32) (hw : 0 < width.val ∧ width.val ≤ 30)',
@@ -414,28 +438,41 @@ class ClaimsTest(unittest.TestCase):
             with self.subTest(path=path, old=old):
                 self.assert_rejected(path, old, new, diagnostic)
 
-    def test_rejects_post_terrain_village_guard_drift(self):
-        for before, after in (
-            (
-                'if self::packs_post_terrain_villages(settings.map_type, shape_water) {',
-                'if self::packs_post_terrain_villages(settings.map_type, false) {',
-            ),
-            (
-                'if self::packs_post_terrain_villages(settings.map_type, shape_water) {',
-                'let packs_post_terrain_villages = |_: MapType, _: bool| true;\n'
-                '    if packs_post_terrain_villages(settings.map_type, shape_water) {',
-            ),
-            (
-                'uses_capital_quadrants(map_type) && (!shape_water || map_type == MapType::Lakes)',
-                'uses_capital_quadrants(map_type) || (!shape_water || map_type == MapType::Lakes)',
-            ),
-            (
-                'MapType::Drylands | MapType::Lakes | MapType::Archipelago | MapType::WaterWorld\n    )',
-                'MapType::Drylands | MapType::Lakes | MapType::Archipelago | MapType::Continents\n    )',
-            ),
+    def test_rejects_broader_ruin_or_primary_resource_claims(self):
+        for old, new in (
+            ('`ruins::try_place` helper returns', "generator's complete ruin pass returns"),
+            ('When the adjacency\n  callback successfully returns a Boolean for the supplied slices and index\n'
+             '  and the tag callback successfully returns a string, one attempt', 'For any callbacks, one attempt'),
+            ('the same board size, an attempt at a recorded selection', 'any board size, an attempt at a recorded selection'),
+            ('captured `primary_resource` selector returns a tag different from',
+             'resource removal preserves every structure tagged'),
         ):
-            with self.subTest(before=before):
-                self.assert_rejected(MAPGEN, before, after, 'production village selection loop')
+            with self.subTest(old=old):
+                self.assert_rejected(SHEET, old, new, 'reviewed wording')
+
+    def test_rejects_unbound_ruin_and_primary_resource_evidence(self):
+        for path, old, new, diagnostic in (
+            (SHEET, '`RuinTarget.try_place_preserves_all_positive_statuses`',
+             '`RuinTarget.target_excluded_exact`', 'must link the production entries'),
+            (RUINS, 'settlements[index as usize] > 0', 'settlements[index as usize] > 1',
+             'reviewed production ruin attempt helpers'),
+            (MAPGEN, 'TribeType::Bardur | TribeType::Elyrion | TribeType::Hoodrick => "game",',
+             'TribeType::Bardur | TribeType::Elyrion | TribeType::Hoodrick => "village",',
+             'reviewed production primary resource selector'),
+            (RUIN_PROOF, '(hruinMap : (ruinMap.length : Int) = tileCount.val)',
+             '(hruinMap : (ruinMap.length : Int) ≤ tileCount.val)', 'Village loop contract changed'),
+            (RUIN_PROOF, '#print axioms selected_villages_reject_ruin_targets', '',
+             'Every village loop theorem must have exactly one Lean axiom audit'),
+            (PRIMARY_RESOURCE_PROOF, 'tag ≠ toStr "village"', 'tag ≠ toStr "lighthouse"',
+             'Village loop contract changed'),
+            (OUTER_VILLAGE_GATE, "compile_proof(args, baseline, baseline_env, 'RuinTargetProof', RUIN_THEOREMS)",
+             'pass', 'Reviewed village loop capture, translation or audit changed'),
+            (OUTER_VILLAGE_GATE,
+             "compile_proof(args, baseline, baseline_env, 'PrimaryResourceProof', PRIMARY_RESOURCE_THEOREMS)",
+             'pass', 'Reviewed village loop capture, translation or audit changed'),
+        ):
+            with self.subTest(path=path, old=old):
+                self.assert_rejected(path, old, new, diagnostic)
 
     def test_rejects_broader_eligibility_claims(self):
         for old, new in (
@@ -659,8 +696,10 @@ class ClaimsTest(unittest.TestCase):
                     self.assertEqual(result.returncode, 1, result.stdout)
                     self.assertIn('Missing or invalid proof completion record', result.stderr)
                     marker.write_text(json.dumps(expected), encoding='utf-8')
-            for marker in (markers[2], markers[-2], markers[-1]):
-                for stale in (dict(expected, commit='stale-sha'), dict(expected, run_attempt='1')):
+            village_placement = markers[AENEAS_OUTPUTS.index('aeneas-village-placement-evidence')]
+            for marker in (markers[2], village_placement, markers[-2], markers[-1]):
+                for stale in (dict(expected, commit='stale-sha'), dict(expected, run_id='41'),
+                              dict(expected, run_attempt='1')):
                     with self.subTest(output=marker.parent.name, record=stale):
                         marker.write_text(json.dumps(stale), encoding='utf-8')
                         result = subprocess.run(command, env=env, text=True, capture_output=True)
