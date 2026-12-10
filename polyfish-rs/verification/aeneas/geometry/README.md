@@ -468,3 +468,30 @@ indices as they stood on entry to the lighthouse pass. Generator control
 flow and later changes to the board are separate proof obligations.
 The development placement gate rejects the original writer proof after
 the source write index is shifted by one.
+
+## Release structure tag classification
+
+The [structure tag proof](StructureTagProof.lean) checks the captured
+`structure_tag::from_tag` helper for every modeled Rust string in Cargo
+release on `x86_64-unknown-linux-gnu`. The exact tags `village` and
+`capital` yield `Village`, `lighthouse` yields `Lighthouse`, and `ruin`
+yields `Ruin`. Each returned structure has level and founded turn zero.
+All other strings yield `None`.
+
+The [release gate](verify_structure_tag_release.py) checks the production
+helper, state, and type source bytes in the Charon capture. Aeneas emits
+Rust `str` equality as an opaque declaration. The gate requires that exact
+declaration, replaces it with executable equality on Aeneas `Str` byte
+slices, and rejects all other generated opaque declarations or proof gaps.
+The correspondence of this one operation is trusted. The gate pins the
+Rust standard library sources implementing `str` equality via `as_bytes`
+and the byte-slice view of a string, and retains both Lean files for review.
+Rust compilation, Charon, and Aeneas remain part of the proof boundary.
+[Rust string representation](https://doc.rust-lang.org/std/primitive.str.html#representation).
+
+The gate recaptures a mutation mapping `village` and `capital` to `Ruin`
+and requires Lean to reject the unchanged theorem. The generator's
+row-major materialization loop calls this helper before entering its
+resource match. The proof covers classifier return values. Loop execution,
+resource materialization, and final `IndexMap` insertion and lookup remain
+separate proof obligations.
