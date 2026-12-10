@@ -1,0 +1,44 @@
+# Kernel-checked Polyfish geometry regression
+
+This gate extracts `polyfish::functions::get_square_indices` directly from the production Cargo checkout and proves that `get_square_indices(10, 1, 11)` returns exactly `[9, 10, 20, 21]` in the generated model. The same proof must fail after the gate changes `x < size` to `x < size - 1` in a disposable archived copy. A second proof checks the mutant's result `[9, 20]`, distinguishing an actual semantic regression from a tool or setup failure. The generated definitions remain byte-for-byte unchanged before Lean checks them.
+
+[Theorem](GeometryGate.lean) · [Gate](verify.py) · [Dependency cache](cache-deps.py)
+
+Both accepted proofs report only Lean's standard `propext`, `Classical.choice` and `Quot.sound`. The gate rejects extra proof assumptions, `sorry`, `admit`, and native proof oracles. Lean checks the concrete theorem about the generated model. Applying that result to the Rust helper relies on the correctness of the pinned Charon/Aeneas translation and the relevant Rust standard-library models. The theorem covers one input to the neighborhood helper.
+
+## Pinned toolchain
+
+- Aeneas [nightly-2026.12.09-0a8562f](https://github.com/AeneasVerif/aeneas/releases/tag/nightly-2026.12.09-0a8562f), bundling [Charon 0.1.338 at `3f69bd9f`](https://github.com/AeneasVerif/charon/tree/3f69bd9f4c823f77943875ae377a43b7e2c3117a) and the prebuilt Aeneas Lean library. The gate checks both binary versions.
+- Rust `nightly-2026-11-25`, with `rustc-dev` and `rust-src`. The gate uses the default dev profile and `--sysroot default`.
+- Lean [4.36.0](https://github.com/leanprover/lean4/releases/tag/v4.36.0), commit `611c117bfaf7b7ae1cfcf246ce6fba31e8f509e9`.
+- Mathlib [4.36.0](https://github.com/leanprover-community/mathlib4/tree/fc4f59e577feb1a4956671bc04ac18aaaf8cd842), commit `fc4f59e577feb1a4956671bc04ac18aaaf8cd842`. `cache-deps.py` selects the Mathlib and Batteries dependencies of the generated module's `Aeneas` import. The macOS run selected 33 roots, 1,508 compiled files and about 102 MiB of compressed data.
+
+| Platform | Aeneas archive SHA-256 | Lean archive SHA-256 |
+| --- | --- | --- |
+| macOS Apple Silicon (`aeneas-macos-aarch64.tar.gz`, `lean-4.36.0-darwin_aarch64.tar.zst`) | `1f8a437c5f59a2c048890d0e5c30360a9abde9db90c4f3e4f21768471f2ae8f0` | `49acada8749ad1343eff1224a3d2510ac61ed53363d37b5e738e8c587e7deabd` |
+| Linux x86-64 (`aeneas-linux-x86_64.tar.gz`, `lean-4.36.0-linux.tar.zst`) | `f12b4bab3fbc08a1f021432a8dd00a819aaf9e7f533d47b087e0d83f6e55a829` | `2b7ab1ed8b92d2e6abfaf41344823b510064dbc9c0260cac73eb496ab2dea6eb` |
+
+## Reproduce locally or in CI
+
+Use a clean checkout and working `python3`, `git`, `tar`, `curl` and `rustup`. Set `GATE_DIR` to the directory containing these scripts, `REPO` to the Polyfish checkout and `TOOLS` to a disposable tool directory. Download the matching release assets above, check their SHA-256 values, and extract Aeneas into `$TOOLS/aeneas` and the Lean archive's inner folder into `$TOOLS/lean`. Use the separate output directory below for logs and generated files. The Aeneas archives contain the compiled Lean package.
+
+```sh
+export RUSTUP_HOME="$TOOLS/rustup"
+export CARGO_HOME="$TOOLS/cargo"
+rustup toolchain install nightly-2026-11-25 --profile minimal \
+  --component rustc-dev --component rust-src --no-self-update
+
+git clone --depth 1 --branch v4.36.0 \
+  https://github.com/leanprover-community/mathlib4.git "$TOOLS/mathlib"
+python3 "$GATE_DIR/cache-deps.py" --aeneas "$TOOLS/aeneas" \
+  --lean-bin "$TOOLS/lean/bin" --mathlib "$TOOLS/mathlib"
+
+python3 "$GATE_DIR/verify.py" --repo "$REPO" --out "$TOOLS/geometry-evidence" \
+  --aeneas "$TOOLS/aeneas" --lean "$TOOLS/lean/bin/lean" --mathlib "$TOOLS/mathlib"
+```
+
+Ensure the Rustup `cargo` and `rustc` proxies remain on `PATH`. Use `--offline` for the gate when the isolated Cargo registry and Git cache are populated. The gate builds with a unique Cargo target directory so Charon extracts the freshly built library, then deletes that build directory. The source edit happens in the output directory's mutation copy.
+
+The [GitHub Actions workflow](../../../../.github/workflows/aeneas-geometry.yml)
+uses Ubuntu 24.04 x86-64 and pins action revisions and archive hashes. The gate
+ran locally on Apple Silicon. The hosted Linux workflow has yet to run.
