@@ -40,6 +40,12 @@ GEOMETRY_THEOREM = f"{GEOMETRY_NAMESPACE}.square_indices_correct"
 CAPITAL_GATE = GEOMETRY / "verify_capital.py"
 CAPITAL_RELEASE_GATE = GEOMETRY / "verify_capital_release.py"
 CAPITAL_WRITES_GATE = GEOMETRY / "verify_capital_writes_release.py"
+QUADRANT_FILTER_GATE = GEOMETRY / "verify_quadrant_filter_release.py"
+QUADRANT_FILTER_INVOCATION = (
+    'python3 "$gate/verify_quadrant_filter_release.py" --repo "$GITHUB_WORKSPACE" '
+    '--out "$RUNNER_TEMP/aeneas-quadrant-filter-release-evidence" --aeneas "$tools/aeneas" '
+    '--lean "$tools/lean/bin/lean" --mathlib "$tools/mathlib"'
+)
 CAPITAL_BINDING = GEOMETRY / "CapitalBinding.lean"
 CAPITAL_NAMESPACE = "CapitalBinding"
 CAPITAL_THEOREM = f"{CAPITAL_NAMESPACE}.classifier_returns"
@@ -900,6 +906,7 @@ def check_claims(requests: dict[Path, Request]) -> None:
     check_workflow_gate(NEXT_FLOAT_GATE, NEXT_FLOAT_INVOCATION, job_name="geometry-release")
     check_workflow_gate(BOARD_INIT_GATE, BOARD_INIT_INVOCATION, job_name="geometry-release")
     check_workflow_gate(CAPITAL_WRITES_GATE, CAPITAL_WRITES_INVOCATION, job_name="geometry-release")
+    check_workflow_gate(QUADRANT_FILTER_GATE, QUADRANT_FILTER_INVOCATION, job_name="geometry-release")
     check_workflow_gate(ELIGIBILITY_GATE, ELIGIBILITY_INVOCATION)
     mapgen_requests = {
         path: request

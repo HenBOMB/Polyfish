@@ -24,6 +24,7 @@ RELEASE_OUTPUTS = (
     'aeneas-village-release-evidence', 'aeneas-next-float-release-evidence',
     'aeneas-board-init-release-evidence',
     'aeneas-capital-writes-release-evidence',
+    'aeneas-quadrant-filter-release-evidence',
 )
 AENEAS_OUTPUTS = DEVELOPMENT_OUTPUTS + RELEASE_OUTPUTS
 WORKFLOW = Path('.github/workflows/aeneas-geometry.yml')
@@ -290,6 +291,7 @@ class ClaimsTest(ResourceClaimTests, unittest.TestCase):
             'verify_next_float_release.py" --repo "$GITHUB_WORKSPACE"',
             'verify_board_init_release.py" --repo "$GITHUB_WORKSPACE"',
             'verify_capital_writes_release.py" --repo "$GITHUB_WORKSPACE"',
+            'verify_quadrant_filter_release.py" --repo "$GITHUB_WORKSPACE"',
             'verify_placement.py" --repo "$GITHUB_WORKSPACE"',
             'verify_village_pruning.py" --repo "$GITHUB_WORKSPACE"',
             'verify_village_placement.py" --repo "$GITHUB_WORKSPACE"',
@@ -310,7 +312,7 @@ class ClaimsTest(ResourceClaimTests, unittest.TestCase):
     def test_requires_completion_check_for_each_gate(self):
         for lane, groups in ((DEVELOPMENT_OUTPUTS, (DEVELOPMENT_OUTPUTS[:4], DEVELOPMENT_OUTPUTS[4:7],
                                                      DEVELOPMENT_OUTPUTS[7:])),
-                             (RELEASE_OUTPUTS, (RELEASE_OUTPUTS[:3], RELEASE_OUTPUTS[3:]))):
+                             (RELEASE_OUTPUTS, (RELEASE_OUTPUTS[:3], RELEASE_OUTPUTS[3:6], RELEASE_OUTPUTS[6:]))):
             outputs = ' \\\n            '.join(' '.join(group) for group in groups)
             for name in lane:
                 with self.subTest(output=name):
@@ -402,6 +404,7 @@ class ClaimsTest(ResourceClaimTests, unittest.TestCase):
             'aeneas/range_sampling/verify_next_float_release.py',
             'aeneas/geometry/verify_board_init_release.py',
             'aeneas/geometry/verify_capital_writes_release.py',
+            'aeneas/geometry/verify_quadrant_filter_release.py',
             'aeneas/geometry/verify_placement.py', 'aeneas/geometry/verify_village_pruning.py',
             'aeneas/geometry/verify_village_placement.py',
             'aeneas/geometry/verify_village_eligibility.py',
@@ -673,7 +676,8 @@ class ClaimsTest(ResourceClaimTests, unittest.TestCase):
 
     def test_rejects_unbound_capital_call_path_or_workflow_inputs(self):
         self.assert_rejected(
-            MAPGEN, 'rng.next_range(y_range.start, y_range.end)', 'rng.next_range(x_range.start, x_range.end)',
+            MAPGEN.parent / 'mapgen/quadrant_capitals.rs',
+            'draw(y_range.start, y_range.end)', 'draw(x_range.start, x_range.end)',
             'requires the two production capital draws',
         )
         self.assert_rejected(
