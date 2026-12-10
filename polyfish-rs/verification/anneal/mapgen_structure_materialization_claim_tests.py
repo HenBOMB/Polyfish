@@ -5,6 +5,7 @@ SHEET = Path('Specifications/mapgen.md')
 SOURCE = Path('polyfish-rs/src/mapgen/materialize.rs')
 GEOMETRY = Path('polyfish-rs/verification/aeneas/geometry')
 PROOF = GEOMETRY / 'StructureMaterializationProof.lean'
+LOOKUP_MODEL = GEOMETRY / 'StructureLookupModel.lean'
 VIEW = GEOMETRY / 'StringByteView.lean'
 GATE = GEOMETRY / 'verify_structure_materialization_release.py'
 WORKFLOW_COMPLETION = Path('polyfish-rs/verification/anneal/mapgen_aeneas_completion.py')
@@ -44,6 +45,43 @@ class StructureMaterializationClaimTests:
              'Reviewed materialization string view model changed'),
             (GATE, ":= PolyfishStringView.view'", ":= fun _ => ok (toStr \"\")'", gate_changed),
             (GATE, 'tile.idx.wrapping_add(1)', 'tile.idx.wrapping_add(2)', gate_changed),
+            (WORKFLOW_COMPLETION, "        'aeneas-materialization-release-evidence',\n", '',
+             'The materialization claim requires current-attempt release completion evidence'),
+        ):
+            with self.subTest(path=path, old=old):
+                self.assert_rejected(path, old, new, diagnostic)
+
+    def test_structure_lookup_model_requires_reviewed_scope(self):
+        for old, new in (
+            ('with default features uses a Lean model writer in this proof.',
+             'with all features uses a Lean model writer in this proof.'),
+            ('must have distinct signed 32-bit keys', 'may repeat signed 32-bit keys'),
+            ('The writer applies the ordered structure events to an initially empty model store.',
+             'The writer updates the real Rust `IndexMap`.'),
+            ('`Some(v)` when looking up `k` and preserves lookup at every other key.',
+             '`Some(v)` at every key.'),
+            ('the modeled raw lookup returns `Some(Some(value))`', 'the modeled raw lookup returns `Some(value)`'),
+            ('The proof uses the checked traversal and its UTF-8 byte models.',
+             'The proof uses the checked traversal and verified Rust string conversion.'),
+            ('The real Rust `IndexMap` laws,\n  allocation success, the actual generator callbacks, '
+             'and lookup in the returned `GameState` remain\n  separate proof obligations.',
+             'The Rust generator guarantees lookup in the returned `GameState`.'),
+        ):
+            with self.subTest(old=old):
+                self.assert_rejected(SHEET, old, new, 'reviewed wording')
+        self.assert_rejected(SHEET, 'modeled structure lookup, capital sampling,',
+                             'capital sampling,', 'Aeneas compilation scope')
+
+    def test_structure_lookup_model_requires_audited_model_and_fresh_gate(self):
+        for path, old, new, diagnostic in (
+            (SHEET, '`StructureLookupModel.findStructure_of_event`', '`StructureLookupModel.lookup_from_empty_unique`',
+             'must link the traversal, modeled lookup proofs and release gate'),
+            (LOOKUP_MODEL, '#print axioms lookup_after_materialization', '',
+             'Every structure lookup model theorem must have exactly one Lean axiom audit'),
+            (LOOKUP_MODEL, 'laws.insert emission.store row.1.idx (some value)',
+             'laws.insert emission.store row.1.idx none', 'Reviewed structure lookup laws, modeled writer or proof changed'),
+            (GATE, "        compile_proof(args, baseline, lean_env, 'StructureLookupModel', LOOKUP_THEOREMS)\n", '',
+             'Reviewed release materialization capture, proof or mutation binding changed'),
             (WORKFLOW_COMPLETION, "        'aeneas-materialization-release-evidence',\n", '',
              'The materialization claim requires current-attempt release completion evidence'),
         ):

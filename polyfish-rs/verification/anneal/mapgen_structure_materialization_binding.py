@@ -27,6 +27,20 @@ STRUCTURE_MATERIALIZATION_CLAIM = (
     "The generator's execution, its real callback effects, and final `IndexMap` insertion and lookup "
     "remain separate proof obligations."
 )
+STRUCTURE_LOOKUP_MODEL_CLAIM = (
+    "The captured materialization loop in the pinned Cargo release configuration for "
+    "`x86_64-unknown-linux-gnu` with default features uses a Lean model writer in this proof. "
+    "The supplied tile vector must have distinct signed 32-bit keys, and modeled string tags must have "
+    "UTF-8 byte length at most `usize::MAX`. The prepare callback must succeed for every state and tile. "
+    "The writer applies the ordered structure events to an initially empty model store. The assumed store "
+    "laws say lookup in the empty store returns `None`. Inserting an optional value `v` at key `k` gives "
+    "`Some(v)` when looking up `k` and preserves lookup at every other key. For every signed 32-bit query, "
+    "the modeled raw lookup returns `Some(Some(value))` if an event supplies that value at the key and "
+    "`None` if the key has no event. The flattened lookup returns `Some(value)` or `None`, respectively. "
+    "The proof uses the checked traversal and its UTF-8 byte models. The real Rust `IndexMap` laws, "
+    "allocation success, the actual generator callbacks, and lookup in the returned `GameState` remain "
+    "separate proof obligations."
+)
 EVIDENCE = "aeneas-materialization-release-evidence"
 STRUCTURE_MATERIALIZATION_INVOCATION = (
     'python3 "$gate/verify_structure_materialization_release.py" --repo "$GITHUB_WORKSPACE" '
@@ -35,6 +49,11 @@ STRUCTURE_MATERIALIZATION_INVOCATION = (
 )
 NAMESPACE = "StructureMaterializationProof"
 THEOREM = f"{NAMESPACE}.visit_exact"
+LOOKUP_NAMESPACE = "StructureLookupModel"
+LOOKUP_THEOREMS = tuple(f"{LOOKUP_NAMESPACE}.{name}" for name in (
+    "lookup_from_empty_unique", "findStructure_of_event", "lookup_after_materialization",
+))
+REVIEWED_LOOKUP = "41c7cb33720cfd5ee21d94bb1dc93631f06598ed99aff3727f040a54f662a4d5"
 REVIEWED_SOURCE = "7e58484d07bb0f6898b4bd47a121fa09ee807de8289299dfdbfe79dce12f7a41"
 REVIEWED_PROOF = "722803316748de921a958aa95186dd752b258440d702a6e9312e68cfc6c74d89"
 REVIEWED_VIEW = "2d9f1fb5a509127f2a4899e042d61b9135f6ea72ec9b636a79c0def7e862b846"
@@ -46,7 +65,6 @@ def check_structure_materialization_binding(links, repo, gate, workflow, check_l
     source = repo / "polyfish-rs/src/mapgen/materialize.rs"
     proof = geometry / "StructureMaterializationProof.lean"
     view = geometry / "StringByteView.lean"
-    tag_gate = geometry / "verify_structure_tag_release.py"
     expected_links = [
         ("`materialize::visit_materialization`", source),
         (f"`{THEOREM}`", proof),
@@ -56,6 +74,33 @@ def check_structure_materialization_binding(links, repo, gate, workflow, check_l
     ]
     if links != expected_links:
         raise ValueError("The materialization claim must link the production traversal, theorem, string view and gate")
+    check_reviewed_materialization(repo, gate, check_lean_audits)
+
+
+def check_structure_lookup_model_binding(links, repo, gate, workflow, check_lean_audits):
+    geometry = gate.parent
+    model = geometry / "StructureLookupModel.lean"
+    expected_links = [
+        ("`materialize::visit_materialization`", repo / "polyfish-rs/src/mapgen/materialize.rs"),
+        (f"`{THEOREM}`", geometry / "StructureMaterializationProof.lean"),
+        *((f"`{theorem}`", model) for theorem in LOOKUP_THEOREMS),
+        ("Materialization Aeneas gate", gate),
+        ("CI workflow", workflow),
+    ]
+    if links != expected_links:
+        raise ValueError("The structure lookup claim must link the traversal, modeled lookup proofs and release gate")
+    check_lean_audits(model, LOOKUP_NAMESPACE, set(LOOKUP_THEOREMS), "structure lookup model")
+    if hashlib.sha256(model.read_bytes()).hexdigest() != REVIEWED_LOOKUP:
+        raise ValueError("Reviewed structure lookup laws, modeled writer or proof changed")
+    check_reviewed_materialization(repo, gate, check_lean_audits)
+
+
+def check_reviewed_materialization(repo, gate, check_lean_audits):
+    geometry = gate.parent
+    source = repo / "polyfish-rs/src/mapgen/materialize.rs"
+    proof = geometry / "StructureMaterializationProof.lean"
+    view = geometry / "StringByteView.lean"
+    tag_gate = geometry / "verify_structure_tag_release.py"
     check_lean_audits(proof, NAMESPACE, {THEOREM}, "structure materialization")
     reviewed = (
         (source, REVIEWED_SOURCE, "production materialization traversal"),
