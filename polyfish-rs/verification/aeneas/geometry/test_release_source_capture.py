@@ -1,13 +1,17 @@
 import json
+import shutil
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
 
 import verify_board_init_release as board_init
 import verify_capital_writes_release as capital_writes
 import verify_start_board_release as start_board
 import verify_structure_materialization_release as materialization
 import verify_structure_tag_release as structure_tag
+import verify_village_release as village
 from verify_capital_release import RELEASE_CHECKS, TARGET
 
 
@@ -104,6 +108,51 @@ class StartBoardGeneratorBindingTest(unittest.TestCase):
                     fixture.write_text(original.replace(before, after, 1))
                     with self.assertRaises(SystemExit):
                         start_board.check_generator_call(fixture)
+
+
+class ResourceChooserCallerScopeTest(unittest.TestCase):
+    def test_release_source_checks_do_not_bind_chooser_radius_flags_or_output_tag(self):
+        class CaptureRequired(Exception):
+            pass
+
+        repo = Path(__file__).resolve().parents[4]
+        with tempfile.TemporaryDirectory() as temp, patch.dict(village.os.environ, clear=True):
+            fixture = Path(temp)
+            shutil.copytree(repo / 'polyfish-rs/src', fixture / 'polyfish-rs/src')
+            generator = fixture / village.GENERATOR
+            original = generator.read_text()
+            (fixture / 'completion.json').write_text(json.dumps(village.completion_record('test-commit')))
+            cases = (
+                ('unchanged', '', ''),
+                ('preparation radius', 'let r1 = get_square(v, 1, size)', 'let r1 = get_square(v, 2, size)'),
+                ('primary fruit count flag', 'let count_fruit = primary_res == "fruit" && inner',
+                 'let count_fruit = inner'),
+                ('farm output tag', 'ResourceType::Crop, tribe, inner), "crop"',
+                 'ResourceType::Crop, tribe, inner), "village"'),
+                ('missing cap call', 'resource_probability::capped(fp, current_res_count, count_fruit)', 'fp'),
+            )
+            for index, (case, before, after) in enumerate(cases):
+                with self.subTest(case=case):
+                    if before:
+                        self.assertEqual(original.count(before), 1)
+                    generator.write_text(original.replace(before, after, 1) if before else original)
+                    args = SimpleNamespace(repo=fixture, out=fixture / f'case-{index}', next_float=fixture)
+                    with (
+                        patch.object(village.argparse.ArgumentParser, 'parse_args', return_value=args),
+                        patch.object(village.platform, 'system', return_value='Linux'),
+                        patch.object(village.platform, 'machine', return_value='x86_64'),
+                        patch.object(village, 'run', return_value='test-commit'),
+                        patch.object(village, 'require_dependencies', return_value=[]),
+                        patch.object(village, 'check_toolchain', side_effect=CaptureRequired),
+                    ):
+                        if case == 'missing cap call':
+                            with self.assertRaisesRegex(
+                                SystemExit, 'Missing the production probability or preparation call sites',
+                            ):
+                                village.main()
+                        else:
+                            with self.assertRaises(CaptureRequired):
+                                village.main()
 
 
 class StringEqualityModelTest(unittest.TestCase):
