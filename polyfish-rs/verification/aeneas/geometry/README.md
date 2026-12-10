@@ -615,6 +615,30 @@ flow and later changes to the board are separate proof obligations.
 The development placement gate rejects the original writer proof after
 the source write index is shifted by one.
 
+## Drylands late-writer composition
+
+The [late-writer composition](AsymmetricTailProof.lean) sequences the
+captured ruin, starfish and lighthouse helpers in Lean under the pinned
+Cargo development configuration. The ruin water limit is zero, and the
+two random stages share one draw state. The proof takes the ruin and
+starfish quotas and lighthouse version as inputs. It requires a tile
+count of `width²` for width 1 through 30 and matching tile slice lengths.
+From a valid initial draw state, each draw at the tile count must succeed,
+return an in-bounds index and leave a valid state. The neighbor callbacks
+must succeed at every in-bounds index on each board of the supplied
+length. The ruin and starfish tag callbacks must succeed. At version 114
+and above, the lighthouse callback must return the supplied tag.
+
+A checked `phaseResult` identifies the selected village positions
+exactly by status changes from 0 to 1. Given the same width and placement
+settlement output, the composition preserves the full contents of those
+positions when they still equal their finished village tiles at entry to
+the ruin pass. The result retains the board length and a valid draw state.
+The gate rejects the proof after reversing the protected-position edge
+condition. The generator's call sequence, quota and callback arguments,
+earlier resource passes, dispatch, and final structure materialization
+remain separate proof obligations.
+
 ## Release structure tag classification
 
 The [structure tag proof](StructureTagProof.lean) checks the captured
