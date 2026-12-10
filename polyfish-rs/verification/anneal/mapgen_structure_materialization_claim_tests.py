@@ -13,6 +13,7 @@ WORKFLOW_COMPLETION = Path('polyfish-rs/verification/anneal/mapgen_aeneas_comple
 
 class StructureMaterializationClaimTests:
     def test_structure_materialization_requires_reviewed_scope(self):
+        claim = '[String view model]('
         for old, new in (
             ('`x86_64-unknown-linux-gnu` with default features, `materialize::visit_materialization`',
              '`x86_64-unknown-linux-gnu` with all features, `materialize::visit_materialization`'),
@@ -26,7 +27,7 @@ class StructureMaterializationClaimTests:
              '  remain separate proof obligations.', 'The returned `IndexMap` contains every emitted structure.'),
         ):
             with self.subTest(old=old):
-                self.assert_rejected(SHEET, old, new, 'reviewed wording')
+                self.assert_rejected(SHEET, old, new, 'reviewed wording', claim=claim)
         self.assert_rejected(SHEET, 'board initialization, structure materialization traversal,',
                              'board initialization,', 'Aeneas compilation scope')
 

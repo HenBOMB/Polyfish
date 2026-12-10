@@ -9,6 +9,7 @@ import unittest
 from pathlib import Path
 
 from mapgen_aeneas_completion_tests import AENEAS_OUTPUTS, WORKFLOW_COMPLETION, CompletionTests
+from mapgen_claim_mutation_tests import ClaimMutationTests
 from mapgen_quadrant_filter_claim_tests import QuadrantFilterClaimTests
 from mapgen_quadrant_scores_claim_tests import QuadrantScoresClaimTests
 from mapgen_quadrant_select_claim_tests import QuadrantSelectClaimTests
@@ -64,7 +65,8 @@ RNG_STEP = '      - name: Verify the production RNG bounds\n'
 RNG_RELEASE_STEP = '      - name: Verify the production release RNG bounds\n'
 
 
-class ClaimsTest(CompletionTests, QuadrantFilterClaimTests, QuadrantScoresClaimTests, QuadrantSelectClaimTests, ResourceClaimTests,
+class ClaimsTest(CompletionTests, ClaimMutationTests, QuadrantFilterClaimTests, QuadrantScoresClaimTests,
+                 QuadrantSelectClaimTests, ResourceClaimTests,
                  StartBoardClaimTests, StructureMaterializationClaimTests, StructureTagClaimTests,
                  unittest.TestCase):
     def test_workflow_action_revisions_are_full_commit_ids(self):
@@ -89,27 +91,19 @@ class ClaimsTest(CompletionTests, QuadrantFilterClaimTests, QuadrantScoresClaimT
     def run_checker(self):
         return subprocess.run([sys.executable, '-B', str(self.repo / CHECKER)], text=True, capture_output=True)
 
-    def assert_rejected(self, path, original, replacement, diagnostic):
-        file = self.repo / path
-        content = file.read_text(encoding='utf-8')
-        self.assertIn(original, content)
-        file.write_text(content.replace(original, replacement, 1), encoding='utf-8')
-        try:
-            result = self.run_checker()
-        finally:
-            file.write_text(content, encoding='utf-8')
-        self.assertEqual(result.returncode, 1, result.stdout)
-        self.assertIn(diagnostic, result.stderr)
-
     def test_existing_bindings_emit_the_matrix(self):
         result = self.run_checker()
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn('tile-rotation', {item['name'] for item in json.loads(result.stdout)['proof']})
 
     def test_rejects_prose_that_disagrees_with_proof(self):
-        self.assert_rejected(SHEET, 'in `[0, 2147483647)` per call.', 'in `[1, 10)` per call.', 'reviewed wording')
+        self.assert_rejected(
+            SHEET, 'in `[0, 2147483647)` per call.', 'in `[1, 10)` per call.', 'reviewed wording',
+            claim='[Aeneas gate](../polyfish-rs/verification/aeneas/rng/verify.py)',
+        )
         self.assert_rejected(
             SHEET, 'For widths 11, 14, 16, 18, 20, and 30,', 'For all supported widths,', 'reviewed wording',
+            claim='[Aeneas gate](../polyfish-rs/verification/aeneas/geometry/verify_capital.py)',
         )
 
     def test_rejects_range_gate_on_the_integer_rng_claim(self):
@@ -381,18 +375,20 @@ class ClaimsTest(CompletionTests, QuadrantFilterClaimTests, QuadrantScoresClaimT
         )
 
     def test_rejects_overstated_ranged_claim_and_missing_trust_boundary(self):
+        claim = '[Aeneas gate](../polyfish-rs/verification/aeneas/range_sampling/verify_model.py)'
         self.assert_rejected(
-            SHEET, 'already selected valid quadrant', 'generated final board', 'reviewed wording',
+            SHEET, 'already selected valid quadrant', 'generated final board', 'reviewed wording', claim=claim,
         )
         self.assert_rejected(
-            SHEET, "borrows and storage lifetimes.", 'operations.', 'reviewed wording',
+            SHEET, "borrows and storage lifetimes.", 'operations.', 'reviewed wording', claim=claim,
         )
         self.assert_rejected(
             SHEET, "gate's checked Cargo development configuration", 'production release configuration',
-            'reviewed wording',
+            'reviewed wording', claim=claim,
         )
 
     def test_rejects_broader_village_loop_claims(self):
+        claim = '[Aeneas gate](../polyfish-rs/verification/aeneas/geometry/verify_village_placement.py)'
         for old, new in (
             ('and an eligibility callback that returns the\n  specified Boolean on each index, the candidate scan',
              'the candidate scan'),
@@ -404,7 +400,7 @@ class ClaimsTest(CompletionTests, QuadrantFilterClaimTests, QuadrantScoresClaimT
             ("gate's checked Cargo development configuration on x86-64 Linux", 'deployed release configuration'),
         ):
             with self.subTest(old=old):
-                self.assert_rejected(SHEET, old, new, 'reviewed wording')
+                self.assert_rejected(SHEET, old, new, 'reviewed wording', claim=claim)
 
     def test_rejects_village_loop_contract_and_audit_changes(self):
         for path, old, new, diagnostic in (
@@ -526,6 +522,7 @@ class ClaimsTest(CompletionTests, QuadrantFilterClaimTests, QuadrantScoresClaimT
                 self.assert_rejected(path, old, new, diagnostic)
 
     def test_rejects_broader_ruin_pass_claims(self):
+        claim = '[`RuinPass.place_seeded_preserves_settled_tiles`]('
         for old, new in (
             ('`ruins::place` loop takes tile and settlement-status slices of length',
              'generator produces a final board with tile and settlement-status slices of length'),
@@ -538,7 +535,7 @@ class ClaimsTest(CompletionTests, QuadrantFilterClaimTests, QuadrantScoresClaimT
              'using the release `next_range(0, tile_count)` model'),
         ):
             with self.subTest(old=old):
-                self.assert_rejected(SHEET, old, new, 'reviewed wording')
+                self.assert_rejected(SHEET, old, new, 'reviewed wording', claim=claim)
 
     def test_rejects_unbound_ruin_pass_evidence(self):
         for path, old, new, diagnostic in (
@@ -665,6 +662,7 @@ class ClaimsTest(CompletionTests, QuadrantFilterClaimTests, QuadrantScoresClaimT
         )
 
     def test_release_capital_rejects_broader_wording_and_wrong_links(self):
+        claim = '[`ReleaseCapitalSampling.from_seed_recovers_quadrant`]('
         for original, replacement in (
             ('`x86_64-unknown-linux-gnu` with default features, for widths',
              '`aarch64-unknown-linux-gnu` with default features, for widths'),
@@ -672,15 +670,15 @@ class ClaimsTest(CompletionTests, QuadrantFilterClaimTests, QuadrantScoresClaimT
             ('index whose replay classification recovers that quadrant', 'index that the final capital occupies'),
         ):
             with self.subTest(replacement=replacement):
-                self.assert_rejected(SHEET, original, replacement, 'reviewed wording')
+                self.assert_rejected(SHEET, original, replacement, 'reviewed wording', claim=claim)
         self.assert_rejected(
             SHEET, '`ReleaseCapitalSampling.from_seed_recovers_quadrant`',
-            '`CapturedFloatRange.from_seed_recovers_quadrant`', 'must link the production entries',
+            '`CapturedFloatRange.from_seed_recovers_quadrant`', 'must link the production entries', claim=claim,
         )
         self.assert_rejected(
             SHEET, '[Release range gate](../polyfish-rs/verification/aeneas/range_sampling/verify_release.py)',
             '[Release range gate](../polyfish-rs/verification/aeneas/range_sampling/verify_model.py)',
-            'must link the production entries',
+            'must link the production entries', claim=claim,
         )
 
     def test_release_capital_rejects_capture_dependency_and_mutation_drift(self):
@@ -723,6 +721,7 @@ class ClaimsTest(CompletionTests, QuadrantFilterClaimTests, QuadrantScoresClaimT
         )
 
     def test_release_village_requires_its_profile_inputs_and_intermediate_scope(self):
+        claim = '[Aeneas gate](../polyfish-rs/verification/aeneas/geometry/verify_village_release.py)'
         for original, replacement in (
             ('with default features, the post-terrain village', 'with any features, the post-terrain village'),
             ('for every profile and width 1 through 30. It requires a tile',
@@ -739,7 +738,7 @@ class ClaimsTest(CompletionTests, QuadrantFilterClaimTests, QuadrantScoresClaimT
              'The generator always executes this branch with these inputs.'),
         ):
             with self.subTest(replacement=replacement):
-                self.assert_rejected(SHEET, original, replacement, 'reviewed wording')
+                self.assert_rejected(SHEET, original, replacement, 'reviewed wording', claim=claim)
         self.assert_rejected(
             SHEET, '[Aeneas gate](../polyfish-rs/verification/aeneas/geometry/verify_village_release.py)',
             '[Aeneas gate](../polyfish-rs/verification/aeneas/geometry/verify_village_placement.py)',
@@ -946,6 +945,7 @@ class ClaimsTest(CompletionTests, QuadrantFilterClaimTests, QuadrantScoresClaimT
         )
 
     def test_release_range_rejects_broader_wording_and_wrong_theorem_links(self):
+        claim = '[Aeneas gate](../polyfish-rs/verification/aeneas/range_sampling/verify_release.py)'
         for original, replacement in (
             ('`x86_64-unknown-linux-gnu` with default features, for ordered signed 32-bit',
              '`aarch64-unknown-linux-gnu` with default features, for ordered signed 32-bit'),
@@ -957,7 +957,7 @@ class ClaimsTest(CompletionTests, QuadrantFilterClaimTests, QuadrantScoresClaimT
              'printer, and the local LLBC validator and'),
         ):
             with self.subTest(replacement=replacement):
-                self.assert_rejected(SHEET, original, replacement, 'reviewed wording')
+                self.assert_rejected(SHEET, original, replacement, 'reviewed wording', claim=claim)
         self.assert_rejected(
             SHEET, '`PolyfishBinary64.seeded_nextRange_positive`',
             '`CapturedFloatRange.from_seed_recovers_quadrant`', 'must link the production entries',
