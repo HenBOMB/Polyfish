@@ -13,14 +13,18 @@ WORKFLOW_COMPLETION = Path('polyfish-rs/verification/anneal/mapgen_aeneas_comple
 class ResourceClaimTests:
     def test_rejects_broader_late_writer_claims(self):
         for old, new in (
-            ("In the gate's checked Cargo development configuration on x86-64 Linux,\n"
-             "  `AsymmetricTail.run` is a Lean sequence", "In every Cargo build, `AsymmetricTail.run` runs the generator path"),
+            ('In the pinned Cargo development and release configurations on\n'
+             '  `x86_64-unknown-linux-gnu` with default features,\n'
+             '  `AsymmetricTail.run` is a Lean sequence', 'In every Cargo build, `AsymmetricTail.run` runs the generator path'),
             ('a Lean sequence of the captured ruin, starfish, and\n  lighthouse helpers in that order.',
              'a Lean sequence of the captured starfish, ruin, and lighthouse helpers in that order.'),
-            ('lighthouse helpers in that order. It passes a zero ruin water limit, threads',
-             'lighthouse helpers in that order. It allows water ruins and threads'),
+            ('The sequence passes a zero ruin water limit,',
+             'The sequence allows water ruins,'),
+            ('village placement phase and these three writers together and checks the\n'
+             '  composition against that capture.', 'complete production generator and checks all stages together.'),
             ('input tile must equal the recorded finished tile in the placement result.',
              'input tile can differ from the recorded finished tile in the placement result.'),
+            ('for the same profile, width, and `width²`', 'for any profile and width'),
             ('starfish proximity callbacks must successfully return a Boolean. The ruin\n'
              '  callback receives the placement output settlement slice.', 'starfish callbacks may fail.'),
             ('tag callbacks must succeed, and at version 114 and above the lighthouse callback\n'
@@ -30,12 +34,20 @@ class ResourceClaimTests:
         ):
             with self.subTest(old=old):
                 self.assert_rejected(SHEET, old, new, 'reviewed wording')
+        self.assert_rejected(
+            SHEET, 'late village preservation, two-player quadrant selection,',
+            'two-player quadrant selection,', 'Aeneas compilation scope',
+        )
 
     def test_rejects_unbound_late_writer_evidence(self):
         proof = GEOMETRY / 'AsymmetricTailProof.lean'
         for path, old, new, diagnostic in (
             (SHEET, '`AsymmetricTail.late_writers_preserve_selected`', '`AsymmetricTail.late_writers_preserve_protected`',
              'late-writer claim must link the ordered captured writers'),
+            (SHEET, '[Release village Aeneas gate]', '[Development village Aeneas gate]',
+             'late-writer claim must link the ordered captured writers'),
+            (GEOMETRY / 'VillagePruningProof.lean', 'ok (I32.wrapping_mul x y)', 'ok (I32.wrapping_mul x x)',
+             'Reviewed late-writer proof dependency changed'),
             (proof, 'ruinCount 0#i32 draw ruinNeighbors ruinTag', 'ruinCount 1#i32 draw ruinNeighbors ruinTag',
              'Reviewed late-writer composition proof changed'),
             (proof, 'before.val[pos]? = some 0#i32', 'before.val[pos]? = some 2#i32',
