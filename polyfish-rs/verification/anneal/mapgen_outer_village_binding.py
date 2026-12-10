@@ -114,17 +114,21 @@ REVIEWED_PRIMARY_RESOURCE_SHA256 = "ef6a9a0e1eb1e94a25df7ad68dfc7aa951e0fcdd3b1b
 def production_phase_is_bound(generator: str, writes: str) -> bool:
     implementation = re.search(r"^fn generate_map\([^\n]*\{\n(.*?)^\}", generator, re.MULTILINE | re.DOTALL)
     calls = " ".join(implementation[1].split()) if implementation else ""
+    handoff = (
+        'let mut village_map = settlement_handoff::SettlementHandoff::new( '
+        'settings.map_type, settings.tribes.len(), settings.symmetric, village_map, ); '
+        'let shape_water = village_map.shapes_water();'
+    )
     phase = (
-        'if (!shape_water || settings.map_type == MapType::Lakes) && matches!( settings.map_type, '
-        'MapType::Drylands | MapType::Lakes | MapType::Archipelago | MapType::WaterWorld ) { '
+        'let mut village_map = village_map.place_post_terrain(|mut village_map| { '
         'village_writes::place_post_terrain( tile_count, size, profile, &mut map, &is_land, '
-        '&mut village_map, &mut |len| rng.next_index(len), &|| "village".to_string(), ); }'
+        '&mut village_map, &mut |len| rng.next_index(len), &|| "village".to_string(), ); village_map });'
     )
     transition = (
         'let candidates = village_eligibility::collect(tile_count, width, profile, map, land, settlements); '
         'place_on_board(candidates, draw, map, settlements, profile, width, make_tag);'
     )
-    return calls.count(phase) == 1 and " ".join(writes.split()).count(transition) == 1
+    return calls.count(handoff) == 1 and calls.count(phase) == 1 and " ".join(writes.split()).count(transition) == 1
 
 
 def check_outer_village_binding(

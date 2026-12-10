@@ -10,6 +10,7 @@ from pathlib import Path
 
 from mapgen_aeneas_completion_tests import AENEAS_OUTPUTS, WORKFLOW_COMPLETION, CompletionTests
 from mapgen_claim_mutation_tests import ClaimMutationTests
+from mapgen_handoff_source_tests import SettlementHandoffSourceTests
 from mapgen_quadrant_filter_claim_tests import QuadrantFilterClaimTests
 from mapgen_quadrant_scores_claim_tests import QuadrantScoresClaimTests
 from mapgen_quadrant_select_claim_tests import QuadrantSelectClaimTests
@@ -67,7 +68,7 @@ RNG_RELEASE_STEP = '      - name: Verify the production release RNG bounds\n'
 
 class ClaimsTest(CompletionTests, ClaimMutationTests, QuadrantFilterClaimTests, QuadrantScoresClaimTests,
                  QuadrantSelectClaimTests, ResourceClaimTests,
-                 StartBoardClaimTests, StructureMaterializationClaimTests, StructureTagClaimTests,
+                 SettlementHandoffSourceTests, StartBoardClaimTests, StructureMaterializationClaimTests, StructureTagClaimTests,
                  unittest.TestCase):
     def test_workflow_action_revisions_are_full_commit_ids(self):
         workflow = (REPO / WORKFLOW).read_text()
