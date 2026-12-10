@@ -42,6 +42,9 @@ jobs:
       - name: Test per-village resource writes
         run: 'cargo test --locked --lib mapgen::resources::tests::'
 
+      - name: Test capital fairness resource writes
+        run: 'cargo test --locked --lib mapgen::fairness::tests::'
+
       - name: Test ruin attempt writes
         run: 'cargo test --locked --lib mapgen::ruins::tests::'
 
