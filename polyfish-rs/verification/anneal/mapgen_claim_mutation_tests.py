@@ -7,6 +7,9 @@ from check_mapgen_claims import BULLET, LINK
 
 SOFT_BREAK = r"(?:[ \t]+|[ \t]*\n[ \t]*)"
 SHEET = Path("Specifications/mapgen.md")
+COVERAGE_PROOF = Path("polyfish-rs/verification/aeneas/geometry/VillageCoverageProof.lean")
+COVERAGE_GATE = COVERAGE_PROOF.with_name("verify_village_release.py")
+COVERAGE_REFERENCE = "[`VillageCoverage.place_post_terrain_covers_initial_eligible`]("
 
 
 def wrapped_pattern(fragment):
@@ -69,6 +72,37 @@ class ClaimMutationTests:
         self.assertIn("- A valid state. [Second](second)", changed)
         with self.assertRaisesRegex(AssertionError, "found 0"):
             mutate_sheet(sheet, "state. [First](first) - A valid state.", "All states.")
+
+    def test_village_coverage_rejects_broadened_or_missing_claim(self):
+        for original, replacement in (
+            ("every initially eligible candidate", "every eligible candidate on the final board"),
+            ("count from 1 through 900", "count of any size"),
+            ("Chebyshev distance strictly less than", "Chebyshev distance at most"),
+        ):
+            with self.subTest(original=original):
+                self.assert_rejected(SHEET, original, replacement, "reviewed wording", claim=COVERAGE_REFERENCE)
+        original = (self.repo / SHEET).read_text(encoding="utf-8")
+        start, end = verified_claim_span(original, COVERAGE_REFERENCE)
+        self.assert_rejected(SHEET, original[start:end], "", "Reviewed wording must match the verified claims",
+                             claim=COVERAGE_REFERENCE)
+        self.assert_rejected(SHEET, "The initial village candidate coverage, integer RNG", "The integer RNG",
+                             "Aeneas compilation scope")
+
+    def test_village_coverage_binds_theorem_audit_and_release_mutation(self):
+        self.assert_rejected(SHEET, "`VillageCoverage.phase_covers_initial_eligible`",
+                             "`VillageCoverage.trace_covers_or_survives`", "must link the production phase",
+                             claim=COVERAGE_REFERENCE)
+        self.assert_rejected(COVERAGE_PROOF, "#print axioms VillageCoverage.phase_covers_initial_eligible\n", "",
+                             "Every village coverage theorem must have exactly one Lean axiom audit")
+        self.assert_rejected(COVERAGE_PROOF, "distance candidate selected.val width.val < spacing profile",
+                             "distance candidate selected.val width.val ≤ spacing profile",
+                             "Reviewed village coverage proof changed")
+        for invocation in (
+            "        compile_proof(args, baseline, lean_env, 'VillageCoverageProof', COVERAGE_THEOREMS)",
+            "        check_coverage_mutation(args, lean_env)",
+        ):
+            with self.subTest(invocation=invocation):
+                self.assert_rejected(COVERAGE_GATE, invocation, "        pass", "Reviewed release village capture")
 
     def test_reflow_preserves_binding_and_still_rejects_claim_mutations(self):
         sheet = self.repo / SHEET

@@ -29,6 +29,29 @@ RELEASE_VILLAGE_CLAIM = (
     "validator and translator for the floating range. It relies on the compiler "
     "and Charon for well-formed borrows and storage lifetimes."
 )
+COVERAGE_CLAIM = (
+    "In the pinned Cargo release configuration on `x86_64-unknown-linux-gnu` with default features, "
+    "the captured `village_writes::place_post_terrain` phase covers every initially eligible candidate. "
+    "It takes any profile, width 1 through 30, a tile count of `width²`, and row-major tile, land-flag, "
+    "and settlement-status slices of that length. The initial draw state must be valid. Every draw from a "
+    "valid state with a candidate count from 1 through 900 must return an index below that count and a valid "
+    "next state. The same release gate checks those draw premises for `DotNetRandom::next_index`. "
+    'The tag callback must successfully return `"village"`. The initial list consists exactly of the '
+    "indices allowed by the input land flag, zero settlement status, and the profile's terrain, edge, and "
+    "settlement clearance rules. After the phase exhausts that list, every initial candidate is at "
+    "Chebyshev distance strictly less than the village spacing from a selected site recorded in the phase "
+    "output. The spacing is 2 for DrylandsSpacing and DenseDrylands and 3 for Legacy and DrylandsEdge. "
+    "The gate uses the release phase's capture, RNG and translation assumptions and rejects a proof mutation "
+    "that reduces the coverage radius by one. Generator execution, eligibility on final terrain, and "
+    "coverage in the returned `GameState` require separate proofs."
+)
+COVERAGE_GATE = "Release village coverage Aeneas gate"
+COVERAGE_PROOF = "VillageCoverageProof.lean"
+COVERAGE_NAMESPACE = "VillageCoverage"
+COVERAGE_THEOREMS = tuple(f"{COVERAGE_NAMESPACE}.{name}" for name in (
+    "trace_covers_or_survives", "phase_covers_initial_eligible", "place_post_terrain_covers_initial_eligible",
+))
+REVIEWED_COVERAGE_PROOF = "19d69c31b9ac0982204ad236a5eb99db069beb7c1595b2b6a3a7a486c90f1bbe"
 RELEASE_VILLAGE_EVIDENCE = "aeneas-village-release-evidence"
 REVIEWED_GATE = "11ca5e9a911257f991ea204a486f50a965bcde2b71bb80be91d31ca4597d1968"
 REVIEWED_CAPTURE_HELPERS = "26ca96303b1467763a749d07936e6770fe8d922cad6ea48d9879fe4c9a545950"
@@ -92,3 +115,26 @@ def check_release_village_binding(links, repo, gate, workflow, check_lean_audits
 
     for filename, (namespace, names) in PROOF_AUDITS.items():
         check_lean_audits(geometry / filename, namespace, {f"{namespace}.{name}" for name in names}, "release village")
+
+
+def check_village_coverage_binding(links, repo, gate, workflow, check_lean_audits):
+    geometry = gate.parent
+    source = repo / "polyfish-rs/src"
+    proof = geometry / COVERAGE_PROOF
+    expected_links = [
+        ("`village_writes::place_post_terrain`", source / "mapgen/village_writes.rs"),
+        ("`VillageEligibility.collect_board_exact`", geometry / BOARD_PROOF),
+        ("`PolyfishVillagePruning.prune_exact`", geometry / "VillagePruningProof.lean"),
+        ("`BoardVillagePlacement.place_post_terrain_exact`", geometry / "BoardVillagePlacementProof.lean"),
+        ("`OuterVillage.nextIndex_valid`", geometry / "OuterVillageRng.lean"),
+        *((f"`{theorem}`", proof) for theorem in COVERAGE_THEOREMS),
+        (COVERAGE_GATE, gate),
+        ("CI workflow", workflow),
+    ]
+    if links != expected_links:
+        raise ValueError("The village coverage claim must link the production phase, supporting proofs, audits and release gate")
+    check_release_village_capture(gate)
+    check_lean_audits(proof, COVERAGE_NAMESPACE, set(COVERAGE_THEOREMS), "village coverage")
+    if hashlib.sha256(proof.read_bytes()).hexdigest() != REVIEWED_COVERAGE_PROOF:
+        raise ValueError("Reviewed village coverage proof changed")
+    return proof

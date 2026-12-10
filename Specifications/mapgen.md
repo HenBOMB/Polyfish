@@ -261,6 +261,35 @@ from the shared capital ranges directly.
   [Aeneas gate](../polyfish-rs/verification/aeneas/geometry/verify_village_release.py) ·
   [CI workflow](../.github/workflows/aeneas-geometry.yml)
 
+- In the pinned Cargo release configuration on `x86_64-unknown-linux-gnu` with
+  default features, the captured `village_writes::place_post_terrain` phase covers
+  every initially eligible candidate. It takes any profile, width 1 through 30,
+  a tile count of `width²`, and row-major tile, land-flag, and settlement-status
+  slices of that length. The initial draw state must be valid. Every draw from a
+  valid state with a candidate count from 1 through 900 must return an index below
+  that count and a valid next state. The same release gate checks those draw
+  premises for `DotNetRandom::next_index`. The tag callback must successfully
+  return `"village"`. The initial list consists exactly of the indices allowed by
+  the input land flag, zero settlement status, and the profile's terrain, edge,
+  and settlement clearance rules. After the phase exhausts that list, every
+  initial candidate is at Chebyshev distance strictly less than the village spacing
+  from a selected site recorded in the phase output. The spacing is 2 for
+  DrylandsSpacing and DenseDrylands and 3 for Legacy and DrylandsEdge. The gate uses
+  the release phase's capture, RNG and translation assumptions and rejects a proof
+  mutation that reduces the coverage radius by one. Generator execution,
+  eligibility on final terrain, and coverage in the returned `GameState` require
+  separate proofs.
+  [`village_writes::place_post_terrain`](../polyfish-rs/src/mapgen/village_writes.rs) ·
+  [`VillageEligibility.collect_board_exact`](../polyfish-rs/verification/aeneas/geometry/BoardEligibilityProof.lean) ·
+  [`PolyfishVillagePruning.prune_exact`](../polyfish-rs/verification/aeneas/geometry/VillagePruningProof.lean) ·
+  [`BoardVillagePlacement.place_post_terrain_exact`](../polyfish-rs/verification/aeneas/geometry/BoardVillagePlacementProof.lean) ·
+  [`OuterVillage.nextIndex_valid`](../polyfish-rs/verification/aeneas/geometry/OuterVillageRng.lean) ·
+  [`VillageCoverage.trace_covers_or_survives`](../polyfish-rs/verification/aeneas/geometry/VillageCoverageProof.lean) ·
+  [`VillageCoverage.phase_covers_initial_eligible`](../polyfish-rs/verification/aeneas/geometry/VillageCoverageProof.lean) ·
+  [`VillageCoverage.place_post_terrain_covers_initial_eligible`](../polyfish-rs/verification/aeneas/geometry/VillageCoverageProof.lean) ·
+  [Release village coverage Aeneas gate](../polyfish-rs/verification/aeneas/geometry/verify_village_release.py) ·
+  [CI workflow](../.github/workflows/aeneas-geometry.yml)
+
 - In the pinned Cargo release configuration on `x86_64-unknown-linux-gnu`
   with default features, the captured `SettlementHandoff` constructor for
   Drylands retains the supplied settlement vector and disables shaped water
@@ -1006,7 +1035,8 @@ from the shared capital ranges directly.
 
 ## Scope and verification
 
-The integer RNG, floating range, binary32 draw, binary32 resource rolls, board initialization,
+The initial village candidate coverage, integer RNG, floating range, binary32 draw, binary32 resource rolls,
+board initialization,
 structure materialization traversal,
 modeled structure lookup, capital sampling, structure tag classification, quadrant candidate scoring,
 Drylands settlement handoff, combined village preservation,

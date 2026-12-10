@@ -31,7 +31,10 @@ from mapgen_range_binding import (
 from mapgen_release_capital_binding import CAPITAL_RELEASE_CLAIM, CAPITAL_RELEASE_INVOCATION, check_release_capital_binding
 from mapgen_release_rng import RELEASE_CLAIM, RELEASE_INVOCATION, check_release_rng_gate
 from mapgen_settlement_handoff_source import check_settlement_handoff_source
-from mapgen_release_village_binding import RELEASE_VILLAGE_CLAIM, check_release_village_binding
+from mapgen_release_village_binding import (
+    COVERAGE_CLAIM, COVERAGE_GATE, COVERAGE_PROOF, RELEASE_VILLAGE_CLAIM,
+    check_release_village_binding, check_village_coverage_binding,
+)
 from mapgen_resource_roll_binding import (
     RESOURCE_ROLL_CLAIM, RESOURCE_ROLL_GATE, RESOURCE_ROLL_PROOF, check_resource_roll_binding,
 )
@@ -183,6 +186,7 @@ CLAIM_TEXT = {
     RANGE / RESOURCE_ROLL_PROOF: RESOURCE_ROLL_CLAIM,
     GEOMETRY / SETTLEMENT_SCHEDULE_PROOF: SETTLEMENT_SCHEDULE_CLAIM,
     GEOMETRY / SETTLEMENT_HANDOFF_PROOF: SETTLEMENT_HANDOFF_CLAIM,
+    GEOMETRY / COVERAGE_PROOF: COVERAGE_CLAIM,
     ELIGIBILITY_GATE: ELIGIBILITY_CLAIM,
     GEOMETRY_GATE: (
         "For every signed 32-bit board size from 1 to 30, radius from 0 to 30, and center index from "
@@ -992,6 +996,9 @@ def check_claims(requests: dict[Path, Request]) -> None:
             elif links[-2:] == [(SETTLEMENT_HANDOFF_GATE, RELEASE_VILLAGE_GATE), ("CI workflow", GEOMETRY_WORKFLOW)]:
                 path = check_settlement_handoff_binding(links, REPO, RELEASE_VILLAGE_GATE, GEOMETRY_WORKFLOW,
                                                         check_lean_audits)
+            elif links[-2:] == [(COVERAGE_GATE, RELEASE_VILLAGE_GATE), ("CI workflow", GEOMETRY_WORKFLOW)]:
+                path = check_village_coverage_binding(links, REPO, RELEASE_VILLAGE_GATE, GEOMETRY_WORKFLOW,
+                                                      check_lean_audits)
             elif links[-2:] == [(RESOURCE_ROLL_GATE, RELEASE_VILLAGE_GATE), ("CI workflow", GEOMETRY_WORKFLOW)]:
                 path = check_resource_roll_binding(links, REPO, RELEASE_VILLAGE_GATE, GEOMETRY_WORKFLOW,
                                                    check_lean_audits)
