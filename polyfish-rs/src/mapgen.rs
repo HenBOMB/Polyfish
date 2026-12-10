@@ -14,8 +14,10 @@ use crate::types::{MapSize, MapType, TerrainType, TribeType};
 use std::collections::HashSet;
 
 mod placement;
+mod quadrants;
 mod water;
 pub use placement::{MapgenProfile, village_terrain_allows};
+use quadrants::quadrants_per_side;
 
 fn tribe_to_climate(tribe: TribeType) -> TribeType {
     match tribe {
@@ -243,14 +245,6 @@ pub(crate) fn uses_shaped_water(map_type: MapType, player_count: usize, symmetri
 
 pub(crate) fn packs_post_terrain_villages(map_type: MapType, shape_water: bool) -> bool {
     uses_capital_quadrants(map_type) && (!shape_water || map_type == MapType::Lakes)
-}
-
-fn quadrants_per_side(player_count: usize) -> i32 {
-    match player_count {
-        0..=4 => 2,
-        5..=9 => 3,
-        _ => 4,
-    }
 }
 
 fn capital_axis_range(quadrant: i32, quad_size: i32, size: i32) -> std::ops::Range<i32> {
