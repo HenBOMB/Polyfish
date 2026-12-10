@@ -1220,7 +1220,7 @@ from the shared capital ranges directly.
   the supplied original tile and optional structure to the modeled row trace. The results rely
   on the pinned compiler, Charon, Aeneas, and the trusted string and vector models with
   successful allocation. The captures use separate models. Separate proof obligations cover
-  the pre-terrain and biome loops, key frames for fairness, primary trimming and ruins, actual
+  the pre-terrain and biome loops, actual
   generator reachability and model composition, and the real Rust `IndexMap` and returned
   `GameState`.
   [`board_init::initial_board`](../polyfish-rs/src/mapgen/board_init.rs) ·
@@ -1271,11 +1271,51 @@ from the shared capital ranges directly.
   [Aeneas gate](../polyfish-rs/verification/aeneas/geometry/verify_board_tiles_dense_release.py) ·
   [CI workflow](../.github/workflows/aeneas-geometry.yml)
 
+- In the pinned Cargo development and release captures on x86-64 Linux, the captured fairness,
+  primary trimming, and ruin helpers preserve the tile slice length and the full record at
+  every slot after erasing the tag. The ordered stored `GenTile.idx` and terrain lists are
+  unchanged, and both affinity fields are unchanged at every slot. Fairness and the primary
+  trim wrapper require a supplied tile slice of length `width²` for width 1 through 30 and an
+  in-bounds center. Fairness requires a score at most `i32::MAX - 4`, a maximum score below
+  `i32::MAX`, and a successful tag callback. The trim wrapper requires the matcher to succeed
+  on each queried radius-one tile tag and return true only at permitted slots. The clearing
+  helper takes at most 900 supplied in-bounds candidate indices, each permitted to be cleared.
+  Fairness, the trim wrapper, and the clearing helper require a valid initial draw state. For
+  every valid draw state and supplied length from 1 through 900, the draw must succeed, return
+  an index below that length, and leave a valid state. A ruin attempt requires a nonnegative
+  index in both the supplied tile and settlement slices, and successful neighbor and tag
+  callbacks. For the ruin pass, both slices must match the supplied tile count, and the
+  initial draw state must be valid. For every valid draw state, the draw at that tile count
+  must succeed, return an in-bounds index, and leave a valid state. The neighbor callback must
+  succeed for each same-length current tile slice and in-bounds index, and the tag callback
+  must succeed. Both ruin helpers preserve the full contents at slots with positive settlement
+  status. The captures rely on the pinned compiler, Charon, Aeneas, and the vector model with
+  successful allocation. The release gate recaptures source changes that reset a fairness key,
+  change a trimmed tile's terrain, and reset a ruin key, and requires Lean to reject each
+  changed write. The helpers take supplied inputs and callbacks. Separate proof obligations
+  cover the generator's actual calls, input and callback correspondence, composition across
+  its phases, and preservation in the returned `GameState`.
+  [`fairness::inject`](../polyfish-rs/src/mapgen/fairness.rs) ·
+  [`trim_resources::clear_excess`](../polyfish-rs/src/mapgen/trim_resources.rs) ·
+  [`trim_resources::trim_primary`](../polyfish-rs/src/mapgen/trim_resources.rs) ·
+  [`ruins::try_place`](../polyfish-rs/src/mapgen/ruins.rs) ·
+  [`ruins::place`](../polyfish-rs/src/mapgen/ruins.rs) ·
+  [`GenTileFrame.keys_and_terrain`](../polyfish-rs/verification/aeneas/geometry/GenTileFrame.lean) ·
+  [`CapitalFairness.inject_preserves_non_tag`](../polyfish-rs/verification/aeneas/geometry/CapitalFairnessProof.lean) ·
+  [`PrimaryTrim.clear_preserves_non_tag`](../polyfish-rs/verification/aeneas/geometry/PrimaryTrimProof.lean) ·
+  [`PrimaryTrim.trim_preserves_non_tag`](../polyfish-rs/verification/aeneas/geometry/PrimaryTrimSquare.lean) ·
+  [`RuinTarget.try_place_preserves_non_tag_and_positive`](../polyfish-rs/verification/aeneas/geometry/RuinTargetProof.lean) ·
+  [`RuinPass.place_preserves_non_tag_and_settled`](../polyfish-rs/verification/aeneas/geometry/RuinPassProof.lean) ·
+  [Tile field frames development Aeneas gate](../polyfish-rs/verification/aeneas/geometry/verify_village_placement.py) ·
+  [Tile field frames release Aeneas gate](../polyfish-rs/verification/aeneas/geometry/verify_village_release.py) ·
+  [CI workflow](../.github/workflows/aeneas-geometry.yml)
+
 ## Scope and verification
 
 The initial village candidate coverage, integer RNG, floating range, binary32 draw, binary32 resource rolls,
 resource preparation and modeled choices, board initialization,
 structure materialization traversal, modeled structure insertion, stored tile keys,
+fairness, trimming, and ruin tile field frames,
 captured resource chooser wiring, dense tile storage,
 modeled structure lookup, capital sampling, structure tag classification, quadrant candidate scoring,
 Drylands settlement handoff, combined village preservation,
