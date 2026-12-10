@@ -105,6 +105,17 @@ jobs:
             --pruning "$RUNNER_TEMP/aeneas-village-pruning-evidence" \
             --rng "$RUNNER_TEMP/aeneas-rng-evidence" --range "$RUNNER_TEMP/aeneas-range-model-evidence"
 
+      - name: Verify the production village eligibility rules
+        shell: bash
+        run: |
+          tools="$RUNNER_TEMP/aeneas-geometry-tools"
+          gate="$GITHUB_WORKSPACE/polyfish-rs/verification/aeneas/geometry"
+          export RUSTUP_HOME="$tools/rustup"
+          export CARGO_HOME="$tools/cargo"
+          python3 "$gate/verify_village_eligibility.py" --repo "$GITHUB_WORKSPACE" \
+            --out "$RUNNER_TEMP/aeneas-village-eligibility-evidence" --aeneas "$tools/aeneas" \
+            --lean "$tools/lean/bin/lean" --mathlib "$tools/mathlib"
+
       - name: Require completed proof gates
         if: always()
         shell: bash
@@ -113,7 +124,7 @@ jobs:
             --run-dir "$RUNNER_TEMP" --commit "$GITHUB_SHA" \
             aeneas-geometry-evidence aeneas-capital-evidence aeneas-placement-evidence aeneas-rng-evidence \
             aeneas-village-pruning-evidence aeneas-range-model-evidence aeneas-village-placement-evidence \
-            aeneas-rng-release-evidence
+            aeneas-rng-release-evidence aeneas-village-eligibility-evidence
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
@@ -145,6 +156,10 @@ jobs:
             ${{ runner.temp }}/aeneas-village-placement-evidence/*/*.lean
             ${{ runner.temp }}/aeneas-village-placement-evidence/*/*.log
             ${{ runner.temp }}/aeneas-village-placement-evidence/index/*.txt
+            ${{ runner.temp }}/aeneas-village-eligibility-evidence/provenance.txt
+            ${{ runner.temp }}/aeneas-village-eligibility-evidence/completion.json
+            ${{ runner.temp }}/aeneas-village-eligibility-evidence/*/*.lean
+            ${{ runner.temp }}/aeneas-village-eligibility-evidence/*/*.log
             ${{ runner.temp }}/aeneas-geometry-tools/aeneas-import-cache.log
           if-no-files-found: ignore
 

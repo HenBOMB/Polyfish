@@ -14,7 +14,7 @@ COMPLETION = Path('polyfish-rs/verification/aeneas/geometry/verify_completion.py
 AENEAS_OUTPUTS = (
     'aeneas-geometry-evidence', 'aeneas-capital-evidence', 'aeneas-placement-evidence', 'aeneas-rng-evidence',
     'aeneas-village-pruning-evidence', 'aeneas-range-model-evidence', 'aeneas-village-placement-evidence',
-    'aeneas-rng-release-evidence',
+    'aeneas-rng-release-evidence', 'aeneas-village-eligibility-evidence',
 )
 WORKFLOW = Path('.github/workflows/aeneas-geometry.yml')
 SHEET = Path('Specifications/mapgen.md')
@@ -247,6 +247,7 @@ class ClaimsTest(unittest.TestCase):
             'verify_placement.py" --repo "$GITHUB_WORKSPACE"',
             'verify_village_pruning.py" --repo "$GITHUB_WORKSPACE"',
             'verify_village_placement.py" --repo "$GITHUB_WORKSPACE"',
+            'verify_village_eligibility.py" --repo "$GITHUB_WORKSPACE"',
             'verify.py" --repo "$GITHUB_WORKSPACE" \\\n'
             '            --out "$RUNNER_TEMP/aeneas-rng-evidence"',
             'verify_model.py" --repo "$GITHUB_WORKSPACE"',
@@ -281,6 +282,7 @@ class ClaimsTest(unittest.TestCase):
             'aeneas/geometry/verify.py', 'aeneas/geometry/verify_capital.py',
             'aeneas/geometry/verify_placement.py', 'aeneas/geometry/verify_village_pruning.py',
             'aeneas/geometry/verify_village_placement.py',
+            'aeneas/geometry/verify_village_eligibility.py',
             'aeneas/rng/verify.py',
             'aeneas/rng/verify_release.py',
         ):
@@ -422,7 +424,7 @@ class ClaimsTest(unittest.TestCase):
                     self.assertEqual(result.returncode, 1, result.stdout)
                     self.assertIn('Missing or invalid proof completion record', result.stderr)
                     marker.write_text(json.dumps(expected), encoding='utf-8')
-            for marker in (markers[2], markers[-1]):
+            for marker in (markers[2], markers[-2], markers[-1]):
                 for stale in (dict(expected, commit='stale-sha'), dict(expected, run_attempt='1')):
                     with self.subTest(output=marker.parent.name, record=stale):
                         marker.write_text(json.dumps(stale), encoding='utf-8')

@@ -22,6 +22,7 @@ from audit_range_llbc import audit_capture, named, tag
 from map_range_slice import main as render_range
 
 SOURCE = Path('polyfish-rs/src/mapgen/village_placement.rs')
+ELIGIBILITY = Path('polyfish-rs/src/mapgen/village_eligibility.rs')
 GENERATOR = Path('polyfish-rs/src/mapgen.rs')
 RNG_SOURCE = Path('polyfish-rs/src/dotnet_rng.rs')
 TARGET = 'crate::mapgen::village_placement'
@@ -142,9 +143,11 @@ def main():
     for directory in (args.pruning, args.rng, args.range):
         require(json.loads((directory / MARKER).read_text()) == completion_record(commit),
                 f'Expected current-run proof prerequisites at {directory}')
-    source_bytes = {path: (args.repo / path).read_bytes() for path in (SOURCE, GENERATOR, RNG_SOURCE)}
+    source_bytes = {path: (args.repo / path).read_bytes() for path in (SOURCE, ELIGIBILITY, GENERATOR, RNG_SOURCE)}
+    require(source_bytes[ELIGIBILITY].count(b'village_placement::collect(tile_count, |index| {') == 1,
+            'Missing the production row-major collection call')
     for text in (
-        b'let candidates = village_placement::collect(tile_count, |i| {',
+        b'village_eligibility::collect(tile_count, size, profile, &map, &is_land, &village_map);',
         b'village_placement::place(\n            candidates,\n            &mut |len| rng.next_index(len),',
         b'profile.prune_village_candidates(&mut candidates, idx, size);',
     ):
