@@ -11,6 +11,45 @@ WORKFLOW_COMPLETION = Path('polyfish-rs/verification/anneal/mapgen_aeneas_comple
 
 
 class ResourceClaimTests:
+    def test_rejects_broader_starfish_claims(self):
+        for old, new in (
+            ("In the gate's checked Cargo development configuration on x86-64 Linux,\n"
+             "  `starfish::place`", "In every Cargo build, `starfish::place`"),
+            ('`starfish::place` completes on a tile slice of length `tile_count`',
+             '`starfish::place` completes on any tile slice'),
+            ('every valid draw state, return an index in `[0, tile_count)`, and leave a valid\n  state.',
+             'every draw state and may return any index.'),
+            ('The proximity callback must successfully return a Boolean for every\n'
+             '  tile slice of the same length and every index in that range.',
+             'The proximity callback may fail.'),
+            ('every index in that range. The tag callback\n'
+             '  must successfully return a string for the supplied state.',
+             'every index in that range. The tag callback may fail to return a string.'),
+            ('of every tile tagged on entry. The final draw state is valid. For a positive\n'
+             '  `tile_count`', 'of every village on the final board. It works for any `tile_count`'),
+        ):
+            with self.subTest(old=old):
+                self.assert_rejected(SHEET, old, new, 'reviewed wording')
+
+    def test_rejects_unbound_starfish_evidence(self):
+        for path, old, new, diagnostic in (
+            (SHEET, '`Starfish.place_seeded_preserves_tagged`', '`Starfish.place_preserves_tagged`',
+             'starfish claim must link the captured writer'),
+            (SOURCE / 'mapgen/starfish.rs', '&& tile.above.is_none()', '&& tile.above.is_some()',
+             'reviewed production writer'),
+            (GEOMETRY / 'StarfishProof.lean', '→ tile.above.isSome →', '→ False →',
+             'Reviewed starfish proof changed'),
+            (GEOMETRY / 'StarfishRng.lean', '#print axioms place_seeded_preserves_tagged', '',
+             'Every starfish theorem must have exactly one Lean axiom audit'),
+            (OUTER_VILLAGE_GATE,
+             "compile_proof(args, baseline, baseline_env, 'StarfishRng', STARFISH_RNG_THEOREMS)",
+             'pass', 'Reviewed village loop capture, translation or audit changed'),
+            (OUTER_VILLAGE_GATE, "('starfish-occupied-mutation', STARFISH,",
+             "('skipped-mutation', STARFISH,", 'Reviewed village loop capture, translation or audit changed'),
+        ):
+            with self.subTest(path=path, old=old):
+                self.assert_rejected(path, old, new, diagnostic)
+
     def test_rejects_broader_primary_trim_claims(self):
         for old, new in (
             ("In the gate's checked Cargo development configuration on x86-64 Linux,\n"
