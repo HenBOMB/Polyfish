@@ -1,0 +1,39 @@
+{
+  "schema_version": 1,
+  "compilation": {
+    "source_root": "../../../src/mapgen",
+    "crate_root": "capital_geometry.rs",
+    "crate_name": "polyfish_capital_axis_end",
+    "edition": "2024",
+    "target": "x86_64-unknown-linux-gnu",
+    "source_files": [
+      "capital_geometry.rs"
+    ]
+  },
+  "scope": {
+    "kind": "selected_unit",
+    "roots": [
+      "capital_axis_end"
+    ]
+  },
+  "proof": {
+    "source_root": "..",
+    "sources": [
+      {
+        "module": "Spec",
+        "path": "capital-axis-end/Spec.lean",
+        "role": "specification"
+      },
+      {
+        "module": "Proof",
+        "path": "capital-axis-end/Proof.lean",
+        "role": "proof"
+      },
+      {
+        "module": "CapitalAxisRun",
+        "path": "CapitalAxisRun.lean",
+        "role": "proof"
+      }
+    ]
+  }
+}
