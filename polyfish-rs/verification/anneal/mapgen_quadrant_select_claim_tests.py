@@ -1,4 +1,8 @@
+import re
 from pathlib import Path
+
+from check_mapgen_claims import LINK, claim_bullets, check_lean_audits
+from mapgen_quadrant_select_binding import check_quadrant_select_binding
 
 
 SHEET = Path('Specifications/mapgen.md')
@@ -9,6 +13,7 @@ GEOMETRY = Path('polyfish-rs/verification/aeneas/geometry')
 PROOF = GEOMETRY / 'QuadrantSelectProof.lean'
 RNG_PROOF = GEOMETRY / 'QuadrantSelectRng.lean'
 GATE = GEOMETRY / 'verify_quadrant_select_release.py'
+WORKFLOW = Path('.github/workflows/aeneas-geometry.yml')
 COMPLETION = Path('polyfish-rs/verification/anneal/mapgen_aeneas_completion.py')
 
 
@@ -29,8 +34,8 @@ class QuadrantSelectClaimTests:
             with self.subTest(old=old):
                 self.assert_rejected(SHEET, old, new, 'reviewed wording')
         self.assert_rejected(
-            SHEET, 'two-player quadrant selection,\nquadrant score filtering,',
-            'quadrant score filtering,', 'Aeneas compilation scope',
+            SHEET, 'two-player quadrant selection, Drylands duel capital initialization,',
+            'Drylands duel capital initialization,', 'Aeneas compilation scope',
         )
 
     def test_quadrant_selector_requires_bound_source_and_evidence(self):
@@ -57,14 +62,16 @@ class QuadrantSelectClaimTests:
                 self.assert_rejected(path, old, new, diagnostic)
 
     def test_quadrant_selector_does_not_bind_generator_dispatch(self):
-        source = self.repo / SOURCE.parent / 'start_board.rs'
+        repo = self.repo.resolve()
+        bullet = next(bullet for bullet in claim_bullets() if GATE.name in bullet)
+        links = [(label, (repo / SHEET.parent / path).resolve()) for label, path in re.findall(LINK, bullet)]
+        source = repo / SOURCE.parent / 'start_board.rs'
         content = source.read_text(encoding='utf-8')
         dispatch = 'MapType::Drylands | MapType::Lakes | MapType::Archipelago | MapType::WaterWorld'
         self.assertIn(dispatch, content)
         source.write_text(content.replace(dispatch, 'MapType::Lakes | MapType::Archipelago | MapType::WaterWorld', 1),
                           encoding='utf-8')
         try:
-            result = self.run_checker()
+            check_quadrant_select_binding(links, repo, repo / GATE, repo / WORKFLOW, check_lean_audits)
         finally:
             source.write_text(content, encoding='utf-8')
-        self.assertEqual(result.returncode, 0, result.stderr)
