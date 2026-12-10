@@ -19,7 +19,7 @@ CAPTURES = (
     (board_tiles, board_tiles.ROOTS),
     (capital_writes, tuple(f'{capital_writes.ROOT}::{entry}' for entry in ('stamp_capitals', 'mark_capitals'))),
     (structure_tag, (structure_tag.ROOT,)),
-    (materialization, (materialization.ROOT, materialization.INSERT_ROOT)),
+    (materialization, tuple(materialization.ROOT_SOURCES)),
     (start_board, tuple(f'crate::{entry}' for entry in start_board.FUNCTIONS)),
 )
 
@@ -32,6 +32,13 @@ class ReleaseSourceCaptureTest(unittest.TestCase):
         self.crate.mkdir()
 
     def fixture(self, gate, roots):
+        def source(entry):
+            if gate is start_board:
+                return start_board.FUNCTIONS[entry.removeprefix('crate::')]
+            if gate is materialization:
+                return materialization.ROOT_SOURCES[entry]
+            return gate.SOURCE
+
         sources = {p: str(p).encode('utf-8') for p in gate.SOURCES}
         files = [
             {
@@ -50,9 +57,7 @@ class ReleaseSourceCaptureTest(unittest.TestCase):
             'fun_decls': [
                 {'body': {'Structured': {}},
                  'item_meta': {'name': [{'Ident': [part, 0]} for part in ('polyfish', *entry.split('::')[1:])],
-                               'span': {'Untagged': {'data': {'file_id': gate.SOURCES.index(
-                                   start_board.FUNCTIONS[entry.removeprefix('crate::')]
-                                   if gate is start_board else gate.SOURCE)}}}}}
+                               'span': {'Untagged': {'data': {'file_id': gate.SOURCES.index(source(entry))}}}}}
                 for entry in roots
             ],
         }
@@ -75,6 +80,16 @@ class ReleaseSourceCaptureTest(unittest.TestCase):
     def test_requires_the_captured_structure_insert(self):
         model, sources = self.fixture(materialization, (materialization.ROOT,))
         with self.assertRaisesRegex(SystemExit, 'Expected one captured .*::insert_structure'):
+            self.audit(materialization, model, sources)
+
+    def test_requires_the_captured_final_structure_frame_body(self):
+        roots = (materialization.ROOT, materialization.INSERT_ROOT)
+        model, sources = self.fixture(materialization, roots)
+        with self.assertRaisesRegex(SystemExit, 'Expected one captured .*::preserve'):
+            self.audit(materialization, model, sources)
+        model, sources = self.fixture(materialization, (*roots, materialization.FRAME_ROOT))
+        model['fun_decls'][-1]['body'] = None
+        with self.assertRaisesRegex(SystemExit, 'Expected an executable captured .*::preserve'):
             self.audit(materialization, model, sources)
 
     def test_requires_the_dense_insert_body(self):
@@ -147,6 +162,25 @@ class StartBoardGeneratorBindingTest(unittest.TestCase):
                     fixture.write_text(original.replace(before, after, 1))
                     with self.assertRaises(SystemExit):
                         start_board.check_generator_call(fixture)
+
+
+class FinalStructureFrameBindingTest(unittest.TestCase):
+    def test_requires_the_reviewed_return_and_starting_board_continuation(self):
+        repo = Path(__file__).resolve().parents[4]
+        generator = (repo / materialization.GENERATOR).read_bytes()
+        frame = (repo / materialization.FRAME_SOURCE).read_bytes()
+        for original, before, after, audit, diagnostic in (
+            (generator, b'GameState {\n        structures,\n        ..game_state',
+             b'GameState {\n        structures: Default::default(),\n        ..game_state',
+             materialization.audit_generator_source, 'Reviewed generator materialization source changed'),
+            (frame, b'tile.capital_of = pid;', b'tile.capital_of = 0;',
+             materialization.audit_frame_source, 'Reviewed final structure-field frame source changed'),
+        ):
+            with self.subTest(before=before):
+                audit(original)
+                self.assertEqual(original.count(before), 1)
+                with self.assertRaisesRegex(SystemExit, diagnostic):
+                    audit(original.replace(before, after))
 
 
 class ResourceChooserCallerScopeTest(unittest.TestCase):
@@ -235,12 +269,12 @@ class MaterializationCallbackBindingTest(unittest.TestCase):
         materialization.audit_generator_source(original + b'\n// Additional test notes.\n')
         call = b'    materialize::visit_materialization(\n'
         write = b'game_state.structures.insert(key, value);'
-        suffix = b'    // Assign capital_of to tiles\n'
+        suffix = b'    let structures = final_structure_frame::preserve('
         for before, after in (
             (write, b'game_state.structures.insert(0, value);'),
             (call, b'    #[cfg(any())]\n' + call),
             (call, b'    game_state.structures.insert(0, None);\n' + call),
-            (suffix, suffix + b'    game_state.structures.clear();\n'),
+            (suffix, b'    game_state.structures.clear();\n' + suffix),
         ):
             with self.subTest(after=after):
                 self.assertEqual(original.count(before), 1)

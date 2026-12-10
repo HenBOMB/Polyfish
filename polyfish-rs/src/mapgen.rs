@@ -20,6 +20,7 @@ mod fairness;
 mod late_features;
 mod lighthouses;
 mod materialize;
+mod final_structure_frame;
 mod placement;
 mod quadrant_capitals;
 mod quadrants;
@@ -1395,92 +1396,19 @@ fn generate_map(settings: MapGenSettings, profile: MapgenProfile) -> GameState {
         },
     );
 
-    // Assign capital_of to tiles
-    for (i, &cap) in capital_cells.iter().enumerate() {
-        let pid = (i + 1) as i32;
-        if let Some(tile) = game_state.tiles.get_mut(&cap) {
-            tile.capital_of = pid;
-        }
+    let structures = final_structure_frame::preserve(game_state.structures, &mut || {
+        final_structure_frame::populate_starting_board(
+            &mut game_state.tiles,
+            &mut game_state.tribes,
+            &settings.tribes,
+            &capital_cells,
+            size,
+        );
+    });
+    GameState {
+        structures,
+        ..game_state
     }
-
-    // Capital/City Setup
-    for (i, &cap) in capital_cells.iter().enumerate() {
-        let tribe = settings.tribes[i];
-        let pid = (i + 1) as i32;
-        use crate::states::CityState;
-        let mut city = CityState::default();
-        city.idx = cap;
-        city.owner = pid;
-        city.level = if tribe == TribeType::Luxidoor { 3 } else { 1 };
-        city.population = if tribe == TribeType::Luxidoor { 5 } else { 0 };
-        city.production = city.level;
-        city.border_size = 1;
-
-        let mut territory = Vec::new();
-        let (cx, cy) = get_coords(cap, size);
-        for dy in -city.border_size..=city.border_size {
-            for dx in -city.border_size..=city.border_size {
-                let nx = cx + dx;
-                let ny = cy + dy;
-                if nx >= 0 && nx < size && ny >= 0 && ny < size {
-                    territory.push(ny * size + nx);
-                }
-            }
-        }
-        city._territory = territory.clone();
-
-        let cap_coords = game_state.tiles[&cap].coords;
-        if let Some(t) = game_state.tribes.get_mut(&pid) {
-            t.cities.push(city);
-            t.starting_tile_coords = cap_coords;
-        }
-        for idx in territory {
-            if let Some(tile) = game_state.tiles.get_mut(&idx) {
-                tile.owner = pid;
-                tile.ruling_city_coords = Some(cap_coords);
-                // Allowing this would be cheating
-                if tile.terrain_type != TerrainType::Water
-                    && tile.terrain_type != TerrainType::Ocean
-                {
-                    tile.climate = tribe_to_climate(tribe);
-                }
-            }
-        }
-    }
-
-    // Starting units
-    use crate::types::UnitType;
-    for (i, &cap_idx) in capital_cells.iter().enumerate() {
-        let tribe = settings.tribes[i];
-        let pid = (i + 1) as i32;
-        let unit_type = match tribe {
-            TribeType::Hoodrick => UnitType::Archer,
-            TribeType::Vengir => UnitType::Swordsman,
-            TribeType::Oumaji => UnitType::Rider,
-            TribeType::Quetzali => UnitType::Defender,
-            TribeType::AiMo => UnitType::MindBender,
-            TribeType::Aquarion => UnitType::Amphibian,
-            TribeType::Polaris => UnitType::Mooni,
-            TribeType::Cymanti => UnitType::Shaman,
-            _ => UnitType::Warrior,
-        };
-        use crate::states::UnitState;
-        let mut unit = UnitState::default();
-        unit.owner = pid;
-        unit.unit_type = unit_type;
-        unit.coords = game_state.tiles[&cap_idx].coords;
-        unit.prev_coords = unit.coords;
-        unit.home_coords = Some(unit.coords);
-        if let Some(t) = game_state.tribes.get_mut(&pid) {
-            t.units.push(unit);
-        }
-        // Fix: Set tile unit owner
-        if let Some(tile) = game_state.tiles.get_mut(&cap_idx) {
-            tile._unit_owner_id = Some(pid);
-        }
-    }
-
-    game_state
 }
 
 #[cfg(test)]
