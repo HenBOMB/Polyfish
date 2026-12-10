@@ -12,6 +12,8 @@ DIRECTORY = Path(__file__).resolve().parent
 sys.path.insert(0, str(DIRECTORY.parent / 'geometry'))
 from verify import check_axioms, check_toolchain, require, run  # noqa: E402
 from verify_capital import BINDING_THEOREMS  # noqa: E402
+from verify_completion import record_completion  # noqa: E402
+from verify_float import check_float_proof  # noqa: E402
 
 
 THEOREMS = {
@@ -53,26 +55,33 @@ def check_models(args):
         require(rc == 0, f'Lean model check failed: {log}')
         check_axioms(output, theorems)
         print(f'{module}: Lean exit {rc}', flush=True)
+    return env
 
 
-def probe_next_range(args, source, rust_env):
-    dest = args.out / 'translator-probe'
+def capture_range(args, source, crate, env, dest, options):
     dest.mkdir()
     llbc = dest / 'Range.llbc'
+    (crate / 'src/lib.rs').write_text(f'#[path = {json.dumps(str(source), ensure_ascii=False)}]\npub mod dotnet_rng;\n')
+    log = dest / 'charon.log'
+    rc, _ = run([args.aeneas / 'charon', 'cargo', '--preset=aeneas', '--sysroot', 'default',
+                 '--start-from', 'crate::dotnet_rng::DotNetRandom::next_range', '--dest-file', llbc,
+                 '--', '--lib', *options], crate, env, log)
+    require(rc == 0 and llbc.is_file(), f'Production next_range capture failed: {log}')
+    return llbc
+
+
+def check_next_range(args, source, rust_env, lean_env):
+    dest = args.out / 'translator-probe'
+    original = source.read_bytes()
     options = ['--locked']
     if args.offline:
         options.append('--offline')
     with tempfile.TemporaryDirectory(prefix='range-probe-', dir=args.out) as temp:
         crate = Path(temp)
         shutil.copytree(DIRECTORY / 'probe', crate, dirs_exist_ok=True)
-        (crate / 'src/lib.rs').write_text(f'#[path = {json.dumps(str(source), ensure_ascii=False)}]\npub mod dotnet_rng;\n')
         env = dict(rust_env, CARGO_TARGET_DIR=str(crate / 'target'),
                    CARGO_PROFILE_DEV_DEBUG='0', CARGO_PROFILE_DEV_INCREMENTAL='false')
-        log = dest / 'charon.log'
-        rc, _ = run([args.aeneas / 'charon', 'cargo', '--preset=aeneas', '--sysroot', 'default',
-                     '--start-from', 'crate::dotnet_rng::DotNetRandom::next_range', '--dest-file', llbc,
-                     '--', '--lib', *options], crate, env, log)
-        require(rc == 0 and llbc.is_file(), f'Production next_range capture failed: {log}')
+        llbc = capture_range(args, source, crate, env, dest, options)
         log = dest / 'aeneas.log'
         rc, output = run([args.aeneas / 'aeneas', '-backend', 'lean', '-dest', dest, '-no-progress-bar',
                           '-print-error-emitters', '-filter-trait-methods', llbc], dest, env, log)
@@ -84,17 +93,24 @@ def probe_next_range(args, source, rust_env):
         rc, _ = run(['cargo', 'run', *options, '--bin', 'float_witness'], crate, env, log)
         require(rc == 0, f'Native next_range experiment failed: {log}')
         print(f'Native next_range experiment passed: {log}', flush=True)
+        mutant = crate / 'src/mutant_dotnet_rng.rs'
+        expression = b'(sample * (range as f64))'
+        require(original.count(expression) == 1, 'Expected one captured floating range product')
+        mutant.write_bytes(original.replace(expression, b'(sample * sample)'))
+        mutation = capture_range(args, mutant, crate, env, args.out / 'mutation-capture', options)
+        check_float_proof(args, lean_env, source, llbc, mutant, mutation)
+        require(source.read_bytes() == original, 'Production source changed during range verification')
 
 
 def main():
-    parser = argparse.ArgumentParser(description='Check capital range models and reproduce the Rust float boundary')
+    parser = argparse.ArgumentParser(description='Check the production range slice and capital sampling in Lean')
     for name in ('repo', 'out', 'aeneas', 'lean', 'mathlib', 'capital', 'rng'):
         parser.add_argument(f'--{name}', required=True, type=lambda s: Path(s).resolve())
     parser.add_argument('--offline', action='store_true')
     args = parser.parse_args()
     args.out.mkdir(parents=True, exist_ok=False)
     source = args.repo / 'polyfish-rs/src/dotnet_rng.rs'
-    inputs = [source, args.capital / 'CapitalModel.lean', args.rng / 'Rng.lean']
+    inputs = [source, args.capital / 'CapitalModel.lean', args.rng / 'Rng.lean', args.rng / 'Rng.llbc']
     commit = run(['git', 'rev-parse', 'HEAD'], args.repo)
     rust_env, versions = check_toolchain(args)
     (args.out / 'provenance.txt').write_text(
@@ -102,8 +118,9 @@ def main():
         ''.join(f'Input SHA-256: {path} {hashlib.sha256(path.read_bytes()).hexdigest()}\n'
                 for path in inputs) +
         ''.join(f'{name}: {version}\n' for name, version in versions.items()))
-    check_models(args)
-    probe_next_range(args, source, rust_env)
+    lean_env = check_models(args)
+    check_next_range(args, source, rust_env, lean_env)
+    record_completion(args.out, commit)
 
 
 if __name__ == '__main__':

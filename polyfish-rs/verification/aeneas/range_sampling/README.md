@@ -1,63 +1,70 @@
-# Capital coordinate sampling research
+# Capital coordinate sampling
 
 The generator's quadranted initial placement branch calls `DotNetRandom::next_range`
-once for each axis and flattens the two coordinates. The proof starts with an
-already selected quadrant. It checks the resulting index against the replay
-classifier. Initial quadrant selection, the production floating-point draw and
-later placement adjustments remain outside the checked composition.
-[`mapgen.rs`](../../../src/mapgen.rs)
+once for each axis and flattens the result. The composition starts after a
+valid quadrant has been selected. It checks the resulting index against the
+replay classifier. Quadrant selection and later placement adjustments are
+outside the composition. [Map generator](../../../src/mapgen.rs)
 
-- `CapitalPremises.extracted_axis_premises` checks the captured axis helper for
-  the six supported widths, every player bucket and each valid axis quadrant.
-  The interval starts at or above 2, its exclusive end is at most `width - 2`,
-  and its width is between 1 and 11. `selected_quadrant_axes` shows how quotient
-  and remainder index valid axes after a valid linear quadrant is selected.
-- `ModeledCapitalSampling.drawClassify_recovers_quadrant` assumes each draw
-  returns a coordinate in its half-open interval and preserves the RNG invariant.
-  Under that contract, the captured axis helper and replay classifier compose
-  with checked 32-bit flattening to recover the selected quadrant.
-- `seededDrawClassify_recovers_quadrant` instantiates the draw with captured
-  RNG state transitions and a dyadic rounding model. It starts with the
-  captured seeded constructor and proves that both sample steps terminate
-  and leave a valid state. `RangeArithmetic.modeled_next_range` proves that
-  the modeled offset fits any positive signed-32 endpoint difference and that
-  adding it returns a signed-32 coordinate inside the interval.
+- `nextRange_positive` proves that every ordered signed-32 interval and valid
+  RNG state produces an in-range result and a valid updated state.
+  `degenerate_range` proves that an equal or inverted interval returns the
+  lower argument and leaves the state unchanged.
+- `offset_bounds` reasons about Lean's executable binary64 model. It proves
+  that both rounded products and the truncating cast give an offset below the
+  interval width for every RNG sample in `[0, 2147483647)` and every positive
+  width below `2^32`. The proof uses exact integer-to-float casts and error
+  bounds on the kernel rounder, including normalization when rounding carries.
+- `from_seed_recovers_quadrant` uses the captured RNG constructor, both
+  floating-point draws, the captured axis helper, checked 32-bit flattening
+  and the captured replay classifier. For every seed and selected quadrant
+  on the six supported widths and all player buckets, the classifier recovers
+  that quadrant and both draws leave a valid state.
 
-## Floating-point translation
+## Translation and proof boundary
 
-Rust widens both endpoints to `i64` before subtraction. An equal or inverted
-interval returns the lower argument and consumes no draw. For a positive
-interval, the code converts one integer RNG sample to `f64`, multiplies by
-`1.0 / 2147483647.0`, multiplies again by the interval width converted to
-`f64`, casts the result to `i64` and adds the lower bound. Both integer
-operands fit within binary64's 53 bits of precision. The kernel reference
-confirms the reciprocal's bits are `0x3e00000000200000`, corresponding to
-`(2^31 + 1) × 2^-62`. The dyadic model rounds each product to 53 bits with
-ties to even. [`dotnet_rng.rs`](../../../src/dotnet_rng.rs)
+The pinned Charon CLI captures `sample` and `next_range` from the exact
+production source in the Cargo development configuration, with debug assertions
+and checked overflow enabled. Release-only paths are not captured and release
+behavior is a separate proof obligation. The gate matches the Rust bytes embedded in the capture and validates the serialized
+statement and operator shapes. It maps the admitted, typed printed executable
+LLBC instructions to Lean and rejects unrecognized printed instructions. The renderer
+erases storage-lifetime markers; their well-formedness and borrow ordering are
+trusted to Rust and Charon. The gate matches the RNG type, `MBIG` definition and complete `internal_sample` body against
+the separately captured RNG slice. [Production RNG source](../../../src/dotnet_rng.rs)
 
-The pinned Charon captures `next_range` from the unchanged Rust module.
-Aeneas reports `Invalid inputs for binop` on the second product and
-`Improperly typed constant value` on the reciprocal in `sample`, and emits
-a partial Lean file. The research check records this expected diagnostic.
-The remaining bridge is a typed translation of these float operations
-and casts into Lean's executable `Float.Model`, followed by a universal
-equivalence proof for the dyadic evaluator or a direct proof of the interval
-contract on that translated implementation.
+The local Python validator and translator, Charon and its pretty printer,
+and Aeneas's translation of the state update and geometry are trusted.
+Lean checks the emitted definitions and proofs. Rust compiler lowering and
+hardware adherence to Rust's floating-point semantics are outside the kernel
+proof. The proofs use Lean's standard axioms and reason directly about
+the binary64 operations without assuming agreement with the dyadic model.
+[Rust numeric casts](https://doc.rust-lang.org/reference/expressions/operator-expr.html#numeric-cast) ·
+[Lean floating-point model](https://lean-lang.org/doc/reference/latest/Basic-Types/Floating-Point-Numbers/)
 
-Seed 0 with interval `[0, 568587932)` yields `412933159` in Rust and in
-Lean's binary64 reference. Direct integer division of the raw sample times
-the width by `2147483647` yields `412933158`. The native probe also compares
-278,528 draws across small and wide ranges against the dyadic evaluator,
-including RNG state after each draw. These experiments provide concrete
-checks of the floating-point behavior. The universal Lean theorem applies
-to the explicit model.
+Pinned upstream Aeneas reports `Invalid inputs for binop` on the second
+product and `Improperly typed constant value` on the reciprocal in
+`sample`. Its partial output is recorded as a diagnostic. The narrow
+float mappings follow the same approach as the Conjure fork, using
+kernel-visible binary64 operations and casts.
+[Conjure Aeneas fork](https://github.com/michaeljancsy/aeneas/tree/5433b0974205f917f8393ea8c03d9683d9e464e3)
+
+## Independent checks
+
+For seed 0 and `[0, 568587932)`, the native Rust program and the captured
+Lean implementation return `412933159`. Direct integer division returns
+`412933158`. The native harness also compares results and full RNG state
+after 278,528 draws across small and wide intervals. A scratch Rust mutation
+uses the sample itself as the second multiplier. The mutant is captured
+and compiled, the original seeded result proof fails, and Lean proves the
+same call returns zero under the mutation.
 
 ## Reproduce
 
 Set up the pinned tools with the existing [geometry instructions](../geometry/README.md).
 Run the [capital](../geometry/verify_capital.py) and [RNG](../rng/verify.py)
 checks against the same checkout first. Pass their `baseline` output
-directories to the research check.
+directories to the sampling gate.
 
 ```bash
 python3 "$repo/polyfish-rs/verification/aeneas/range_sampling/verify_model.py" \
@@ -66,7 +73,7 @@ python3 "$repo/polyfish-rs/verification/aeneas/range_sampling/verify_model.py" \
   --capital "$output/capital/baseline" --rng "$output/rng/baseline"
 ```
 
-The script records tool versions, source and model hashes, kernel axiom
-audits and both translator and native probe logs. The
-[Actions workflow](../../../../.github/workflows/aeneas-geometry.yml) runs
-the same check after generating both production baselines.
+The script records capture and model inputs, pinned tool versions, axiom
+audits, the native test and mutation outcomes, and a completion record.
+The [Actions workflow](../../../../.github/workflows/aeneas-geometry.yml)
+generates the baselines and requires a fresh completion record.
