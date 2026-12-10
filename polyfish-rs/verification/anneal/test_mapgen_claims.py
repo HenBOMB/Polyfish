@@ -13,7 +13,7 @@ CHECKER = Path('polyfish-rs/verification/anneal/check_mapgen_claims.py')
 COMPLETION = Path('polyfish-rs/verification/aeneas/geometry/verify_completion.py')
 AENEAS_OUTPUTS = (
     'aeneas-geometry-evidence', 'aeneas-capital-evidence', 'aeneas-placement-evidence', 'aeneas-rng-evidence',
-    'aeneas-village-pruning-evidence',
+    'aeneas-village-pruning-evidence', 'aeneas-range-model-evidence',
 )
 WORKFLOW = Path('.github/workflows/aeneas-geometry.yml')
 SHEET = Path('Specifications/mapgen.md')
@@ -23,6 +23,7 @@ CAPITAL = Path('polyfish-rs/verification/aeneas/geometry/CapitalContract.lean')
 PLACEMENT = Path('polyfish-rs/verification/aeneas/geometry/PlacementProof.lean')
 PRUNING = PLACEMENT.with_name('VillagePruningProof.lean')
 PRUNING_GATE = PLACEMENT.with_name('verify_village_pruning.py')
+RANGE = Path('polyfish-rs/verification/aeneas/range_sampling')
 MAPGEN = Path('polyfish-rs/src/mapgen.rs')
 RNG_STEP = '      - name: Verify the production RNG bounds\n'
 
@@ -65,12 +66,12 @@ class ClaimsTest(unittest.TestCase):
             SHEET, 'For widths 11, 14, 16, 18, 20, and 30,', 'For all supported widths,', 'reviewed wording',
         )
 
-    def test_rejects_research_gate_as_verified_claim(self):
+    def test_rejects_range_gate_on_the_integer_rng_claim(self):
         self.assert_rejected(
             SHEET,
             'aeneas/rng/verify.py)',
             'aeneas/range_sampling/verify_model.py)',
-            'Geometry claim must link to the Aeneas gate',
+            'The ranged claim must link the production entries',
         )
 
     def test_rejects_shortened_input_domains(self):
@@ -89,6 +90,44 @@ class ClaimsTest(unittest.TestCase):
             'documented x86-64 Anneal compilation target',
         )
 
+    def test_requires_separate_compilation_scopes(self):
+        self.assert_rejected(
+            SHEET, 'All Aeneas claims apply to the pinned Cargo development configuration',
+            'All Aeneas claims also apply to the production release configuration', 'Aeneas compilation scope',
+        )
+        self.assert_rejected(
+            SHEET, 'Anneal checks standalone `selected_unit` requests.',
+            'Anneal checks the Cargo release library.', 'Anneal compilation scope',
+        )
+
+    def test_rejects_anneal_compilation_config_drift(self):
+        request = ROTATION.with_name('request.json')
+        for original, replacement in (
+            ('"edition": "2024"', '"edition": "2021"'),
+            ('"edition": "2024"', '"edition": "2024", "overflow_checks": true'),
+            ('"source_files": ["symmetry.rs"]', '"source_files": ["symmetry.rs", "extra.rs"]'),
+        ):
+            with self.subTest(replacement=replacement):
+                self.assert_rejected(request, original, replacement, 'standalone Rust 2024 Anneal compilation')
+
+    def test_rejects_profile_overrides_in_aeneas_capture_gates(self):
+        for path, current_options in (
+            (GEOMETRY.with_name('verify.py'), "['--lib', '--locked']"),
+            (GEOMETRY.with_name('verify_placement.py'), "['--lib', '--locked']"),
+            (Path('polyfish-rs/verification/aeneas/rng/verify.py'), "['--lib', '--locked']"),
+            (RANGE / 'verify_model.py', "['--locked']"),
+        ):
+            with self.subTest(gate=path):
+                self.assert_rejected(
+                    path, current_options, current_options[:-1] + ", '--release']",
+                    'documented Cargo development configuration',
+                )
+        self.assert_rejected(
+            WORKFLOW, '          export CARGO_HOME="$tools/cargo"',
+            '          export CARGO_HOME="$tools/cargo"\n          export CARGO_PROFILE_DEV_DEBUG_ASSERTIONS=false',
+            'documented Cargo development configuration',
+        )
+
     def test_rejects_disabled_or_failure_tolerant_steps(self):
         for setting in ('if: ${{ false }}', '"if": ${{ false }}', 'continue-on-error: true'):
             with self.subTest(setting=setting):
@@ -96,6 +135,11 @@ class ClaimsTest(unittest.TestCase):
                     WORKFLOW, RNG_STEP, RNG_STEP + f'        {setting}\n',
                     'rng/verify.py in an unconditional bash step',
                 )
+        range_step = '      - name: Verify the captured floating range and capital sampling\n'
+        self.assert_rejected(
+            WORKFLOW, range_step, range_step + '        if: ${{ false }}\n',
+            'range_sampling/verify_model.py in an unconditional bash step',
+        )
 
     def test_rejects_disabled_or_failure_tolerant_jobs(self):
         for setting in ('if: ${{ false }}', 'continue-on-error: true'):
@@ -143,6 +187,7 @@ class ClaimsTest(unittest.TestCase):
             'verify_village_pruning.py" --repo "$GITHUB_WORKSPACE"',
             'verify.py" --repo "$GITHUB_WORKSPACE" \\\n'
             '            --out "$RUNNER_TEMP/aeneas-rng-evidence"',
+            'verify_model.py" --repo "$GITHUB_WORKSPACE"',
         )
         for gate in gates:
             with self.subTest(gate=gate):
@@ -150,7 +195,7 @@ class ClaimsTest(unittest.TestCase):
                 self.assert_rejected(WORKFLOW, call, '          exit 0\n' + call, 'with a later completion check')
 
     def test_requires_completion_check_for_each_gate(self):
-        outputs = ' '.join(AENEAS_OUTPUTS[:-1]) + ' \\\n            ' + AENEAS_OUTPUTS[-1]
+        outputs = ' '.join(AENEAS_OUTPUTS[:-2]) + ' \\\n            ' + ' '.join(AENEAS_OUTPUTS[-2:])
         for name in AENEAS_OUTPUTS:
             with self.subTest(output=name):
                 self.assert_rejected(
@@ -198,6 +243,54 @@ class ClaimsTest(unittest.TestCase):
             '// profile.prune_village_candidates(&mut candidates, idx, size);', 'production village selection loop',
         )
 
+    def test_rejects_overstated_ranged_claim_and_missing_trust_boundary(self):
+        self.assert_rejected(
+            SHEET, 'already selected valid quadrant', 'generated final board', 'reviewed wording',
+        )
+        self.assert_rejected(
+            SHEET, "borrows and storage lifetimes.", 'operations.', 'reviewed wording',
+        )
+        self.assert_rejected(
+            SHEET, "gate's checked Cargo development configuration", 'production release configuration',
+            'reviewed wording',
+        )
+
+    def test_rejects_range_contract_scope_or_audit_changes(self):
+        for path, old, new, diagnostic in (
+            ('CertifiedRange.lean', '(ordered : lo.val < hi.val)', '(ordered : lo.val + 1 < hi.val)',
+             'Float range or capital sampling contract changed'),
+            ('CapturedFloatProof.lean', 'r = (lo, rng) ⦄', 'r.1 = lo ⦄',
+             'Float range or capital sampling contract changed'),
+            ('CertifiedCapital.lean', 'nextRange next yr.start yr.end', 'nextRange rng yr.start yr.end',
+             'Float range or capital sampling contract changed'),
+            ('CertifiedCapital.lean', '#print axioms from_seed_recovers_quadrant', '',
+             'Every range theorem must have exactly one Lean axiom audit'),
+        ):
+            with self.subTest(path=path, old=old):
+                self.assert_rejected(RANGE / path, old, new, diagnostic)
+
+    def test_rejects_drift_in_reviewed_capture_translator_and_audit(self):
+        for path, old, new in (
+            ('verify_model.py', 'DotNetRandom::next_range', 'DotNetRandom::next_index'),
+            ('audit_range_llbc.py', "file['contents'].encode('utf-8') == source_bytes", 'True'),
+            ('map_range_slice.py', "lambda a, b: f'{a} * {b}'", "lambda a, b: f'{a} + {b}'"),
+            ('FloatRangePrimitives.lean', 'Float.Model.ofInt value.val', 'Float.Model.ofInt 0'),
+            ('verify_float.py', 'check_axioms(output, theorems)', 'pass'),
+        ):
+            with self.subTest(path=path):
+                self.assert_rejected(RANGE / path, old, new, 'Reviewed float capture, translation or audit changed')
+
+    def test_rejects_unbound_capital_call_path_or_workflow_inputs(self):
+        self.assert_rejected(
+            MAPGEN, 'rng.next_range(y_range.start, y_range.end)', 'rng.next_range(x_range.start, x_range.end)',
+            'requires the two production capital draws',
+        )
+        self.assert_rejected(
+            WORKFLOW, '--rng "$RUNNER_TEMP/aeneas-rng-evidence/baseline"',
+            '--rng "$RUNNER_TEMP/aeneas-rng-evidence/mutation"',
+            'range_sampling/verify_model.py in an unconditional bash step',
+        )
+
     def test_terminal_check_requires_fresh_evidence_from_each_gate(self):
         with tempfile.TemporaryDirectory() as output_dir:
             env = dict(os.environ, GITHUB_RUN_ID='42', GITHUB_RUN_ATTEMPT='2')
@@ -219,12 +312,14 @@ class ClaimsTest(unittest.TestCase):
                     self.assertEqual(result.returncode, 1, result.stdout)
                     self.assertIn('Missing or invalid proof completion record', result.stderr)
                     marker.write_text(json.dumps(expected), encoding='utf-8')
-            for stale in (dict(expected, commit='stale-sha'), dict(expected, run_attempt='1')):
-                with self.subTest(record=stale):
-                    markers[2].write_text(json.dumps(stale), encoding='utf-8')
-                    result = subprocess.run(command, env=env, text=True, capture_output=True)
-                    self.assertEqual(result.returncode, 1, result.stdout)
-                    self.assertIn('different checkout or run attempt', result.stderr)
+            for marker in (markers[2], markers[-1]):
+                for stale in (dict(expected, commit='stale-sha'), dict(expected, run_attempt='1')):
+                    with self.subTest(output=marker.parent.name, record=stale):
+                        marker.write_text(json.dumps(stale), encoding='utf-8')
+                        result = subprocess.run(command, env=env, text=True, capture_output=True)
+                        self.assertEqual(result.returncode, 1, result.stdout)
+                        self.assertIn('different checkout or run attempt', result.stderr)
+                marker.write_text(json.dumps(expected), encoding='utf-8')
 
 
 if __name__ == '__main__':

@@ -1,6 +1,6 @@
 # Map generation specifications
 
-The claims below cover production map geometry, integer sampling, and replay-map
+The claims below cover production map geometry, sampling, and replay-map
 classification. Each links to its Rust entry point, Lean claim, and verification
 unit. The capital classifier is used by replay analysis; map generation samples
 from the shared capital ranges directly.
@@ -118,21 +118,51 @@ from the shared capital ranges directly.
   [Aeneas gate](../polyfish-rs/verification/aeneas/rng/verify.py) ·
   [CI workflow](../.github/workflows/aeneas-geometry.yml)
 
+- In the gate's checked Cargo development configuration, for ordered signed
+  32-bit endpoints `lo < hi` and a valid RNG state, `next_range` completes,
+  returns a value in `[lo, hi)`, and preserves the RNG invariant. When
+  `hi ≤ lo`, it returns `lo` and leaves the state unchanged.
+  For widths 11, 14, 16, 18, 20, and 30, every `usize` player count, and an
+  already selected valid quadrant, two axis draws and checked flattening
+  produce an index whose replay classification recovers that quadrant. Both
+  draws complete and leave a valid state when starting from any valid RNG
+  state, including `DotNetRandom::new(seed)` for every signed 32-bit seed.
+  The source binding trusts the pinned compiler, Charon and its pretty
+  printer, Aeneas, and the local LLBC validator and translator. It relies
+  on the compiler and Charon for well-formed borrows and storage lifetimes.
+  [`DotNetRandom::next_range`](../polyfish-rs/src/dotnet_rng.rs) ·
+  [`generate_map`](../polyfish-rs/src/mapgen.rs) ·
+  [`PolyfishBinary64.nextRange_positive`](../polyfish-rs/verification/aeneas/range_sampling/CertifiedRange.lean) ·
+  [`CapturedFloatRange.degenerate_range`](../polyfish-rs/verification/aeneas/range_sampling/CapturedFloatProof.lean) ·
+  [`CapturedFloatRange.drawClassify_recovers_quadrant`](../polyfish-rs/verification/aeneas/range_sampling/CertifiedCapital.lean) ·
+  [`CapturedFloatRange.from_seed_recovers_quadrant`](../polyfish-rs/verification/aeneas/range_sampling/CertifiedCapital.lean) ·
+  [LLBC validator](../polyfish-rs/verification/aeneas/range_sampling/audit_range_llbc.py) ·
+  [LLBC translator](../polyfish-rs/verification/aeneas/range_sampling/map_range_slice.py) ·
+  [Aeneas gate](../polyfish-rs/verification/aeneas/range_sampling/verify_model.py) ·
+  [CI workflow](../.github/workflows/aeneas-geometry.yml)
+
 ## Scope and verification
 
-The claims cover the linked helpers, pruning traces, and the seeded integer sample sequence.
-The generator's selection of inputs, floating-point and ranged draws, and final
-boards have separate proof obligations.
-The capital roundtrip assumes the coordinates belong to the selected windows.
-The quadrant choice, generation of those coordinates from RNG draws, and later
-capital moves have separate proof obligations.
+All Aeneas claims apply to the pinned Cargo development configuration on
+x86-64 Linux. Release-specific code paths and deployed release binaries
+require separate verification.
+
+These individual claims do not establish end-to-end properties of the final board.
+
+The initial capital sampling proof begins with a selected quadrant and ends
+with classification of the resulting index. Quadrant selection, later moves
+of capital tiles, and the final board have separate proof obligations.
 The [capital](../polyfish-rs/tests/capital_quadrants.rs) and
 [Drylands village](../polyfish-rs/tests/drylands_placement.rs) integration
 tests exercise those connections on fixed seeds.
 
-The [Anneal workflow](../.github/workflows/anneal.yml) checks the requests and
-records receipts. Anneal is an alpha verifier. Its receipts identify compilation
-settings, selected scope, and assumptions.
+Anneal checks standalone `selected_unit` requests. Each compiles one Rust
+2024 source file as a library for `x86_64-unknown-linux-gnu` with overflow
+checks disabled by default. The receipts apply to those standalone
+captures and record the compiler settings and assumptions.
+
+The [Anneal workflow](../.github/workflows/anneal.yml) checks those requests
+with the pinned alpha verifier and records receipts. [Anneal capture guide](https://github.com/google/anneal/blob/anneal-v0.2.0-alpha.16/docs/alpha.md#runtime-overflow-checks)
 
 The [Aeneas workflow](../.github/workflows/aeneas-geometry.yml) translates the
 production geometry and RNG methods and checks the resulting Lean models.
