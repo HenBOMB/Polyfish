@@ -48,6 +48,8 @@ RUIN_PASS_RNG = PLACEMENT.with_name('RuinPassRng.lean')
 PRIMARY_RESOURCE_PROOF = PLACEMENT.with_name('PrimaryResourceProof.lean')
 RESOURCE_SQUARE_PROOF = GEOMETRY.with_name('CapitalResourceSquaresProof.lean')
 RANGE = Path('polyfish-rs/verification/aeneas/range_sampling')
+NEXT_FLOAT_PROOF = RANGE / 'NextFloatProof.lean'
+NEXT_FLOAT_GATE = RANGE / 'verify_next_float_release.py'
 RNG_RELEASE = Path('polyfish-rs/verification/aeneas/rng/verify_release.py')
 MAPGEN = Path('polyfish-rs/src/mapgen.rs')
 FUNCTIONS = MAPGEN.with_name('functions.rs')
@@ -845,6 +847,53 @@ class ClaimsTest(unittest.TestCase):
             WORKFLOW, 'verify_village_release.py" --repo "$GITHUB_WORKSPACE"',
             'verify_village_placement.py" --repo "$GITHUB_WORKSPACE"',
             'geometry/verify_village_release.py in an unconditional bash step',
+        )
+
+    def test_next_float_claim_requires_exact_scope_witness_and_links(self):
+        for original, replacement in (
+            ('with default features, `DotNetRandom::next_float`',
+             'with all Cargo features, `DotNetRandom::next_float`'),
+            ('completes from a valid RNG state and returns valid RNG state.',
+             'completes for any RNG state.'),
+            ('raw integer sample `2147483646`, the binary32 result model yields',
+             'raw integer sample `2147483645`, the binary32 result model yields'),
+            ('Its reachability from a seed and the generator\'s use of the draw are\n'
+             '  separate proof obligations.',
+             'This proves the generator reaches the draw from every seed.'),
+        ):
+            with self.subTest(replacement=replacement):
+                self.assert_rejected(SHEET, original, replacement, 'reviewed wording')
+        self.assert_rejected(
+            SHEET, '[`PolyfishNextFloat.exact_state_projection`]',
+            '[`PolyfishNextFloat.seeded_generation`]', 'must link the production entries',
+        )
+
+    def test_next_float_claim_requires_bound_source_projection_and_capture(self):
+        self.assert_rejected(
+            Path('polyfish-rs/src/dotnet_rng.rs'), '        self.sample() as f32',
+            '        self.internal_sample();\n        self.sample() as f32',
+            'requires the production sample and narrowing wrapper',
+        )
+        self.assert_rejected(
+            NEXT_FLOAT_PROOF, '#print axioms exact_state_projection', '',
+            'Every next-float theorem must have exactly one Lean axiom audit',
+        )
+        self.assert_rejected(
+            NEXT_FLOAT_PROOF, '0x3f800000 := by decide', '0x3f7fffff := by decide',
+            'Reviewed next-float projection or binary32 witness changed',
+        )
+        for original, replacement in (
+            ("'--locked', '--release', '--target', TARGET", "'--locked', '--target', TARGET"),
+            ('dependencies = require_dependencies(args, commit)', 'dependencies = []'),
+            ('check_mutation(args, commit, source_bytes, env, scratch)\n    require', 'pass\n    require'),
+        ):
+            with self.subTest(replacement=replacement):
+                self.assert_rejected(NEXT_FLOAT_GATE, original, replacement, 'Reviewed next-float capture')
+
+    def test_next_float_claim_requires_the_current_release_attempt(self):
+        self.assert_rejected(
+            WORKFLOW_COMPLETION, "        'aeneas-next-float-release-evidence',\n", '',
+            'The next-float claim requires current-attempt release completion evidence',
         )
 
     def test_release_range_rejects_broader_wording_and_wrong_theorem_links(self):

@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Optional
 
 from mapgen_aeneas_completion import check_parallel_completion
+from mapgen_next_float_binding import NEXT_FLOAT_CLAIM, check_next_float_binding
 from mapgen_outer_village_binding import (
     OUTER_VILLAGE_CLAIM, OUTER_VILLAGE_INVOCATION, RELEASE_VILLAGE_INVOCATION,
     check_outer_village_binding, production_phase_is_bound,
@@ -150,6 +151,7 @@ CLAIM_TEXT = {
     RNG_RELEASE_GATE: RELEASE_CLAIM,
     RELEASE_VILLAGE_GATE: RELEASE_VILLAGE_CLAIM,
     RANGE_RELEASE_GATE: RELEASE_RANGE_CLAIM,
+    NEXT_FLOAT_GATE: NEXT_FLOAT_CLAIM,
     RANGE_GATE: (
         "In the gate's checked Cargo development configuration, for ordered signed 32-bit endpoints "
         "`lo < hi` and a valid RNG state, `next_range` completes, "
@@ -927,6 +929,9 @@ def check_claims(requests: dict[Path, Request]) -> None:
             elif links[-2:] == [("Aeneas gate", RELEASE_VILLAGE_GATE), ("CI workflow", GEOMETRY_WORKFLOW)]:
                 path = RELEASE_VILLAGE_GATE
                 check_release_village_binding(links, REPO, path, GEOMETRY_WORKFLOW, check_lean_audits)
+            elif links[-2:] == [("Aeneas gate", NEXT_FLOAT_GATE), ("CI workflow", GEOMETRY_WORKFLOW)]:
+                path = NEXT_FLOAT_GATE
+                check_next_float_binding(links, REPO, path, GEOMETRY_WORKFLOW, check_lean_audits)
             elif any(links[-2:] == [("Aeneas gate", gate), ("CI workflow", GEOMETRY_WORKFLOW)]
                      for gate in (RANGE_GATE, RANGE_RELEASE_GATE)):
                 path = links[-2][1]
