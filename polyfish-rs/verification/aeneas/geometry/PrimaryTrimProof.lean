@@ -41,14 +41,14 @@ private theorem swap_members (sites : Slice I32) (pick last : Usize)
 
 private def clearTag (tile : GenTile) : GenTile := { tile with above := none }
 
-theorem clear_preserves_non_tag {Draw : Type} (drawInst : core.ops.function.FnMut Draw Usize Usize)
+theorem clear_preserves_non_tag {Draw : Type} (drawInst : core.ops.function.Fn Unit (Draw × Usize) (Draw × Usize))
     (map : Slice GenTile) (candidates : Slice I32) (draw : Draw) (valid : Draw → Prop)
     (mayClear : Nat → Prop) (hsize : candidates.length ≤ 900) (hvalid : valid draw)
     (hdraw : ∀ state len, valid state → 0 < len.val → len.val ≤ 900 →
-      drawInst.call_mut state len ⦃ r => r.1.val < len.val ∧ valid r.2 ⦄)
+      drawInst.call () (state, len) ⦃ r => r.2.val < len.val ∧ valid r.1 ⦄)
     (hindices : ∀ index ∈ candidates.val, 0 ≤ index.val ∧ index.val.toNat < map.length ∧ mayClear index.val.toNat) :
-    trim_resources.clear_excess drawInst map candidates draw ⦃ result =>
-      frame map result.1 mayClear ∧ GenTileFrame.nonTag map result.1 ∧ valid result.2.2 ⦄ := by
+    trim_resources.clear_excess drawInst map candidates draw () ⦃ result =>
+      frame map result.2.1 mayClear ∧ GenTileFrame.nonTag map result.2.1 ∧ valid result.1 ⦄ := by
   let inv (state : Slice GenTile × Slice I32 × Draw × Usize) : Prop :=
     let (current, active, rng, remaining) := state
     frame map current mayClear ∧ GenTileFrame.nonTag map current ∧ valid rng ∧ active.length = candidates.length ∧
@@ -68,7 +68,7 @@ theorem clear_preserves_non_tag {Draw : Type} (drawInst : core.ops.function.FnMu
     have hpos : 0 < remaining.val := by simp [PRIMARY_RESOURCE_CAP] at hmore; scalar_tac
     have hbound : remaining.val ≤ 900 := by omega
     apply WP.spec_bind (hdraw rng remaining hv hpos hbound)
-    rintro ⟨pick, nextRng⟩ ⟨hpick, hnextRng⟩
+    rintro ⟨nextRng, pick⟩ ⟨hpick, hnextRng⟩
     change pick.val < remaining.val at hpick
     have hpickBound : pick.val < active.length := lt_of_lt_of_le hpick hremaining
     apply WP.spec_bind (Slice.index_usize_spec active pick hpickBound)
@@ -89,7 +89,7 @@ theorem clear_preserves_non_tag {Draw : Type} (drawInst : core.ops.function.FnMu
     change (do
       let position ← lift (IScalar.hcast .Usize index)
       let (tile, back) ← current.index_mut_usize position
-      ok (ControlFlow.cont (β := Slice GenTile × Slice I32 × Draw)
+      ok (ControlFlow.cont (β := Draw × Slice GenTile × Slice I32)
         (back (clearTag tile), swapped, nextRng, last))) ⦃ _ ⦄
     apply WP.spec_bind (IScalar.hcast_inBounds_spec .Usize index ⟨hlo, hcast⟩)
     intro position hposition
@@ -108,14 +108,14 @@ theorem clear_preserves_non_tag {Draw : Type} (drawInst : core.ops.function.FnMu
       omega
   · simp [hmore, WP.spec_ok, hframe, fields, hv]
 
-theorem clear_preserves {Draw : Type} (drawInst : core.ops.function.FnMut Draw Usize Usize)
+theorem clear_preserves {Draw : Type} (drawInst : core.ops.function.Fn Unit (Draw × Usize) (Draw × Usize))
     (map : Slice GenTile) (candidates : Slice I32) (draw : Draw) (valid : Draw → Prop)
     (mayClear : Nat → Prop) (hsize : candidates.length ≤ 900) (hvalid : valid draw)
     (hdraw : ∀ state len, valid state → 0 < len.val → len.val ≤ 900 →
-      drawInst.call_mut state len ⦃ r => r.1.val < len.val ∧ valid r.2 ⦄)
+      drawInst.call () (state, len) ⦃ r => r.2.val < len.val ∧ valid r.1 ⦄)
     (hindices : ∀ index ∈ candidates.val, 0 ≤ index.val ∧ index.val.toNat < map.length ∧ mayClear index.val.toNat) :
-    trim_resources.clear_excess drawInst map candidates draw ⦃ result =>
-      frame map result.1 mayClear ∧ valid result.2.2 ⦄ := by
+    trim_resources.clear_excess drawInst map candidates draw () ⦃ result =>
+      frame map result.2.1 mayClear ∧ valid result.1 ⦄ := by
   apply WP.spec_mono (clear_preserves_non_tag drawInst map candidates draw valid
     mayClear hsize hvalid hdraw hindices)
   rintro _ ⟨outside, _, validDone⟩

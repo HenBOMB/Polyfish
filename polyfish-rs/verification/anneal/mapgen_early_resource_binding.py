@@ -36,15 +36,15 @@ EARLY_RESOURCE_PROOF = "EarlyResourceCarry.lean"
 REVIEWED_WRITERS = {
     "starting_resources.rs": "86517b90c0be97ecacb8e27a45a45e1e4747996c5898f9c52755ea878c572647",
     "resources.rs": "7ed92488edc96fb41b332f7e699e745ca59d2d64d4f7c40abd16f109fac4b4b0",
-    "fairness.rs": "8fa55fe6814fd5eea6667890f1996e29a28be4cb497b3e298770f7ccf5a2b72e",
-    "trim_resources.rs": "405a3ff37d3a2898f714d246cca5d4e632d0034679682f000185932d12ac73b5",
+    "fairness.rs": "50064ed0a7ebe5530879aebac14d371e9c7558e4014fe0d8aae7b81ee25f1bab",
+    "trim_resources.rs": "406b1a075a0fbab23aa9a3cc4a67da67bdfe5b13ef767470d6edc549ed5aea0a",
 }
 REVIEWED_DRAW_SOURCE = "ad67841da498d63cff103a7c5e369b95d3cc9184394b745d5d4f8194b3cc9df1"
 REVIEWED_DEPENDENCIES = {
     "ResourceVisitProof.lean": "110f169ec98c091ccc9f8b97959f2ef0ca2f4818bd4f28d67d1bda82eea27767",
     "StartingResourceRng.lean": "d6fd95f32182fe472ff3991a8aaacba836cf83d412187551f37475c0dfae1cf5",
-    "CapitalFairnessRng.lean": "0bfeeaabe5abef2e1d3a50acb974a910b488e7c77ee72b2a5682fb149c8a4f9f",
-    "PrimaryTrimSquare.lean": "090b8fe13df9f38e27364e296620549e8b06c8c923a4a31fdfa18401095fb554",
+    "CapitalFairnessRng.lean": "9b680a9a639ea77d232e20874902524a599224aca0802f962ed8318d03c71572",
+    "PrimaryTrimSquare.lean": "789d4cf291ef31e75bddb641e416bf5e1837b562102c7fa77d1d6ca0cb074d97",
     "OuterVillageRng.lean": "bf8aa8522c108dfa295414e32705128f6fcdd36a43c3e426b2d4cb220b846479",
     "BoardVillagePlacementProof.lean": "ea83a963ae78422a18563bc44f14bf3fdc6ddbe3e9f9016214168c4ad1e85f6a",
     "VillagePruningProof.lean": "89bcda82bec4120f8196c0874c07f370eac2a6b339804f00455396a159774c97",
@@ -57,7 +57,7 @@ AUDITED_PROOFS = {
     ),
     EARLY_RESOURCE_PROOF: (
         "EarlyResourceCarry", ("phase_carry",),
-        "5fb2ce8f8240c1a36c303d3ebc0fc0841f826427d92e605c66c949aa27add1d9",
+        "1f8fc775b78cf095feaa3794b5cd4a63fea410480e3c94f28e5579108de8a385",
     ),
 }
 

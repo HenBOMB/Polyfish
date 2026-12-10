@@ -100,7 +100,7 @@ SETTLEMENT_RESOURCE_THEOREMS = tuple(f'SettlementResource.{name}' for name in (
 EARLY_RESOURCE_THEOREMS = ('EarlyResourceCarry.phase_carry',)
 FAIRNESS_THEOREMS = ('CapitalFairness.inject_preserves_outside', 'CapitalFairness.inject_preserves_non_tag')
 FAIRNESS_PHASE_THEOREMS = ('CapitalFairness.preserves_selected_villages',)
-FAIRNESS_RNG_THEOREMS = ('CapitalFairness.inject_seeded',)
+FAIRNESS_RNG_THEOREMS = ('CapitalFairness.productionDraw_valid', 'CapitalFairness.inject_seeded')
 STARTING_RESOURCE_ORDER_THEOREMS = ('StartingResources.remove_preserves_order',)
 STARTING_RESOURCE_WRITE_THEOREMS = tuple(f'StartingResources.{name}' for name in (
     'place_preserves_keys_and_tagged', 'place_preserves_tagged',

@@ -7,7 +7,7 @@ open polyfish.mapgen PolyfishGeometry PolyfishVillagePruning VillageWrites
 namespace CapitalFairness
 
 theorem preserves_selected_villages {Draw Tag PhaseDraw : Type}
-    (drawInst : core.ops.function.FnMut Draw Usize Usize)
+    (drawInst : core.ops.function.Fn Unit (Draw × Usize) (Draw × Usize))
     (makeTag : core.ops.function.Fn Tag Unit String)
     (map : Slice GenTile) (center width score maxScore : I32)
     (terrain : polyfish.types.TerrainType) (draw : Draw) (tagState : Tag) (valid : Draw → Prop)
@@ -20,19 +20,19 @@ theorem preserves_selected_villages {Draw Tag PhaseDraw : Type}
     (hscore : score.val ≤ I32.max - 4) (hmax : maxScore.val < I32.max)
     (hvalid : valid draw)
     (hdraw : ∀ state len, valid state → 0 < len.val → len.val ≤ 900 →
-      drawInst.call_mut state len ⦃ r => r.1.val < len.val ∧ valid r.2 ⦄)
+      drawInst.call () (state, len) ⦃ r => r.2.val < len.val ∧ valid r.1 ⦄)
     (htag : makeTag.call tagState () ⦃ _ => True ⦄)
     (hindex : center.val = (capital.val : Int))
     (hcapital : settlements.val[capital.val]'capital.isLt = 2#i32)
     (hphase : BoardVillagePlacement.phaseResult tileCount width profile phaseInput land settlements phaseValid phaseOutput) :
-    fairness.inject drawInst makeTag map center width score maxScore terrain draw tagState ⦃ result =>
-      result.1.length = map.length ∧ valid result.2 ∧
+    fairness.inject drawInst makeTag map center width score maxScore terrain draw () tagState ⦃ result =>
+      result.2.length = map.length ∧ valid result.1 ∧
       ∃ (initial remaining : alloc.vec.Vec I32) (chosen : List I32),
         remaining.val = [] ∧ PruningTrace profile width initial chosen remaining ∧
         recorded phaseInput finishedTile chosen phaseOutput.1 ∧
         recorded settlements (fun _ => 1#i32) chosen phaseOutput.2.1 ∧
         ∀ selected ∈ chosen, ∀ pos : Nat, (pos : Int) = selected.val →
-          result.1.val[pos]? = map.val[pos]? ⦄ := by
+          result.2.val[pos]? = map.val[pos]? ⦄ := by
   have hgeometry := square_indices_correct center 2#i32 width hw (by decide) hcenter
   have hexcludes := CapitalResourceSquares.excludes_selected_villages tileCount width 2#i32 center
     profile phaseInput land settlements phaseValid phaseOutput capital hw (by decide) hcenter hindex hcapital hphase
