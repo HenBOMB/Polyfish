@@ -39,6 +39,27 @@ fn legacy_mapgen_reproduces_existing_boards() {
 }
 
 #[test]
+#[ignore = "diagnostic witness for the current symmetry pass"]
+fn symmetric_drylands_spacing_counterexample() {
+    let board = generate(MapGenSettings {
+        size: MapSize::Tiny,
+        map_type: MapType::Drylands,
+        tribes: vec![TribeType::Imperius, TribeType::Imperius],
+        symmetric: true,
+        seed: 1,
+        version: 115,
+    });
+    for index in [52, 63] {
+        assert_eq!(board.tiles[&index].capital_of, 0);
+        assert_eq!(
+            get_structure_type_at(&board, index),
+            Some(StructureType::Village)
+        );
+    }
+    assert_eq!(get_chebyshev_distance(52, 63, board.settings.size), 1);
+}
+
+#[test]
 fn extra_placement_rules_are_scoped_to_asymmetric_drylands_duels() {
     let tiny = MapGenSettings {
         size: MapSize::Tiny,
