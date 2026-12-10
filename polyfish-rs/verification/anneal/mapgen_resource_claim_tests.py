@@ -13,10 +13,13 @@ WORKFLOW_COMPLETION = Path('polyfish-rs/verification/anneal/mapgen_aeneas_comple
 class ResourceClaimTests:
     def test_rejects_broader_early_resource_claims(self):
         for old, new in (
-            ("In the gate's checked Cargo development configuration on x86-64 Linux,\n"
-             "  `EarlyResourceCarry.run`", "In every Cargo build, `EarlyResourceCarry.run`"),
+            ('In the pinned Cargo development and release configurations on\n'
+             '  `x86_64-unknown-linux-gnu` with default features,\n'
+             '  `EarlyResourceCarry.run`', 'In every Cargo build, `EarlyResourceCarry.run`'),
             ('of starting resource, settlement visit, fairness, and primary trim jobs in\n  that order.',
              'of fairness, settlement visit, starting resource, and primary trim jobs in that order.'),
+            ('helper, and those four resource writers together and checks the sequence\n  against that capture.',
+             'helper, and the complete generator and checks every generator phase.'),
             ('The supplied visit centers must equal the row-major\n'
              '  list of positions with positive status in that placement output.',
              'The supplied visit centers may be any list of board indices.'),
@@ -28,6 +31,7 @@ class ResourceClaimTests:
             ('For every valid chooser state, both inner flags and every terrain,\n'
              '  the chooser must successfully return an optional string tag and leave a valid\n  RNG state.',
              'An inner visit may leave an invalid RNG state.'),
+            ('checked `next_index` from the same configuration', 'checked development `next_index` in both configurations'),
             ('center must have status 2 in the placement input settlement slice.',
              'center may have any positive status in the placement output settlement slice.'),
             ('fairness score must be at most `i32::MAX - 4`, and its maximum score must be\n  below `i32::MAX`.',
@@ -35,16 +39,22 @@ class ResourceClaimTests:
             ('The sequence completes in the Lean\n  model, whose vector operations assume successful allocation.',
              'The production sequence completes even if allocation fails.'),
             ("proof obligations cover the generator's actual dispatch, jobs and callback\n"
-             "  implementations, and this composition under the Cargo release configuration.",
-             'proof obligations remain after this verified generator path in every Cargo release build.'),
+             "  implementations, and final board materialization.",
+             'proof obligations end with the verified generator dispatch.'),
         ):
             with self.subTest(old=old):
                 self.assert_rejected(SHEET, old, new, 'reviewed wording')
+        self.assert_rejected(SHEET, 'early resource preservation,\nlate village preservation,',
+                             'late village preservation,', 'Aeneas compilation scope')
 
     def test_rejects_unbound_early_resource_evidence(self):
         for path, old, new, diagnostic in (
             (SHEET, '`EarlyResourceCarry.phase_carry`', '`EarlyResourceCarry.carry`',
              'early resource claim must link its captured writers'),
+            (SHEET, '[Release resource Aeneas gate]', '[Development resource Aeneas gate]',
+             'early resource claim must link its captured writers'),
+            (GEOMETRY / 'VillagePruningProof.lean', 'ok (I32.wrapping_mul x y)', 'ok (I32.wrapping_mul x x)',
+             'Reviewed early resource proof dependency changed'),
             (SOURCE / 'mapgen/resources.rs', 'visit_unoccupied(map, center, 1, width, choose);',
              'visit_unoccupied(map, center, 2, width, choose);', 'Reviewed early resource production source changed'),
             (GEOMETRY / 'EarlyResourceCarry.lean', 'prep => rngOf prep = state', 'prep => True',
@@ -95,8 +105,6 @@ class ResourceClaimTests:
              'late-writer claim must link the ordered captured writers'),
             (SHEET, '[Release village Aeneas gate]', '[Development village Aeneas gate]',
              'late-writer claim must link the ordered captured writers'),
-            (GEOMETRY / 'VillagePruningProof.lean', 'ok (I32.wrapping_mul x y)', 'ok (I32.wrapping_mul x x)',
-             'Reviewed late-writer proof dependency changed'),
             (proof, 'ruinCount 0#i32 draw ruinNeighbors ruinTag', 'ruinCount 1#i32 draw ruinNeighbors ruinTag',
              'Reviewed late-writer composition proof changed'),
             (proof, 'before.val[pos]? = some 0#i32', 'before.val[pos]? = some 2#i32',

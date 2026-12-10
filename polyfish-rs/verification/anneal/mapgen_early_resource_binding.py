@@ -1,11 +1,16 @@
 import hashlib
 
+from mapgen_release_village_binding import check_release_village_capture
+
 
 EARLY_RESOURCE_ENTRY = "`EarlyResourceCarry.run`"
 EARLY_RESOURCE_CLAIM = (
-    "In the gate's checked Cargo development configuration on x86-64 Linux, "
+    "In the pinned Cargo development and release configurations on `x86_64-unknown-linux-gnu` "
+    "with default features, "
     "`EarlyResourceCarry.run` is a Lean sequence that runs supplied ordered lists of starting resource, "
-    "settlement visit, fairness, and primary trim jobs in that order. The width must be 1 through 30, "
+    "settlement visit, fairness, and primary trim jobs in that order. The release gate captures production "
+    "village placement, the square helper, and those four resource writers together and checks the sequence "
+    "against that capture. The width must be 1 through 30, "
     "and the placement input tile and settlement slices must each have length `width²`. The sequence "
     "starts with the output tiles of a checked `BoardVillagePlacement.phaseResult` at that width and "
     "tile count. The supplied visit centers must equal the row-major list of positions with positive "
@@ -15,7 +20,7 @@ EARLY_RESOURCE_CLAIM = (
     "for every current tile slice of that length, in-bounds center, and valid RNG state. For every valid "
     "chooser state, both inner flags and every terrain, the chooser must successfully return an optional "
     "string tag and leave a valid RNG state. The initial resource RNG must be valid. The sequence uses "
-    "the checked development `next_index` for the supplied starting resource, fairness, and trim jobs. "
+    "the checked `next_index` from the same configuration for the supplied starting resource, fairness, and trim jobs. "
     "Each job center must be in bounds. Every fairness and trim center must have status 2 in the placement "
     "input settlement slice. Each fairness score must be at most `i32::MAX - 4`, and its maximum score "
     "must be below `i32::MAX`. The starting resource and fairness tag callbacks must successfully return "
@@ -24,7 +29,7 @@ EARLY_RESOURCE_CLAIM = (
     "It retains the tile slice length and a valid RNG state, and preserves the "
     "full placement output tile at each position whose settlement status changed from 0 to 1. "
     "Separate proof obligations cover the generator's actual dispatch, jobs and callback implementations, "
-    "and this composition under the Cargo release configuration."
+    "and final board materialization."
 )
 EARLY_RESOURCE_PROOF = "EarlyResourceCarry.lean"
 REVIEWED_WRITERS = {
@@ -41,6 +46,7 @@ REVIEWED_DEPENDENCIES = {
     "PrimaryTrimSquare.lean": "255d015534d2d913705955a430f6558f17aa3c327a1234fa133fab6bd77b1fe8",
     "OuterVillageRng.lean": "bf8aa8522c108dfa295414e32705128f6fcdd36a43c3e426b2d4cb220b846479",
     "BoardVillagePlacementProof.lean": "ea83a963ae78422a18563bc44f14bf3fdc6ddbe3e9f9016214168c4ad1e85f6a",
+    "VillagePruningProof.lean": "89bcda82bec4120f8196c0874c07f370eac2a6b339804f00455396a159774c97",
     "GeometryUniversal.lean": "441da2412bf851349082b2dcf43b08fcd411d839f3e02689e5588cd8c700ce6e",
 }
 AUDITED_PROOFS = {
@@ -57,6 +63,7 @@ AUDITED_PROOFS = {
 
 def check_early_resource_binding(links, repo, gate, workflow, check_lean_audits, check_square_source):
     geometry = gate.parent
+    release_gate = geometry / "verify_village_release.py"
     src = repo / "polyfish-rs/src"
     mapgen = src / "mapgen"
     square_source = src / "functions.rs"
@@ -70,12 +77,15 @@ def check_early_resource_binding(links, repo, gate, workflow, check_lean_audits,
         ("`trim_resources::trim_primary`", mapgen / "trim_resources.rs"),
         ("`get_square_indices`", square_source),
         ("`DotNetRandom::next_index`", rng_source),
+        ("`PolyfishGeometry.square_indices_correct`", geometry / "GeometryUniversal.lean"),
+        ("`OuterVillage.nextIndex_valid`", geometry / "OuterVillageRng.lean"),
         ("`BoardVillagePlacement.phaseResult`", geometry / "BoardVillagePlacementProof.lean"),
         ("`StartingResources.radius_one_seeded`", geometry / "StartingResourceRng.lean"),
         ("`CapitalFairness.inject_seeded`", geometry / "CapitalFairnessRng.lean"),
         ("`PrimaryTrim.trim_preserves`", geometry / "PrimaryTrimSquare.lean"),
         *((f"`{namespace}.{theorem}`", geometry / filename)
           for filename, (namespace, theorems, _) in AUDITED_PROOFS.items() for theorem in theorems),
+        ("Release resource Aeneas gate", release_gate),
         ("Village placement Aeneas gate", gate),
         ("CI workflow", workflow),
     ]
@@ -96,4 +106,5 @@ def check_early_resource_binding(links, repo, gate, workflow, check_lean_audits,
         check_lean_audits(path, namespace, {f"{namespace}.{theorem}" for theorem in theorems}, "early resource")
         if hashlib.sha256(path.read_bytes()).hexdigest() != reviewed:
             raise ValueError(f"Reviewed early resource proof changed in {filename}")
+    check_release_village_capture(release_gate)
     return proof
