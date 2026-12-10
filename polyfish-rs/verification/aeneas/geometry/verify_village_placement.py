@@ -32,6 +32,7 @@ RESOURCES = SOURCE.with_name('resources.rs')
 FAIRNESS = SOURCE.with_name('fairness.rs')
 STARTING_RESOURCES = SOURCE.with_name('starting_resources.rs')
 TRIM_RESOURCES = SOURCE.with_name('trim_resources.rs')
+STARFISH = SOURCE.with_name('starfish.rs')
 RNG_SOURCE = Path('polyfish-rs/src/dotnet_rng.rs')
 DEPENDENCIES = (
     Path('polyfish-rs/src/types.rs'),
@@ -49,6 +50,7 @@ RESOURCE_VISIT_TARGET = 'crate::mapgen::resources::visit_unoccupied'
 FAIRNESS_TARGET = 'crate::mapgen::fairness::inject'
 STARTING_RESOURCE_TARGET = 'crate::mapgen::starting_resources::place_drylands_from_square'
 TRIM_RESOURCE_TARGET = 'crate::mapgen::trim_resources::trim_primary'
+STARFISH_TARGET = 'crate::mapgen::starfish::place'
 MODEL = 'VillagePruning'
 PRUNING_THEOREMS = tuple(f'PolyfishVillagePruning.{name}' for name in (
     'distance_spec', 'prune_exact', 'prune_shrinks', 'pruning_trace',
@@ -91,6 +93,8 @@ STARTING_RESOURCE_RNG_THEOREMS = ('StartingResources.radius_one_seeded',)
 TRIM_WRITE_THEOREMS = ('PrimaryTrim.clear_preserves',)
 TRIM_SQUARE_THEOREMS = ('PrimaryTrim.collect_sound', 'PrimaryTrim.trim_preserves')
 TRIM_PHASE_THEOREMS = ('PrimaryTrim.trim_seeded_preserves_selected',)
+STARFISH_THEOREMS = ('Starfish.try_place_preserves_tagged', 'Starfish.place_preserves_tagged')
+STARFISH_RNG_THEOREMS = ('Starfish.place_seeded_preserves_tagged',)
 
 
 def render_index(raw, llbc, source, relative_to=None):
@@ -186,11 +190,12 @@ def compile_proof(args, dest, env, module, audits):
 def prepare(args, repo, dest, env, extra):
     capture(repo / 'polyfish-rs', dest, env, args, model=MODEL, target=TARGET, source_path=SOURCE,
             additional_targets=(CORNER_TARGET, LIGHTHOUSE_WRITE_TARGET, RUIN_TARGET, RESOURCE_VISIT_TARGET, FAIRNESS_TARGET,
-                                STARTING_RESOURCE_TARGET, TRIM_RESOURCE_TARGET, PRIMARY_RESOURCE_TARGET, SQUARE_TARGET))
+                                STARTING_RESOURCE_TARGET, TRIM_RESOURCE_TARGET, STARFISH_TARGET,
+                                PRIMARY_RESOURCE_TARGET, SQUARE_TARGET))
     metadata = json.loads((dest / f'{MODEL}.llbc').read_bytes())['translated']
     require(metadata['runtime_checks'] == {'ub_checks': True, 'overflow_checks': True, 'contract_checks': False},
             'Expected the checked Cargo development capture')
-    for path in (CORNERS, RUINS, GENERATOR, SQUARE_SOURCE, RESOURCES, FAIRNESS, STARTING_RESOURCES, TRIM_RESOURCES):
+    for path in (CORNERS, RUINS, GENERATOR, SQUARE_SOURCE, RESOURCES, FAIRNESS, STARTING_RESOURCES, TRIM_RESOURCES, STARFISH):
         relative = path.relative_to('polyfish-rs').as_posix()
         captured_sources = [
             item['contents'].encode('utf-8') for item in metadata['files']
@@ -230,7 +235,7 @@ def main():
                 f'Expected current-run proof prerequisites at {directory}')
     source_bytes = {path: (args.repo / path).read_bytes()
                     for path in (SOURCE, CORNERS, RUINS, COLLECTOR, ELIGIBILITY, GENERATOR, RESOURCES, FAIRNESS,
-                                 STARTING_RESOURCES, TRIM_RESOURCES, RNG_SOURCE, *DEPENDENCIES)}
+                                 STARTING_RESOURCES, TRIM_RESOURCES, STARFISH, RNG_SOURCE, *DEPENDENCIES)}
     require(source_bytes[ELIGIBILITY].count(b'village_placement::collect(tile_count, |index| {') == 1,
             'Missing the production row-major collection call')
     call = (b'village_writes::place_post_terrain(\n            tile_count,\n            size,\n            profile,'
@@ -279,6 +284,8 @@ def main():
         compile_proof(args, baseline, baseline_env, 'PrimaryTrimProof', TRIM_WRITE_THEOREMS)
         compile_proof(args, baseline, baseline_env, 'PrimaryTrimSquare', TRIM_SQUARE_THEOREMS)
         compile_proof(args, baseline, baseline_env, 'PrimaryTrimPhase', TRIM_PHASE_THEOREMS)
+        compile_proof(args, baseline, baseline_env, 'StarfishProof', STARFISH_THEOREMS)
+        compile_proof(args, baseline, baseline_env, 'StarfishRng', STARFISH_RNG_THEOREMS)
 
         resource_proof = (PROOFS / 'CapitalResourceSquaresProof.lean').read_text()
         radius_bound = 'radius.val ≤ 2)'
@@ -316,6 +323,8 @@ def main():
             ('trim-resource-write-mutation', TRIM_RESOURCES, b'let tile = &mut map[index as usize];',
              b'let tile = &mut map[(index + 1) as usize];', 'PrimaryTrimProof',
              ("'change' tactic failed", 'index + 1#i32')),
+            ('starfish-occupied-mutation', STARFISH, b'&& tile.above.is_none()',
+             b'&& tile.above.is_some()', 'StarfishProof', ("'change' tactic failed", 'is_some tile.above')),
         ):
             mutated = args.out / f'{name}-source'
             mutate(args.repo, commit, mutated, source_bytes[source], args.out, source_path=source,
