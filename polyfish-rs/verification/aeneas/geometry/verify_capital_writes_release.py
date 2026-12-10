@@ -24,8 +24,7 @@ THEOREMS = tuple(f'{PROOF}.{name}' for name in (
 ))
 
 
-def compile_capture(args, crate, dest, env, sources):
-    llbc = capture(args, crate, dest, env, MODEL, ROOT)
+def audit_capture(crate, llbc, sources):
     data = json.loads(llbc.read_bytes())
     model = data['translated']
     targets = model['target_information']
@@ -35,22 +34,29 @@ def compile_capture(args, crate, dest, env, sources):
             f'Expected a 64-bit {TARGET} capture: {llbc}')
     require(model['runtime_checks'] == RELEASE_CHECKS, f'Unexpected release runtime checks: {llbc}')
     files = {f['id']: f for f in model['files'] if f and 'Local' in f['name']}
-    contents = {(crate / f['name']['Local']).resolve(): f['contents'].encode() for f in files.values()}
+    contents = {(crate / f['name']['Local']).resolve(): f.get('contents') for f in files.values()}
     for path, source in sources.items():
-        require(contents.get(crate / path.relative_to('polyfish-rs')) == source, f'Captured source mismatch: {path}')
+        require(contents.get(crate / path.relative_to('polyfish-rs')) == source.decode('utf-8'),
+                f'Captured source mismatch: {path}')
     for entry in ('stamp_capitals', 'mark_capitals'):
         name = [{'Ident': [part, 0]} for part in ('polyfish', 'mapgen', 'capital_writes', entry)]
         functions = [f for f in model['fun_decls'] if f and f['item_meta']['name'] == name]
         require(len(functions) == 1, f'Expected one captured {entry} implementation: {llbc}')
         span = functions[0]['item_meta']['span']['Untagged']['data']
         file = files[span['file_id']]
-        require((crate / file['name']['Local']).resolve() == crate / SOURCE.relative_to('polyfish-rs'),
+        require((crate / file['name']['Local']).resolve() == crate / SOURCE.relative_to('polyfish-rs')
+                and file.get('contents') == sources[SOURCE].decode('utf-8'),
                 f'Expected {entry} in its production source: {llbc}')
-    (dest / 'capture.json').write_text(json.dumps({
+    (llbc.parent / 'capture.json').write_text(json.dumps({
         'target': TARGET, 'runtime_checks': model['runtime_checks'],
         'llbc_sha256': hashlib.sha256(llbc.read_bytes()).hexdigest(),
         'source_sha256': {str(p): hashlib.sha256(data).hexdigest() for p, data in sources.items()},
     }, indent=2) + '\n')
+
+
+def compile_capture(args, crate, dest, env, sources):
+    llbc = capture(args, crate, dest, env, MODEL, ROOT)
+    audit_capture(crate, llbc, sources)
     log = dest / 'aeneas.log'
     rc, _ = run([args.aeneas / 'aeneas', '-backend', 'lean', '-dest', dest, '-no-progress-bar',
                  '-print-error-emitters', '-filter-trait-methods', llbc], dest, env, log)
