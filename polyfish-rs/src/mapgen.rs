@@ -13,6 +13,7 @@ use crate::states::{GameState, TileState, TribeState};
 use crate::types::{MapSize, MapType, TerrainType, TribeType};
 use std::collections::HashSet;
 
+mod board_init;
 mod capital_geometry;
 mod lighthouses;
 mod placement;
@@ -310,12 +311,7 @@ pub fn generate_with_profile(
 fn generate_map(settings: MapGenSettings, profile: MapgenProfile) -> GameState {
     // Use .NET sampling methods directly. The internal sample only has 31 bits.
     let mut rng = DotNetRandom::new(settings.seed as i32);
-    let size = settings.size.get_size();
-    let tile_count = size * size;
-
-    // Initialize map
-    let mut map: Vec<GenTile> = (0..tile_count).map(|i| GenTile::new(i as i32)).collect();
-    let mut is_land = vec![false; tile_count as usize];
+    let (size, tile_count, mut map, mut is_land) = board_init::initial_board(settings.size);
 
     // 1. Capital Placement
     let player_count = settings.tribes.len();
@@ -414,7 +410,7 @@ fn generate_map(settings: MapGenSettings, profile: MapgenProfile) -> GameState {
     }
 
     // 2. Village Spawning (Pre-terrain / Suburbs)
-    let mut village_map = vec![0; tile_count as usize];
+    let mut village_map = board_init::empty_settlements(tile_count);
     for &cap in &capital_cells {
         village_map[cap as usize] = 2;
     }
