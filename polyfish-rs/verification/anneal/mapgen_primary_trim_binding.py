@@ -21,20 +21,21 @@ PRIMARY_TRIM_CLAIM = (
     "capital-marker correspondence and matching callback, and preservation on the final board."
 )
 PRIMARY_TRIM_PROOF = "PrimaryTrimPhase.lean"
-REVIEWED_TRIM_SOURCE = "405a3ff37d3a2898f714d246cca5d4e632d0034679682f000185932d12ac73b5"
+REVIEWED_TRIM_SOURCE = "406b1a075a0fbab23aa9a3cc4a67da67bdfe5b13ef767470d6edc549ed5aea0a"
 REVIEWED_DRAW_SOURCE = "ad67841da498d63cff103a7c5e369b95d3cc9184394b745d5d4f8194b3cc9df1"
 REVIEWED_DEPENDENCIES = {
+    "CapitalFairnessRng.lean": "9b680a9a639ea77d232e20874902524a599224aca0802f962ed8318d03c71572",
     "GeometryUniversal.lean": "626864eb07a7ea89f1553ea8c5621d0c3f3d34311561369726118e26e7be4e4d",
     "BoardVillagePlacementProof.lean": "ea83a963ae78422a18563bc44f14bf3fdc6ddbe3e9f9016214168c4ad1e85f6a",
 }
 PRIMARY_TRIM_AUDITS = {
     "PrimaryTrimProof.lean": (
         "PrimaryTrim", ("clear_preserves",),
-        "ac40c184a3a6f3b783574cbb63d1140bfa98cd528f6a2d79cc5885a9e99cc2e8",
+        "877650158bb1af54506d12882f802fba806619d5352477454549379bb74569f0",
     ),
     "PrimaryTrimSquare.lean": (
         "PrimaryTrim", ("collect_sound", "trim_preserves"),
-        "090b8fe13df9f38e27364e296620549e8b06c8c923a4a31fdfa18401095fb554",
+        "789d4cf291ef31e75bddb641e416bf5e1837b562102c7fa77d1d6ca0cb074d97",
     ),
     "CapitalResourceSquaresProof.lean": (
         "CapitalResourceSquares", ("excludes_selected_villages",),
@@ -46,7 +47,7 @@ PRIMARY_TRIM_AUDITS = {
     ),
     PRIMARY_TRIM_PROOF: (
         "PrimaryTrim", ("trim_seeded_preserves_selected",),
-        "a3306c7a247460e3c21437b1a4d6cb41261e708909d6fe30b6487850c0693967",
+        "225fb0b37e59341eb5691ff8c687fe888dec39305cccc674db555f82113dcfb8",
     ),
 }
 PRIMARY_TRIM_FIELD_AUDITS = {

@@ -57,12 +57,16 @@ def visitStep {Choice : Type} (choose : core.ops.function.FnMut Choice (Bool × 
   ok (board, rngOf after)
 
 private def fairnessStep {Tag : Type} (makeTag : core.ops.function.Fn Tag Unit String) (width : I32)
-    (job : FairnessJob Tag) (state : State) : Result State :=
-  fairness.inject productionDraw makeTag state.1 job.center width job.score job.maximum job.terrain state.2 job.tag
+    (job : FairnessJob Tag) (state : State) : Result State := do
+  let (rng, board) ← fairness.inject CapitalFairness.productionDraw makeTag state.1 job.center width
+    job.score job.maximum job.terrain state.2 () job.tag
+  ok (board, rng)
 
 private def trimStep {Match : Type} (matchInst : core.ops.function.Fn Match (Option String) Bool) (width : I32)
-    (job : TrimJob Match) (state : State) : Result State :=
-  trim_resources.trim_primary matchInst productionDraw state.1 job.center width job.matcher state.2
+    (job : TrimJob Match) (state : State) : Result State := do
+  let (rng, board) ← trim_resources.trim_primary matchInst CapitalFairness.productionDraw state.1
+    job.center width job.matcher state.2 ()
+  ok (board, rng)
 
 def runJobs {Job : Type} (step : Job → State → Result State) : List Job → State → Result State
   | [], state => ok state
@@ -217,9 +221,10 @@ theorem phase_carry {PhaseDraw StartTag Choice FairTag Match : Type}
     intro job hjob current ⟨hlen, hv, hcarry⟩
     obtain ⟨hc, hcap, hscore, hmax, htag⟩ := hfair job hjob
     unfold fairnessStep
-    apply WP.spec_mono (CapitalFairness.inject_seeded fairTag current.1 job.center width job.score job.maximum
+    apply WP.spec_bind (CapitalFairness.inject_seeded fairTag current.1 job.center width job.score job.maximum
       job.terrain current.2 job.tag hw hc (by simpa only [hlen, htiles] using hmap) hscore hmax hv htag)
-    intro result ⟨hframe, hvalidResult⟩
+    rintro ⟨rng, board⟩ ⟨hframe, hvalidResult⟩
+    apply (WP.spec_ok _).mpr
     refine ⟨hframe.1.trans hlen, hvalidResult, ?_⟩
     intro pos hmark
     exact (hframe.2 pos (houtside pos hmark job.center hcap 2 (by decide))).trans (hcarry pos hmark)
@@ -230,10 +235,11 @@ theorem phase_carry {PhaseDraw StartTag Choice FairTag Match : Type}
         (_ : current.1.val[pos]? = some tile) : matchInst.call job.matcher tile.above ⦃ b => b = true → True ⦄ :=
       WP.spec_mono (hmatching tile.above) (fun _ _ _ => trivial)
     unfold trimStep
-    apply WP.spec_mono (PrimaryTrim.trim_preserves matchInst productionDraw current.1 job.center width
+    apply WP.spec_bind (PrimaryTrim.trim_preserves matchInst CapitalFairness.productionDraw current.1 job.center width
       job.matcher current.2 Valid (fun _ => True) hw hc (by simpa only [hlen, htiles] using hmap)
-      hv OuterVillage.nextIndex_valid hmatch)
-    intro result ⟨hframe, hvalidResult⟩
+      hv CapitalFairness.productionDraw_valid hmatch)
+    rintro ⟨rng, board⟩ ⟨hframe, hvalidResult⟩
+    apply (WP.spec_ok _).mpr
     refine ⟨hframe.1.trans hlen, hvalidResult, ?_⟩
     intro pos hmark
     exact (hframe.2 pos (fun h => houtside pos hmark job.center hcap 1 (by decide) h.1)).trans (hcarry pos hmark)

@@ -28,13 +28,13 @@ private theorem swap_members (sites : Slice I32) (a b : Usize)
   exact List.getElem_mem _
 
 private theorem shuffle_members {Draw : Type}
-    (drawInst : core.ops.function.FnMut Draw Usize Usize)
+    (drawInst : core.ops.function.Fn Unit (Draw × Usize) (Draw × Usize))
     (sites : Slice I32) (draw : Draw) (valid : Draw → Prop)
     (hvalid : valid draw) (hsize : sites.length ≤ 900)
     (hdraw : ∀ state len, valid state → 0 < len.val → len.val ≤ 900 →
-      drawInst.call_mut state len ⦃ r => r.1.val < len.val ∧ valid r.2 ⦄) :
-    fairness.shuffle drawInst sites draw ⦃ result =>
-      result.1.length = sites.length ∧ (∀ x ∈ result.1.val, x ∈ sites.val) ∧ valid result.2 ⦄ := by
+      drawInst.call () (state, len) ⦃ r => r.2.val < len.val ∧ valid r.1 ⦄) :
+    fairness.shuffle drawInst sites draw () ⦃ result =>
+      result.2.length = sites.length ∧ (∀ x ∈ result.2.val, x ∈ sites.val) ∧ valid result.1 ⦄ := by
   let inv (state : Slice I32 × Draw × Usize) : Prop :=
     state.1.length = sites.length ∧ (∀ x ∈ state.1.val, x ∈ sites.val) ∧ valid state.2.1
   unfold fairness.shuffle fairness.shuffle_loop
@@ -56,9 +56,9 @@ private theorem shuffle_members {Draw : Type}
       omega
     simp only [hcondition, ite_true]
     apply WP.spec_bind (hdraw state current.len hv hpos hlenBound)
-    rintro ⟨a, next⟩ ⟨ha, hn⟩
+    rintro ⟨next, a⟩ ⟨ha, hn⟩
     apply WP.spec_bind (hdraw next current.len hn hpos hlenBound)
-    rintro ⟨b, final⟩ ⟨hb, hf⟩
+    rintro ⟨final, b⟩ ⟨hb, hf⟩
     apply WP.spec_bind (swap_members current a b ha hb)
     intro shuffled hshuffled
     have hslot : slot.val + (1#usize).val ≤ Usize.max := by
@@ -222,7 +222,7 @@ private theorem square_count (center width : I32) (hw : 0 < width.val ∧ width.
   simpa only [List.length_map, List.length_range] using hdistinct.length_le_of_subset hsubset
 
 theorem inject_preserves_non_tag {Draw Tag : Type}
-    (drawInst : core.ops.function.FnMut Draw Usize Usize)
+    (drawInst : core.ops.function.Fn Unit (Draw × Usize) (Draw × Usize))
     (makeTag : core.ops.function.Fn Tag Unit String)
     (map : Slice GenTile) (center width score maxScore : I32)
     (terrain : polyfish.types.TerrainType) (draw : Draw) (tagState : Tag) (valid : Draw → Prop)
@@ -232,11 +232,11 @@ theorem inject_preserves_non_tag {Draw Tag : Type}
     (hscore : score.val ≤ I32.max - 4) (hmax : maxScore.val < I32.max)
     (hvalid : valid draw)
     (hdraw : ∀ state len, valid state → 0 < len.val → len.val ≤ 900 →
-      drawInst.call_mut state len ⦃ r => r.1.val < len.val ∧ valid r.2 ⦄)
+      drawInst.call () (state, len) ⦃ r => r.2.val < len.val ∧ valid r.1 ⦄)
     (htag : makeTag.call tagState () ⦃ _ => True ⦄) :
-    fairness.inject drawInst makeTag map center width score maxScore terrain draw tagState ⦃ result =>
-      outsideFrame map result.1 (squareSites center.val 2 width.val) ∧
-        GenTileFrame.nonTag map result.1 ∧ valid result.2 ⦄ := by
+    fairness.inject drawInst makeTag map center width score maxScore terrain draw () tagState ⦃ result =>
+      outsideFrame map result.2 (squareSites center.val 2 width.val) ∧
+        GenTileFrame.nonTag map result.2 ∧ valid result.1 ⦄ := by
   unfold fairness.inject
   apply WP.spec_bind (square_indices_correct center 2#i32 width hw (by decide) hcenter)
   intro sites hsites
@@ -248,7 +248,7 @@ theorem inject_preserves_non_tag {Draw Tag : Type}
     exact square_count center width hw
   simp only [alloc.vec.Vec.deref_mut, lift, bind_ok]
   apply WP.spec_bind (shuffle_members drawInst sites.slice draw valid hvalid hsize hdraw)
-  rintro ⟨shuffled, next⟩ ⟨_, hshuffled, hnext⟩
+  rintro ⟨next, shuffled⟩ ⟨_, hshuffled, hnext⟩
   have hsubset : ∀ site ∈ shuffled.val, site.val ∈ squareSites center.val 2 width.val := by
     intro site hsite
     change (_ : Int) ∈ squareSites center.val (2#i32).val width.val
@@ -260,7 +260,7 @@ theorem inject_preserves_non_tag {Draw Tag : Type}
   exact (WP.spec_ok _).mpr ⟨hresult, fields, hnext⟩
 
 theorem inject_preserves_outside {Draw Tag : Type}
-    (drawInst : core.ops.function.FnMut Draw Usize Usize)
+    (drawInst : core.ops.function.Fn Unit (Draw × Usize) (Draw × Usize))
     (makeTag : core.ops.function.Fn Tag Unit String)
     (map : Slice GenTile) (center width score maxScore : I32)
     (terrain : polyfish.types.TerrainType) (draw : Draw) (tagState : Tag) (valid : Draw → Prop)
@@ -270,10 +270,10 @@ theorem inject_preserves_outside {Draw Tag : Type}
     (hscore : score.val ≤ I32.max - 4) (hmax : maxScore.val < I32.max)
     (hvalid : valid draw)
     (hdraw : ∀ state len, valid state → 0 < len.val → len.val ≤ 900 →
-      drawInst.call_mut state len ⦃ r => r.1.val < len.val ∧ valid r.2 ⦄)
+      drawInst.call () (state, len) ⦃ r => r.2.val < len.val ∧ valid r.1 ⦄)
     (htag : makeTag.call tagState () ⦃ _ => True ⦄) :
-    fairness.inject drawInst makeTag map center width score maxScore terrain draw tagState ⦃ result =>
-      outsideFrame map result.1 (squareSites center.val 2 width.val) ∧ valid result.2 ⦄ := by
+    fairness.inject drawInst makeTag map center width score maxScore terrain draw () tagState ⦃ result =>
+      outsideFrame map result.2 (squareSites center.val 2 width.val) ∧ valid result.1 ⦄ := by
   apply WP.spec_mono (inject_preserves_non_tag drawInst makeTag map center width score maxScore
     terrain draw tagState valid hw hcenter hmap hscore hmax hvalid hdraw htag)
   rintro _ ⟨outside, _, validDone⟩

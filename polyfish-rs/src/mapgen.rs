@@ -1088,6 +1088,11 @@ fn generate_map(settings: MapGenSettings, profile: MapgenProfile) -> GameState {
 
     settlement_resources::visit_all(&mut map, &village_map, tile_count, size, &mut rng);
 
+    let draw = |mut state: DotNetRandom, len| {
+        let pick = state.next_index(len);
+        (state, pick)
+    };
+
     // --- Starting Territory Fairness Pass (MapFairnessCalculations / equalityIterations) ---
     // Ensure competitive economic balance across all player capitals within radius 2.
     if capital_cells.len() > 1 {
@@ -1126,14 +1131,15 @@ fn generate_map(settings: MapGenSettings, profile: MapgenProfile) -> GameState {
                     _ => ("fruit", TerrainType::Field),
                 };
 
-                fairness::inject(
+                rng = fairness::inject(
                     &mut map,
                     cap,
                     size,
                     score,
                     max_score,
                     fallback_res.1,
-                    &mut |len| rng.next_index(len),
+                    rng,
+                    &draw,
                     &|| fallback_res.0.to_string(),
                 );
             }
@@ -1146,12 +1152,13 @@ fn generate_map(settings: MapGenSettings, profile: MapgenProfile) -> GameState {
             .tribe_affinity
             .unwrap_or(TribeType::Imperius);
         let resource = primary_resource(tribe);
-        trim_resources::trim_primary(
+        rng = trim_resources::trim_primary(
             &mut map,
             cap,
             size,
             &|tag| tag.as_deref() == Some(resource),
-            &mut |len| rng.next_index(len),
+            rng,
+            &draw,
         );
     }
 

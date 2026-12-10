@@ -22,32 +22,36 @@ fn collect_matches(
     candidates
 }
 
-fn clear_excess(
+fn clear_excess<S>(
     map: &mut [GenTile],
     candidates: &mut [i32],
-    draw: &mut impl FnMut(usize) -> usize,
-) {
+    mut state: S,
+    draw: &impl Fn(S, usize) -> (S, usize),
+) -> S {
     let mut remaining = candidates.len();
     while remaining > PRIMARY_RESOURCE_CAP {
-        let pick = draw(remaining);
+        let (next, pick) = draw(state, remaining);
+        state = next;
         let index = candidates[pick];
         remaining -= 1;
         candidates.swap(pick, remaining);
         let tile = &mut map[index as usize];
         tile.above = None;
     }
+    state
 }
 
-pub(super) fn trim_primary(
+pub(super) fn trim_primary<S>(
     map: &mut [GenTile],
     center: i32,
     width: i32,
     matches: &impl Fn(&Option<String>) -> bool,
-    draw: &mut impl FnMut(usize) -> usize,
-) {
+    state: S,
+    draw: &impl Fn(S, usize) -> (S, usize),
+) -> S {
     let sites = get_square_indices(center, 1, width);
     let mut candidates = collect_matches(map, &sites, matches);
-    clear_excess(map, &mut candidates, draw);
+    clear_excess(map, &mut candidates, state, draw)
 }
 
 #[cfg(test)]
@@ -61,16 +65,17 @@ mod tests {
             map[idx].above = Some("fruit".to_string());
         }
         map[9].above = Some("village".to_string());
-        let mut draws = [(8, 3), (7, 3), (6, 1), (5, 0), (4, 3)].into_iter();
-        trim_primary(
+        let draws = [(8, 3), (7, 3), (6, 1), (5, 0), (4, 3)].into_iter();
+        let mut draws = trim_primary(
             &mut map,
             5,
             4,
             &|tag| tag.as_deref() == Some("fruit"),
-            &mut |len| {
+            draws,
+            &|mut draws, len| {
                 let (expected, index) = draws.next().unwrap();
                 assert_eq!(len, expected);
-                index
+                (draws, index)
             },
         );
         assert_eq!(draws.next(), None);
@@ -94,7 +99,8 @@ mod tests {
             0,
             2,
             &|tag| tag.as_deref() == Some(""),
-            &mut |_| panic!("a square with only three matching tags must use no draws"),
+            (),
+            &|(), _| panic!("a square with only three matching tags must use no draws"),
         );
         assert!(map[..3]
             .iter()

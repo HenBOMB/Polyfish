@@ -1,28 +1,31 @@
 use super::GenTile;
 use crate::{TerrainType, functions::get_square_indices};
 
-fn shuffle(candidates: &mut [i32], draw: &mut impl FnMut(usize) -> usize) {
+fn shuffle<S>(candidates: &mut [i32], mut state: S, draw: &impl Fn(S, usize) -> (S, usize)) -> S {
     let mut slot = 0;
     while slot < candidates.len() {
-        let a = draw(candidates.len());
-        let b = draw(candidates.len());
+        let (next, a) = draw(state, candidates.len());
+        let (next, b) = draw(next, candidates.len());
+        state = next;
         candidates.swap(a, b);
         slot += 1;
     }
+    state
 }
 
-pub(super) fn inject(
+pub(super) fn inject<S>(
     map: &mut [GenTile],
     center: i32,
     width: i32,
     mut score: i32,
     max_score: i32,
     terrain: TerrainType,
-    draw: &mut impl FnMut(usize) -> usize,
+    state: S,
+    draw: &impl Fn(S, usize) -> (S, usize),
     make_tag: &impl Fn() -> String,
-) {
+) -> S {
     let mut candidates = get_square_indices(center, 2, width);
-    shuffle(&mut candidates, draw);
+    let state = shuffle(&mut candidates, state, draw);
     let mut slot = 0;
     while slot < candidates.len() {
         if score + 4 >= max_score {
@@ -35,6 +38,7 @@ pub(super) fn inject(
         }
         slot += 1;
     }
+    state
 }
 
 #[cfg(test)]
@@ -52,18 +56,20 @@ mod tests {
         map[1].terrain_type = TerrainType::Forest;
         let draws = Cell::new(0);
         let tags = Cell::new(0);
-        inject(
+        let final_draws = inject(
             &mut map,
             20,
             9,
             0,
             7,
             TerrainType::Field,
-            &mut |len| {
+            0,
+            &|draw_count, len| {
                 assert_eq!(len, 25);
                 assert_eq!(tags.get(), 0);
-                draws.set(draws.get() + 1);
-                0
+                assert_eq!(draw_count, draws.get());
+                draws.set(draw_count + 1);
+                (draw_count + 1, 0)
             },
             &|| {
                 assert_eq!(draws.get(), 50);
@@ -71,6 +77,7 @@ mod tests {
                 "fruit".to_string()
             },
         );
+        assert_eq!(final_draws, 50);
         assert_eq!(tags.get(), 2);
         assert_eq!(map[0].above.as_deref(), Some("village"));
         assert_eq!(map[1].above, None);
