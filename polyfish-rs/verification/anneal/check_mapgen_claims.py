@@ -12,6 +12,7 @@ from mapgen_outer_village_binding import OUTER_VILLAGE_CLAIM, OUTER_VILLAGE_INVO
 from mapgen_range_binding import RANGE_AUDITS, RANGE_CONTRACTS, check_range_pipeline
 from mapgen_release_rng import RELEASE_CLAIM, RELEASE_INVOCATION, check_release_rng_gate
 from mapgen_verification_scope import check_aeneas_development_profile, check_anneal_compilation, check_scope_text
+from mapgen_village_eligibility_binding import ELIGIBILITY_CLAIM, ELIGIBILITY_INVOCATION, check_village_eligibility_binding
 
 
 ANNEAL = Path(__file__).resolve().parent
@@ -36,6 +37,7 @@ PLACEMENT_RULES = (
 )
 PRUNING_GATE = GEOMETRY / "verify_village_pruning.py"
 OUTER_VILLAGE_GATE = GEOMETRY / "verify_village_placement.py"
+ELIGIBILITY_GATE = GEOMETRY / "verify_village_eligibility.py"
 PRUNING_PROOF = GEOMETRY / "VillagePruningProof.lean"
 PRUNING_NAMESPACE = "PolyfishVillagePruning"
 PRUNING_THEOREMS = tuple(
@@ -118,6 +120,7 @@ CLAIM_TEXT = {
         "spaced by that threshold, and the selection count plus the remaining count is at most the initial count."
     ),
     OUTER_VILLAGE_GATE: OUTER_VILLAGE_CLAIM,
+    ELIGIBILITY_GATE: ELIGIBILITY_CLAIM,
     GEOMETRY_GATE: (
         "For every signed 32-bit board size from 1 to 30, radius from 0 to 30, and center index from "
         "0 to `size² − 1`, the square-neighborhood helper returns exactly the in-bounds cells whose "
@@ -907,10 +910,10 @@ def check_claims(requests: dict[Path, Request]) -> None:
     check_aeneas_development_profile(
         GEOMETRY_WORKFLOW,
         (GEOMETRY_GATE, CAPITAL_GATE, PLACEMENT_GATE, PRUNING_GATE, RNG_GATE, RANGE_GATE, OUTER_VILLAGE_GATE,
-         GEOMETRY / "verify_village_eligibility.py"),
+         ELIGIBILITY_GATE),
     )
     check_workflow_gate(OUTER_VILLAGE_GATE, OUTER_VILLAGE_INVOCATION)
-    check_workflow_gate(GEOMETRY / "verify_village_eligibility.py")
+    check_workflow_gate(ELIGIBILITY_GATE, ELIGIBILITY_INVOCATION)
     mapgen_requests = {
         path: request
         for path, request in requests.items()
@@ -933,6 +936,9 @@ def check_claims(requests: dict[Path, Request]) -> None:
             elif links[-2:] == [("Aeneas gate", OUTER_VILLAGE_GATE), ("CI workflow", GEOMETRY_WORKFLOW)]:
                 path = OUTER_VILLAGE_GATE
                 check_outer_village_binding(links, REPO, path, GEOMETRY_WORKFLOW, lean_source, check_lean_audits)
+            elif links[-2:] == [("Aeneas gate", ELIGIBILITY_GATE), ("CI workflow", GEOMETRY_WORKFLOW)]:
+                path = ELIGIBILITY_GATE
+                check_village_eligibility_binding(links, REPO, path, GEOMETRY_WORKFLOW, lean_source, check_lean_audits)
             elif links[-2:] == [("Aeneas gate", RANGE_GATE), ("CI workflow", GEOMETRY_WORKFLOW)]:
                 path = check_range_claim(links)
             elif links and links[-1][1] == GEOMETRY_WORKFLOW:
