@@ -34,10 +34,12 @@ COLLECTION = PLACEMENT.with_name('InitialCandidatesProof.lean')
 BOARD_PLACEMENT = PLACEMENT.with_name('BoardVillagePlacementProof.lean')
 BOARD_PLACEMENT_RNG = PLACEMENT.with_name('BoardVillagePlacementRng.lean')
 WRITES_PROOF = PLACEMENT.with_name('VillageWritesProof.lean')
+LIGHTHOUSE_PROOF = PLACEMENT.with_name('LighthouseCornersProof.lean')
 RANGE = Path('polyfish-rs/verification/aeneas/range_sampling')
 RNG_RELEASE = Path('polyfish-rs/verification/aeneas/rng/verify_release.py')
 MAPGEN = Path('polyfish-rs/src/mapgen.rs')
 WRITES = Path('polyfish-rs/src/mapgen/village_writes.rs')
+LIGHTHOUSES = Path('polyfish-rs/src/mapgen/lighthouses.rs')
 RNG_STEP = '      - name: Verify the production RNG bounds\n'
 RNG_RELEASE_STEP = '      - name: Verify the production release RNG bounds\n'
 
@@ -344,7 +346,8 @@ class ClaimsTest(unittest.TestCase):
         for old, new in (
             ('and an eligibility callback that returns the\n  specified Boolean on each index, the candidate scan',
              'the candidate scan'),
-            ('and successful\n  allocation of the village tag', 'for every final board'),
+            ('and a tag\n  callback that successfully returns `"village"`', 'for every final board'),
+            ('callback that successfully returns `"village"`', 'callback that returns any string'),
             ("gate's checked Cargo development configuration on x86-64 Linux", 'deployed release configuration'),
         ):
             with self.subTest(old=old):
@@ -386,6 +389,30 @@ class ClaimsTest(unittest.TestCase):
             '--range "$RUNNER_TEMP/aeneas-range-model-evidence/mutation"',
             'geometry/verify_village_placement.py in an unconditional bash step',
         )
+
+    def test_rejects_unbound_lighthouse_corner_claim(self):
+        for path, old, new, diagnostic in (
+            (SHEET, 'selects none of these indices and preserves the tile and settlement entries',
+             'preserves every village on the final board and preserves the tile and settlement entries',
+             'reviewed wording'),
+            (SHEET, 'at each one.\n  [`village_placement::collect`]',
+             "at each one. The generator's lighthouse pass uses those indices at version\n"
+             '  114 and above.\n  [`village_placement::collect`]', 'reviewed wording'),
+            (SHEET, '`LighthouseCorners.placement_excludes_lighthouse_corners`',
+             '`LighthouseCorners.corners_only`', 'must link the production entries'),
+            (LIGHTHOUSE_PROOF, 'theorem corners_exact (width : I32) (hw : 0 < width.val ∧ width.val ≤ 30)',
+             'theorem corners_exact (width : I32) (hw : 0 < width.val ∧ width.val ≤ 29)',
+             'Village loop contract changed'),
+            (LIGHTHOUSE_PROOF, '#print axioms placement_excludes_lighthouse_corners', '',
+             'Every village loop theorem must have exactly one Lean axiom audit'),
+            (LIGHTHOUSES, 'size * size - 1', 'size + 1', 'production lighthouse corner targets and call site'),
+            (MAPGEN, 'let corners = lighthouses::corners(size);', 'let corners = lighthouses::corners(size - 1);',
+             'production lighthouse corner targets and call site'),
+            (OUTER_VILLAGE_GATE, "compile_proof(args, baseline, baseline_env, 'LighthouseCornersProof', CORNER_THEOREMS)",
+             'pass', 'Reviewed village loop capture, translation or audit changed'),
+        ):
+            with self.subTest(path=path, old=old):
+                self.assert_rejected(path, old, new, diagnostic)
 
     def test_rejects_broader_eligibility_claims(self):
         for old, new in (
