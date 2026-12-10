@@ -10,6 +10,7 @@ from typing import Optional
 
 from mapgen_aeneas_completion import check_parallel_completion
 from mapgen_board_init_binding import BOARD_INIT_CLAIM, BOARD_INIT_INVOCATION, check_board_init_binding
+from mapgen_capital_writes_binding import CAPITAL_WRITES_CLAIM, CAPITAL_WRITES_INVOCATION, check_capital_writes_binding
 from mapgen_next_float_binding import NEXT_FLOAT_CLAIM, check_next_float_binding
 from mapgen_outer_village_binding import (
     OUTER_VILLAGE_CLAIM, OUTER_VILLAGE_INVOCATION, RELEASE_VILLAGE_INVOCATION,
@@ -38,6 +39,7 @@ GEOMETRY_NAMESPACE = "PolyfishGeometry"
 GEOMETRY_THEOREM = f"{GEOMETRY_NAMESPACE}.square_indices_correct"
 CAPITAL_GATE = GEOMETRY / "verify_capital.py"
 CAPITAL_RELEASE_GATE = GEOMETRY / "verify_capital_release.py"
+CAPITAL_WRITES_GATE = GEOMETRY / "verify_capital_writes_release.py"
 CAPITAL_BINDING = GEOMETRY / "CapitalBinding.lean"
 CAPITAL_NAMESPACE = "CapitalBinding"
 CAPITAL_THEOREM = f"{CAPITAL_NAMESPACE}.classifier_returns"
@@ -111,6 +113,7 @@ CLAIM_TEXT = {
         "classifier recovers that quadrant."
     ),
     CAPITAL_RELEASE_GATE: CAPITAL_RELEASE_CLAIM,
+    CAPITAL_WRITES_GATE: CAPITAL_WRITES_CLAIM,
     ANNEAL / "tile-rotation/request.json": (
         "For a square board of width 1 through 30, rotating any valid row-major tile index by 180 "
         "degrees returns a valid index whose row and column are reversed. A second rotation returns "
@@ -896,7 +899,7 @@ def check_claims(requests: dict[Path, Request]) -> None:
     check_workflow_gate(RELEASE_VILLAGE_GATE, RELEASE_VILLAGE_INVOCATION, job_name="geometry-release")
     check_workflow_gate(NEXT_FLOAT_GATE, NEXT_FLOAT_INVOCATION, job_name="geometry-release")
     check_workflow_gate(BOARD_INIT_GATE, BOARD_INIT_INVOCATION, job_name="geometry-release")
-    check_workflow_gate(GEOMETRY / "verify_capital_writes_release.py", job_name="geometry-release")
+    check_workflow_gate(CAPITAL_WRITES_GATE, CAPITAL_WRITES_INVOCATION, job_name="geometry-release")
     check_workflow_gate(ELIGIBILITY_GATE, ELIGIBILITY_INVOCATION)
     mapgen_requests = {
         path: request
@@ -939,6 +942,9 @@ def check_claims(requests: dict[Path, Request]) -> None:
             elif links[-2:] == [("Aeneas gate", BOARD_INIT_GATE), ("CI workflow", GEOMETRY_WORKFLOW)]:
                 path = BOARD_INIT_GATE
                 check_board_init_binding(links, REPO, path, GEOMETRY_WORKFLOW, check_lean_audits)
+            elif links[-2:] == [("Aeneas gate", CAPITAL_WRITES_GATE), ("CI workflow", GEOMETRY_WORKFLOW)]:
+                path = CAPITAL_WRITES_GATE
+                check_capital_writes_binding(links, REPO, path, GEOMETRY_WORKFLOW, check_lean_audits)
             elif any(links[-2:] == [("Aeneas gate", gate), ("CI workflow", GEOMETRY_WORKFLOW)]
                      for gate in (RANGE_GATE, RANGE_RELEASE_GATE)):
                 path = links[-2][1]
