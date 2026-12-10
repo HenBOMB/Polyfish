@@ -284,9 +284,13 @@ pub fn observation(game: &Game, pov: PlayerId) -> Game {
         .map(|tile| tile.coords.idx)
         .collect::<std::collections::HashSet<_>>();
     for tile in state.tiles.values_mut() {
-        tile.ruling_city_coords = tile
+        if tile
             .ruling_city_coords
-            .filter(|coords| visible.contains(&coords.idx));
+            .is_some_and(|coords| !visible.contains(&coords.idx))
+        {
+            tile.ruling_city_coords = None;
+            tile._settlement_hidden_ruler = true;
+        }
     }
     for (&id, tribe) in &mut state.tribes {
         if id != pov {
@@ -308,11 +312,11 @@ pub fn observation(game: &Game, pov: PlayerId) -> Game {
                 tribe_type: tribe.tribe_type,
                 killed_turn: tribe.killed_turn,
                 resigned_turn: tribe.resigned_turn,
-                starting_tile_coords: state
-                    .tiles
-                    .values()
-                    .find(|tile| tile.capital_of == id && tile.owner == id)
-                    .map_or_else(Default::default, |tile| tile.coords),
+                starting_tile_coords: if visible.contains(&tribe.starting_tile_coords.idx) {
+                    tribe.starting_tile_coords
+                } else {
+                    crate::coords::Coords::invalid()
+                },
                 units,
                 cities,
                 ..TribeState::default()
