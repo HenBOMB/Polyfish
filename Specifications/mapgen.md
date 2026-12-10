@@ -30,6 +30,15 @@ checks it.
   [`Proof.verify`](../polyfish-rs/verification/anneal/capital-axis-end/Proof.lean) ·
   [Request](../polyfish-rs/verification/anneal/capital-axis-end/request.json)
 
+- For a square board of width 1 through 30, rotating any valid row-major tile
+  index by 180 degrees returns a valid index whose row and column are reversed.
+  A second rotation returns the original index. Both calls terminate. The
+  only fixed tile is the center of a board with odd width.
+  [`rotated_tile_index`](../polyfish-rs/src/mapgen/symmetry.rs) ·
+  [`Spec.tileRotation`](../polyfish-rs/verification/anneal/tile-rotation/Spec.lean) ·
+  [`Proof.verify`](../polyfish-rs/verification/anneal/tile-rotation/Proof.lean) ·
+  [Request](../polyfish-rs/verification/anneal/tile-rotation/request.json)
+
 - For every signed 32-bit Chebyshev distance and both spacing and capital flags,
   a capital blocks a village below distance 3. An ordinary village blocks below
   2 with relaxed spacing and below 3 otherwise. A candidate at the threshold is
