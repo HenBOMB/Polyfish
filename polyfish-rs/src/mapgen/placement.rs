@@ -54,6 +54,38 @@ impl MapgenProfile {
         )
     }
 
+    pub(super) fn village_candidate_allows(
+        self,
+        index: i32,
+        width: i32,
+        terrain: TerrainType,
+        is_land: bool,
+        settlements: &[i32],
+    ) -> bool {
+        let legal_terrain = if self.is_legacy() {
+            terrain != TerrainType::Mountain
+        } else {
+            village_terrain_allows(terrain)
+        };
+        is_land
+            && settlements[index as usize] == 0
+            && legal_terrain
+            && self.village_edge_allows(index, width)
+            && self.village_clearance_allows(index, width, settlements)
+    }
+
+    fn village_clearance_allows(self, index: i32, width: i32, settlements: &[i32]) -> bool {
+        let mut settlement = 0;
+        while settlement < settlements.len() {
+            let status = settlements[settlement];
+            if status != 0 && self.blocks_village(index, settlement as i32, width, status == 2) {
+                return false;
+            }
+            settlement += 1;
+        }
+        true
+    }
+
     pub(super) fn prune_village_candidates(
         self,
         candidates: &mut Vec<i32>,

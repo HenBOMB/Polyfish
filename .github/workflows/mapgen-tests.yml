@@ -32,3 +32,6 @@ jobs:
 
       - name: Test village scan and placement order
         run: 'cargo test --locked --lib mapgen::village_placement::tests::'
+
+      - name: Test village eligibility and capital clearance
+        run: 'cargo test --locked --lib mapgen::village_eligibility::tests::'
