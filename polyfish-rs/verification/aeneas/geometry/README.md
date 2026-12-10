@@ -647,6 +647,24 @@ output. All other resource composition premises still apply. Connecting the
 placement dispatch, other job lists, chooser preparation, and chooser
 callback to that sequence remains separate work.
 
+The release gate also captures the Field and single-threshold resource rolls
+in separate LLBC. The [roll validator](../range_sampling/render_resource_rolls.py)
+checks the value and control-flow instructions against the reviewed program and lowers
+binary32 comparison and rounded addition to Lean's `Float32.Model`. The
+lowering trusts the pinned compiler, Charon and its pretty printer for the
+captured instructions and storage lifetimes, and the Lean IEEE model for binary32 semantics.
+It treats borrowed UTF-8 tags as Lean strings and the release `usize` counter
+as a wrapping unsigned 64-bit value. The gate rejects an inclusive fruit
+comparison recaptured from mutated production source.
+
+The [roll proof](../range_sampling/ResourceRollProof.lean) gives exact selected
+tags and counter changes for the two captured helpers, and bounds the next
+count by `max 3 old_count` under the supplied nonnegative finite sample,
+modeled fruit-threshold and cap premises. The helpers receive the sample,
+thresholds, tag and count flags. The generator's probability lookup,
+composition with the checked `next_float`, chooser preparation, cap premises, and
+conversion to owned `String` remain separate obligations.
+
 ## Starfish placement
 
 The [starfish proof](StarfishProof.lean) checks the captured

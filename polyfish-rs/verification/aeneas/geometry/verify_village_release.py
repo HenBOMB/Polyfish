@@ -28,6 +28,7 @@ from verify_village_placement import (
     VILLAGE_PRESERVATION_THEOREMS,
     audit_capture, compile_board_rules, compile_proof, compile_square_alias, render_index, render_range,
 )
+from render_resource_rolls import INSTRUCTION_ERROR, PROOF as ROLL_PROOF, THEOREMS as ROLL_THEOREMS, render_capture
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from anneal.mapgen_outer_village_binding import production_phase_is_bound  # noqa: E402
@@ -46,6 +47,8 @@ RESOURCE_TARGETS = {
 CENTERS = SOURCE.with_name('settlement_centers.rs')
 CENTER_TARGET = 'crate::mapgen::settlement_centers::collect'
 CENTER_THEOREMS = ('SettlementCenters.collect_exact',)
+RESOURCE_ROLLS = SOURCE.with_name('resource_rolls.rs')
+ROLL_TARGETS = ('crate::mapgen::resource_rolls::field', 'crate::mapgen::resource_rolls::single')
 TAIL_PROOFS = (
     ('LighthouseCornersProof', CORNER_THEOREMS),
     ('LighthouseWritesProof', LIGHTHOUSE_WRITE_THEOREMS),
@@ -242,6 +245,39 @@ def check_sequence_mutation(args, lean_env):
                 lean_env, args, expected_errors=("'change' tactic failed", 'phaseOutput.2.2'))
 
 
+def capture_rolls(args, repo, dest, env):
+    first, *rest = ROLL_TARGETS
+    llbc = capture(args, repo / 'polyfish-rs', dest, env, 'ResourceRolls', first, additional_targets=rest)
+    source = repo / RESOURCE_ROLLS
+    render_capture(llbc, source, args.aeneas / 'charon', dest, RELEASE_TARGET)
+    (dest / 'capture.json').write_text(json.dumps({
+        'target': RELEASE_TARGET, 'runtime_checks': RELEASE_CHECKS,
+        'llbc_sha256': hashlib.sha256(llbc.read_bytes()).hexdigest(),
+        'source_sha256': hashlib.sha256(source.read_bytes()).hexdigest(),
+    }, indent=2) + '\n')
+
+
+def check_rolls(args, commit, source_bytes, env, lean_env, scratch):
+    dest = args.out / 'resource-rolls'
+    capture_rolls(args, args.repo, dest, env)
+    roll_env = dict(lean_env, LEAN_PATH=str(dest) + os.pathsep + lean_env['LEAN_PATH'])
+    shutil.copyfile(ROLL_PROOF, dest / ROLL_PROOF.name)
+    compile_proof(args, dest, roll_env, 'CapturedResourceRolls', ())
+    compile_proof(args, dest, roll_env, ROLL_PROOF.stem, ROLL_THEOREMS)
+
+    mutant = scratch / 'resource-roll-source'
+    mutate(args.repo, commit, mutant, source_bytes[RESOURCE_ROLLS], args.out, source_path=RESOURCE_ROLLS,
+           boundary=b'\n    if sample < fruit {', replacement=b'\n    if sample <= fruit {')
+    dest = args.out / 'resource-roll-mutation'
+    try:
+        capture_rolls(args, mutant, dest, env)
+    except ValueError as error:
+        require(str(error) == INSTRUCTION_ERROR, f'Wrong resource roll mutation result: {error}')
+        (dest / 'validator.log').write_text(f'Rejected inclusive fruit comparison: {error}\n')
+    else:
+        raise SystemExit('The resource roll validator accepted an inclusive fruit comparison')
+
+
 def main():
     parser = argparse.ArgumentParser(description='Check the production post-terrain village phase in Cargo release')
     for name in ('repo', 'out', 'aeneas', 'lean', 'mathlib', 'rng', 'range'):
@@ -258,7 +294,7 @@ def main():
     commit = run(['git', 'rev-parse', 'HEAD'], args.repo)
     dependencies = require_dependencies(args, commit)
     source_paths = dict.fromkeys((*BOARD_SOURCES, *TAIL_TARGETS.values(), *RESOURCE_TARGETS.values(),
-                                 CENTERS, RNG_SOURCE))
+                                 CENTERS, RESOURCE_ROLLS, RNG_SOURCE))
     source_bytes = {p: (args.repo / p).read_bytes() for p in source_paths}
     require(production_phase_is_bound(source_bytes[GENERATOR].decode(), source_bytes[SOURCE].decode()),
             'Missing the production village placement call or captured collection transition')
@@ -268,6 +304,8 @@ def main():
                    'for &v in &village_positions {')
     require(generator and ' '.join(generator[1].split()).count(center_call) == 1,
             'Missing the production settlement center schedule call')
+    require(generator[1].count('resource_rolls::field(') == 1 and
+            generator[1].count('resource_rolls::single(') == 3, 'Missing the production resource roll call sites')
     rust_env, versions = check_toolchain(args)
     (args.out / 'provenance.txt').write_text(
         f'Git commit: {commit}\nTarget: {RELEASE_TARGET}\n'
@@ -294,6 +332,7 @@ def main():
         for module, theorems in RESOURCE_PROOFS:
             compile_proof(args, baseline, lean_env, module, theorems)
         compile_proof(args, baseline, lean_env, 'VillagePreservationProof', VILLAGE_PRESERVATION_THEOREMS)
+        check_rolls(args, commit, source_bytes, env, lean_env, scratch)
         check_sequence_mutation(args, lean_env)
         check_mutations(args, commit, source_bytes, env, dependencies, scratch)
         check_tail_mutation(args, commit, source_bytes, env, dependencies, scratch)
