@@ -9,9 +9,9 @@ open CapitalContract
 set_option maxHeartbeats 5000000
 set_option maxRecDepth 8192
 
-namespace CapitalBinding
+def CapitalBinding.i32 (n : Nat) : Std.I32 := ⟨BitVec.ofNat 32 n⟩
 
-def i32 (n : Nat) : Std.I32 := ⟨BitVec.ofNat 32 n⟩
+open CapitalBinding
 
 @[simp] private theorem i32_zero : i32 0 = 0#i32 := by cbv
 
@@ -22,7 +22,9 @@ private theorem margin_value : mapgen.capital_geometry.MARGIN = 2#i32 := by
 attribute [local cbv_eval] bind_ok bind_tc_ok margin_value
 attribute [local cbv_opaque] Aeneas.Std.bind Result.ok
 
-private theorem i32_val (n : Nat) (h : n < 2147483648) : (i32 n).val = (n : Int) := by
+namespace CapitalAxisBinding
+
+theorem i32_val (n : Nat) (h : n < 2147483648) : (i32 n).val = (n : Int) := by
   have range : -2^(IScalarTy.I32.numBits - 1) ≤ (n : Int) ∧
       (n : Int) < 2^(IScalarTy.I32.numBits - 1) := by
     change (-2147483648 : Int) ≤ ↑n ∧ (n : Int) < 2147483648
@@ -30,18 +32,24 @@ private theorem i32_val (n : Nat) (h : n < 2147483648) : (i32 n).val = (n : Int)
   change (I32.ofIntCore (n : Int) range).val = (n : Int)
   exact I32.ofInt_val_eq range
 
-private theorem width_bounds (kind : Fin 6) : 11 ≤ width kind ∧ width kind ≤ 30 := by
+theorem width_bounds (kind : Fin 6) : 11 ≤ width kind ∧ width kind ≤ 30 := by
   fin_cases kind <;> decide
 
-private theorem side_bounds (bucket : Fin 3) : 2 ≤ side bucket ∧ side bucket ≤ 4 := by
+theorem side_bounds (bucket : Fin 3) : 2 ≤ side bucket ∧ side bucket ≤ 4 := by
   fin_cases bucket <;> decide
 
-private theorem axisRange_eq (kind : Fin 6) (bucket : Fin 3) (q : Fin 4) :
+theorem axisRange_eq (kind : Fin 6) (bucket : Fin 3) (q : Fin 4) :
     let w := width kind
     let s := side bucket
     mapgen.capital_axis_range (i32 q.val) (i32 (w / s)) (i32 w) =
       Result.ok ⟨i32 (axisStart w s q.val), i32 (axisStop w s q.val)⟩ := by
   fin_cases kind <;> fin_cases bucket <;> fin_cases q <;> cbv
+
+end CapitalAxisBinding
+
+namespace CapitalBinding
+
+open CapitalAxisBinding
 
 private def testWindow (w s q c : Nat) : Bool :=
   decide (axisStart w s q ≤ c ∧ c < axisStop w s q)
