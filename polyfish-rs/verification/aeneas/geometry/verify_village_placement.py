@@ -331,7 +331,7 @@ def main():
             ('ruin-pass-mutation', RUINS, b'attempted += 1;', b'attempted += 0;',
              'RuinPassProof', ("'change' tactic failed", 'attempted + 0#i32')),
             ('resource-square-source-mutation', SQUARE_SOURCE, b'for y in (cy - radius)..=(cy + radius)',
-             b'for y in (cy - radius)..=(cy + radius + 1)', 'GeometryUniversal', ('Type mismatch', 'yhi + 1#i32')),
+             b'for y in (cy - radius)..=(cy + radius + 1)', 'GeometryUniversal', ('Type mismatch', 'i1 + 1#i32')),
             ('resource-visit-mutation', RESOURCES, b'if tile.above.is_none() {', b'if tile.above.is_some() {',
              'ResourceVisitProof', ("'change' tactic failed", 'is_some tile.above')),
             ('settlement-visit-order-mutation', RESOURCES, b'visit_unoccupied(map, center, 1, width, choose);',
@@ -339,7 +339,7 @@ def main():
              ('`rfl` failed', 'resources.visit_unoccupied chooseInst map center 2#i32 width choose')),
             ('fairness-write-mutation', FAIRNESS, b'map[candidates[slot] as usize]',
              b'map[(candidates[slot] + 1) as usize]', 'CapitalFairnessProof',
-             ("'change' tactic failed", 'slot + 1#usize')),
+             ("'change' tactic failed", 'index + 1#i32')),
             ('starting-resource-write-mutation', STARTING_RESOURCES, b'let tile = &mut map[index as usize];',
              b'let tile = &mut map[(index + 1) as usize];', 'StartingResourceProof',
              ("'change' tactic failed", 'index + 1#i32')),
@@ -367,6 +367,9 @@ def main():
                 compile_proof(args, mutation, mutation_env, 'LighthouseCornersProof', CORNER_THEOREMS)
             if name == 'ruin-pass-mutation':
                 compile_proof(args, mutation, mutation_env, 'RuinTargetProof', RUIN_THEOREMS)
+            if name in ('resource-visit-mutation', 'settlement-visit-order-mutation', 'fairness-write-mutation',
+                        'starting-resource-write-mutation', 'trim-resource-write-mutation', 'starfish-occupied-mutation'):
+                compile_proof(args, mutation, mutation_env, 'VillagePruningProof', PRUNING_THEOREMS)
             if name == 'resource-square-source-mutation':
                 compile_square_alias(args, mutation, mutation_env)
             if name == 'resource-visit-mutation':
@@ -381,8 +384,6 @@ def main():
                 compile_proof(args, mutation, mutation_env, 'GeometryUniversal', UNIVERSAL_THEOREMS)
             if name == 'starting-resource-write-mutation':
                 compile_proof(args, mutation, mutation_env, 'StartingResourceOrder', STARTING_RESOURCE_ORDER_THEOREMS)
-            if name == 'starfish-occupied-mutation':
-                compile_proof(args, mutation, mutation_env, 'VillagePruningProof', PRUNING_THEOREMS)
             check_proof(mutation, filename, (PROOFS / filename).read_text(), mutation_env, args,
                         expected_errors=errors)
     for path, data in source_bytes.items():

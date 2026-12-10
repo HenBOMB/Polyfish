@@ -1,7 +1,7 @@
-import VillagePruning
+import VillagePruningProof
 
 open Aeneas Aeneas.Std Result
-open polyfish.mapgen
+open polyfish.mapgen VillageArithmetic
 
 namespace PrimaryTrim
 
@@ -74,7 +74,9 @@ theorem clear_preserves {Draw : Type} (drawInst : core.ops.function.FnMut Draw U
     intro index hindex
     have hmem : index ∈ candidates.val := hactive index (by rw [hindex]; exact List.getElem_mem _)
     obtain ⟨hlo, hhi, hallowed⟩ := hindices index hmem
-    apply WP.spec_bind (Usize.sub_spec (x := remaining) (y := 1#usize) (by scalar_tac))
+    first
+    | refine WP.spec_bind (usize_sub_wp false (x := remaining) (y := 1#usize) (by scalar_tac)) ?_
+    | refine WP.spec_bind (usize_sub_wp true (x := remaining) (y := 1#usize) (by scalar_tac)) ?_
     intro last hlast
     have hlastVal : last.val = remaining.val - 1 := by scalar_tac
     have hlastBound : last.val < active.length := by omega

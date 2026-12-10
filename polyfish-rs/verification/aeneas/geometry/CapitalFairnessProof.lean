@@ -1,7 +1,8 @@
 import GeometryUniversal
+import VillagePruningProof
 
 open Aeneas Aeneas.Std Result
-open polyfish.mapgen PolyfishGeometry
+open polyfish.mapgen PolyfishGeometry VillageArithmetic
 
 namespace CapitalFairness
 
@@ -63,7 +64,9 @@ private theorem shuffle_members {Draw : Type}
       have hcap : current.length ≤ Usize.max := by simp
       change slot.val + 1 ≤ Usize.max
       omega
-    apply WP.spec_bind (Usize.add_spec (x := slot) (y := 1#usize) hslot)
+    first
+    | refine WP.spec_bind (bump_wp false hslot) ?_
+    | refine WP.spec_bind (bump_wp true hslot) ?_
     intro slot' hslot'
     have hslotEq : slot'.val = slot.val + 1 := by scalar_tac
     apply (WP.spec_ok _).mpr
@@ -110,7 +113,9 @@ private theorem apply_targets {Tag : Type} (makeTag : core.ops.function.Fn Tag U
   by_cases hmore : slot.val < sites.length
   · have hcondition : slot < sites.len := by simpa [UScalar.lt_equiv] using hmore
     simp only [hcondition, ite_true, alloc.vec.Vec.index_slice_index]
-    apply WP.spec_bind (I32.add_spec (x := count) (y := 4#i32) (by scalar_tac) (by scalar_tac))
+    first
+    | refine WP.spec_bind (add_wp false (x := count) (y := 4#i32) (by scalar_tac) (by scalar_tac)) ?_
+    | refine WP.spec_bind (add_wp true (x := count) (y := 4#i32) (by scalar_tac) (by scalar_tac)) ?_
     intro threshold hthreshold
     have hthresholdVal : threshold.val = count.val + 4 := by scalar_tac
     by_cases hstop : maxScore ≤ threshold
@@ -118,7 +123,7 @@ private theorem apply_targets {Tag : Type} (makeTag : core.ops.function.Fn Tag U
     · simp only [hstop, ite_false]
       have hcontinues : threshold.val < maxScore.val := by
         simpa [IScalar.le_equiv] using hstop
-      apply WP.spec_bind (alloc.vec.Vec.index_usize_spec sites slot hmore)
+      refine WP.spec_bind (alloc.vec.Vec.index_usize_spec sites slot hmore) ?_
       intro index hindex
       have htarget : index.val ∈ targets := by
         rw [hindex]
@@ -128,6 +133,24 @@ private theorem apply_targets {Tag : Type} (makeTag : core.ops.function.Fn Tag U
         have hcap : current.length ≤ UScalar.max .Usize := by simp [UScalar.max_USize_eq]
         have hlength := hframe.1
         omega
+      let tagStep (wrap : Bool) (tile : GenTile) : Result (I32 × Option String) :=
+        if core.option.Option.is_none tile.above then do
+          let sameTerrain ← polyfish.types.TerrainType.Insts.CoreCmpPartialEqTerrainType.eq tile.terrain_type terrain
+          if sameTerrain then
+            let tag ← makeTag.call tagState ()
+            let nextCount ← addBy wrap count 2#i32
+            ok (nextCount, some tag)
+          else ok (count, tile.above)
+        else ok (count, tile.above)
+      let writeCandidate (wrap : Bool) := do
+        let position ← lift (IScalar.hcast .Usize index)
+        let (tile, back) ← current.index_mut_usize position
+        let (nextCount, tag) ← tagStep wrap tile
+        let nextSlot ← bump wrap slot
+        ok (ControlFlow.cont (β := Slice GenTile) (back { tile with above := tag }, nextCount, nextSlot))
+      first
+      | change writeCandidate false ⦃ _ ⦄
+      | change writeCandidate true ⦃ _ ⦄
       apply WP.spec_bind (IScalar.hcast_inBounds_spec .Usize index ⟨hbound.1, hcast⟩)
       intro position hposition
       have hpositionVal : (position.val : Int) = index.val := by scalar_tac
@@ -136,16 +159,7 @@ private theorem apply_targets {Tag : Type} (makeTag : core.ops.function.Fn Tag U
         omega
       apply WP.spec_bind (Slice.index_mut_usize_spec current position hpos)
       rintro ⟨tile, back⟩ ⟨_, hback⟩
-      let tagStep : Result (I32 × Option String) :=
-        if core.option.Option.is_none tile.above then do
-          let sameTerrain ← polyfish.types.TerrainType.Insts.CoreCmpPartialEqTerrainType.eq tile.terrain_type terrain
-          if sameTerrain then
-            let tag ← makeTag.call tagState ()
-            let nextCount ← count + 2#i32
-            ok (nextCount, some tag)
-          else ok (count, tile.above)
-        else ok (count, tile.above)
-      have hstep : tagStep ⦃ r => r.1.val ≤ I32.max - 4 ⦄ := by
+      have hstep (wrap : Bool) : tagStep wrap tile ⦃ r => r.1.val ≤ I32.max - 4 ⦄ := by
         unfold tagStep
         by_cases hnone : core.option.Option.is_none tile.above
         · simp only [hnone, ite_true]
@@ -160,24 +174,24 @@ private theorem apply_targets {Tag : Type} (makeTag : core.ops.function.Fn Tag U
           · simp only [ite_true]
             apply WP.spec_bind htag
             intro tag _
-            apply WP.spec_bind (I32.add_spec (x := count) (y := 2#i32) (by scalar_tac) (by scalar_tac))
+            apply WP.spec_bind (add_wp wrap (x := count) (y := 2#i32) (by scalar_tac) (by scalar_tac))
             intro next hnext
             have hval : next.val = count.val + 2 := by scalar_tac
             apply (WP.spec_ok _).mpr
             change next.val ≤ I32.max - 4
             omega
         · simpa only [hnone, Bool.false_eq_true, ite_false, WP.spec_ok] using hcount
-      change (do
-        let (nextCount, tag) ← tagStep
-        let nextSlot ← slot + 1#usize
-        ok (ControlFlow.cont (β := Slice GenTile) (back { tile with above := tag }, nextCount, nextSlot))) ⦃ _ ⦄
-      apply WP.spec_bind hstep
+      first
+      | refine WP.spec_bind (hstep false) ?_
+      | refine WP.spec_bind (hstep true) ?_
       rintro ⟨nextCount, tag⟩ hnextCount
       have hslot : slot.val + (1#usize).val ≤ Usize.max := by
         have hcap : sites.length ≤ Usize.max := sites.len_ineq
         change slot.val + 1 ≤ Usize.max
         omega
-      apply WP.spec_bind (Usize.add_spec (x := slot) (y := 1#usize) hslot)
+      first
+      | refine WP.spec_bind (bump_wp false hslot) ?_
+      | refine WP.spec_bind (bump_wp true hslot) ?_
       intro nextSlot hnextSlot
       have hval : nextSlot.val = slot.val + 1 := by scalar_tac
       apply (WP.spec_ok _).mpr

@@ -592,8 +592,8 @@ correspondence, and later board phases remain separate proof obligations.
 
 The [early resource composition](EarlyResourceCarry.lean) sequences
 the captured guaranteed starting resource, settlement visit, fairness,
-and primary trim helpers in Lean under the pinned Cargo development
-configuration. Each stage folds a supplied ordered list of jobs. The
+and primary trim helpers in Lean under the pinned Cargo development and
+release configurations. Each stage folds a supplied ordered list of jobs. The
 settlement list must equal the row-major positive-status positions in
 the checked placement output. Each visit passes the updated chooser state
 from the radius-one pass to the radius-two pass. Preparing the chooser at
@@ -601,8 +601,8 @@ each of those positions must succeed and retain the incoming RNG state. Each
 chooser step from a valid state, at either visit radius and for any terrain,
 must succeed and leave a valid RNG state.
 
-The proof uses the checked development `next_index` for the other
-resource stages, given a valid initial RNG. It requires in-bounds
+The proof uses the checked `next_index` from the same configuration for
+the other resource stages, given a valid initial RNG. It requires in-bounds
 centers and successful supplied tag and matching callbacks. Fairness
 scores must allow the captured addition by four, and the maximum score
 must be below `i32::MAX`. Each fairness and trim center must correspond
@@ -615,6 +615,11 @@ and validity of the draw state. This supplies the carry property needed
 by the late-writer composition. Generator dispatch, its capital job
 construction and chooser implementations, and final board materialization
 remain separate proof obligations.
+
+The [release village gate](verify_village_release.py) captures the actual
+square helper and all four resource writers in the same x86-64 release
+model as village placement. The square proof checks the bounded scalar
+operations in each capture and rejects an extra row in both profiles.
 
 ## Starfish placement
 
@@ -684,8 +689,8 @@ x86-64 Linux Cargo release configuration. It checks the same theorem
 against that model and requires the captured starfish proof to reject a
 mutation that permits overwriting tagged tiles. The arithmetic lemmas
 check each captured form and establish exact scalar values under the
-loop and board bounds. The preceding resource, fairness, starting
-resource, and trimming proofs still use their development captures.
+loop and board bounds. The preceding resource composition establishes
+the carry premise under its own input contracts.
 
 ## Release structure tag classification
 

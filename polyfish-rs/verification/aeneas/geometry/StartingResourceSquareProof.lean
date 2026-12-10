@@ -1,7 +1,7 @@
 import StartingResourceProof
 
 open Aeneas Aeneas.Std Result
-open polyfish polyfish.mapgen
+open polyfish polyfish.mapgen VillageArithmetic
 
 namespace StartingResources
 
@@ -94,7 +94,9 @@ theorem collect_preserves_membership (map : Slice GenTile) (square : Slice I32)
             simpa only [heq] using hempty
       apply WP.spec_bind hpush
       intro updated ⟨hlen, hsites⟩
-      apply WP.spec_bind (Usize.add_spec (x := slot) (y := 1#usize) (by scalar_tac))
+      first
+      | refine WP.spec_bind (bump_wp false (x := slot) (by scalar_tac)) ?_
+      | refine WP.spec_bind (bump_wp true (x := slot) (by scalar_tac)) ?_
       intro next hnext
       have hnextVal : next.val = slot.val + 1 := by scalar_tac
       apply (WP.spec_ok _).mpr
