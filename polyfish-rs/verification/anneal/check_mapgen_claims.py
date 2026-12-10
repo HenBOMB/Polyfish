@@ -19,6 +19,7 @@ from mapgen_range_binding import (
 from mapgen_release_capital_binding import CAPITAL_RELEASE_CLAIM, CAPITAL_RELEASE_INVOCATION, check_release_capital_binding
 from mapgen_release_rng import RELEASE_CLAIM, RELEASE_INVOCATION, check_release_rng_gate
 from mapgen_release_village_binding import RELEASE_VILLAGE_CLAIM, check_release_village_binding
+from mapgen_resource_square_binding import RESOURCE_SQUARE_CLAIM, RESOURCE_SQUARE_PROOF, check_resource_square_binding
 from mapgen_verification_scope import check_aeneas_development_profile, check_anneal_compilation, check_scope_text
 from mapgen_village_eligibility_binding import ELIGIBILITY_CLAIM, ELIGIBILITY_INVOCATION, check_village_eligibility_binding
 
@@ -133,6 +134,7 @@ CLAIM_TEXT = {
         "spaced by that threshold, and the selection count plus the remaining count is at most the initial count."
     ),
     OUTER_VILLAGE_GATE: OUTER_VILLAGE_CLAIM,
+    GEOMETRY / RESOURCE_SQUARE_PROOF: RESOURCE_SQUARE_CLAIM,
     ELIGIBILITY_GATE: ELIGIBILITY_CLAIM,
     GEOMETRY_GATE: (
         "For every signed 32-bit board size from 1 to 30, radius from 0 to 30, and center index from "
@@ -885,7 +887,7 @@ def check_claims(requests: dict[Path, Request]) -> None:
         (GEOMETRY_GATE, CAPITAL_GATE, PLACEMENT_GATE, PRUNING_GATE, RNG_GATE, RANGE_GATE, OUTER_VILLAGE_GATE,
          ELIGIBILITY_GATE),
     )
-    check_workflow_gate(OUTER_VILLAGE_GATE, OUTER_VILLAGE_INVOCATION)
+    check_workflow_gate(OUTER_VILLAGE_GATE, OUTER_VILLAGE_INVOCATION, job_name="geometry-development")
     check_workflow_gate(RELEASE_VILLAGE_GATE, RELEASE_VILLAGE_INVOCATION, job_name="geometry-release")
     check_workflow_gate(NEXT_FLOAT_GATE, NEXT_FLOAT_INVOCATION, job_name="geometry-release")
     check_workflow_gate(ELIGIBILITY_GATE, ELIGIBILITY_INVOCATION)
@@ -916,6 +918,9 @@ def check_claims(requests: dict[Path, Request]) -> None:
             elif links[-2:] == [("Aeneas gate", OUTER_VILLAGE_GATE), ("CI workflow", GEOMETRY_WORKFLOW)]:
                 path = OUTER_VILLAGE_GATE
                 check_outer_village_binding(links, REPO, path, GEOMETRY_WORKFLOW, lean_source, check_lean_audits)
+            elif links[-2:] == [("Village placement Aeneas gate", OUTER_VILLAGE_GATE), ("CI workflow", GEOMETRY_WORKFLOW)]:
+                path = GEOMETRY / RESOURCE_SQUARE_PROOF
+                check_resource_square_binding(links, REPO, OUTER_VILLAGE_GATE, GEOMETRY_WORKFLOW, check_lean_audits)
             elif links[-2:] == [("Aeneas gate", ELIGIBILITY_GATE), ("CI workflow", GEOMETRY_WORKFLOW)]:
                 path = ELIGIBILITY_GATE
                 check_village_eligibility_binding(links, REPO, path, GEOMETRY_WORKFLOW, lean_source, check_lean_audits)
