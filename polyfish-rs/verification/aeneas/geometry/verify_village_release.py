@@ -51,6 +51,15 @@ CENTER_TARGET = 'crate::mapgen::settlement_centers::collect'
 CENTER_THEOREMS = ('SettlementCenters.collect_exact',)
 RESOURCE_ROLLS = SOURCE.with_name('resource_rolls.rs')
 ROLL_TARGETS = ('crate::mapgen::resource_rolls::field', 'crate::mapgen::resource_rolls::single')
+HANDOFF = SOURCE.with_name('settlement_handoff.rs')
+HANDOFF_TARGETS = {
+    f'crate::mapgen::settlement_handoff::SettlementHandoff::{method}': HANDOFF
+    for method in ('new', 'shapes_water', 'mark_before_placement', 'water_statuses', 'place_post_terrain')
+}
+HANDOFF_THEOREMS = tuple(f'DrylandsSettlementHandoff.{name}' for name in (
+    'new_keeps_statuses', 'shape_water_disabled', 'marks_keep_statuses',
+    'water_cannot_borrow', 'placement_receives_statuses', 'handoff_after_marks',
+))
 TAIL_PROOFS = (
     ('LighthouseCornersProof', CORNER_THEOREMS),
     ('LighthouseWritesProof', LIGHTHOUSE_WRITE_THEOREMS),
@@ -95,7 +104,16 @@ def capture(args, crate, dest, env, model, entry, *, additional_targets=()):
     return llbc
 
 
-def capture_board(args, repo, dest, env, source_bytes, dependencies, *, tail=False, resources=False, centers=False):
+def captured_root(name, root):
+    expected = [{'Ident': [part, 0]} for part in ('polyfish', *root.split('::')[1:])]
+    if root not in HANDOFF_TARGETS:
+        return name == expected
+    return (len(name) == len(expected) and name[:-2] == expected[:-2] and name[-1] == expected[-1]
+            and name[-2].get('Impl', {}).get('Ty', {}).get('kind') == 'InherentImplBlock')
+
+
+def capture_board(args, repo, dest, env, source_bytes, dependencies,
+                  *, tail=False, resources=False, centers=False, handoff=False):
     crate = repo / 'polyfish-rs'
     roots = {TARGET: SOURCE}
     if tail:
@@ -104,6 +122,8 @@ def capture_board(args, repo, dest, env, source_bytes, dependencies, *, tail=Fal
         roots.update(RESOURCE_TARGETS)
     if resources or centers:
         roots[CENTER_TARGET] = CENTERS
+    if handoff or (tail and resources):
+        roots.update(HANDOFF_TARGETS)
     llbc = capture(args, crate, dest, env, MODEL, TARGET, additional_targets=tuple(roots)[1:])
     data = json.loads(llbc.read_bytes())
     model = data['translated']
@@ -121,8 +141,7 @@ def capture_board(args, repo, dest, env, source_bytes, dependencies, *, tail=Fal
         resolved = (repo / path).resolve()
         require(contents.get(resolved) == source_bytes[path].decode('utf-8'), f'Captured source mismatch: {path}')
     for root, path in roots.items():
-        name = [{'Ident': [part, 0]} for part in ('polyfish', *root.split('::')[1:])]
-        functions = [f for f in model['fun_decls'] if f and f['item_meta']['name'] == name]
+        functions = [f for f in model['fun_decls'] if f and captured_root(f['item_meta']['name'], root)]
         require(len(functions) == 1, f'Expected one captured {root}: {llbc}')
         entry = files[functions[0]['item_meta']['span']['Untagged']['data']['file_id']]
         require((crate / entry['name']['Local']).resolve() == (repo / path).resolve(),
@@ -284,6 +303,31 @@ def check_rolls(args, commit, source_bytes, env, lean_env, scratch):
             raise SystemExit(f'The resource roll validator accepted the {name} mutation')
 
 
+def compile_handoff_alias(args, dest, lean_env):
+    (dest / 'SettlementHandoff.lean').write_text('import VillagePruning\n')
+    compile_proof(args, dest, lean_env, 'SettlementHandoff', ())
+
+
+def check_handoff_mutations(args, commit, source_bytes, env, dependencies, scratch):
+    for name, boundary, replacement, errors in (
+        ('handoff-write', b'if self.map_type != MapType::Drylands {', b'if self.map_type == MapType::Drylands {',
+         ('unsolved goals', 'index_mut_usize')),
+        ('handoff-route', b'MapType::Drylands | MapType::Lakes | MapType::Archipelago | MapType::WaterWorld',
+         b'MapType::Lakes | MapType::Archipelago | MapType::WaterWorld', ('unsolved goals', 'inst.call_once place statuses')),
+    ):
+        mutated = scratch / f'{name}-source'
+        mutate(args.repo, commit, mutated, source_bytes[HANDOFF], args.out, source_path=HANDOFF,
+               boundary=boundary, replacement=replacement)
+        changed = {path: (mutated / path).read_bytes() for path in (*BOARD_SOURCES, HANDOFF)}
+        require(all(changed[path] == source_bytes[path] for path in BOARD_SOURCES),
+                'Commit and working settlement handoff sources differ')
+        dest = args.out / f'{name}-mutation'
+        lean_env = capture_board(args, mutated, dest, env, changed, dependencies, handoff=True)
+        compile_handoff_alias(args, dest, lean_env)
+        filename = 'SettlementHandoffProof.lean'
+        check_proof(dest, filename, (PROOFS / filename).read_text(), lean_env, args, expected_errors=errors)
+
+
 def main():
     parser = argparse.ArgumentParser(description='Check the production post-terrain village phase in Cargo release')
     for name in ('repo', 'out', 'aeneas', 'lean', 'mathlib', 'rng', 'range'):
@@ -300,7 +344,7 @@ def main():
     commit = run(['git', 'rev-parse', 'HEAD'], args.repo)
     dependencies = require_dependencies(args, commit)
     source_paths = dict.fromkeys((*BOARD_SOURCES, *TAIL_TARGETS.values(), *RESOURCE_TARGETS.values(),
-                                 CENTERS, RESOURCE_ROLLS, RNG_SOURCE))
+                                 CENTERS, RESOURCE_ROLLS, HANDOFF, RNG_SOURCE))
     source_bytes = {p: (args.repo / p).read_bytes() for p in source_paths}
     require(production_phase_is_bound(source_bytes[GENERATOR].decode(), source_bytes[SOURCE].decode()),
             'Missing the production village placement call or captured collection transition')
@@ -340,10 +384,13 @@ def main():
         compile_proof(args, baseline, lean_env, 'VillagePreservationProof', VILLAGE_PRESERVATION_THEOREMS)
         check_rolls(args, commit, source_bytes, env, lean_env, scratch)
         check_sequence_mutation(args, lean_env)
+        compile_handoff_alias(args, baseline, lean_env)
+        compile_proof(args, baseline, lean_env, 'SettlementHandoffProof', HANDOFF_THEOREMS)
         check_mutations(args, commit, source_bytes, env, dependencies, scratch)
         check_tail_mutation(args, commit, source_bytes, env, dependencies, scratch)
         check_square_mutation(args, commit, source_bytes, env, dependencies, scratch)
         check_center_mutation(args, commit, source_bytes, env, dependencies, scratch)
+        check_handoff_mutations(args, commit, source_bytes, env, dependencies, scratch)
     require(all((args.repo / path).read_bytes() == data for path, data in source_bytes.items()),
             'Production village source changed during verification')
     record_completion(args.out, commit)

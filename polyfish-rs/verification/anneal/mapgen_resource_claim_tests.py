@@ -62,6 +62,21 @@ class ResourceClaimTests:
             with self.subTest(path=path, old=old):
                 self.assert_rejected(path, old, new, diagnostic)
 
+    def test_requires_the_reviewed_settlement_handoff(self):
+        release_gate = GEOMETRY / 'verify_village_release.py'
+        for path, old, new, diagnostic in (
+            (SOURCE / 'mapgen.rs',
+             'let mut village_map = settlement_handoff::SettlementHandoff::new(\n        settings.map_type,',
+             'let mut village_map = settlement_handoff::SettlementHandoff::new(\n        MapType::Lakes,',
+             'production village selection loop'),
+            (release_gate, "compile_proof(args, baseline, lean_env, 'SettlementHandoffProof', HANDOFF_THEOREMS)",
+             'pass', 'Reviewed release village capture'),
+            (release_gate, '        check_handoff_mutations(args, commit, source_bytes, env, dependencies, scratch)\n',
+             '', 'Reviewed release village capture'),
+        ):
+            with self.subTest(path=path, old=old):
+                self.assert_rejected(path, old, new, diagnostic)
+
     def test_rejects_broader_settlement_schedule_claims(self):
         claim = '[`EarlyResourceSchedule.phase_carry`]('
         for old, new in (

@@ -14,7 +14,7 @@ def start_board_sources(generator):
 def start_board_dispatch_is_bound(generator_body):
     launch = (
         "let start_board::InitialBoard { size, tile_count, mut map, mut is_land, mut capital_cells, "
-        "mut village_map, } = start_board::initialize( settings.size, settings.map_type, &settings.tribes, "
+        "village_map, } = start_board::initialize( settings.size, settings.map_type, &settings.tribes, "
     )
     return generator_body.count(launch) == 1
 
@@ -33,7 +33,7 @@ def start_board_generator_is_bound(path):
         "fn generate_map(settings: MapGenSettings, profile: MapgenProfile) -> GameState { "
         "let mut rng = DotNetRandom::new(start_board::rng_seed(settings.seed)); "
         "let start_board::InitialBoard { size, tile_count, mut map, mut is_land, mut capital_cells, "
-        "mut village_map, } = start_board::initialize( settings.size, settings.map_type, &settings.tribes, "
+        "village_map, } = start_board::initialize( settings.size, settings.map_type, &settings.tribes, "
         '&mut |low, high| rng.next_range(low, high), &|| "capital".to_string(), );'
     )
     return prefix.count(boundary) == 1
