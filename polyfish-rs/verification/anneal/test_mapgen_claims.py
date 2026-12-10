@@ -33,6 +33,7 @@ RELEASE_OUTPUTS = (
     'aeneas-structure-tag-release-evidence',
     'aeneas-quadrant-scores-release-evidence',
     'aeneas-materialization-release-evidence',
+    'aeneas-quadrant-select-release-evidence',
 )
 AENEAS_OUTPUTS = DEVELOPMENT_OUTPUTS + RELEASE_OUTPUTS
 WORKFLOW = Path('.github/workflows/aeneas-geometry.yml')
@@ -311,6 +312,7 @@ class ClaimsTest(QuadrantFilterClaimTests, QuadrantScoresClaimTests, ResourceCla
             'verify_capital_writes_release.py" --repo "$GITHUB_WORKSPACE"',
             'verify_quadrant_filter_release.py" --repo "$GITHUB_WORKSPACE"',
             'verify_quadrant_scores_release.py" --repo "$GITHUB_WORKSPACE"',
+            'verify_quadrant_select_release.py" --repo "$GITHUB_WORKSPACE"',
             'verify_structure_tag_release.py" --repo "$GITHUB_WORKSPACE"',
             'verify_structure_materialization_release.py" --repo "$GITHUB_WORKSPACE"',
             'verify_placement.py" --repo "$GITHUB_WORKSPACE"',
@@ -428,6 +430,7 @@ class ClaimsTest(QuadrantFilterClaimTests, QuadrantScoresClaimTests, ResourceCla
             'aeneas/geometry/verify_capital_writes_release.py',
             'aeneas/geometry/verify_quadrant_filter_release.py',
             'aeneas/geometry/verify_quadrant_scores_release.py',
+            'aeneas/geometry/verify_quadrant_select_release.py',
             'aeneas/geometry/verify_structure_tag_release.py',
             'aeneas/geometry/verify_structure_materialization_release.py',
             'aeneas/geometry/verify_placement.py', 'aeneas/geometry/verify_village_pruning.py',

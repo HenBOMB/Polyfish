@@ -52,6 +52,13 @@ CAPITAL_RELEASE_GATE = GEOMETRY / "verify_capital_release.py"
 CAPITAL_WRITES_GATE = GEOMETRY / "verify_capital_writes_release.py"
 QUADRANT_FILTER_GATE = GEOMETRY / "verify_quadrant_filter_release.py"
 QUADRANT_SCORES_GATE = GEOMETRY / "verify_quadrant_scores_release.py"
+QUADRANT_SELECT_GATE = GEOMETRY / "verify_quadrant_select_release.py"
+QUADRANT_SELECT_INVOCATION = (
+    'python3 "$gate/verify_quadrant_select_release.py" --repo "$GITHUB_WORKSPACE" '
+    '--out "$RUNNER_TEMP/aeneas-quadrant-select-release-evidence" --aeneas "$tools/aeneas" '
+    '--lean "$tools/lean/bin/lean" --mathlib "$tools/mathlib" '
+    '--rng "$RUNNER_TEMP/aeneas-rng-release-evidence" --range "$RUNNER_TEMP/aeneas-range-release-evidence"'
+)
 STRUCTURE_TAG_GATE = GEOMETRY / "verify_structure_tag_release.py"
 STRUCTURE_MATERIALIZATION_GATE = GEOMETRY / "verify_structure_materialization_release.py"
 CAPITAL_BINDING = GEOMETRY / "CapitalBinding.lean"
@@ -920,6 +927,7 @@ def check_claims(requests: dict[Path, Request]) -> None:
     check_workflow_gate(CAPITAL_WRITES_GATE, CAPITAL_WRITES_INVOCATION, job_name="geometry-release")
     check_workflow_gate(QUADRANT_FILTER_GATE, QUADRANT_FILTER_INVOCATION, job_name="geometry-release")
     check_workflow_gate(QUADRANT_SCORES_GATE, QUADRANT_SCORES_INVOCATION, job_name="geometry-release")
+    check_workflow_gate(QUADRANT_SELECT_GATE, QUADRANT_SELECT_INVOCATION, job_name="geometry-release")
     check_workflow_gate(STRUCTURE_TAG_GATE, STRUCTURE_TAG_INVOCATION, job_name="geometry-release")
     check_workflow_gate(STRUCTURE_MATERIALIZATION_GATE, STRUCTURE_MATERIALIZATION_INVOCATION, job_name="geometry-release")
     check_workflow_gate(ELIGIBILITY_GATE, ELIGIBILITY_INVOCATION)
