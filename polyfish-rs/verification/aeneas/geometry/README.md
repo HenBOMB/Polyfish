@@ -451,3 +451,20 @@ proof obligations.
 
 The development placement gate rejects the original proof after shifting
 the board write target by one row-major index.
+
+## Versioned lighthouse writes
+
+The [lighthouse writer proof](LighthouseWritesProof.lean) checks the
+captured `lighthouses::place` helper in the pinned Cargo development
+configuration. It takes a row-major tile slice of length `width²` for
+widths 1 through 30. Below version 114 it leaves that slice unchanged.
+At version 114 and above, the supplied tag callback must successfully return
+the tag. The helper sets that tag at the four corner indices, keeps all other
+fields and entries unchanged, and preserves the slice length.
+
+When a checked post-terrain placement result supplies a selection trace
+at the same width, the helper preserves the tile contents at its selected
+indices as they stood on entry to the lighthouse pass. Generator control
+flow and later changes to the board are separate proof obligations.
+The development placement gate rejects the original writer proof after
+the source write index is shifted by one.

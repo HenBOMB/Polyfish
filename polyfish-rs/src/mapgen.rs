@@ -1339,12 +1339,7 @@ fn generate_map(settings: MapGenSettings, profile: MapgenProfile) -> GameState {
     }
 
     // Place Lighthouses on all 4 corners if version >= 114
-    if settings.version >= 114 {
-        let corners = lighthouses::corners(size);
-        for &idx in &corners {
-            map[idx as usize].above = Some("lighthouse".to_string());
-        }
-    }
+    lighthouses::place(&mut map, size, settings.version, &|| "lighthouse".to_string());
 
     // --- Symmetric Map Preset (CreateFromPreset / Competitive 1v1 Mirroring) ---
     // Reflects terrain, resources, forests, villages, and capitals across the center point for 1v1 matches.
