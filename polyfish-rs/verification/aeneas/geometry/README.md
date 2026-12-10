@@ -825,10 +825,13 @@ requires the exact settlement theorem to reject it.
 [Bridge proof](SettlementResourceBridgeProof.lean) ·
 [Bridge renderer](render_settlement_resource_bridge.py)
 
-The generator binding checks the source call to the extracted loop and
-its route through the explicit-state writer. Reachability with the actual
-board, status slice and RNG, composition with starting-resource, fairness
-and trimming, and the final board remain separate proof obligations.
+The generator binding checks the source call to the post-settlement
+continuation and its route through the explicit-state writer. The
+[continuation proof](post-settlement.md) checks the board and RNG handoff
+from this concrete visit through fairness and trim to the supplied late
+dispatch. Runtime reachability with the actual generator inputs,
+preservation through the combined phases, and the final board remain
+separate proof obligations.
 
 ## Starfish placement
 

@@ -22,6 +22,7 @@ mod lighthouses;
 mod materialize;
 mod final_structure_frame;
 mod placement;
+mod post_settlement;
 mod quadrant_capitals;
 mod quadrants;
 mod resource_chooser;
@@ -1087,135 +1088,18 @@ fn generate_map(settings: MapGenSettings, profile: MapgenProfile) -> GameState {
         }
     }
 
-    settlement_resources::visit_all(&mut map, &village_map, tile_count, size, &mut rng);
-
-    let draw = |mut state: DotNetRandom, len| {
-        let pick = state.next_index(len);
-        (state, pick)
-    };
-
-    // --- Starting Territory Fairness Pass (MapFairnessCalculations / equalityIterations) ---
-    // Ensure competitive economic balance across all player capitals within radius 2.
-    if capital_cells.len() > 1 {
-        let mut scores = Vec::new();
-        for &cap in &capital_cells {
-            let mut score = 0;
-            for n in get_square(cap, 2, size) {
-                if let Some(res) = map[n as usize].above.as_deref() {
-                    match res {
-                        "fruit" | "game" | "crop" | "fish" | "spores" => score += 2,
-                        "metal" => score += 3,
-                        _ => {}
-                    }
-                }
-                if map[n as usize].terrain_type == TerrainType::Forest {
-                    score += 1;
-                }
-            }
-            scores.push((cap, score));
-        }
-
-        let max_score = scores.iter().map(|&(_, s)| s).max().unwrap_or(8);
-        for &(cap, score) in &scores {
-            // If a capital has > 4 value points below the highest capital, inject resources in radius 2
-            if score + 4 < max_score {
-                let tribe = map[cap as usize]
-                    .tribe_affinity
-                    .unwrap_or(TribeType::Imperius);
-                let fallback_res = match tribe {
-                    TribeType::Bardur | TribeType::Elyrion | TribeType::Hoodrick => {
-                        ("game", TerrainType::Forest)
-                    }
-                    TribeType::Zebasi => ("crop", TerrainType::Field),
-                    TribeType::Kickoo | TribeType::Aquarion => ("fish", TerrainType::Water),
-                    TribeType::Cymanti => ("spores", TerrainType::Field),
-                    _ => ("fruit", TerrainType::Field),
-                };
-
-                rng = fairness::inject(
-                    &mut map,
-                    cap,
-                    size,
-                    score,
-                    max_score,
-                    fallback_res.1,
-                    rng,
-                    &draw,
-                    &|| fallback_res.0.to_string(),
-                );
-            }
-        }
-    }
-
-    // Overlapping village areas and the fairness pass can add resources after a capital's roll.
-    for &cap in &capital_cells {
-        let tribe = map[cap as usize]
-            .tribe_affinity
-            .unwrap_or(TribeType::Imperius);
-        let resource = primary_resource(tribe);
-        rng = trim_resources::trim_primary(
-            &mut map,
-            cap,
-            size,
-            &|tag| tag.as_deref() == Some(resource),
-            rng,
-            &draw,
-        );
-    }
-
-    // Ruins & Starfish
-    let ruin_count = match settings.size {
-        MapSize::Tiny => 4,
-        MapSize::Small => 5,
-        MapSize::Normal => 7,
-        MapSize::Large => 9,
-        MapSize::Huge => 11,
-        MapSize::Massive => 23,
-    };
-    // On non-Drylands maps, a maximum of one third of these ruins are allowed to spawn on water.
-    let max_water_ruins = if settings.map_type != MapType::Drylands {
-        ruin_count / 3
-    } else {
-        0
-    };
-    late_features::place(
+    rng = post_settlement::run(
         &mut map,
         &village_map,
-        late_features::Settings {
-            width: size,
-            version: settings.version,
-            tile_count,
-            ruin_count,
-            max_water_ruins,
-        },
-        &|| {
-            if shape_water {
-                is_land.iter().filter(|&&land| !land).count() as i32 / 25
-            } else {
-                tile_count / 25
-            }
-        },
-        &mut |count| rng.next_range(0, count),
-        &|map, settlements, index| {
-            get_square(index, RUIN_SETTLEMENT_CLEARANCE, size)
-                .into_iter()
-                .all(|n| {
-                    map[n as usize].above.as_deref() != Some("ruin")
-                        && settlements[n as usize] <= 0
-                })
-        },
-        &|map, idx| {
-            get_square(idx, 1, size).iter().all(|&n| {
-                let above = map[n as usize].above.as_deref();
-                above != Some("starfish")
-                    && above != Some("lighthouse")
-                    && above != Some("capital")
-                    && above != Some("village")
-            })
-        },
-        &|| "ruin".to_string(),
-        &|| "starfish".to_string(),
-        &|| "lighthouse".to_string(),
+        &capital_cells,
+        &is_land,
+        tile_count,
+        size,
+        settings.size,
+        settings.map_type,
+        settings.version,
+        shape_water,
+        rng,
     );
 
     // --- Symmetric Map Preset (CreateFromPreset / Competitive 1v1 Mirroring) ---

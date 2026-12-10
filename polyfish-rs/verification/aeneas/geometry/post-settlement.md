@@ -1,0 +1,40 @@
+# Post-settlement resource continuation
+
+The [release village gate](verify_village_release.py) captures
+`post_settlement::run` from the default-feature Cargo release build on
+`x86_64-unknown-linux-gnu`. The [order proof](PostSettlementProof.lean)
+checks that the captured helper threads the board and RNG through the
+settlement-resource visit, fairness, primary trimming and late-feature
+dispatch in order. The concrete visit theorem instantiates the visit
+with the same-run [settlement resource bridge](SettlementResourceBridgeProof.lean).
+Fairness and trim receive the checked release `next_index` operation,
+and the late dispatch remains a supplied operation with its own
+board/RNG result.
+
+For at least two capital entries, fairness gathers the score vector
+from the input board and computes one maximum before injection. If
+`score_capital` succeeds on every input capital, the score vector's
+centers equal the input list, including its order and duplicates. With
+a supplied first score at slot zero, the maximum loop returns one of
+the input scores and is at least every input score. When a supplied
+in-range score satisfies `score + 4 = maximum` in release arithmetic,
+the injection step advances that slot with the same board and RNG.
+The release gate recaptures source changes that put trimming before
+fairness, admit equality at the injection threshold, and record slot
+zero as every center. Lean rejects each corresponding theorem.
+
+The capture trusts the pinned compiler, Charon and Aeneas. The gate
+kernel-checks the raw generated Rust translation, then checks the
+reused generated declarations against its shared release model. The
+[linker](render_post_settlement.py) accepts only the expected external
+declarations, uses the checked RNG and reviewed standard-library UTF-8
+byte equality, view and copy models, and binds the two opaque call names
+as parameters. It preserves the generated executable bodies and their
+state updates. The vector and string models assume successful
+allocation. The kernel checks the linked model and theorem assumptions.
+
+The generator binding checks source text around the call, including
+its actual arguments. Runtime reachability with valid inputs, successful
+scores under generator premises, preservation through the full
+fairness and trim schedules, the concrete late dispatch with its
+callbacks, symmetry, and the final board remain open here.

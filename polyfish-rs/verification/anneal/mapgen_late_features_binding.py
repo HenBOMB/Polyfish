@@ -50,7 +50,7 @@ LATE_FEATURE_GATES = (
      "development", "aeneas-village-placement-evidence"),
     (LATE_FEATURE_GATE, "verify_village_release.py", "release-rng", "aeneas-village-release-evidence"),
 )
-REVIEWED_SOURCE_CHECK = "35eaaf23f9f9599510a4c8b1922683a7c4ade5cbba202d2b54d4e51cbcfc9e2e"
+REVIEWED_SOURCE_CHECK = "438e49d497bfa6e77daa6effe8eac4aa8a2a14e3f9afe7c5eda764b5f682e1eb"
 REVIEWED_DEV_CAPTURE = "3c469c0bbaad418415276763732718ef804a7284319c1529ec7aebdee23f53e5"
 
 
@@ -87,7 +87,8 @@ def check_late_features_binding(links, repo, gate, workflow, check_lean_audits):
     ):
         if hashlib.sha256(path.read_bytes()).hexdigest() != digest:
             raise ValueError(f"Reviewed late-feature source, capture or completion binding changed in {path.name}")
-    check_late_feature_sources(generator.read_bytes(), wrapper.read_bytes())
+    check_late_feature_sources(generator.read_bytes(), wrapper.read_bytes(),
+                               wrapper.with_name("post_settlement.rs").read_bytes())
     for file, reviewed in REVIEWED_WRITERS.items():
         production = (sources / file).read_bytes().partition(b"#[cfg(test)]")[0]
         if hashlib.sha256(production).hexdigest() != reviewed:

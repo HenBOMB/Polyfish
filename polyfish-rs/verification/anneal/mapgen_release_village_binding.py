@@ -60,9 +60,13 @@ PROBABILITY_ARTIFACTS = (
     "resource-rolls/probability/ResourceProbability.llbc",
     "resource-rolls/probability/charon.log",
 )
-REVIEWED_GATE = "6d42ef3ded2e77c541f0c46f4f2189cab9788cb86df5066240810f13e666a960"
+REVIEWED_GATE = "092f8da4c8fdbbfcb330b60e6caf155945d62145a934174e67dc082d8eb4d4c8"
 REVIEWED_CAPTURE_HELPERS = "26ca96303b1467763a749d07936e6770fe8d922cad6ea48d9879fe4c9a545950"
 REVIEWED_COMPLETION_HELPERS = "85099e0d71ea723c88139a3afb9b22f5b6e5ccea23d83e94a5b0463470a3e4c9"
+REVIEWED_POST_SETTLEMENT = {
+    "PostSettlementProof.lean": "85dc307627b1e30776f720a71b2a4c5bd2336919de93865bff0604199799aa7d",
+    "render_post_settlement.py": "ab7d92e60c783e3da2b99e9489305efe81edbd2c2c6225169551260ea5524157",
+}
 PROOF_AUDITS = {
     "VillagePruningProof.lean": ("PolyfishVillagePruning", (
         "distance_spec", "prune_exact", "prune_shrinks", "pruning_trace",
@@ -82,6 +86,9 @@ def check_release_village_capture(gate):
         raise ValueError("Reviewed release village capture, dependency, proof, mutation or completion binding changed")
     if helper_digest(geometry / "verify.py", SHARED_HELPERS | {"compile_model"}) != REVIEWED_CAPTURE_HELPERS:
         raise ValueError("Reviewed release village toolchain, translation or proof helper changed")
+    for file, digest in REVIEWED_POST_SETTLEMENT.items():
+        if hashlib.sha256((geometry / file).read_bytes()).hexdigest() != digest:
+            raise ValueError(f"Reviewed post-settlement proof or renderer changed in {file}")
     completion = geometry.parents[1] / "anneal/mapgen_aeneas_completion.py"
     if (
         LANES["release"].count(RELEASE_VILLAGE_EVIDENCE) != 1
