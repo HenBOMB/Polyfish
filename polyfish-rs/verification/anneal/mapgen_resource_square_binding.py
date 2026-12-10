@@ -7,6 +7,9 @@ from mapgen_lighthouse_writes_binding import (
     LIGHTHOUSE_WRITES_CLAIM, LIGHTHOUSE_WRITES_PROOF, check_lighthouse_writes_binding,
 )
 from mapgen_outer_village_binding import REVIEWED_GATE_SHA256
+from mapgen_primary_trim_binding import (
+    PRIMARY_TRIM_CLAIM, PRIMARY_TRIM_ENTRY, PRIMARY_TRIM_PROOF, check_primary_trim_binding,
+)
 from mapgen_release_capital_binding import SHARED_HELPERS, helper_digest
 from mapgen_starting_resource_binding import (
     STARTING_RESOURCE_CLAIM, STARTING_RESOURCE_ENTRY, STARTING_RESOURCE_PROOF, check_starting_resource_binding,
@@ -52,6 +55,7 @@ RESOURCE_CLAIMS = {
     FAIRNESS_PROOF: FAIRNESS_CLAIM,
     LIGHTHOUSE_WRITES_PROOF: LIGHTHOUSE_WRITES_CLAIM,
     STARTING_RESOURCE_PROOF: STARTING_RESOURCE_CLAIM,
+    PRIMARY_TRIM_PROOF: PRIMARY_TRIM_CLAIM,
 }
 RESOURCE_EVIDENCE = "aeneas-village-placement-evidence"
 REVIEWED_SQUARE_SOURCE = "c6f249a6a253da83c71dd40b7e1d1d5bf19020b90bac6028d4fdcf2302ebb7d9"
@@ -132,6 +136,8 @@ def check_resource_binding(links, repo, gate, workflow, check_lean_audits):
         proof = check_resource_visit_binding(links, repo, gate, workflow, check_lean_audits)
     elif links and links[0][0] == STARTING_RESOURCE_ENTRY:
         proof = check_starting_resource_binding(links, repo, gate, workflow, check_lean_audits, check_square_source)
+    elif links and links[0][0] == PRIMARY_TRIM_ENTRY:
+        proof = check_primary_trim_binding(links, repo, gate, workflow, check_lean_audits, check_square_source)
     else:
         proof = check_resource_square_binding(links, repo, gate, workflow, check_lean_audits)
     geometry = gate.parent
