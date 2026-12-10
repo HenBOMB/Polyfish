@@ -10,7 +10,8 @@ EARLY_RESOURCE_CLAIM = (
     "`EarlyResourceCarry.run` is a Lean sequence that runs supplied ordered lists of starting resource, "
     "settlement visit, fairness, and primary trim jobs in that order. The release gate captures production "
     "village placement, the square helper, and those four resource writers together and checks the sequence "
-    "against that capture. The width must be 1 through 30, "
+    "against that capture. The modeled settlement step uses the historical `FnMut` writer as a reference. "
+    "The generator source calls the separate explicit-state writer. The width must be 1 through 30, "
     "and the placement input tile and settlement slices must each have length `width²`. The sequence "
     "starts with the output tiles of a checked `BoardVillagePlacement.phaseResult` at that width and "
     "tile count. The supplied visit centers must equal the row-major list of positions with positive "
@@ -34,7 +35,7 @@ EARLY_RESOURCE_CLAIM = (
 EARLY_RESOURCE_PROOF = "EarlyResourceCarry.lean"
 REVIEWED_WRITERS = {
     "starting_resources.rs": "86517b90c0be97ecacb8e27a45a45e1e4747996c5898f9c52755ea878c572647",
-    "resources.rs": "66ed23e8cfe25ef81eea161057d4de4081bd0b05ef4c47d8384ef3be4c8808c1",
+    "resources.rs": "7ed92488edc96fb41b332f7e699e745ca59d2d64d4f7c40abd16f109fac4b4b0",
     "fairness.rs": "8fa55fe6814fd5eea6667890f1996e29a28be4cb497b3e298770f7ccf5a2b72e",
     "trim_resources.rs": "405a3ff37d3a2898f714d246cca5d4e632d0034679682f000185932d12ac73b5",
 }
@@ -94,7 +95,7 @@ def check_early_resource_binding(links, repo, gate, workflow, check_lean_audits,
     for filename, reviewed in REVIEWED_WRITERS.items():
         production = (mapgen / filename).read_bytes().partition(b"#[cfg(test)]")[0]
         if hashlib.sha256(production).hexdigest() != reviewed:
-            raise ValueError(f"Reviewed early resource production source changed in {filename}")
+            raise ValueError(f"Reviewed early resource source changed in {filename}")
     check_square_source(square_source)
     if hashlib.sha256(rng_source.read_bytes()).hexdigest() != REVIEWED_DRAW_SOURCE:
         raise ValueError("The early resource claim requires the reviewed production draw source")

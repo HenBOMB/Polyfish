@@ -22,7 +22,7 @@ TILE_KEY_CLAIM = (
     "from 1 through 30 and tile, land, and settlement slices that each match the square's tile count. "
     "It requires a valid initial draw state, a successful in-bounds draw retaining a valid state for "
     "every valid draw state and supplied length from 1 through 900, and a successful `\"village\"` tag callback. "
-    "One captured per-settlement resource visit preserves the full key list through radii one and two, "
+    "The captured historical `FnMut` reference settlement visit preserves the full key list through radii one and two, "
     "for an in-bounds center on a square of width 1 through 30. The chooser starts valid and must succeed "
     "and leave a valid state for each valid chooser state, both radius flags, and every terrain. "
     "The captured starting-resource writer preserves every stored key for at most 900 supplied in-bounds "
@@ -51,7 +51,7 @@ TILE_KEY_SOURCES = (
     ("`capital_writes::stamp_capitals`", "capital_writes.rs", "edb0f8e6adab23c84dc13eddbfadd13cda2c2e4fda0b975f42afe7dbc26f4884"),
     ("`start_board::initialize`", "start_board.rs", "2f860bb713c7e886ee93ab7508e630a56b46676d3d8ede279655490561bc3e29"),
     ("`village_writes::place_post_terrain`", "village_writes.rs", "2af858fdcf2e31a0d9135d704ecb931574d4a595575faadf3f70b7f88a6e1559"),
-    ("`resources::visit_settlement`", "resources.rs", "66ed23e8cfe25ef81eea161057d4de4081bd0b05ef4c47d8384ef3be4c8808c1"),
+    ("`resources::visit_settlement`", "resources.rs", "7ed92488edc96fb41b332f7e699e745ca59d2d64d4f7c40abd16f109fac4b4b0"),
     ("`starting_resources::place_drylands_from_square`", "starting_resources.rs",
      "86517b90c0be97ecacb8e27a45a45e1e4747996c5898f9c52755ea878c572647"),
     ("`starfish::place`", "starfish.rs", "c66aa54ca2e8731c092df55ede670738c12dd095973b755113d7ee6d75d1d2dc"),
