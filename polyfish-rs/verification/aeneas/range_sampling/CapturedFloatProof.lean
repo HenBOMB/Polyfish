@@ -20,7 +20,7 @@ theorem degenerate_range (rng : DotNetRandom) (lo hi : I32) (h : hi.val ≤ lo.v
   have hhi : (IScalar.cast .I64 hi).val - (IScalar.cast .I64 lo).val ≤ I64.max := by
     rw [widen_i32, widen_i32]
     scalar_tac
-  apply WP.spec_bind (I64.sub_spec hlo hhi)
+  apply WP.spec_bind (rangeSub_spec rangeWraps hlo hhi)
   intro span hs
   have sp : span ≤ 0#i64 := by
     rw [IScalar.le_equiv, hs, widen_i32, widen_i32]
@@ -46,7 +46,8 @@ theorem sample_generated_normal_form (rng : DotNetRandom) :
       ok (signedToF64 raw * reciprocal, updated)) := rfl
 
 private theorem width_witness :
-    IScalar.cast .I64 (568587932#i32) - IScalar.cast .I64 (0#i32) = ok (568587932#i64) := by
+    rangeSub rangeWraps (IScalar.cast .I64 (568587932#i32)) (IScalar.cast .I64 (0#i32)) =
+      ok (568587932#i64) := by
   cbv
 
 theorem seeded_wide_next_range :
@@ -58,7 +59,7 @@ theorem seeded_wide_next_range :
   let project : I32 → Result I32 := fun raw => do
     let offset := f64ToI64
       ((signedToF64 raw * reciprocal) * signedToF64 (568587932#i64))
-    let total ← offset + IScalar.cast .I64 (0#i32)
+    let total ← rangeAdd rangeWraps offset (IScalar.cast .I64 (0#i32))
     ok (IScalar.cast .I32 total)
   have hproject : project (1559595546#i32) = ok (412933159#i32) := by
     unfold project reciprocal MBIG
@@ -81,8 +82,8 @@ theorem seeded_wide_next_range :
         change (do
           let pair ← ok (signedToF64 raw * reciprocal, updated)
           let value ← (do
-            let total ← (f64ToI64 (pair.1 * signedToF64 (568587932#i64))) +
-              IScalar.cast .I64 (0#i32)
+            let total ← rangeAdd rangeWraps (f64ToI64 (pair.1 * signedToF64 (568587932#i64)))
+              (IScalar.cast .I64 (0#i32))
             ok (IScalar.cast .I32 total, pair.2))
           ok value.1) = (do let r ← ok raw; project r)
         simp only [project, bind_tc_eq, bind_ok, Aeneas.Std.bind_assoc]

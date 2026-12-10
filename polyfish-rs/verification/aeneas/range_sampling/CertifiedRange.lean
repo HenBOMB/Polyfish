@@ -65,7 +65,7 @@ theorem nextRange_positive (rng : DotNetRandom) (valid : Valid rng) (lo hi : I32
   have hhi : (IScalar.cast .I64 hi).val - (IScalar.cast .I64 lo).val ≤ I64.max := by
     rw [widen_i32, widen_i32]
     scalar_tac
-  apply WP.spec_bind (I64.sub_spec hlo hhi)
+  apply WP.spec_bind (rangeSub_spec rangeWraps hlo hhi)
   intro span hs
   rw [widen_i32, widen_i32] at hs
   have positive : 0 < span.val := by omega
@@ -79,7 +79,7 @@ theorem nextRange_positive (rng : DotNetRandom) (valid : Valid rng) (lo hi : I32
   change (do
     let (a, updated) ← sample rng
     let offset := f64ToI64 (a * signedToF64 span)
-    let total ← offset + IScalar.cast .I64 lo
+    let total ← rangeAdd rangeWraps offset (IScalar.cast .I64 lo)
     ok (IScalar.cast .I32 total, updated)) ⦃ r =>
       lo.val ≤ r.1.val ∧ r.1.val < hi.val ∧ Valid r.2 ⦄
   rw [sample_generated_normal_form, Aeneas.Std.bind_assoc]
@@ -94,12 +94,12 @@ theorem nextRange_positive (rng : DotNetRandom) (valid : Valid rng) (lo hi : I32
   change (do
     let pair ← ok (signedToF64 raw * CapturedFloatRange.reciprocal, updated)
     let offset := f64ToI64 (pair.1 * signedToF64 span)
-    let total ← offset + IScalar.cast .I64 lo
+    let total ← rangeAdd rangeWraps offset (IScalar.cast .I64 lo)
     ok (IScalar.cast .I32 total, pair.2)) ⦃ r =>
       lo.val ≤ r.1.val ∧ r.1.val < hi.val ∧ Valid r.2 ⦄
   simp only [bind_ok]
   change (do
-    let total ← a + IScalar.cast .I64 lo
+    let total ← rangeAdd rangeWraps a (IScalar.cast .I64 lo)
     ok (IScalar.cast .I32 total, updated)) ⦃ r =>
       lo.val ≤ r.1.val ∧ r.1.val < hi.val ∧ Valid r.2 ⦄
   have safeLo : I64.min ≤ a.val + (IScalar.cast .I64 lo).val := by
@@ -108,14 +108,22 @@ theorem nextRange_positive (rng : DotNetRandom) (valid : Valid rng) (lo hi : I32
   have safeHi : a.val + (IScalar.cast .I64 lo).val ≤ I64.max := by
     rw [widen_i32]
     scalar_tac
-  apply WP.spec_bind (I64.add_spec safeLo safeHi)
+  apply WP.spec_bind (rangeAdd_spec rangeWraps safeLo safeHi)
   intro total htotal
   rw [widen_i32] at htotal
   have eq := cast_bounded .I32 total (by scalar_tac)
   simp only [WP.spec_ok, eq]
   exact ⟨by omega, by omega, stillValid⟩
 
+theorem seeded_nextRange_positive (seed lo hi : I32) (ordered : lo.val < hi.val) :
+    (do let rng ← DotNetRandom.new seed; nextRange rng lo hi) ⦃ r =>
+      lo.val ≤ r.1.val ∧ r.1.val < hi.val ∧ Valid r.2 ⦄ := by
+  apply WP.spec_bind (new_valid seed)
+  intro rng valid
+  exact nextRange_positive rng valid lo hi ordered
+
 #print axioms captured_offset
 #print axioms nextRange_positive
+#print axioms seeded_nextRange_positive
 
 end PolyfishBinary64

@@ -7,14 +7,14 @@ from pathlib import Path
 # Changes to these files require reviewing how the gate constructs and checks its model.
 REVIEWED_RANGE_PIPELINE = {
     "verify_model.py": "80b3800a64bd9b83ba5d6d8c8b8c78200a3d21a337be383a35d057c557a16dd2",
-    "verify_float.py": "0b2644c6a4bbc50ee76e5226247af70ef662c5eefd6e90bb45720a5abcfb6fda",
-    "audit_range_llbc.py": "e8787c53f9ae57542963cbb6dc8a266585d61fe703d4f808e11bccb1ddc27f2e",
-    "map_range_slice.py": "b9b01cb2f94eaf921508d16a34ebab73c62dcb700569114281be23f93f40fdf7",
-    "FloatRangePrimitives.lean": "d321f51d529c24c80fc08692abafc1f0f13bb09bebb32c446b8383764d0e5083",
+    "verify_float.py": "2651a789242d94c88fa30cb1507dc6c2e0aada9c5943a948b609309bb3b1b0a4",
+    "audit_range_llbc.py": "41b07d666c873dc3f08d2f93f72faf8509b084fa89ec9af73f62a628b0abb0c9",
+    "map_range_slice.py": "68cbe8dba0b2ca216d180f40cacc1ac58be4469db9b08d714d91e7fc0a0bc232",
+    "FloatRangePrimitives.lean": "d0d882fd92c5e398e272925d55cefe7cfbfe3a1561560b93c0ce8c9bd28e4005",
 }
 
 RANGE_AUDITS = {
-    "CertifiedRange.lean": ("PolyfishBinary64", ("captured_offset", "nextRange_positive")),
+    "CertifiedRange.lean": ("PolyfishBinary64", ("captured_offset", "nextRange_positive", "seeded_nextRange_positive")),
     "FloatPositiveRange.lean": ("PolyfishBinary64", ("offset_bounds",)),
     "CapturedFloatProof.lean": ("CapturedFloatRange", (
         "degenerate_range", "reciprocal_bits", "wide_exact_binary64_witness",
@@ -29,6 +29,9 @@ RANGE_CONTRACTS = {
         "import CapturedFloatProof import FloatPositiveRange import RngSampleProof",
         "theorem nextRange_positive (rng : DotNetRandom) (valid : Valid rng) (lo hi : I32) "
         "(ordered : lo.val < hi.val) : nextRange rng lo hi ⦃ r => "
+        "lo.val ≤ r.1.val ∧ r.1.val < hi.val ∧ Valid r.2 ⦄ := by",
+        "theorem seeded_nextRange_positive (seed lo hi : I32) (ordered : lo.val < hi.val) : "
+        "(do let rng ← DotNetRandom.new seed; nextRange rng lo hi) ⦃ r => "
         "lo.val ≤ r.1.val ∧ r.1.val < hi.val ∧ Valid r.2 ⦄ := by",
     ),
     "FloatPositiveRange.lean": (

@@ -14,7 +14,7 @@ COMPLETION = Path('polyfish-rs/verification/aeneas/geometry/verify_completion.py
 AENEAS_OUTPUTS = (
     'aeneas-geometry-evidence', 'aeneas-capital-evidence', 'aeneas-placement-evidence', 'aeneas-rng-evidence',
     'aeneas-village-pruning-evidence', 'aeneas-range-model-evidence', 'aeneas-village-placement-evidence',
-    'aeneas-rng-release-evidence', 'aeneas-village-eligibility-evidence',
+    'aeneas-rng-release-evidence', 'aeneas-village-eligibility-evidence', 'aeneas-range-release-evidence',
 )
 WORKFLOW = Path('.github/workflows/aeneas-geometry.yml')
 SHEET = Path('Specifications/mapgen.md')
@@ -255,7 +255,10 @@ class ClaimsTest(unittest.TestCase):
             'verify.py" --repo "$GITHUB_WORKSPACE" \\\n'
             '            --out "$RUNNER_TEMP/aeneas-rng-evidence"',
             'verify_model.py" --repo "$GITHUB_WORKSPACE"',
-            'verify_release.py" --repo "$GITHUB_WORKSPACE"',
+            'verify_release.py" --repo "$GITHUB_WORKSPACE" \\\n'
+            '            --out "$RUNNER_TEMP/aeneas-rng-release-evidence"',
+            'verify_release.py" --repo "$GITHUB_WORKSPACE" \\\n'
+            '            --out "$RUNNER_TEMP/aeneas-range-release-evidence"',
         )
         for gate in gates:
             with self.subTest(gate=gate):
@@ -289,6 +292,7 @@ class ClaimsTest(unittest.TestCase):
             'aeneas/geometry/verify_village_eligibility.py',
             'aeneas/rng/verify.py',
             'aeneas/rng/verify_release.py',
+            'aeneas/range_sampling/verify_release.py',
         ):
             with self.subTest(gate=path):
                 self.assert_rejected(
@@ -456,6 +460,13 @@ class ClaimsTest(unittest.TestCase):
             WORKFLOW, '--rng "$RUNNER_TEMP/aeneas-rng-evidence/baseline"',
             '--rng "$RUNNER_TEMP/aeneas-rng-evidence/mutation"',
             'range_sampling/verify_model.py in an unconditional bash step',
+        )
+
+    def test_release_range_requires_the_release_rng_receipt(self):
+        self.assert_rejected(
+            WORKFLOW, '--rng "$RUNNER_TEMP/aeneas-rng-release-evidence"',
+            '--rng "$RUNNER_TEMP/aeneas-rng-evidence"',
+            'range_sampling/verify_release.py in an unconditional bash step',
         )
 
     def test_terminal_check_requires_fresh_evidence_from_each_gate(self):

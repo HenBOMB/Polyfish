@@ -48,6 +48,12 @@ RNG_GATE = RNG / "verify.py"
 RNG_RELEASE_GATE = RNG / "verify_release.py"
 RANGE = ANNEAL.parent / "aeneas/range_sampling"
 RANGE_GATE = RANGE / "verify_model.py"
+RANGE_RELEASE_GATE = RANGE / "verify_release.py"
+RANGE_RELEASE_INVOCATION = (
+    'python3 "$gate/verify_release.py" --repo "$GITHUB_WORKSPACE" '
+    '--out "$RUNNER_TEMP/aeneas-range-release-evidence" --aeneas "$tools/aeneas" '
+    '--lean "$tools/lean/bin/lean" --mathlib "$tools/mathlib" --rng "$RUNNER_TEMP/aeneas-rng-release-evidence"'
+)
 RNG_METHODS = ("new", "internal_sample")
 RNG_PROOFS = (
     ("RngConstructorProof", "PolyfishRandom.new_valid"),
@@ -912,6 +918,7 @@ def check_claims(requests: dict[Path, Request]) -> None:
         (GEOMETRY_GATE, CAPITAL_GATE, PLACEMENT_GATE, PRUNING_GATE, RNG_GATE, RANGE_GATE, OUTER_VILLAGE_GATE,
          ELIGIBILITY_GATE),
     )
+    check_workflow_gate(RANGE_RELEASE_GATE, RANGE_RELEASE_INVOCATION)
     check_workflow_gate(OUTER_VILLAGE_GATE, OUTER_VILLAGE_INVOCATION)
     check_workflow_gate(ELIGIBILITY_GATE, ELIGIBILITY_INVOCATION)
     mapgen_requests = {
