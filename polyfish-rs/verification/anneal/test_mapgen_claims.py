@@ -1,5 +1,6 @@
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -28,6 +29,7 @@ RELEASE_OUTPUTS = (
     'aeneas-capital-writes-release-evidence',
     'aeneas-quadrant-filter-release-evidence',
     'aeneas-structure-tag-release-evidence',
+    'aeneas-quadrant-scores-release-evidence',
 )
 AENEAS_OUTPUTS = DEVELOPMENT_OUTPUTS + RELEASE_OUTPUTS
 WORKFLOW = Path('.github/workflows/aeneas-geometry.yml')
@@ -73,6 +75,14 @@ RNG_RELEASE_STEP = '      - name: Verify the production release RNG bounds\n'
 
 
 class ClaimsTest(QuadrantFilterClaimTests, ResourceClaimTests, StructureTagClaimTests, unittest.TestCase):
+    def test_workflow_action_revisions_are_full_commit_ids(self):
+        workflow = (REPO / WORKFLOW).read_text()
+        refs = re.findall(r'^\s*- uses: ([^\s]+)', workflow, re.M)
+        remote = [ref for ref in refs if not ref.startswith('./')]
+        self.assertTrue(remote)
+        for ref in remote:
+            self.assertRegex(ref, r'@[0-9a-f]{40}$')
+
     @classmethod
     def setUpClass(cls):
         workspace = tempfile.TemporaryDirectory()
@@ -295,6 +305,7 @@ class ClaimsTest(QuadrantFilterClaimTests, ResourceClaimTests, StructureTagClaim
             'verify_board_init_release.py" --repo "$GITHUB_WORKSPACE"',
             'verify_capital_writes_release.py" --repo "$GITHUB_WORKSPACE"',
             'verify_quadrant_filter_release.py" --repo "$GITHUB_WORKSPACE"',
+            'verify_quadrant_scores_release.py" --repo "$GITHUB_WORKSPACE"',
             'verify_structure_tag_release.py" --repo "$GITHUB_WORKSPACE"',
             'verify_placement.py" --repo "$GITHUB_WORKSPACE"',
             'verify_village_pruning.py" --repo "$GITHUB_WORKSPACE"',
@@ -410,6 +421,7 @@ class ClaimsTest(QuadrantFilterClaimTests, ResourceClaimTests, StructureTagClaim
             'aeneas/geometry/verify_board_init_release.py',
             'aeneas/geometry/verify_capital_writes_release.py',
             'aeneas/geometry/verify_quadrant_filter_release.py',
+            'aeneas/geometry/verify_quadrant_scores_release.py',
             'aeneas/geometry/verify_structure_tag_release.py',
             'aeneas/geometry/verify_placement.py', 'aeneas/geometry/verify_village_pruning.py',
             'aeneas/geometry/verify_village_placement.py',
