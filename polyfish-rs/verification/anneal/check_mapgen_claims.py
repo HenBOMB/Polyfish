@@ -6,6 +6,7 @@ import re
 import sys
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Optional
 
 
 ANNEAL = Path(__file__).resolve().parent
@@ -20,6 +21,25 @@ CAPITAL_GATE = GEOMETRY / "verify_capital.py"
 CAPITAL_BINDING = GEOMETRY / "CapitalBinding.lean"
 CAPITAL_NAMESPACE = "CapitalBinding"
 CAPITAL_THEOREM = f"{CAPITAL_NAMESPACE}.classifier_returns"
+RNG = ANNEAL.parent / "aeneas/rng"
+RNG_GATE = RNG / "verify.py"
+RNG_METHODS = ("new", "internal_sample")
+RNG_PROOFS = (
+    ("RngConstructorProof", "PolyfishRandom.new_valid"),
+    ("RngSampleProof", "PolyfishRandom.internal_sample_bounds"),
+    ("RngSequenceProof", "PolyfishRandom.seeded_samples_bounds"),
+)
+RNG_MODULES = {module: {theorem} for module, theorem in RNG_PROOFS}
+RNG_MODULES["RngConstructorProof"].add("PolyfishRandom.seed_zero_inputs")
+RNG_MODULES["RngState"] = set()
+RNG_MODULES["RngSeedZero"] = {"PolyfishRandom.seed_zero_sample"}
+RNG_IMPORTS = {
+    "RngState": ["Rng"],
+    "RngSampleProof": ["RngState"],
+    "RngConstructorProof": ["RngState"],
+    "RngSequenceProof": ["RngConstructorProof", "RngSampleProof"],
+    "RngSeedZero": ["RngConstructorProof"],
+}
 LEAN_STANDARD_AXIOMS = {"propext", "Classical.choice", "Quot.sound"}
 LINK = r"\[([^\[\]\n]+)\]\(([^()\s]+)\)"
 BULLET = r"^(?:[-+*]|\d+[.)]) +"
@@ -221,13 +241,16 @@ def check_lean_audits(proof: Path, namespace_name: str, theorems: set[str], kind
 def check_workflow_gate(gate: Path) -> None:
     workflow = GEOMETRY_WORKFLOW.read_text(encoding="utf-8")
     gate_dir = gate.parent.relative_to(REPO).as_posix()
-    required_workflow = (
-        r'^  pull_request:[ \t]*$',
+    steps = re.split(r"^      - (?:name|uses):", workflow, flags=re.MULTILINE)
+    commands = (
         rf'^\s*gate="\$GITHUB_WORKSPACE/{re.escape(gate_dir)}"[ \t]*$',
-        rf'^\s*python3 "\$gate/{re.escape(gate.name)}"(?:[ \t]|$)',
+        rf'^\s*python3 "\$gate/{re.escape(gate.name)}" --repo "\$GITHUB_WORKSPACE"(?:[ \t]|$)',
     )
-    if not all(re.search(pattern, workflow, re.MULTILINE) for pattern in required_workflow):
-        raise ValueError("The Aeneas geometry workflow must run the linked gate on pull requests")
+    if not re.search(r"^  pull_request:[ \t]*$", workflow, re.MULTILINE) or not any(
+        all(re.search(pattern, step, re.MULTILINE) for pattern in commands) for step in steps
+    ):
+        raise ValueError(f"The Aeneas workflow must run {gate.relative_to(REPO)} on pull requests")
+
 
 
 def check_geometry_claim(links: list[tuple[str, Path]]) -> Path:
@@ -320,6 +343,124 @@ def check_capital_claim(links: list[tuple[str, Path]]) -> Path:
     return CAPITAL_GATE
 
 
+def same_ast(node: Optional[ast.AST], expected: ast.AST) -> bool:
+    return node is not None and ast.dump(node) == ast.dump(expected)
+
+
+def rng_gate_contract() -> None:
+    try:
+        script = ast.parse(RNG_GATE.read_text(encoding="utf-8"))
+        settings = python_assignments(script.body)
+        functions = {item.name: item for item in script.body if isinstance(item, ast.FunctionDef)}
+        methods = ast.literal_eval(settings["METHODS"])
+        modules = ast.literal_eval(settings["MODULES"])
+        capture = functions["capture"]
+        main = functions["main"]
+        check_module = functions["compile_module"]
+    except (KeyError, SyntaxError, TypeError, ValueError) as exc:
+        raise ValueError("Could not read the Aeneas RNG gate's methods and axiom audits") from exc
+
+    if not same_ast(settings.get("SOURCE"), ast.parse("Path('polyfish-rs/src/dotnet_rng.rs')", mode="eval").body):
+        raise ValueError("The RNG gate must name the production dotnet_rng.rs source")
+    if not same_ast(settings.get("GATE_DIR"), ast.parse("Path(__file__).resolve().parent", mode="eval").body):
+        raise ValueError("The RNG gate must load the linked proof files from its own directory")
+    if methods != RNG_METHODS or modules != RNG_MODULES:
+        raise ValueError("The RNG gate must capture both methods and audit the linked theorems")
+
+    capture_settings = python_assignments(capture.body)
+    expected_targets = ast.parse(
+        "[part for m in METHODS for part in ('--start-from', f'crate::dotnet_rng::DotNetRandom::{m}')]",
+        mode="eval",
+    ).body
+    charon_command = ast.parse(
+        "[args.aeneas / 'charon', 'cargo', '--preset=aeneas', '--sysroot', 'default', "
+        "*targets, '--dest-file', llbc, '--', *options]",
+        mode="eval",
+    ).body
+    if not (
+        same_ast(capture_settings.get("targets"), expected_targets)
+        and same_ast(capture_settings.get("options"), ast.parse("['--lib', '--locked']", mode="eval").body)
+        and any(call.args and same_ast(call.args[0], charon_command) for call in python_calls(capture, "run"))
+    ):
+        raise ValueError("Charon must capture both DotNetRandom methods from the production Cargo library")
+
+    translations = [
+        call.args[0] for call in python_calls(capture, "run") if call.args and isinstance(call.args[0], ast.List)
+    ]
+    if not (
+        same_ast(capture_settings.get("llbc"), ast.parse("dest / 'Rng.llbc'", mode="eval").body)
+        and any(ast.unparse(args.elts[0]) == "args.aeneas / 'aeneas'" and ast.unparse(args.elts[-1]) == "llbc"
+                for args in translations if len(args.elts) >= 2)
+        and any([ast.unparse(arg) for arg in call.args] == ["'Rng'", "dest", "args", "lean_env", "set()"]
+                for call in python_calls(capture, "compile_module"))
+    ):
+        raise ValueError("The RNG gate must translate and compile the captured Rust as Rng.lean")
+
+    baseline = ast.parse(
+        "for name, expected_axioms in MODULES.items():\n"
+        "    shutil.copy2(GATE_DIR / f'{name}.lean', dest / f'{name}.lean')\n"
+        "    compile_module(name, dest, args, lean_env, expected_axioms)\n"
+    ).body[0]
+    workspaces = [node for node in main.body if isinstance(node, ast.With)]
+    body = workspaces[0].body if len(workspaces) == 1 else []
+    main_settings = python_assignments(main.body)
+    workspace_settings = python_assignments(body)
+    if not (
+        same_ast(main_settings.get("crate"), ast.parse("args.repo / 'polyfish-rs'", mode="eval").body)
+        and same_ast(workspace_settings.get("dest"), ast.parse("args.out / 'baseline'", mode="eval").body)
+        and same_ast(workspace_settings.get("lean_env"), ast.parse("capture(crate, dest, env, args)", mode="eval").body)
+        and any(same_ast(node, baseline) for node in body if isinstance(node, ast.For))
+    ):
+        raise ValueError("The RNG gate must check the linked Lean modules against the baseline capture")
+    if not any(
+        [ast.unparse(arg) for arg in call.args] == ["output", "expected_axioms"]
+        for call in python_calls(check_module, "check_axioms")
+    ):
+        raise ValueError("The RNG gate must audit the axioms reported by Lean")
+
+
+def check_rng_claim(links: list[tuple[str, Path]]) -> Path:
+    source = REPO / "polyfish-rs/src/dotnet_rng.rs"
+    expected = [(f"`DotNetRandom::{name}`", source) for name in RNG_METHODS]
+    expected += [(f"`{theorem}`", RNG / f"{module}.lean") for module, theorem in RNG_PROOFS]
+    expected += [("Aeneas gate", RNG_GATE), ("CI workflow", GEOMETRY_WORKFLOW)]
+    if links != expected:
+        raise ValueError("The RNG claim must link both production methods, the three bound theorems, the gate and CI")
+
+    rust = source.read_text(encoding="utf-8")
+    implementation = re.search(r"^impl DotNetRandom\s*\{(.*?)^\}", rust, re.MULTILINE | re.DOTALL)
+    if not implementation or not all(
+        re.search(rf"^\s*pub fn {name}\s*\(", implementation.group(1), re.MULTILINE) for name in RNG_METHODS
+    ):
+        raise ValueError("Expected both production methods in the DotNetRandom implementation")
+    rng_gate_contract()
+
+    for module, theorems in RNG_MODULES.items():
+        proof = repo_file(RNG / f"{module}.lean")
+        check_lean_audits(proof, "PolyfishRandom", theorems, "RNG")
+        imports = re.findall(r"^import (\w+)$", lean_source(proof), re.MULTILINE)
+        if sorted(imports) != RNG_IMPORTS[module]:
+            raise ValueError(f"{module}.lean must import its linked RNG model or proofs")
+
+    sequence = lean_source(RNG / "RngSequenceProof.lean")
+    claim = (
+        "theorem seeded_samples_bounds (seed : I32) (n : Nat) : "
+        "(do let rng ← DotNetRandom.new seed; samples n rng) ⦃ xs => "
+        "xs.length = n ∧ ∀ x ∈ xs, 0 ≤ x.val ∧ x.val < 2147483647 ⦄ := by"
+    )
+    draws = (
+        "def samples : Nat → DotNetRandom → Result (List I32) "
+        "| 0, _ => ok [] | n + 1, rng => do "
+        "let (x, next) ← rng.internal_sample let rest ← samples n next ok (x :: rest)"
+    )
+    normalized = " ".join(sequence.split())
+    if claim not in normalized or draws not in normalized:
+        raise ValueError("The RNG sequence theorem must cover every i32 seed and finite draw count from the translated methods")
+
+    check_workflow_gate(RNG_GATE)
+    return RNG_GATE
+
+
 def check_claims(requests: dict[Path, Request]) -> None:
     mapgen_requests = {
         path: request
@@ -334,6 +475,8 @@ def check_claims(requests: dict[Path, Request]) -> None:
             ]
             if len(links) >= 3 and links[-2:] == [("Aeneas gate", CAPITAL_GATE), ("CI workflow", GEOMETRY_WORKFLOW)]:
                 path = check_capital_claim(links)
+            elif links[-2:] == [("Aeneas gate", RNG_GATE), ("CI workflow", GEOMETRY_WORKFLOW)]:
+                path = check_rng_claim(links)
             elif links and links[-1][1] == GEOMETRY_WORKFLOW:
                 path = check_geometry_claim(links)
             else:
@@ -352,6 +495,8 @@ def check_claims(requests: dict[Path, Request]) -> None:
         raise ValueError("Aeneas geometry verification is missing from the claim sheet")
     if CAPITAL_GATE not in documented:
         raise ValueError("Aeneas capital verification is missing from the claim sheet")
+    if RNG_GATE not in documented:
+        raise ValueError("Aeneas RNG verification is missing from the claim sheet")
 
 
 def matrix_entry(path: Path) -> dict[str, str]:
