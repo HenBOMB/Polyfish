@@ -5,7 +5,8 @@ from pathlib import Path
 
 AENEAS_SCOPE = (
     "The integer RNG, floating range, binary32 draw, board initialization, structure materialization traversal, capital sampling, "
-    "structure tag classification, quadrant candidate scoring, quadrant score filtering, capital writes, "
+    "structure tag classification, quadrant candidate scoring, two-player quadrant selection, "
+    "quadrant score filtering, capital writes, "
     "and post-terrain village release claims apply "
     "to the pinned Cargo release configuration on x86-64 Linux. "
     "The other Aeneas claims apply to the pinned Cargo development configuration on x86-64 Linux. "

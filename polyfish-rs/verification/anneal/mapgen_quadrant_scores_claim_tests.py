@@ -53,13 +53,7 @@ class QuadrantScoresClaimTests:
                 self.assert_rejected(path, old, new, diagnostic)
 
     def test_quadrant_scores_do_not_bind_the_outer_choice(self):
-        source = self.repo / SOURCE
-        content = source.read_text(encoding='utf-8')
-        original = 'draw(0, quad_count)'
-        self.assertIn(original, content)
-        source.write_text(content.replace(original, 'draw(0, quad_count - 1)', 1), encoding='utf-8')
-        try:
-            result = self.run_checker()
-        finally:
-            source.write_text(content, encoding='utf-8')
-        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assert_rejected(
+            SOURCE, 'draw(0, quad_count)', 'draw(0, quad_count - 1)',
+            'Reviewed quadrant selector production entry changed',
+        )
