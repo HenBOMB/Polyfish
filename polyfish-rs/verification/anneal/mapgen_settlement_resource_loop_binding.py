@@ -130,7 +130,7 @@ def check_settlement_resource_loop_binding(links, repo, gate, workflow, check_le
     ]
     if links != expected_links:
         raise ValueError("The settlement resource loop claim must link its source, opaque visit, proofs and release gate")
-    _check_settlement_resource_evidence(repo, gate, workflow, check_lean_audits)
+    check_settlement_resource_evidence(repo, gate, workflow, check_lean_audits)
     return proof
 
 
@@ -159,11 +159,11 @@ def check_settlement_resource_bridge_binding(links, repo, gate, workflow, check_
     if links != expected_links:
         raise ValueError("The concrete settlement resource claim must link its production and reference writers, "
                          "bridge proofs, renderer and release gate")
-    _check_settlement_resource_evidence(repo, gate, workflow, check_lean_audits)
+    check_settlement_resource_evidence(repo, gate, workflow, check_lean_audits)
     return proof
 
 
-def _check_settlement_resource_evidence(repo, gate, workflow, check_lean_audits):
+def check_settlement_resource_evidence(repo, gate, workflow, check_lean_audits):
     geometry = gate.parent
     generator = repo / "polyfish-rs/src/mapgen.rs"
     mapgen = generator.with_suffix("")
