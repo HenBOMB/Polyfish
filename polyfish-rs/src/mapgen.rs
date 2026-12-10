@@ -16,6 +16,7 @@ use std::collections::HashSet;
 mod board_init;
 mod capital_geometry;
 mod capital_writes;
+mod fairness;
 mod lighthouses;
 mod placement;
 mod quadrants;
@@ -1289,9 +1290,8 @@ fn generate_map(settings: MapGenSettings, profile: MapgenProfile) -> GameState {
 
         let max_score = scores.iter().map(|&(_, s)| s).max().unwrap_or(8);
         for &(cap, score) in &scores {
-            let mut current_score = score;
             // If a capital has > 4 value points below the highest capital, inject resources in radius 2
-            if current_score + 4 < max_score {
+            if score + 4 < max_score {
                 let tribe = map[cap as usize]
                     .tribe_affinity
                     .unwrap_or(TribeType::Imperius);
@@ -1305,25 +1305,16 @@ fn generate_map(settings: MapGenSettings, profile: MapgenProfile) -> GameState {
                     _ => ("fruit", TerrainType::Field),
                 };
 
-                let mut candidates = get_square(cap, 2, size);
-                // Shuffle candidates deterministically using rng
-                for _ in 0..candidates.len() {
-                    let a = rng.next_index(candidates.len());
-                    let b = rng.next_index(candidates.len());
-                    candidates.swap(a, b);
-                }
-
-                for n in candidates {
-                    if current_score + 4 >= max_score {
-                        break;
-                    }
-                    if map[n as usize].above.is_none()
-                        && map[n as usize].terrain_type == fallback_res.1
-                    {
-                        map[n as usize].above = Some(fallback_res.0.to_string());
-                        current_score += 2;
-                    }
-                }
+                fairness::inject(
+                    &mut map,
+                    cap,
+                    size,
+                    score,
+                    max_score,
+                    fallback_res.1,
+                    &mut |len| rng.next_index(len),
+                    &|| fallback_res.0.to_string(),
+                );
             }
         }
     }
