@@ -59,6 +59,9 @@ RESOURCE_VISIT_CLAIM = (
 RESOURCE_VISIT_PROOF = "ResourceVisitProof.lean"
 RESOURCE_VISIT_NAMESPACE = "ResourceVisit"
 RESOURCE_VISIT_THEOREM = f"{RESOURCE_VISIT_NAMESPACE}.visit_preserves_frame"
+RESOURCE_VISIT_AUDITS = {RESOURCE_VISIT_THEOREM, *(f"{RESOURCE_VISIT_NAMESPACE}.{name}" for name in (
+    "visit_preserves_frame_and_tags", "tagsFrom_refl", "tagsFrom_trans",
+))}
 RESOURCE_CLAIMS = {
     RESOURCE_SQUARE_PROOF: RESOURCE_SQUARE_CLAIM,
     RESOURCE_VISIT_PROOF: RESOURCE_VISIT_CLAIM,
@@ -74,7 +77,7 @@ RESOURCE_CLAIMS = {
 RESOURCE_EVIDENCE = "aeneas-village-placement-evidence"
 REVIEWED_SQUARE_SOURCE = "c6f249a6a253da83c71dd40b7e1d1d5bf19020b90bac6028d4fdcf2302ebb7d9"
 REVIEWED_VISIT_SOURCE = "d52b27f9ffa6b73b0aaae5e154da3acebd86f5e2bdd7cc1d057b3f80927a1151"
-REVIEWED_VISIT_PROOF = "fea7b2005d8711dc4a3744f97da9b2ad91edb32523ce6725a22eaeb0b56f4352"
+REVIEWED_VISIT_PROOF = "110f169ec98c091ccc9f8b97959f2ef0ca2f4818bd4f28d67d1bda82eea27767"
 REVIEWED_PROOFS = {
     RESOURCE_SQUARE_PROOF: "073a8cc65147bc5833f1fb41ed377f8151a102f7f8d701133c77dc97fff77c8a",
     "GeometryUniversal.lean": "626864eb07a7ea89f1553ea8c5621d0c3f3d34311561369726118e26e7be4e4d",
@@ -135,7 +138,7 @@ def check_resource_visit_binding(links, repo, gate, workflow, check_lean_audits)
                              visit_source.read_bytes(), re.MULTILINE | re.DOTALL)
     if len(definitions) != 1 or hashlib.sha256(definitions[0]).hexdigest() != REVIEWED_VISIT_SOURCE:
         raise ValueError("The resource visit claim requires the reviewed production writer")
-    check_lean_audits(proof, RESOURCE_VISIT_NAMESPACE, {RESOURCE_VISIT_THEOREM}, "resource visit")
+    check_lean_audits(proof, RESOURCE_VISIT_NAMESPACE, RESOURCE_VISIT_AUDITS, "resource visit")
     if hashlib.sha256(proof.read_bytes()).hexdigest() != REVIEWED_VISIT_PROOF:
         raise ValueError("Reviewed resource visit proof changed")
     return proof

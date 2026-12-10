@@ -86,9 +86,11 @@ TILE_FIELD_THEOREMS = ('GenTileFrame.setting_tag', 'GenTileFrame.keys_and_terrai
 SEEDED_RUIN_PASS_THEOREMS = ('RuinPass.place_seeded_preserves_settled_tiles',)
 PRIMARY_RESOURCE_THEOREMS = ('PrimaryResource.primary_resource_excludes_settlement_tags',)
 RESOURCE_SQUARE_THEOREMS = ('CapitalResourceSquares.excludes_selected_villages',)
-RESOURCE_VISIT_THEOREMS = ('ResourceVisit.visit_preserves_frame',)
+RESOURCE_VISIT_THEOREMS = tuple(f'ResourceVisit.{name}' for name in (
+    'visit_preserves_frame', 'visit_preserves_frame_and_tags', 'tagsFrom_refl', 'tagsFrom_trans',
+))
 SETTLEMENT_RESOURCE_THEOREMS = tuple(f'SettlementResource.{name}' for name in (
-    'visit_settlement_exact', 'visit_settlement_preserves',
+    'visit_settlement_exact', 'visit_settlement_preserves', 'visit_settlement_preserves_and_tags',
 ))
 EARLY_RESOURCE_THEOREMS = ('EarlyResourceCarry.phase_carry',)
 FAIRNESS_THEOREMS = ('CapitalFairness.inject_preserves_outside', 'CapitalFairness.inject_preserves_non_tag')

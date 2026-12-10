@@ -768,6 +768,31 @@ rest of the board's construction remain separate proof obligations.
 The release gate also recaptures a mutation that uses the inner flag alone for
 fruit and requires the original exact plan theorem to reject it.
 
+The [settlement resource loop proof](SettlementResourceLoopProof.lean)
+checks the captured scan and indexed visit loop for square widths 1 through
+30, with one supplied status per tile and successful allocation of the center
+vector. When each visit succeeds, the loop visits every positive-status center
+in row-major order. Each call receives the board and RNG from the previous
+visit. With no positive center, the result is the input board and RNG. The
+captured preparation reads affinity from the current center tile, uses the
+Luxidoor fallback if absent, and applies the verified primary-resource
+preparation, whose count is at most nine under its geometry, string and
+allocation premises.
+
+The carry theorem takes a contract equating each per-center visit to the
+modeled pair of radius-one and radius-two visits. The resulting ordered fold
+equals the settlement-visit section of `EarlyResourceCarry`, instantiated with
+this preparation and chooser. Under the per-center contract, valid geometry and
+RNG, representable initial tag byte lengths, and successful allocations, the
+loop preserves every previously tagged tile and all non-tag fields, leaves a
+valid RNG, and adds only the six resource tags. The compiler
+capture keeps the per-center call opaque. Its mutable closure capture and
+backward projections still need a linking proof. The generator link checks
+the extracted loop call by source shape. Starting-resource, fairness, and
+trim work and generator reachability are outside this loop proof.
+The release gate recaptures reversed settlement visits and requires the
+original order proof to reject them.
+
 ## Starfish placement
 
 The [starfish proof](StarfishProof.lean) checks the captured

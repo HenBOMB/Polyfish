@@ -1,7 +1,6 @@
 import hashlib
-import re
-
 from mapgen_release_village_binding import check_release_village_capture
+from mapgen_resource_chooser_source import check_settlement_resource_loop_source
 
 
 SETTLEMENT_SCHEDULE_GATE = "Release settlement schedule Aeneas gate"
@@ -66,12 +65,7 @@ def check_settlement_schedule_binding(links, repo, gate, workflow, check_lean_au
     if links != expected_links:
         raise ValueError("The settlement schedule claim must link its source, proofs and release gate")
     check_release_village_capture(gate)
-    function = re.search(r"^fn generate_map\([^\n]*\{\n(.*?)^\}",
-                         generator.read_text(encoding="utf-8"), re.M | re.S)
-    call = ("let village_positions = settlement_centers::collect(tile_count, &village_map); "
-            "for &v in &village_positions {")
-    if function is None or " ".join(function[1].split()).count(call) != 1:
-        raise ValueError("The settlement schedule claim requires the production collector and visit-loop call site")
+    check_settlement_resource_loop_source(generator, mapgen / "settlement_resources.rs")
     for filename, reviewed in REVIEWED_SOURCES.items():
         production = (mapgen / filename).read_bytes().partition(b"#[cfg(test)]")[0]
         if hashlib.sha256(production).hexdigest() != reviewed:

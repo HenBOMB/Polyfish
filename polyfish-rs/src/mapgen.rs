@@ -30,6 +30,7 @@ mod resources;
 mod ruins;
 mod settlement_centers;
 mod settlement_handoff;
+mod settlement_resources;
 mod starfish;
 mod start_board;
 mod starting_resources;
@@ -1084,24 +1085,7 @@ fn generate_map(settings: MapGenSettings, profile: MapgenProfile) -> GameState {
         }
     }
 
-    // Resources: Iterate villages and their 2-tile radius
-    // Pre-compute village positions for efficiency
-    let village_positions = settlement_centers::collect(tile_count, &village_map);
-
-    for &v in &village_positions {
-        let tribe = map[v as usize]
-            .tribe_affinity
-            .unwrap_or(TribeType::Luxidoor);
-
-        // Determine primary resource caps for initial territory (radius 1)
-        // User report: "5 or 6 fruit... is overkill". Guaranteed is 2. Cap at 3 for strictness.
-        let primary_res = primary_resource(tribe);
-
-        let mut current_res_count = resource_chooser::prepare(&map, v, size, primary_res);
-        resources::visit_settlement(&mut map, v, size, &mut |inner, terrain| {
-            resource_chooser::choose(&mut rng, &mut current_res_count, tribe, primary_res, inner, terrain)
-        });
-    }
+    settlement_resources::visit_all(&mut map, &village_map, tile_count, size, &mut rng);
 
     // --- Starting Territory Fairness Pass (MapFairnessCalculations / equalityIterations) ---
     // Ensure competitive economic balance across all player capitals within radius 2.

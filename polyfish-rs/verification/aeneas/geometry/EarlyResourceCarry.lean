@@ -49,7 +49,7 @@ private def startStep {Tag : Type} (makeTag : core.ops.function.Fn Tag Unit Stri
   starting_resources.place_drylands_from_square productionDraw makeTag state.1 sites.slice
     job.center job.needed job.terrain state.2 job.tag
 
-private def visitStep {Choice : Type} (choose : core.ops.function.FnMut Choice (Bool × types.TerrainType) (Option String))
+def visitStep {Choice : Type} (choose : core.ops.function.FnMut Choice (Bool × types.TerrainType) (Option String))
     (prepare : Slice GenTile → I32 → DotNetRandom → Result Choice) (rngOf : Choice → DotNetRandom)
     (width center : I32) (state : State) : Result State := do
   let before ← prepare state.1 center state.2
@@ -64,7 +64,7 @@ private def trimStep {Match : Type} (matchInst : core.ops.function.Fn Match (Opt
     (job : TrimJob Match) (state : State) : Result State :=
   trim_resources.trim_primary matchInst productionDraw state.1 job.center width job.matcher state.2
 
-private def runJobs {Job : Type} (step : Job → State → Result State) : List Job → State → Result State
+def runJobs {Job : Type} (step : Job → State → Result State) : List Job → State → Result State
   | [], state => ok state
   | job :: rest, state => do
     let updated ← step job state
