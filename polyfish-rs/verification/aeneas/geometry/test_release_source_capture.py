@@ -114,6 +114,22 @@ class StartBoardGeneratorBindingTest(unittest.TestCase):
 
 
 class ResourceChooserCallerScopeTest(unittest.TestCase):
+    def test_chooser_source_shape_does_not_establish_reachability(self):
+        repo = Path(__file__).resolve().parents[4]
+        generator = (repo / village.GENERATOR).read_bytes()
+        beginning = b'    let village_positions = settlement_centers::collect(tile_count, &village_map);\n'
+        following = b'    // --- Starting Territory Fairness Pass'
+        self.assertEqual(generator.count(beginning), 1)
+        self.assertEqual(generator.count(following), 1)
+        disabled = generator.replace(beginning, b'    if false {\n' + beginning, 1)
+        disabled = disabled.replace(following, b'    }\n\n' + following, 1)
+        with tempfile.TemporaryDirectory() as temp:
+            fixture = Path(temp) / 'mapgen.rs'
+            fixture.write_bytes(disabled)
+            village.check_resource_chooser_source(fixture, repo / village.CHOOSER)
+        with self.assertRaisesRegex(SystemExit, 'Reviewed generator materialization source changed'):
+            materialization.audit_generator_source(disabled)
+
     def test_release_source_checks_bind_chooser_radius_flags_and_output(self):
         repo = Path(__file__).resolve().parents[4]
         with tempfile.TemporaryDirectory() as temp:
