@@ -654,8 +654,9 @@ binary32 comparison and rounded addition to Lean's `Float32.Model`. The
 lowering trusts the pinned compiler, Charon and its pretty printer for the
 captured instructions and storage lifetimes, and the Lean IEEE model for binary32 semantics.
 It treats borrowed UTF-8 tags as Lean strings and the release `usize` counter
-as a wrapping unsigned 64-bit value. The gate rejects an inclusive fruit
-comparison recaptured from mutated production source.
+as a wrapping unsigned 64-bit value. The raw instruction audit rejects a
+recaptured inclusive fruit comparison. The exact instruction snapshot check
+rejects a recaptured change to increment the counter by two.
 
 The [roll proof](../range_sampling/ResourceRollProof.lean) gives exact selected
 tags and counter changes for the two captured helpers, and bounds the next

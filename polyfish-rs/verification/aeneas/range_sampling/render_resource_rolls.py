@@ -13,6 +13,7 @@ PREFIX = '::'.join(PATH) + '::'
 REVIEWED = Path(__file__).with_name('ResourceRolls.llbc.txt')
 PROOF = Path(__file__).with_name('ResourceRollProof.lean')
 INSTRUCTION_ERROR = 'Unexpected resource roll instruction sequence'
+SNAPSHOT_ERROR = 'Captured resource roll pretty-program differs from the reviewed instructions'
 THEOREMS = tuple(f'ResourceRoll.{name}' for name in (
     'selected_exact', 'field_exact', 'single_exact', 'field_count_step', 'single_count_step',
     'field_capped', 'single_capped', 'nonnegative_sample_not_lt_zero', 'fruit_threshold_add_zero',
@@ -147,7 +148,7 @@ def render_capture(llbc, source, charon, out, target):
     audit_capture(llbc, source, target)
     pretty = subprocess.check_output([charon, 'pretty-print', '--hide-storage-statements', llbc], text=True)
     (out / 'ResourceRolls.pretty.txt').write_text(pretty)
-    must(extract_program(pretty) == extract_program(REVIEWED.read_text()), INSTRUCTION_ERROR)
+    must(extract_program(pretty) == extract_program(REVIEWED.read_text()), SNAPSHOT_ERROR)
     (out / 'CapturedResourceRolls.lean').write_text(MODEL)
 
 

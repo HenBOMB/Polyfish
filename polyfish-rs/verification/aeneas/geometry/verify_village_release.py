@@ -28,7 +28,9 @@ from verify_village_placement import (
     VILLAGE_PRESERVATION_THEOREMS,
     audit_capture, compile_board_rules, compile_proof, compile_square_alias, render_index, render_range,
 )
-from render_resource_rolls import INSTRUCTION_ERROR, PROOF as ROLL_PROOF, THEOREMS as ROLL_THEOREMS, render_capture
+from render_resource_rolls import (
+    INSTRUCTION_ERROR, PROOF as ROLL_PROOF, SNAPSHOT_ERROR, THEOREMS as ROLL_THEOREMS, render_capture,
+)
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from anneal.mapgen_outer_village_binding import production_phase_is_bound  # noqa: E402
@@ -265,17 +267,21 @@ def check_rolls(args, commit, source_bytes, env, lean_env, scratch):
     compile_proof(args, dest, roll_env, 'CapturedResourceRolls', ())
     compile_proof(args, dest, roll_env, ROLL_PROOF.stem, ROLL_THEOREMS)
 
-    mutant = scratch / 'resource-roll-source'
-    mutate(args.repo, commit, mutant, source_bytes[RESOURCE_ROLLS], args.out, source_path=RESOURCE_ROLLS,
-           boundary=b'\n    if sample < fruit {', replacement=b'\n    if sample <= fruit {')
-    dest = args.out / 'resource-roll-mutation'
-    try:
-        capture_rolls(args, mutant, dest, env)
-    except ValueError as error:
-        require(str(error) == INSTRUCTION_ERROR, f'Wrong resource roll mutation result: {error}')
-        (dest / 'validator.log').write_text(f'Rejected inclusive fruit comparison: {error}\n')
-    else:
-        raise SystemExit('The resource roll validator accepted an inclusive fruit comparison')
+    for name, boundary, replacement, expected_error in (
+        ('resource-roll', b'\n    if sample < fruit {', b'\n    if sample <= fruit {', INSTRUCTION_ERROR),
+        ('resource-roll-snapshot', b'if count_tag { count + 1 }', b'if count_tag { count + 2 }', SNAPSHOT_ERROR),
+    ):
+        mutant = scratch / f'{name}-source'
+        mutate(args.repo, commit, mutant, source_bytes[RESOURCE_ROLLS], args.out, source_path=RESOURCE_ROLLS,
+               boundary=boundary, replacement=replacement)
+        dest = args.out / f'{name}-mutation'
+        try:
+            capture_rolls(args, mutant, dest, env)
+        except ValueError as error:
+            require(str(error) == expected_error, f'Wrong {name} mutation result: {error}')
+            (dest / 'validator.log').write_text(f'Rejected {name} mutation: {error}\n')
+        else:
+            raise SystemExit(f'The resource roll validator accepted the {name} mutation')
 
 
 def main():
