@@ -1461,8 +1461,8 @@ from the shared capital ranges directly.
   trimming before fairness, admit equality at the injection threshold, and record the slot-zero
   capital for every score, and requires Lean to reject the corresponding proofs. The generator
   binding verifies the reviewed call and its arguments in source. Runtime reachability with valid
-  inputs, per-tile scoring and score bounds, preservation through the combined phases, concrete
-  late-feature callbacks, symmetry, and the returned `GameState` remain separate proof obligations.
+  inputs, the exact per-tile score formula, concrete late-feature callbacks, symmetry, and the
+  returned `GameState` remain separate proof obligations.
   [`post_settlement::run`](../polyfish-rs/src/mapgen/post_settlement.rs) ·
   [`settlement_resources::visit_all`](../polyfish-rs/src/mapgen/settlement_resources.rs) ·
   [`fairness::inject`](../polyfish-rs/src/mapgen/fairness.rs) ·
@@ -1483,6 +1483,56 @@ from the shared capital ranges directly.
   [Continuation capture validator and renderer](../polyfish-rs/verification/aeneas/geometry/render_post_settlement.py) ·
   [Pinned Lean and capture tools](../.github/actions/setup-aeneas/action.yml) ·
   [Release post-settlement continuation Aeneas gate](../polyfish-rs/verification/aeneas/geometry/verify_village_release.py) ·
+  [CI workflow](../.github/workflows/aeneas-geometry.yml)
+
+- In the pinned Cargo release configuration on `x86_64-unknown-linux-gnu` with default features,
+  the captured `post_settlement::run` prefix performs the concrete settlement-resource visit,
+  fairness, and primary trimming in order, threading the board and RNG through each phase. The
+  width must be 1 through 30 and the tile count must be `width²`. The continuation input tile slice,
+  placement input tile slice, and placement output settlement slice must each have that length.
+  A supplied `BoardVillagePlacement.phaseResult` relates the placement inputs and outputs for
+  the same tile count, width, profile, land flags, and placement draw-validity predicate. The
+  prefix uses that result's output settlement slice. The input resource RNG must be valid.
+  At each slot whose settlement status changed from 0 to 1 in the placement result, the
+  continuation input must contain the same complete tile as the placement output. Every supplied
+  capital index must point to a status-2 entry in the supplied pre-placement settlement slice.
+  Each present continuation input tag must have UTF-8 byte length at most `usize::MAX`. After the
+  concrete visit and fairness succeed, every present tag must also meet that bound on the initial
+  trim board and every board reached by successful trim loop iterations.
+  Under these premises, the prefix completes with the same tile slice length and a valid RNG.
+  Every slot whose status changed from 0 to 1 retains the complete tile from the placement output.
+  For each supplied in-bounds capital, the captured radius-two score scan on a board of length
+  `width²` with the tag-byte bound returns a score from 0 through 100. Fairness snapshots these
+  scores before writing when its capital slice has at least two entries.
+  The vector and string models assume successful allocation. The binding trusts the pinned compiler,
+  Charon, Aeneas, and the same-attempt concrete settlement bridge. It trusts the renderer that compares
+  reused generated declaration bodies and links the reviewed external calls.
+  The bridge relies on the reviewed standard-library UTF-8 byte equality, view and copy models,
+  including `alloc/src/str.rs` and `core/src/str/converts.rs`. The binding also relies on signed-index
+  and RNG models, local LLBC float translations, checksum-pinned binary32 and binary64 models, and
+  standard-library `f32::from_bits` semantics. Fresh Rust recaptures that record the slot-zero capital
+  for every score or clear tile zero after a per-capital trim call must fail the corresponding proof.
+  The generator binding checks the reviewed `generate_map` call, its arguments, and the enclosing
+  source text. Runtime reachability, actual generator capital and placement inputs, and carry from
+  earlier phases remain open. The opaque late dispatch follows the proved prefix. Its concrete
+  callbacks, symmetry, materialization, and the returned `GameState`, including real `IndexMap`
+  lookup, remain separate proof obligations.
+  [`post_settlement::run`](../polyfish-rs/src/mapgen/post_settlement.rs) ·
+  [Reviewed continuation call site](../polyfish-rs/src/mapgen.rs) ·
+  [Reviewed continuation dispatch](../polyfish-rs/verification/anneal/mapgen_late_features_source.py) ·
+  [Whole-generator source check](../polyfish-rs/verification/aeneas/geometry/verify_structure_materialization_release.py) ·
+  [`BoardVillagePlacement.phaseResult`](../polyfish-rs/verification/aeneas/geometry/BoardVillagePlacementProof.lean) ·
+  [`SettlementResourceBridge.visit_all_carry`](../polyfish-rs/verification/aeneas/geometry/SettlementResourceBridgeProof.lean) ·
+  [`PostSettlementScores.score_capital_bounds`](../polyfish-rs/verification/aeneas/geometry/PostSettlementScores.lean) ·
+  [`PostSettlementScores.snapshot_scores_bounded`](../polyfish-rs/verification/aeneas/geometry/PostSettlementScores.lean) ·
+  [`PostSettlementFrames.fairness_loop_carries`](../polyfish-rs/verification/aeneas/geometry/PostSettlementFrames.lean) ·
+  [`PostSettlementTrim.trim_all_carries`](../polyfish-rs/verification/aeneas/geometry/PostSettlementTrim.lean) ·
+  [`PostSettlementCarry.captured_run_through_trim`](../polyfish-rs/verification/aeneas/geometry/PostSettlementCarry.lean) ·
+  [`PostSettlementCarry.newly_marked_villages_through_trim`](../polyfish-rs/verification/aeneas/geometry/PostSettlementCarry.lean) ·
+  [Reviewed UTF-8 byte models](../polyfish-rs/verification/aeneas/geometry/ResourceWiringPrimitives.lean) ·
+  [Continuation capture validator and renderer](../polyfish-rs/verification/aeneas/geometry/render_post_settlement.py) ·
+  [Pinned Lean and capture tools](../.github/actions/setup-aeneas/action.yml) ·
+  [Release post-settlement preservation Aeneas gate](../polyfish-rs/verification/aeneas/geometry/verify_village_release.py) ·
   [CI workflow](../.github/workflows/aeneas-geometry.yml)
 
 - In the pinned Cargo development and release captures on `x86_64-unknown-linux-gnu` with
@@ -1539,6 +1589,7 @@ captured late-feature sequencing,
 settlement resource loop ordering and modeled carry,
 concrete settlement resource bridge and carry,
 captured post-settlement continuation,
+captured preservation through primary trimming,
 modeled structure lookup, capital sampling, structure tag classification, quadrant candidate scoring,
 Drylands settlement handoff, combined village preservation,
 settlement visit scheduling, early resource preservation,
