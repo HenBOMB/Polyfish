@@ -5,6 +5,8 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 use crate::TileState;
 
+mod indexed;
+
 /// Stores complete row-major boards directly and preserves insertion order for
 /// older or custom boards whose keys are sparse or out of order.
 #[derive(Clone, Debug)]
@@ -19,14 +21,14 @@ enum Storage {
 impl BoardTiles {
     pub fn get(&self, key: &i32) -> Option<&TileState> {
         match &self.0 {
-            Storage::Indexed(tiles) => tiles.get(*key as usize).map(|(_, tile)| tile),
+            Storage::Indexed(tiles) => indexed::get(tiles, *key),
             Storage::Ordered(tiles) => tiles.get(key),
         }
     }
 
     pub fn get_mut(&mut self, key: &i32) -> Option<&mut TileState> {
         match &mut self.0 {
-            Storage::Indexed(tiles) => tiles.get_mut(*key as usize).map(|(_, tile)| tile),
+            Storage::Indexed(tiles) => indexed::get_mut(tiles, *key),
             Storage::Ordered(tiles) => tiles.get_mut(key),
         }
     }
@@ -49,13 +51,10 @@ impl BoardTiles {
         match &mut self.0 {
             Storage::Ordered(tiles) => return tiles.insert(key, tile),
             Storage::Indexed(tiles) => {
-                if key as usize == tiles.len() {
-                    tiles.push((key, tile));
-                    return None;
-                }
-                if let Some((_, previous)) = tiles.get_mut(key as usize) {
-                    return Some(std::mem::replace(previous, tile));
-                }
+                let tile = match indexed::insert(tiles, key, tile) {
+                    Ok(previous) => return previous,
+                    Err(tile) => tile,
+                };
                 let mut ordered: IndexMap<_, _> = std::mem::take(tiles).into_iter().collect();
                 ordered.insert(key, tile);
                 self.0 = Storage::Ordered(ordered);
@@ -108,7 +107,7 @@ impl BoardTiles {
 
 impl Default for BoardTiles {
     fn default() -> Self {
-        Self(Storage::Indexed(Vec::new()))
+        Self(Storage::Indexed(indexed::empty()))
     }
 }
 

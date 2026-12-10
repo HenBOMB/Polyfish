@@ -72,6 +72,12 @@ GEOMETRY = ANNEAL.parent / "aeneas/geometry"
 GEOMETRY_WORKFLOW = REPO / ".github/workflows/aeneas-geometry.yml"
 GEOMETRY_GATE = GEOMETRY / "verify.py"
 BOARD_INIT_GATE = GEOMETRY / "verify_board_init_release.py"
+BOARD_TILES_DENSE_GATE = GEOMETRY / "verify_board_tiles_dense_release.py"
+BOARD_TILES_DENSE_INVOCATION = (
+    'python3 "$gate/verify_board_tiles_dense_release.py" --repo "$GITHUB_WORKSPACE" '
+    '--out "$RUNNER_TEMP/aeneas-board-tiles-dense-release-evidence" --aeneas "$tools/aeneas" '
+    '--lean "$tools/lean/bin/lean" --mathlib "$tools/mathlib"'
+)
 GEOMETRY_NAMESPACE = "PolyfishGeometry"
 GEOMETRY_THEOREM = f"{GEOMETRY_NAMESPACE}.square_indices_correct"
 CAPITAL_GATE = GEOMETRY / "verify_capital.py"
@@ -958,6 +964,7 @@ def check_claims(requests: dict[Path, Request]) -> None:
     check_workflow_gate(RELEASE_VILLAGE_GATE, RELEASE_VILLAGE_INVOCATION, job_name="geometry-release-rng")
     check_workflow_gate(NEXT_FLOAT_GATE, NEXT_FLOAT_INVOCATION, job_name="geometry-release-rng")
     check_workflow_gate(BOARD_INIT_GATE, BOARD_INIT_INVOCATION, job_name="geometry-release-independent")
+    check_workflow_gate(BOARD_TILES_DENSE_GATE, BOARD_TILES_DENSE_INVOCATION, job_name="geometry-release-independent")
     check_workflow_gate(CAPITAL_WRITES_GATE, CAPITAL_WRITES_INVOCATION, job_name="geometry-release-independent")
     check_workflow_gate(QUADRANT_FILTER_GATE, QUADRANT_FILTER_INVOCATION, job_name="geometry-release-independent")
     check_workflow_gate(QUADRANT_SCORES_GATE, QUADRANT_SCORES_INVOCATION, job_name="geometry-release-independent")

@@ -456,6 +456,17 @@ jobs:
             --out "$RUNNER_TEMP/aeneas-materialization-release-evidence" --aeneas "$tools/aeneas" \
             --lean "$tools/lean/bin/lean" --mathlib "$tools/mathlib"
 
+      - name: Verify the production release dense BoardTiles operations
+        shell: bash
+        run: |
+          tools="$RUNNER_TEMP/aeneas-geometry-tools"
+          gate="$GITHUB_WORKSPACE/polyfish-rs/verification/aeneas/geometry"
+          export RUSTUP_HOME="$tools/rustup"
+          export CARGO_HOME="$tools/cargo"
+          python3 "$gate/verify_board_tiles_dense_release.py" --repo "$GITHUB_WORKSPACE" \
+            --out "$RUNNER_TEMP/aeneas-board-tiles-dense-release-evidence" --aeneas "$tools/aeneas" \
+            --lean "$tools/lean/bin/lean" --mathlib "$tools/mathlib"
+
       - name: Require completed proof gates
         if: always()
         shell: bash
@@ -464,7 +475,8 @@ jobs:
             --run-dir "$RUNNER_TEMP" --commit "$GITHUB_SHA" \
             aeneas-board-init-release-evidence aeneas-capital-writes-release-evidence \
             aeneas-quadrant-filter-release-evidence aeneas-quadrant-scores-release-evidence \
-            aeneas-structure-tag-release-evidence aeneas-materialization-release-evidence
+            aeneas-structure-tag-release-evidence aeneas-materialization-release-evidence \
+            aeneas-board-tiles-dense-release-evidence
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
@@ -542,6 +554,19 @@ jobs:
             ${{ runner.temp }}/aeneas-materialization-release-evidence/*/*.llbc
             ${{ runner.temp }}/aeneas-materialization-release-evidence/*/*.lean
             ${{ runner.temp }}/aeneas-materialization-release-evidence/*/*.log
+          if-no-files-found: ignore
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: aeneas-board-tiles-dense-release-evidence-attempt-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/aeneas-board-tiles-dense-release-evidence/provenance.txt
+            ${{ runner.temp }}/aeneas-board-tiles-dense-release-evidence/completion.json
+            ${{ runner.temp }}/aeneas-board-tiles-dense-release-evidence/*/capture.json
+            ${{ runner.temp }}/aeneas-board-tiles-dense-release-evidence/*/*.llbc
+            ${{ runner.temp }}/aeneas-board-tiles-dense-release-evidence/*/*.lean
+            ${{ runner.temp }}/aeneas-board-tiles-dense-release-evidence/*/*.log
           if-no-files-found: ignore
 
       - name: Export verified completion records

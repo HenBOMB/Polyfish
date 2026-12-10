@@ -97,6 +97,38 @@ python3 "$GATE_DIR/verify_board_init_release.py" --repo "$REPO" \
   --lean "$TOOLS/lean/bin/lean" --mathlib "$TOOLS/mathlib"
 ```
 
+### Dense tile storage
+
+The [dense BoardTiles gate](verify_board_tiles_dense_release.py) captures
+the four private dense-storage helpers from the default-feature production
+library with Cargo `--lib --locked --release --target x86_64-unknown-linux-gnu`.
+It verifies the captured source and executable roots. It separately checks
+the reviewed wrapper source that initializes `Storage::Indexed` and forwards
+dense operations to those helpers. This forwarding check is a source review
+binding. The [Lean theorems](BoardTilesDenseProof.lean) check the helper
+implementations.
+
+The empty helper yields zero rows. Appending with the next positional key
+and fewer than 900 previous rows preserves the invariant that each stored key
+equals its position. For signed input keys from 0 through 900, lookup reads
+the optional payload at that position and mutable misses preserve all rows.
+Given the positional invariant, mutable hits update only the selected payload
+and preserve the keys. Replacement insertion at an occupied position under the
+same invariant also returns the old payload. Applying these results to Rust
+trusts the pinned compiler, Charon, Aeneas, and its slice and vector models.
+Vector allocation is modeled as successful. Sparse promotion to the ordered
+storage variant, real IndexMap operations, and whether the generator supplies
+the positional keys remain separate obligations.
+
+CI recaptures a Rust mutation that stores zero for every appended key. The
+translation must succeed and the original append theorem must fail.
+
+```bash
+python3 "$GATE_DIR/verify_board_tiles_dense_release.py" --repo "$REPO" \
+  --out "$TOOLS/board-tiles-dense-release-evidence" --aeneas "$TOOLS/aeneas" \
+  --lean "$TOOLS/lean/bin/lean" --mathlib "$TOOLS/mathlib"
+```
+
 ## Capital composition
 
 The same workflow runs `verify_capital.py` after the square-neighborhood gate.
