@@ -1442,9 +1442,10 @@ fn generate_map(settings: MapGenSettings, profile: MapgenProfile) -> GameState {
             t_state
         },
         &mut |gen_tile, t_state, structure| {
-            if let Some(structure) = structure {
-                game_state.structures.insert(gen_tile.idx, Some(structure));
-            } else if let Some(tag) = gen_tile.above.as_deref() {
+            let inserted = materialize::insert_structure(gen_tile.idx, structure, &mut |key, value| {
+                game_state.structures.insert(key, value);
+            });
+            if !inserted && let Some(tag) = gen_tile.above.as_deref() {
                 match tag {
                     "fruit" => {
                         use crate::states::ResourceState;

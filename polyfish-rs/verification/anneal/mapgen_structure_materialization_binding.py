@@ -49,15 +49,17 @@ STRUCTURE_MATERIALIZATION_INVOCATION = (
 )
 NAMESPACE = "StructureMaterializationProof"
 THEOREM = f"{NAMESPACE}.visit_exact"
+VISIT_AUDITS = {THEOREM, f"{NAMESPACE}.visit_exact_with_invariant"}
 LOOKUP_NAMESPACE = "StructureLookupModel"
 LOOKUP_THEOREMS = tuple(f"{LOOKUP_NAMESPACE}.{name}" for name in (
     "lookup_from_empty_unique", "findStructure_of_event", "lookup_after_materialization",
 ))
-REVIEWED_LOOKUP = "41c7cb33720cfd5ee21d94bb1dc93631f06598ed99aff3727f040a54f662a4d5"
-REVIEWED_SOURCE = "7e58484d07bb0f6898b4bd47a121fa09ee807de8289299dfdbfe79dce12f7a41"
-REVIEWED_PROOF = "722803316748de921a958aa95186dd752b258440d702a6e9312e68cfc6c74d89"
+LOOKUP_AUDITS = {*LOOKUP_THEOREMS, f"{LOOKUP_NAMESPACE}.emitted_keys"}
+REVIEWED_LOOKUP = "810e0892a71631a68ff0afd82b2e9a5327f7a2b1a03d82725bd218839127b85c"
+REVIEWED_SOURCE = "95faa37d173bc9acf3ab18cdd8e61801e86ad30b3f8f03587b109e20a5ca1169"
+REVIEWED_PROOF = "6b19f522b934fcbeef21a6a7b7803146d0099800bc9d62b79c615f8163695995"
 REVIEWED_VIEW = "2d9f1fb5a509127f2a4899e042d61b9135f6ea72ec9b636a79c0def7e862b846"
-REVIEWED_GATE = "81eadcdb026fb1dd388a96a5a748c2afcb0944c581d66011f7d24d0b821f3e23"
+REVIEWED_GATE = "9e0ea3f961c216737d4fee1c09d9959fba5ac9476156c8d6b15d16e70a0a1e29"
 
 
 def check_structure_materialization_binding(links, repo, gate, workflow, check_lean_audits):
@@ -89,7 +91,7 @@ def check_structure_lookup_model_binding(links, repo, gate, workflow, check_lean
     ]
     if links != expected_links:
         raise ValueError("The structure lookup claim must link the traversal, modeled lookup proofs and release gate")
-    check_lean_audits(model, LOOKUP_NAMESPACE, set(LOOKUP_THEOREMS), "structure lookup model")
+    check_lean_audits(model, LOOKUP_NAMESPACE, LOOKUP_AUDITS, "structure lookup model")
     if hashlib.sha256(model.read_bytes()).hexdigest() != REVIEWED_LOOKUP:
         raise ValueError("Reviewed structure lookup laws, modeled writer or proof changed")
     check_reviewed_materialization(repo, gate, check_lean_audits)
@@ -101,7 +103,7 @@ def check_reviewed_materialization(repo, gate, check_lean_audits):
     proof = geometry / "StructureMaterializationProof.lean"
     view = geometry / "StringByteView.lean"
     tag_gate = geometry / "verify_structure_tag_release.py"
-    check_lean_audits(proof, NAMESPACE, {THEOREM}, "structure materialization")
+    check_lean_audits(proof, NAMESPACE, VISIT_AUDITS, "structure materialization")
     reviewed = (
         (source, REVIEWED_SOURCE, "production materialization traversal"),
         (proof, REVIEWED_PROOF, "materialization contract"),

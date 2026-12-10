@@ -46,6 +46,10 @@ class StructureMaterializationClaimTests:
              'Reviewed materialization string view model changed'),
             (GATE, ":= PolyfishStringView.view'", ":= fun _ => ok (toStr \"\")'", gate_changed),
             (GATE, 'tile.idx.wrapping_add(1)', 'tile.idx.wrapping_add(2)', gate_changed),
+            (GATE, '    audit_generator_source(sources[GENERATOR])\n', '', gate_changed),
+            (GATE, '        compile_proof(args, baseline, lean_env, INSERTION_PROOF, INSERTION_THEOREMS)\n',
+             '', gate_changed),
+            (GATE, 'index.wrapping_add(1)', 'index.wrapping_add(2)', gate_changed),
             (WORKFLOW_COMPLETION, "        'aeneas-materialization-release-evidence',\n", '',
              'The materialization claim requires current-attempt release completion evidence'),
         ):
