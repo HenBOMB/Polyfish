@@ -34,6 +34,7 @@ from render_resource_rolls import (
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from anneal.mapgen_outer_village_binding import production_phase_is_bound  # noqa: E402
+from anneal.mapgen_settlement_handoff_source import check_settlement_handoff_source  # noqa: E402
 
 
 BOARD_SOURCES = (SOURCE, COLLECTOR, ELIGIBILITY, GENERATOR, *DEPENDENCIES)
@@ -348,6 +349,7 @@ def main():
     source_bytes = {p: (args.repo / p).read_bytes() for p in source_paths}
     require(production_phase_is_bound(source_bytes[GENERATOR].decode(), source_bytes[SOURCE].decode()),
             'Missing the production village placement call or captured collection transition')
+    check_settlement_handoff_source(source_bytes[GENERATOR], source_bytes[HANDOFF])
     generator = re.search(r'^fn generate_map\([^\n]*\{\n(.*?)^\}',
                           source_bytes[GENERATOR].decode(), re.M | re.S)
     center_call = ('let village_positions = settlement_centers::collect(tile_count, &village_map); '

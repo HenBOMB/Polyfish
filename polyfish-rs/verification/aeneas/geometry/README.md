@@ -770,14 +770,16 @@ the constructor stores the supplied settlement vector unchanged and
 disables shaped water for every player count and symmetry flag. Any
 finite sequence of marking calls leaves the vector untouched. The
 water accessor returns no mutable borrow, and the post-terrain
-dispatcher calls its supplied callback with the original vector. In
-particular, both initialized status-2 capital entries reach that callback
-when the generator supplies the vector from the start-board initializer.
+dispatcher calls its supplied callback with the original vector. A checked
+two-player initializer result with two status-2 entries supplies both entries
+unchanged when its vector goes through this handoff.
 
 The generator keeps the handoff's settlement vector private across the
 terrain and biome code and binds the dispatcher callback to
-`village_writes::place_post_terrain`. The source check matches those
-call sites. The proof covers the translated handoff methods conditional
+`village_writes::place_post_terrain`. The source check pins the module
+declarations, the generator prefix through dispatch, and the complete wrapper
+file. Those checks bind the reviewed use of immutable reads and wrapper
+methods. The proof covers the translated handoff methods conditional
 on reaching them, and leaves terrain and biome execution, the placement
 callback's result, and later board phases to separate proofs. The gate
 recaptures two changes and rejects the proof after enabling Drylands
