@@ -1,6 +1,6 @@
 import hashlib
 
-from mapgen_aeneas_completion import LANES
+from mapgen_aeneas_completion import COMPLETION_HELPERS, LANES
 from mapgen_quadrant_scores_binding import REVIEWED_FILTER_COMPILER
 from mapgen_release_capital_binding import SHARED_HELPERS, helper_digest
 from mapgen_release_village_binding import REVIEWED_CAPTURE_HELPERS, REVIEWED_COMPLETION_HELPERS
@@ -83,6 +83,6 @@ def check_start_board_binding(links, repo, gate, workflow, check_lean_audits):
     if (
         LANES["release"].count(EVIDENCE) != 1
         or EVIDENCE in LANES["development"]
-        or helper_digest(anneal / "mapgen_aeneas_completion.py", {"check_records", "main"}) != REVIEWED_COMPLETION_HELPERS
+        or helper_digest(anneal / "mapgen_aeneas_completion.py", COMPLETION_HELPERS) != REVIEWED_COMPLETION_HELPERS
     ):
         raise ValueError("The start-board claim requires current-attempt release completion evidence")

@@ -1,6 +1,6 @@
 import hashlib
 
-from mapgen_aeneas_completion import LANES
+from mapgen_aeneas_completion import COMPLETION_HELPERS, LANES
 from mapgen_release_capital_binding import REVIEWED_GATE_FILES, SHARED_HELPERS, helper_digest
 from mapgen_release_village_binding import REVIEWED_COMPLETION_HELPERS, REVIEWED_GATE as REVIEWED_CAPTURE
 
@@ -65,6 +65,6 @@ def check_structure_tag_binding(links, repo, gate, workflow, check_lean_audits):
         or EVIDENCE in LANES["development"]
         or hashlib.sha256((geometry / "verify_completion.py").read_bytes()).hexdigest()
         != REVIEWED_GATE_FILES["verify_completion.py"]
-        or helper_digest(completion, {"check_records", "main"}) != REVIEWED_COMPLETION_HELPERS
+        or helper_digest(completion, COMPLETION_HELPERS) != REVIEWED_COMPLETION_HELPERS
     ):
         raise ValueError("The structure tag claim requires current-attempt release completion evidence")
