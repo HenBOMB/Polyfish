@@ -394,10 +394,31 @@ from the shared capital ranges directly.
   [Aeneas gate](../polyfish-rs/verification/aeneas/range_sampling/verify_next_float_release.py) ·
   [CI workflow](../.github/workflows/aeneas-geometry.yml)
 
+- In the pinned Cargo release capture of the production library for
+  `x86_64-unknown-linux-gnu` with default features, `board_init::initial_board`
+  terminates for Tiny, Small, Normal, Large, Huge, and Massive and returns
+  widths 11, 14, 16, 18, 20, and 30 respectively. It returns tile count `width²`
+  and tile and land-flag vectors of that length. The tile indices are
+  `0` through `width² − 1` in row-major order. Every tile is Ocean with no tag,
+  tribe affinity, or original tribe affinity, and every land flag is false.
+  For an integer count from 0 through 900, `board_init::empty_settlements`
+  terminates with a vector of that length whose entries are all zero.
+  A structural check matches the generator's allocation call sites. Their
+  execution and the later generator phases are separate proof obligations.
+  The binding trusts the pinned compiler, Charon, Aeneas, and its vector
+  models, which model successful allocation.
+  [`board_init::initial_board`](../polyfish-rs/src/mapgen/board_init.rs) ·
+  [`board_init::empty_settlements`](../polyfish-rs/src/mapgen/board_init.rs) ·
+  [`generate_map` allocation sites](../polyfish-rs/src/mapgen.rs) ·
+  [`InitialBoardProof.initial_board_exact`](../polyfish-rs/verification/aeneas/geometry/InitialBoardProof.lean) ·
+  [`InitialBoardProof.empty_settlements_exact`](../polyfish-rs/verification/aeneas/geometry/InitialBoardProof.lean) ·
+  [Aeneas gate](../polyfish-rs/verification/aeneas/geometry/verify_board_init_release.py) ·
+  [CI workflow](../.github/workflows/aeneas-geometry.yml)
+
 ## Scope and verification
 
-The integer RNG, floating range, binary32 draw, capital sampling, and post-terrain village
-release claims apply to the pinned Cargo release configuration on x86-64 Linux. The other Aeneas
+The integer RNG, floating range, binary32 draw, board initialization, capital sampling, and
+post-terrain village release claims apply to the pinned Cargo release configuration on x86-64 Linux. The other Aeneas
 claims apply to the pinned Cargo development configuration on x86-64 Linux.
 Deployed binaries require separate verification.
 
