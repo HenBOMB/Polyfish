@@ -27,6 +27,7 @@ mod ruins;
 mod starting_resources;
 mod structure_tag;
 mod symmetry;
+mod trim_resources;
 mod village_candidates;
 mod village_eligibility;
 mod village_placement;
@@ -1279,14 +1280,13 @@ fn generate_map(settings: MapGenSettings, profile: MapgenProfile) -> GameState {
             .tribe_affinity
             .unwrap_or(TribeType::Imperius);
         let resource = primary_resource(tribe);
-        let mut matches: Vec<_> = get_square(cap, 1, size)
-            .into_iter()
-            .filter(|&idx| map[idx as usize].above.as_deref() == Some(resource))
-            .collect();
-        while matches.len() > PRIMARY_RESOURCE_CAP {
-            let idx = matches.swap_remove(rng.next_index(matches.len()));
-            map[idx as usize].above = None;
-        }
+        trim_resources::trim_primary(
+            &mut map,
+            cap,
+            size,
+            &|tag| tag.as_deref() == Some(resource),
+            &mut |len| rng.next_index(len),
+        );
     }
 
     // Ruins & Starfish
