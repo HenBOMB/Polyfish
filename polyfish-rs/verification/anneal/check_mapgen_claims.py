@@ -8,7 +8,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Optional
 
-from mapgen_outer_village_binding import OUTER_VILLAGE_CLAIM, OUTER_VILLAGE_INVOCATION, check_outer_village_binding
+from mapgen_outer_village_binding import (
+    OUTER_VILLAGE_CLAIM, OUTER_VILLAGE_INVOCATION, check_outer_village_binding, production_phase_is_bound,
+)
 from mapgen_range_binding import RANGE_INVOCATION, RELEASE_RANGE_CLAIM, RELEASE_RANGE_INVOCATION, check_range_binding
 from mapgen_release_rng import RELEASE_CLAIM, RELEASE_INVOCATION, check_release_rng_gate
 from mapgen_verification_scope import check_aeneas_development_profile, check_anneal_compilation, check_scope_text
@@ -731,17 +733,9 @@ def check_pruning_claim(links: list[tuple[str, Path]]) -> Path:
     check_rust_entry(functions_source, "get_chebyshev_distance")
     check_rust_entry(placement_source, "prune_village_candidates")
     generator = MAPGEN.with_suffix(".rs").read_text(encoding="utf-8")
-    draw_and_prune = (
-        r"^        village_placement::place\(\n"
-        r"            candidates,\n"
-        r"            &mut \|len\| rng\.next_index\(len\),\n"
-        r"            &mut \|idx\| village_map\[idx as usize\] = 1,\n"
-        r"            \|mut candidates, idx\| \{\n"
-        r"                profile\.prune_village_candidates\(&mut candidates, idx, size\);\n"
-        r"                candidates\n"
-        r"            \},$"
-    )
-    if len(re.findall(draw_and_prune, generator, re.MULTILINE)) != 1:
+    writes = (MAPGEN / "village_writes.rs").read_text(encoding="utf-8")
+    prune = r"^        profile\.prune_village_candidates\(&mut candidates, selected, width\);$"
+    if not production_phase_is_bound(generator, writes) or len(re.findall(prune, writes, re.MULTILINE)) != 1:
         raise ValueError("Expected the bound pruning method in the production village selection loop")
 
     check_lean_audits(PRUNING_PROOF, PRUNING_NAMESPACE, set(PRUNING_THEOREMS), "pruning")

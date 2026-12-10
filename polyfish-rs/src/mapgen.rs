@@ -20,6 +20,7 @@ mod symmetry;
 mod village_candidates;
 mod village_eligibility;
 mod village_placement;
+mod village_writes;
 mod water;
 pub use placement::{MapgenProfile, village_terrain_allows};
 use quadrants::quadrants_per_side;
@@ -1041,24 +1042,16 @@ fn generate_map(settings: MapGenSettings, profile: MapgenProfile) -> GameState {
     }
 
     // Post-terrain Villages (only for quadrant-based maps: Drylands, Lakes, Archipelago, WaterWorld)
-    if packs_post_terrain_villages(settings.map_type, shape_water) {
-        let candidates =
-            village_eligibility::collect(tile_count, size, profile, &map, &is_land, &village_map);
-
-        village_placement::place(
-            candidates,
+    if self::packs_post_terrain_villages(settings.map_type, shape_water) {
+        village_writes::place_post_terrain(
+            tile_count,
+            size,
+            profile,
+            &mut map,
+            &is_land,
+            &mut village_map,
             &mut |len| rng.next_index(len),
-            &mut |idx| village_map[idx as usize] = 1,
-            |mut candidates, idx| {
-                profile.prune_village_candidates(&mut candidates, idx, size);
-                candidates
-            },
-            &mut |idx| {
-                if map[idx as usize].terrain_type == TerrainType::Forest {
-                    map[idx as usize].terrain_type = TerrainType::Field;
-                }
-                map[idx as usize].above = Some("village".to_string());
-            },
+            &|| "village".to_string(),
         );
     }
 

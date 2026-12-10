@@ -1,9 +1,8 @@
-import OuterVillageProof
 import NextIndexSlice
 import CertifiedRange
 
 open Aeneas Aeneas.Std Result
-open polyfish.dotnet_rng PolyfishRandom PolyfishVillagePruning
+open polyfish.dotnet_rng PolyfishRandom
 
 namespace OuterVillage
 
@@ -32,44 +31,6 @@ theorem nextIndex_valid (rng : DotNetRandom) (len : Usize) (valid : Valid rng)
   change (IScalar.hcast .Usize index).val < len.val ∧ Valid next
   exact ⟨by omega, hv⟩
 
-private abbrev Candidates := alloc.vec.Vec I32
-private abbrev Profile := polyfish.mapgen.placement.MapgenProfile
-
-private def drawInst : core.ops.function.FnMut DotNetRandom Usize Usize where
-  FnOnceInst := {call_once := fun rng len => Prod.fst <$> nextIndex rng len}
-  call_mut := nextIndex
-
-private def pruneCall (config : Profile × I32) (request : Candidates × I32) : Result Candidates :=
-  polyfish.mapgen.placement.MapgenProfile.prune_village_candidates config.1 request.1 request.2 config.2
-
-private def pruneInst : core.ops.function.Fn (Profile × I32) (Candidates × I32) Candidates where
-  FnMutInst := {
-    FnOnceInst := {call_once := pruneCall}
-    call_mut := fun config request => (fun result => (result, config)) <$> pruneCall config request
-  }
-  call := pruneCall
-
-theorem place_with_seeded_draws {Mark Finish : Type}
-    (markInst : core.ops.function.FnMut Mark I32 Unit) (finishInst : core.ops.function.FnMut Finish I32 Unit)
-    (rng : DotNetRandom) (mark : Mark) (finish : Finish) (profile : Profile) (width : I32)
-    (candidates : Candidates) (marks : List I32 → Mark → Prop) (finishes : List I32 → Finish → Prop)
-    (hw : 0 < width.val ∧ width.val ≤ 30) (hlen : candidates.length ≤ 900)
-    (hboard : ∀ a ∈ candidates.val, on_board width a)
-    (hvalid : Valid rng) (hmarkInit : marks [] mark) (hfinishInit : finishes [] finish)
-    (hmark : ∀ m chosen selected, marks chosen m → on_board width selected →
-      markInst.call_mut m selected ⦃ r => marks (chosen ++ [selected]) r.2 ⦄)
-    (hfinish : ∀ f chosen selected, finishes chosen f → on_board width selected →
-      finishInst.call_mut f selected ⦃ r => finishes (chosen ++ [selected]) r.2 ⦄) :
-    polyfish.mapgen.village_placement.place drawInst markInst pruneInst finishInst candidates rng mark (profile, width) finish ⦃ r =>
-      ∃ chosen remaining, remaining.val = [] ∧ PruningTrace profile width candidates chosen remaining ∧
-        chosen ⊆ candidates.val ∧ chosen.length ≤ candidates.length ∧
-        chosen.Pairwise (fun a b => spacing profile ≤ distance b.val a.val width.val) ∧
-        Valid r.1 ∧ marks chosen r.2.1 ∧ finishes chosen r.2.2 ⦄ := by
-  exact place_terminates drawInst markInst pruneInst finishInst rng mark (profile, width) finish
-    profile width candidates Valid marks finishes hw hlen hboard hvalid hmarkInit hfinishInit
-    nextIndex_valid hmark (fun _ _ => rfl) hfinish
-
 #print axioms nextIndex_valid
-#print axioms place_with_seeded_draws
 
 end OuterVillage
