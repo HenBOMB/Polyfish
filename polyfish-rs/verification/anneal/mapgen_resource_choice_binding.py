@@ -2,6 +2,7 @@ import hashlib
 import re
 
 from mapgen_release_village_binding import check_release_village_capture
+from mapgen_resource_chooser_source import check_resource_chooser_source
 from mapgen_resource_roll_binding import REVIEWED_SETUP
 
 
@@ -60,7 +61,7 @@ REVIEWED_DEPENDENCIES = {
     "polyfish-rs/src/mapgen/resource_probability.rs": "c37794251655258308930be3a2a36c91469818f0a6ca486edfa88ec54fb1410f",
     "polyfish-rs/verification/aeneas/geometry/GeometryUniversal.lean": "626864eb07a7ea89f1553ea8c5621d0c3f3d34311561369726118e26e7be4e4d",
     "polyfish-rs/verification/aeneas/geometry/PreparedFieldProof.lean": "dfec7a0616f902bf1896026f94e7f87a74ae690772ab1db88a6bc12a062028ff",
-    "polyfish-rs/verification/aeneas/geometry/ResourcePreparationProof.lean": "6f1bc4ef6bb1ea0561e373e110e4afb0b9042e9f4f771e7f0f766010d4c71c42",
+    "polyfish-rs/verification/aeneas/geometry/ResourcePreparationProof.lean": "b1aab04f9a9ffe7985b32e65e1f850fbad2ab0e8ecbfe0d5ee3d610f8120b0b9",
     "polyfish-rs/verification/aeneas/geometry/verify_capital_release.py": "e6a793722287f72fdadfba2d0337568f07a8b40b8f4d02b8ba28d487eb70e330",
     "polyfish-rs/verification/aeneas/geometry/verify_completion.py": "540d14dbe4048f1c47137ba13adb0bb74df368edb6d7d5ba3d879c4cff131a34",
     "polyfish-rs/verification/aeneas/geometry/verify_village_placement.py": "702d221c55e2f0e88cf501578290e841fca0b21e0e86c40e8aa1ed78ee1d9857",
@@ -93,18 +94,9 @@ REVIEWED_DEPENDENCIES = {
 
 
 def check_choice_call_sites(generator):
-    source = generator.read_text(encoding="utf-8")
-    function = re.search(r"^fn generate_map\([^\n]*\{\n(.*?)^\}", source, re.M | re.S)
-    normalized = " ".join(function[1].split()) if function else ""
-    resources = ("Fruit", "Crop", "Spores", "Game", "Metal", "Fish")
-    calls = re.findall(r"resource_probability::chance\(ResourceType::(\w+), tribe, inner\)", normalized)
-    counted = "resource_preparation::count_matching(&map, &r1, &|tag| tag.as_deref() == Some(primary_res))"
-    if (source.count("\nconst PRIMARY_RESOURCE_CAP: usize = 3;\n") != 1
-            or sorted(calls) != sorted(resources)
-            or normalized.count("resource_probability::chance(") != len(resources)
-            or normalized.count("resource_probability::capped(") != 4
-            or normalized.count(counted) != 1):
-        raise ValueError("The resource choice claim requires the production probability, cap and preparation calls")
+    check_resource_chooser_source(generator, generator.with_suffix("") / "resource_chooser.rs")
+    if generator.read_text(encoding="utf-8").count("\nconst PRIMARY_RESOURCE_CAP: usize = 3;\n") != 1:
+        raise ValueError("The resource choice claim requires the production cap of three")
 
 
 def check_choice_workflow(workflow):
@@ -142,7 +134,8 @@ def check_resource_choice_binding(links, repo, gate, workflow, check_lean_audits
     if hashlib.sha256(setup.read_bytes()).hexdigest() != REVIEWED_SETUP:
         raise ValueError("Reviewed resource choice toolchain setup changed")
     for file, (namespace, names) in PROOF_AUDITS.items():
-        check_lean_audits(aeneas / file, namespace, {f"{namespace}.{name}" for name in names}, "resource choice")
+        audited = {*names, "count_exact_on_map"} if namespace == "ResourcePreparation" else set(names)
+        check_lean_audits(aeneas / file, namespace, {f"{namespace}.{name}" for name in audited}, "resource choice")
     for file, reviewed in REVIEWED_DEPENDENCIES.items():
         if hashlib.sha256((repo / file).read_bytes()).hexdigest() != reviewed:
             raise ValueError(f"Reviewed resource choice dependency changed in {file}")

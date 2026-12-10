@@ -22,6 +22,7 @@ mod materialize;
 mod placement;
 mod quadrant_capitals;
 mod quadrants;
+mod resource_chooser;
 mod resource_preparation;
 mod resource_probability;
 mod resource_rolls;
@@ -1076,85 +1077,9 @@ fn generate_map(settings: MapGenSettings, profile: MapgenProfile) -> GameState {
         // User report: "5 or 6 fruit... is overkill". Guaranteed is 2. Cap at 3 for strictness.
         let primary_res = primary_resource(tribe);
 
-        // Count existing primary resources in inner territory (radius 1)
-        let mut current_res_count = if primary_res.is_empty() {
-            0
-        } else {
-            let r1 = get_square(v, 1, size);
-            resource_preparation::count_matching(&map, &r1, &|tag| tag.as_deref() == Some(primary_res))
-        };
-
+        let mut current_res_count = resource_chooser::prepare(&map, v, size, primary_res);
         resources::visit_settlement(&mut map, v, size, &mut |inner, terrain| {
-            match terrain {
-                TerrainType::Field => {
-                    let fp = resource_probability::chance(ResourceType::Fruit, tribe, inner);
-                    let count_fruit = primary_res == "fruit" && inner;
-                    let fp = resource_probability::capped(fp, current_res_count, count_fruit);
-
-                    let (cp, res_name) = if tribe == TribeType::Cymanti {
-                        (resource_probability::chance(ResourceType::Spores, tribe, inner), "spores")
-                    } else {
-                        (resource_probability::chance(ResourceType::Crop, tribe, inner), "crop")
-                    };
-
-                    let count_farm = primary_res == res_name && inner;
-                    let cp = resource_probability::capped(cp, current_res_count, count_farm);
-
-                    let r = rng.next_float();
-                    let (tag, count) = resource_rolls::field(
-                        r,
-                        fp,
-                        cp,
-                        res_name,
-                        current_res_count,
-                        count_fruit,
-                        count_farm,
-                    );
-                    current_res_count = count;
-                    tag.map(|value| value.to_string())
-                }
-                TerrainType::Forest => {
-                    let gp = resource_probability::chance(ResourceType::Game, tribe, inner);
-                    let count_game = primary_res == "game" && inner;
-                    let gp = resource_probability::capped(gp, current_res_count, count_game);
-
-                    let (tag, count) = resource_rolls::single(
-                        rng.next_float(),
-                        gp,
-                        "game",
-                        current_res_count,
-                        count_game,
-                    );
-                    current_res_count = count;
-                    tag.map(|value| value.to_string())
-                }
-                TerrainType::Mountain => {
-                    let (tag, _) = resource_rolls::single(
-                        rng.next_float(),
-                        resource_probability::chance(ResourceType::Metal, tribe, inner),
-                        "metal",
-                        current_res_count,
-                        false,
-                    );
-                    tag.map(|value| value.to_string())
-                }
-                TerrainType::Water => {
-                    let fip = resource_probability::chance(ResourceType::Fish, tribe, inner);
-                    let count_fish = primary_res == "fish" && inner;
-                    let fip = resource_probability::capped(fip, current_res_count, count_fish);
-
-                    let (tag, count) = resource_rolls::single(
-                        rng.next_float(),
-                        fip,
-                        "fish",
-                        current_res_count,
-                        count_fish,
-                    );
-                    current_res_count = count;
-                    tag.map(|value| value.to_string())
-                }
-                _ => None,
-            }
+            resource_chooser::choose(&mut rng, &mut current_res_count, tribe, primary_res, inner, terrain)
         });
     }
 

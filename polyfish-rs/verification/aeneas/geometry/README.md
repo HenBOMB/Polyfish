@@ -714,6 +714,26 @@ supplied farm tag is crop or spores, any returned tag is a resource tag. The
 modeled single draw has the same whitelist property for game, metal, or fish
 inputs.
 
+The [chooser wiring proof](ResourceChooserWiringProof.lean) checks the
+captured production preparation and chooser helpers. Preparation skips an
+empty primary tag and otherwise counts byte-equal tags in the radius-one
+square. It requires valid square geometry, representable string lengths in
+the tile slice, and successful allocation of the site vector. The chooser
+selects the crop or spores branch and count flags from the terrain, tribe,
+primary tag, and inner flag. It composes the checked numeric and RNG models,
+preserves valid RNG state, bounds the count by `max(3, count)`, and returns
+only permitted owned resource tags under successful string allocation. The
+other terrain branches return no tag with unchanged RNG and count.
+
+The release gate binds the opaque chooser calls to the existing probability,
+roll, and RNG models. It checks the pinned sysroot sources for byte equality,
+emptiness, borrowing string bytes, and copying a borrowed tag into an owned
+string. The standard-library byte and successful allocation semantics and
+the local model wiring are trusted. The generator source guard checks the
+call sequence and arguments around preparation and each chooser invocation.
+Generator reachability, the real placement inputs and resource RNG, and the
+rest of the board's construction remain separate proof obligations.
+
 ## Starfish placement
 
 The [starfish proof](StarfishProof.lean) checks the captured

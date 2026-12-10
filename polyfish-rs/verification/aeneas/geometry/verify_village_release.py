@@ -32,16 +32,19 @@ from render_resource_rolls import (
     INSTRUCTION_ERROR, PROOF as ROLL_PROOF, SNAPSHOT_ERROR, THEOREMS as ROLL_THEOREMS, render_capture,
 )
 from render_resource_probability import CAP_CONSTANT_ERROR, PROBABILITY_ERROR, render_probability
+from render_chooser_wiring import OPAQUE_ROOTS, PUBLIC_ENTRIES, audit_wiring_capture, render_wiring, stdlib_digests
 from verify_completion import completion_record
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from anneal.mapgen_outer_village_binding import production_phase_is_bound  # noqa: E402
+from anneal.mapgen_resource_chooser_source import check_resource_chooser_source  # noqa: E402
 from anneal.mapgen_settlement_handoff_source import check_settlement_handoff_source  # noqa: E402
 
 
 BOARD_SOURCES = (SOURCE, COLLECTOR, ELIGIBILITY, GENERATOR, *DEPENDENCIES)
 TAIL_TARGETS = {RUIN_TARGET: RUINS, STARFISH_TARGET: STARFISH, LIGHTHOUSE_WRITE_TARGET: CORNERS}
 PROBABILITY = SOURCE.with_name('resource_probability.rs')
+CHOOSER = SOURCE.with_name('resource_chooser.rs')
 PROBABILITY_TYPES = GENERATOR.with_name('types.rs')
 PROBABILITY_ROOT = 'crate::mapgen::resource_probability'
 RESOURCE_TARGETS = {
@@ -107,18 +110,21 @@ RESOURCE_PROOFS = (
     ('EarlyResourceCarry', EARLY_RESOURCE_THEOREMS),
     ('SettlementCentersProof', CENTER_THEOREMS),
     ('EarlyResourceSchedule', ('EarlyResourceSchedule.phase_carry',)),
-    ('ResourcePreparationProof', ('ResourcePreparation.count_exact', 'ResourcePreparation.radius_one_count')),
+    ('ResourcePreparationProof', tuple(f'ResourcePreparation.{name}' for name in (
+        'count_exact', 'count_exact_on_map', 'radius_one_count',
+    ))),
 )
 PLACEMENT = SOURCE.with_name('placement.rs')
 
 
-def capture(args, crate, dest, env, model, entry, *, additional_targets=()):
+def capture(args, crate, dest, env, model, entry, *, additional_targets=(), opaque=()):
     dest.mkdir()
     llbc = dest / f'{model}.llbc'
     options = ['--lib', '--locked', '--release', '--target', RELEASE_TARGET]
     if args.offline:
         options.append('--offline')
     roots = [arg for target in (entry, *additional_targets) for arg in ('--start-from', target)]
+    roots.extend(arg for target in opaque for arg in ('--opaque', target))
     log = dest / 'charon.log'
     rc, _ = run([args.aeneas / 'charon', 'cargo', '--preset=aeneas', '--sysroot', 'default',
                  *roots, '--dest-file', llbc, '--', *options], crate, env, log)
@@ -362,6 +368,36 @@ def check_choice_models(args, baseline, env, roll_env):
     compile_proof(args, dest, roll_env, 'PreparedFieldProof', ('PreparedField.draw_carry',))
 
 
+def check_chooser_wiring(args, env, roll_env):
+    dest = args.out / 'resource-chooser'
+    crate = args.repo / 'polyfish-rs'
+    sysroot = Path(run(['rustc', '--print', 'sysroot'], crate, env))
+    stdlib = stdlib_digests(sysroot)
+    first, *rest = (f'crate::mapgen::resource_chooser::{name}' for name in PUBLIC_ENTRIES)
+    raw_model = 'ChooserWiring'
+    llbc = capture(args, crate, dest, env, raw_model, first, additional_targets=rest, opaque=OPAQUE_ROOTS)
+    audit_wiring_capture(llbc, crate, RELEASE_TARGET)
+    log = dest / 'aeneas.log'
+    rc, _ = run([args.aeneas / 'aeneas', '-backend', 'lean', '-dest', dest, '-no-progress-bar',
+                 '-print-error-emitters', '-filter-trait-methods', llbc], dest, env, log)
+    require(rc == 0, f'Aeneas resource chooser translation failed: {log}')
+    generated = (dest / f'{raw_model}.lean').read_text()
+    (dest / 'CapturedChooserWiring.lean').write_text(render_wiring(generated))
+    (dest / 'capture.json').write_text(json.dumps({
+        'target': RELEASE_TARGET,
+        'llbc_sha256': hashlib.sha256(llbc.read_bytes()).hexdigest(),
+        'opaque_roots': OPAQUE_ROOTS,
+        'stdlib_source_sha256': stdlib,
+    }, indent=2) + '\n')
+    lean_env = dict(roll_env, LEAN_PATH=str(dest) + os.pathsep + roll_env['LEAN_PATH'])
+    compile_proof(args, dest, lean_env, 'ResourceWiringPrimitives', ())
+    compile_proof(args, dest, lean_env, 'CapturedChooserWiring', ())
+    compile_proof(args, dest, lean_env, 'ResourceChooserWiringProof', tuple(f'ResourceChooserWiring.{name}' for name in (
+        'plan_exact', 'matches_primary_exact', 'prepare_exact', 'own_borrowed_resource', 'choose_wiring',
+        'choose_carry', 'choose_skips', 'prepare_then_choose',
+    )))
+
+
 def check_choice_mutations(args, commit, source_bytes, env, scratch):
     for name, path, boundary, replacement, expected_error in (
         ('resource-probability-product', PROBABILITY, b'f32::from_bits(base) * f32::from_bits(multiplier)',
@@ -430,7 +466,7 @@ def main():
             'Expected the release next_float proof from this checkout and run')
     dependencies.append(args.next_float)
     source_paths = dict.fromkeys((*BOARD_SOURCES, *TAIL_TARGETS.values(), *RESOURCE_TARGETS.values(),
-                                 CENTERS, RESOURCE_ROLLS, PROBABILITY_TYPES, HANDOFF, RNG_SOURCE))
+                                 CENTERS, RESOURCE_ROLLS, PROBABILITY_TYPES, CHOOSER, HANDOFF, RNG_SOURCE))
     source_bytes = {p: (args.repo / p).read_bytes() for p in source_paths}
     require(production_phase_is_bound(source_bytes[GENERATOR].decode(), source_bytes[SOURCE].decode()),
             'Missing the production village placement call or captured collection transition')
@@ -441,15 +477,7 @@ def main():
                    'for &v in &village_positions {')
     require(generator and ' '.join(generator[1].split()).count(center_call) == 1,
             'Missing the production settlement center schedule call')
-    require(generator[1].count('resource_rolls::field(') == 1 and
-            generator[1].count('resource_rolls::single(') == 3, 'Missing the production resource roll call sites')
-    calls = ' '.join(generator[1].split())
-    require(all(calls.count(f'resource_probability::chance(ResourceType::{kind}, tribe, inner)') == 1
-                for kind in ('Fruit', 'Crop', 'Spores', 'Game', 'Metal', 'Fish')) and
-            calls.count('resource_probability::capped(') == 4 and
-            calls.count('resource_preparation::count_matching(&map, &r1, &|tag| '
-                        'tag.as_deref() == Some(primary_res))') == 1,
-            'Missing the production probability or preparation call sites')
+    check_resource_chooser_source(args.repo / GENERATOR, args.repo / CHOOSER)
     rust_env, versions = check_toolchain(args)
     (args.out / 'provenance.txt').write_text(
         f'Git commit: {commit}\nTarget: {RELEASE_TARGET}\n'
@@ -480,6 +508,7 @@ def main():
         compile_proof(args, baseline, lean_env, 'VillagePreservationProof', VILLAGE_PRESERVATION_THEOREMS)
         roll_env = check_rolls(args, commit, source_bytes, env, lean_env, scratch)
         check_choice_models(args, baseline, env, roll_env)
+        check_chooser_wiring(args, env, roll_env)
         check_choice_mutations(args, commit, source_bytes, env, scratch)
         check_sequence_mutation(args, lean_env)
         compile_handoff_alias(args, baseline, lean_env)
