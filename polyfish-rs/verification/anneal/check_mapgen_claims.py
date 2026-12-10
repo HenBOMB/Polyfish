@@ -29,6 +29,9 @@ from mapgen_release_capital_binding import CAPITAL_RELEASE_CLAIM, CAPITAL_RELEAS
 from mapgen_release_rng import RELEASE_CLAIM, RELEASE_INVOCATION, check_release_rng_gate
 from mapgen_release_village_binding import RELEASE_VILLAGE_CLAIM, check_release_village_binding
 from mapgen_resource_square_binding import RESOURCE_CLAIMS, check_resource_binding
+from mapgen_structure_materialization_binding import (
+    STRUCTURE_MATERIALIZATION_CLAIM, STRUCTURE_MATERIALIZATION_INVOCATION, check_structure_materialization_binding,
+)
 from mapgen_structure_tag_binding import STRUCTURE_TAG_CLAIM, STRUCTURE_TAG_INVOCATION, check_structure_tag_binding
 from mapgen_verification_scope import check_aeneas_development_profile, check_anneal_compilation, check_scope_text
 from mapgen_village_eligibility_binding import ELIGIBILITY_CLAIM, ELIGIBILITY_INVOCATION, check_village_eligibility_binding
@@ -51,11 +54,6 @@ QUADRANT_FILTER_GATE = GEOMETRY / "verify_quadrant_filter_release.py"
 QUADRANT_SCORES_GATE = GEOMETRY / "verify_quadrant_scores_release.py"
 STRUCTURE_TAG_GATE = GEOMETRY / "verify_structure_tag_release.py"
 STRUCTURE_MATERIALIZATION_GATE = GEOMETRY / "verify_structure_materialization_release.py"
-STRUCTURE_MATERIALIZATION_INVOCATION = (
-    'python3 "$gate/verify_structure_materialization_release.py" --repo "$GITHUB_WORKSPACE" '
-    '--out "$RUNNER_TEMP/aeneas-materialization-release-evidence" --aeneas "$tools/aeneas" '
-    '--lean "$tools/lean/bin/lean" --mathlib "$tools/mathlib"'
-)
 CAPITAL_BINDING = GEOMETRY / "CapitalBinding.lean"
 CAPITAL_NAMESPACE = "CapitalBinding"
 CAPITAL_THEOREM = f"{CAPITAL_NAMESPACE}.classifier_returns"
@@ -133,6 +131,7 @@ CLAIM_TEXT = {
     QUADRANT_FILTER_GATE: QUADRANT_FILTER_CLAIM,
     QUADRANT_SCORES_GATE: QUADRANT_SCORES_CLAIM,
     STRUCTURE_TAG_GATE: STRUCTURE_TAG_CLAIM,
+    STRUCTURE_MATERIALIZATION_GATE: STRUCTURE_MATERIALIZATION_CLAIM,
     ANNEAL / "tile-rotation/request.json": (
         "For a square board of width 1 through 30, rotating any valid row-major tile index by 180 "
         "degrees returns a valid index whose row and column are reversed. A second rotation returns "
@@ -977,6 +976,9 @@ def check_claims(requests: dict[Path, Request]) -> None:
             elif links[-2:] == [("Aeneas gate", STRUCTURE_TAG_GATE), ("CI workflow", GEOMETRY_WORKFLOW)]:
                 path = STRUCTURE_TAG_GATE
                 check_structure_tag_binding(links, REPO, path, GEOMETRY_WORKFLOW, check_lean_audits)
+            elif links[-2:] == [("Aeneas gate", STRUCTURE_MATERIALIZATION_GATE), ("CI workflow", GEOMETRY_WORKFLOW)]:
+                path = STRUCTURE_MATERIALIZATION_GATE
+                check_structure_materialization_binding(links, REPO, path, GEOMETRY_WORKFLOW, check_lean_audits)
             elif any(links[-2:] == [("Aeneas gate", gate), ("CI workflow", GEOMETRY_WORKFLOW)]
                      for gate in (RANGE_GATE, RANGE_RELEASE_GATE)):
                 path = links[-2][1]
