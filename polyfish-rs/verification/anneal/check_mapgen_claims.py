@@ -13,7 +13,9 @@ from mapgen_outer_village_binding import (
     OUTER_VILLAGE_CLAIM, OUTER_VILLAGE_INVOCATION, RELEASE_VILLAGE_INVOCATION,
     check_outer_village_binding, production_phase_is_bound,
 )
-from mapgen_range_binding import RANGE_INVOCATION, RELEASE_RANGE_CLAIM, RELEASE_RANGE_INVOCATION, check_range_binding
+from mapgen_range_binding import (
+    NEXT_FLOAT_INVOCATION, RANGE_INVOCATION, RELEASE_RANGE_CLAIM, RELEASE_RANGE_INVOCATION, check_range_binding,
+)
 from mapgen_release_capital_binding import CAPITAL_RELEASE_CLAIM, CAPITAL_RELEASE_INVOCATION, check_release_capital_binding
 from mapgen_release_rng import RELEASE_CLAIM, RELEASE_INVOCATION, check_release_rng_gate
 from mapgen_release_village_binding import RELEASE_VILLAGE_CLAIM, check_release_village_binding
@@ -57,6 +59,7 @@ RNG_RELEASE_GATE = RNG / "verify_release.py"
 RANGE = ANNEAL.parent / "aeneas/range_sampling"
 RANGE_GATE = RANGE / "verify_model.py"
 RANGE_RELEASE_GATE = RANGE / "verify_release.py"
+NEXT_FLOAT_GATE = RANGE / "verify_next_float_release.py"
 RNG_METHODS = ("new", "internal_sample")
 RNG_PROOFS = (
     ("RngConstructorProof", "PolyfishRandom.new_valid"),
@@ -884,6 +887,7 @@ def check_claims(requests: dict[Path, Request]) -> None:
     )
     check_workflow_gate(OUTER_VILLAGE_GATE, OUTER_VILLAGE_INVOCATION)
     check_workflow_gate(RELEASE_VILLAGE_GATE, RELEASE_VILLAGE_INVOCATION, job_name="geometry-release")
+    check_workflow_gate(NEXT_FLOAT_GATE, NEXT_FLOAT_INVOCATION, job_name="geometry-release")
     check_workflow_gate(ELIGIBILITY_GATE, ELIGIBILITY_INVOCATION)
     mapgen_requests = {
         path: request

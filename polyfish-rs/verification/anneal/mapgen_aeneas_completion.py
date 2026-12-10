@@ -17,6 +17,7 @@ LANES = {
     'release': (
         'aeneas-rng-release-evidence', 'aeneas-range-release-evidence', 'aeneas-capital-release-evidence',
         'aeneas-village-release-evidence',
+        'aeneas-next-float-release-evidence',
     ),
 }
 SCRIPT = '"$GITHUB_WORKSPACE/polyfish-rs/verification/anneal/mapgen_aeneas_completion.py"'

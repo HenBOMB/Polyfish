@@ -110,3 +110,36 @@ python3 "$repo/polyfish-rs/verification/aeneas/range_sampling/verify_release.py"
   --aeneas "$aeneas" --lean "$lean" --mathlib "$mathlib" \
   --rng "$output/rng-release"
 ```
+
+## Release binary32 draw
+
+The [next_float gate](verify_next_float_release.py) captures the actual
+`DotNetRandom::next_float` wrapper from the default-feature production library
+using Cargo `--lib --locked --release --target x86_64-unknown-linux-gnu`.
+It checks the source bytes and ordered raw LLBC statements, then matches the
+fresh sample capture to the verified release binary64 model. The checked
+release RNG and range inputs must come from the same checkout and run attempt.
+
+The [Lean proof](NextFloatProof.lean) checks that a draw from a valid state
+completes with valid state. Its state projection equals one
+`internal_sample` call. The numerical result model narrows the sample with
+nearest-even rounding to binary32. The maximum possible integer sample
+rounds to `1.0f32`, so the rounded result may equal the upper endpoint.
+[Rust numeric cast semantics](https://doc.rust-lang.org/reference/expressions/operator-expr.html#expr.as.numeric.float-narrowing)
+This proof supplies the RNG transition used by terrain generation. The
+generator's branch execution, terrain loops, and board outputs are separate
+proof obligations.
+
+The link to Rust trusts the pinned compiler, Charon and its pretty printer,
+Aeneas for the RNG dependency, and the range and wrapper validators and models.
+The wrapper audit checks storage instruction order. It relies on the compiler
+and Charon for typed borrows and lifetime semantics. CI recaptures a
+disposable source mutation adding a second integer draw and requires the
+wrapper audit to reject the changed control flow.
+
+```bash
+python3 "$repo/polyfish-rs/verification/aeneas/range_sampling/verify_next_float_release.py" \
+  --repo "$repo" --out "$output/next-float-release" \
+  --aeneas "$aeneas" --lean "$lean" --mathlib "$mathlib" \
+  --rng "$output/rng-release" --range "$output/range-release"
+```
