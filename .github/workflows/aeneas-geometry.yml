@@ -65,6 +65,19 @@ jobs:
             --out "$RUNNER_TEMP/aeneas-rng-evidence" --aeneas "$tools/aeneas" \
             --lean "$tools/lean/bin/lean" --mathlib "$tools/mathlib"
 
+      - name: Check capital sampling models and probe float translation
+        shell: bash
+        run: |
+          tools="$RUNNER_TEMP/aeneas-geometry-tools"
+          research="$GITHUB_WORKSPACE/polyfish-rs/verification/aeneas/range_sampling"
+          export RUSTUP_HOME="$tools/rustup"
+          export CARGO_HOME="$tools/cargo"
+          python3 "$research/verify_model.py" --repo "$GITHUB_WORKSPACE" \
+            --out "$RUNNER_TEMP/aeneas-range-model-evidence" --aeneas "$tools/aeneas" \
+            --lean "$tools/lean/bin/lean" --mathlib "$tools/mathlib" \
+            --capital "$RUNNER_TEMP/aeneas-capital-evidence/baseline" \
+            --rng "$RUNNER_TEMP/aeneas-rng-evidence/baseline"
+
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with:
@@ -84,6 +97,16 @@ jobs:
             ${{ runner.temp }}/aeneas-placement-evidence/*/*.lean
             ${{ runner.temp }}/aeneas-placement-evidence/*/*.log
             ${{ runner.temp }}/aeneas-geometry-tools/aeneas-import-cache.log
+          if-no-files-found: ignore
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: aeneas-range-model-evidence
+          path: |
+            ${{ runner.temp }}/aeneas-range-model-evidence/provenance.txt
+            ${{ runner.temp }}/aeneas-range-model-evidence/*.log
+            ${{ runner.temp }}/aeneas-range-model-evidence/translator-probe/*.log
           if-no-files-found: ignore
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
