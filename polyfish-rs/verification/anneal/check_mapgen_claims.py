@@ -16,6 +16,7 @@ from mapgen_outer_village_binding import (
 from mapgen_range_binding import RANGE_INVOCATION, RELEASE_RANGE_CLAIM, RELEASE_RANGE_INVOCATION, check_range_binding
 from mapgen_release_capital_binding import CAPITAL_RELEASE_CLAIM, CAPITAL_RELEASE_INVOCATION, check_release_capital_binding
 from mapgen_release_rng import RELEASE_CLAIM, RELEASE_INVOCATION, check_release_rng_gate
+from mapgen_release_village_binding import RELEASE_VILLAGE_CLAIM, check_release_village_binding
 from mapgen_verification_scope import check_aeneas_development_profile, check_anneal_compilation, check_scope_text
 from mapgen_village_eligibility_binding import ELIGIBILITY_CLAIM, ELIGIBILITY_INVOCATION, check_village_eligibility_binding
 
@@ -43,6 +44,7 @@ PLACEMENT_RULES = (
 )
 PRUNING_GATE = GEOMETRY / "verify_village_pruning.py"
 OUTER_VILLAGE_GATE = GEOMETRY / "verify_village_placement.py"
+RELEASE_VILLAGE_GATE = GEOMETRY / "verify_village_release.py"
 ELIGIBILITY_GATE = GEOMETRY / "verify_village_eligibility.py"
 PRUNING_PROOF = GEOMETRY / "VillagePruningProof.lean"
 PRUNING_NAMESPACE = "PolyfishVillagePruning"
@@ -141,6 +143,7 @@ CLAIM_TEXT = {
         "calls to `internal_sample` completes, yielding one integer in `[0, 2147483647)` per call."
     ),
     RNG_RELEASE_GATE: RELEASE_CLAIM,
+    RELEASE_VILLAGE_GATE: RELEASE_VILLAGE_CLAIM,
     RANGE_RELEASE_GATE: RELEASE_RANGE_CLAIM,
     RANGE_GATE: (
         "In the gate's checked Cargo development configuration, for ordered signed 32-bit endpoints "
@@ -379,7 +382,7 @@ def required_completion_outputs(step: str) -> set[str]:
     return set(matched[1].split()) if matched else set()
 
 
-def check_workflow_gate(gate: Path, expected_invocation: str | None = None) -> None:
+def check_workflow_gate(gate: Path, expected_invocation: str | None = None, *, job_name: str | None = None) -> None:
     workflow = GEOMETRY_WORKFLOW.read_text(encoding="utf-8")
     gate_dir = gate.parent.relative_to(REPO).as_posix()
     trigger = re.search(r"^on:[ \t]*\n((?:  .+\n)*)", workflow, re.MULTILINE)
@@ -395,12 +398,12 @@ def check_workflow_gate(gate: Path, expected_invocation: str | None = None) -> N
         raise ValueError(f"{gate.relative_to(REPO)} must record completion after its proof checks")
 
     jobs = re.search(r"^jobs:[ \t]*\n((?:  .+\n|\n)*)", workflow, re.MULTILINE)
-    job_blocks = re.split(r"^  [\w-]+:[ \t]*$", jobs.group(1), flags=re.MULTILINE)[1:] if jobs else []
+    job_blocks = re.split(r"^  ([\w-]+):[ \t]*$", jobs.group(1), flags=re.MULTILINE)[1:] if jobs else []
     invocation = rf'^          python3 "\$gate/{re.escape(gate.name)}" --repo "\$GITHUB_WORKSPACE"[ \t]'
     expected_gate = f'"$GITHUB_WORKSPACE/{gate_dir}"'
     conditional = r"['\"]?(?:if|continue-on-error)['\"]?:"
-    for job in job_blocks:
-        if re.search(rf"^    {conditional}", job, re.MULTILINE):
+    for name, job in zip(job_blocks[::2], job_blocks[1::2]):
+        if (job_name is not None and name != job_name) or re.search(rf"^    {conditional}", job, re.MULTILINE):
             continue
         steps = re.split(r"^      - ", job, flags=re.MULTILINE)[1:]
         for number, step in enumerate(steps):
@@ -880,7 +883,7 @@ def check_claims(requests: dict[Path, Request]) -> None:
          ELIGIBILITY_GATE),
     )
     check_workflow_gate(OUTER_VILLAGE_GATE, OUTER_VILLAGE_INVOCATION)
-    check_workflow_gate(GEOMETRY / "verify_village_release.py", RELEASE_VILLAGE_INVOCATION)
+    check_workflow_gate(RELEASE_VILLAGE_GATE, RELEASE_VILLAGE_INVOCATION, job_name="geometry-release")
     check_workflow_gate(ELIGIBILITY_GATE, ELIGIBILITY_INVOCATION)
     mapgen_requests = {
         path: request
@@ -912,6 +915,9 @@ def check_claims(requests: dict[Path, Request]) -> None:
             elif links[-2:] == [("Aeneas gate", ELIGIBILITY_GATE), ("CI workflow", GEOMETRY_WORKFLOW)]:
                 path = ELIGIBILITY_GATE
                 check_village_eligibility_binding(links, REPO, path, GEOMETRY_WORKFLOW, lean_source, check_lean_audits)
+            elif links[-2:] == [("Aeneas gate", RELEASE_VILLAGE_GATE), ("CI workflow", GEOMETRY_WORKFLOW)]:
+                path = RELEASE_VILLAGE_GATE
+                check_release_village_binding(links, REPO, path, GEOMETRY_WORKFLOW, check_lean_audits)
             elif any(links[-2:] == [("Aeneas gate", gate), ("CI workflow", GEOMETRY_WORKFLOW)]
                      for gate in (RANGE_GATE, RANGE_RELEASE_GATE)):
                 path = links[-2][1]

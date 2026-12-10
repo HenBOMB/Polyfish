@@ -82,13 +82,13 @@ SAMPLING_CONTRACTS = (
 )
 
 
-def helper_digest(path):
+def helper_digest(path, helper_names=SHARED_HELPERS):
     source = path.read_text(encoding="utf-8")
     snippets = []
     for node in ast.parse(source).body:
         if (
             isinstance(node, (ast.Import, ast.ImportFrom))
-            or isinstance(node, ast.FunctionDef) and node.name in SHARED_HELPERS
+            or isinstance(node, ast.FunctionDef) and node.name in helper_names
             or isinstance(node, ast.Assign)
             and any(isinstance(target, ast.Name) and target.id in SHARED_CONSTANTS for target in node.targets)
         ):

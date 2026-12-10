@@ -207,6 +207,42 @@ from the shared capital ranges directly.
   [Aeneas gate](../polyfish-rs/verification/aeneas/geometry/verify_village_eligibility.py) ·
   [CI workflow](../.github/workflows/aeneas-geometry.yml)
 
+- In the pinned Cargo release capture of the production library for
+  `x86_64-unknown-linux-gnu` with default features, the post-terrain village
+  phase terminates for every profile and width 1 through 30. It requires a tile
+  count of `width²`, row-major tile, land-flag, and settlement-status slices of
+  that length, a valid input RNG state, and a tag callback that successfully
+  returns `"village"`. The collector returns the exact eligible indices in
+  row-major order under the profile's land, occupancy, terrain, edge, and
+  settlement clearance rules. The phase exhausts the candidate list and leaves
+  a valid RNG state. Each selected tile was eligible on input and is at
+  Chebyshev distance at least 3 from each supplied status-2 capital marker.
+  Selected pairs are at distance at least 2 for DrylandsSpacing and DenseDrylands,
+  and at least 3 for Legacy and DrylandsEdge. Each selected entry receives
+  settlement status 1 and the village tag, and its Forest terrain becomes Field.
+  All other fields and unselected tile and settlement entries retain their input
+  values. This claim ends at the phase's returned arrays. The generator link
+  matches the source call and callback shapes. Whether that branch executes
+  with these inputs is a separate proof obligation. The binding trusts the
+  pinned compiler, Charon and its pretty printer, Aeneas, and the local LLBC
+  validator and translator for the floating range. It relies on the compiler
+  and Charon for well-formed borrows and storage lifetimes.
+  [`village_writes::place_post_terrain`](../polyfish-rs/src/mapgen/village_writes.rs) ·
+  [`generate_map` call site](../polyfish-rs/src/mapgen.rs) ·
+  [`DotNetRandom::next_index`](../polyfish-rs/src/dotnet_rng.rs) ·
+  [`VillageEligibility.candidate_exact`](../polyfish-rs/verification/aeneas/geometry/VillageEligibilityProof.lean) ·
+  [`VillageEligibility.collect_board_exact`](../polyfish-rs/verification/aeneas/geometry/BoardEligibilityProof.lean) ·
+  [`VillageEligibility.collected_capital_clearance`](../polyfish-rs/verification/aeneas/geometry/BoardEligibilityProof.lean) ·
+  [`OuterVillage.nextIndex_valid`](../polyfish-rs/verification/aeneas/geometry/OuterVillageRng.lean) ·
+  [`VillageWrites.mark_exact`](../polyfish-rs/verification/aeneas/geometry/VillageWritesProof.lean) ·
+  [`VillageWrites.finish_exact`](../polyfish-rs/verification/aeneas/geometry/VillageWritesProof.lean) ·
+  [`BoardVillagePlacement.place_post_terrain_exact`](../polyfish-rs/verification/aeneas/geometry/BoardVillagePlacementProof.lean) ·
+  [`BoardVillagePlacement.place_post_terrain_seeded`](../polyfish-rs/verification/aeneas/geometry/BoardVillagePlacementRng.lean) ·
+  [Release RNG gate](../polyfish-rs/verification/aeneas/rng/verify_release.py) ·
+  [Release range gate](../polyfish-rs/verification/aeneas/range_sampling/verify_release.py) ·
+  [Aeneas gate](../polyfish-rs/verification/aeneas/geometry/verify_village_release.py) ·
+  [CI workflow](../.github/workflows/aeneas-geometry.yml)
+
 - For every signed 32-bit board size from 1 to 30, radius from 0 to 30, and
   center index from 0 to `size² − 1`, the square-neighborhood helper returns
   exactly the in-bounds cells whose coordinates differ from the center by at
@@ -295,8 +331,8 @@ from the shared capital ranges directly.
 
 ## Scope and verification
 
-The integer RNG, floating range, and capital sampling release claims apply
-to the pinned Cargo release configuration on x86-64 Linux. The other Aeneas
+The integer RNG, floating range, capital sampling, and post-terrain village
+release claims apply to the pinned Cargo release configuration on x86-64 Linux. The other Aeneas
 claims apply to the pinned Cargo development configuration on x86-64 Linux.
 Deployed binaries require separate verification.
 
