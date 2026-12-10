@@ -590,9 +590,28 @@ from the shared capital ranges directly.
   [Aeneas gate](../polyfish-rs/verification/aeneas/geometry/verify_quadrant_scores_release.py) ·
   [CI workflow](../.github/workflows/aeneas-geometry.yml)
 
+- In the pinned Cargo release capture of the production library for
+  `x86_64-unknown-linux-gnu` with default features, `materialize::visit_materialization`
+  takes a supplied tile vector whose modeled string tags have UTF-8 byte length at most `usize::MAX`.
+  The prepare callback must succeed for every state and tile. The emit callback must succeed
+  and append exactly the supplied tile and optional structure to its trace for every state, tile,
+  prepared value, and optional structure. The loop terminates and appends the original tiles in
+  input order, preserving every field including keys and tags. Each recorded row carries the exact
+  structure classifier result for the input tag, or `None` for a tile with no tag. The rows with
+  a structure give ordered `(tile.idx, StructureState)` events. The binding trusts the pinned
+  compiler, Charon, Aeneas, its owned-vector iterator model, and the gate's executable UTF-8 byte
+  models for Rust `String::as_str` and `str` equality. The proof ends at the callback trace.
+  The generator's execution, its real callback effects, and final `IndexMap` insertion and lookup
+  remain separate proof obligations.
+  [`materialize::visit_materialization`](../polyfish-rs/src/mapgen/materialize.rs) ·
+  [`StructureMaterializationProof.visit_exact`](../polyfish-rs/verification/aeneas/geometry/StructureMaterializationProof.lean) ·
+  [String view model](../polyfish-rs/verification/aeneas/geometry/StringByteView.lean) ·
+  [Aeneas gate](../polyfish-rs/verification/aeneas/geometry/verify_structure_materialization_release.py) ·
+  [CI workflow](../.github/workflows/aeneas-geometry.yml)
+
 ## Scope and verification
 
-The integer RNG, floating range, binary32 draw, board initialization,
+The integer RNG, floating range, binary32 draw, board initialization, structure materialization traversal,
 capital sampling, structure tag classification, quadrant candidate scoring,
 quadrant score filtering, capital writes, and post-terrain village release claims apply to
 the pinned Cargo release configuration on x86-64 Linux. The other Aeneas
