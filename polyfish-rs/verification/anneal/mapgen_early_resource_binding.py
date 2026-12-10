@@ -43,7 +43,7 @@ REVIEWED_DEPENDENCIES = {
     "ResourceVisitProof.lean": "fea7b2005d8711dc4a3744f97da9b2ad91edb32523ce6725a22eaeb0b56f4352",
     "StartingResourceRng.lean": "d6fd95f32182fe472ff3991a8aaacba836cf83d412187551f37475c0dfae1cf5",
     "CapitalFairnessRng.lean": "0bfeeaabe5abef2e1d3a50acb974a910b488e7c77ee72b2a5682fb149c8a4f9f",
-    "PrimaryTrimSquare.lean": "255d015534d2d913705955a430f6558f17aa3c327a1234fa133fab6bd77b1fe8",
+    "PrimaryTrimSquare.lean": "090b8fe13df9f38e27364e296620549e8b06c8c923a4a31fdfa18401095fb554",
     "OuterVillageRng.lean": "bf8aa8522c108dfa295414e32705128f6fcdd36a43c3e426b2d4cb220b846479",
     "BoardVillagePlacementProof.lean": "ea83a963ae78422a18563bc44f14bf3fdc6ddbe3e9f9016214168c4ad1e85f6a",
     "VillagePruningProof.lean": "89bcda82bec4120f8196c0874c07f370eac2a6b339804f00455396a159774c97",

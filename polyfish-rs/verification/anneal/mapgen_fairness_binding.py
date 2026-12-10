@@ -22,7 +22,7 @@ REVIEWED_FAIRNESS_SOURCE = "8fa55fe6814fd5eea6667890f1996e29a28be4cb497b3e298770
 FAIRNESS_AUDITS = {
     FAIRNESS_PROOF: (
         "CapitalFairness", "inject_preserves_outside",
-        "c533a7a8094bcf96f20562e24ebbb3abbcdf9d2cfb168cdad3af753d2a0bcc52",
+        "910334db7e1a50c11712d5d3dc23c6d74799a41216be9f0e87ed4e3de6f1658c",
     ),
     "OuterVillageRng.lean": (
         "OuterVillage", "nextIndex_valid",
@@ -58,7 +58,10 @@ def check_fairness_binding(links, repo, gate, workflow, check_lean_audits):
         raise ValueError("The fairness claim requires the reviewed production shuffle and writer")
     for filename, (namespace, theorem, reviewed) in FAIRNESS_AUDITS.items():
         proof = geometry / filename
-        check_lean_audits(proof, namespace, {f"{namespace}.{theorem}"}, "fairness")
+        audits = {f"{namespace}.{theorem}"}
+        if filename == FAIRNESS_PROOF:
+            audits.add("CapitalFairness.inject_preserves_non_tag")
+        check_lean_audits(proof, namespace, audits, "fairness")
         if hashlib.sha256(proof.read_bytes()).hexdigest() != reviewed:
             raise ValueError(f"Reviewed fairness proof changed in {filename}")
     return geometry / FAIRNESS_PROOF

@@ -80,7 +80,7 @@ theorem collect_sound {Match : Type} (matchInst : core.ops.function.Fn Match (Op
       exact ⟨by omega, hcandidates⟩
   · simp [inv, alloc.vec.Vec.new]
 
-theorem trim_preserves {Match Draw : Type} (matchInst : core.ops.function.Fn Match (Option String) Bool)
+theorem trim_preserves_non_tag {Match Draw : Type} (matchInst : core.ops.function.Fn Match (Option String) Bool)
     (drawInst : core.ops.function.FnMut Draw Usize Usize) (map : Slice GenTile)
     (center width : I32) (matcher : Match) (draw : Draw) (valid : Draw → Prop) (mayClear : Nat → Prop)
     (hw : 0 < width.val ∧ width.val ≤ 30) (hcenter : 0 ≤ center.val ∧ center.val < width.val * width.val)
@@ -91,7 +91,7 @@ theorem trim_preserves {Match Draw : Type} (matchInst : core.ops.function.Fn Mat
       map.val[pos]? = some tile → matchInst.call matcher tile.above ⦃ yes => yes = true → mayClear pos ⦄) :
     trim_resources.trim_primary matchInst drawInst map center width matcher draw ⦃ result =>
       frame map result.1 (fun pos => (pos : Int) ∈ squareSites center.val 1 width.val ∧ mayClear pos) ∧
-        valid result.2 ⦄ := by
+        GenTileFrame.nonTag map result.1 ∧ valid result.2 ⦄ := by
   unfold trim_resources.trim_primary
   apply WP.spec_bind (square_indices_correct center 1#i32 width hw (by decide) hcenter)
   intro sites hsites
@@ -139,13 +139,31 @@ theorem trim_preserves {Match Draw : Type} (matchInst : core.ops.function.Fn Mat
     obtain ⟨hlo, hhi⟩ := hindices index hsite
     exact ⟨hlo, hhi, by rw [Int.toNat_of_nonneg hlo]; exact hsiteValue index hsite, hmay⟩
   refine WP.spec_bind (k := fun (updated, _, next) => ok (updated, next))
-    (clear_preserves drawInst map candidates.slice draw valid
+    (clear_preserves_non_tag drawInst map candidates.slice draw valid
     (fun pos => (pos : Int) ∈ squareSites center.val 1 width.val ∧ mayClear pos)
     (hlen.trans hsize) hvalid hdraw hc) ?_
-  rintro ⟨updated, _, next⟩ ⟨hframe, hnext⟩
-  exact (WP.spec_ok _).mpr ⟨hframe, hnext⟩
+  rintro ⟨updated, _, next⟩ ⟨hframe, fields, hnext⟩
+  exact (WP.spec_ok _).mpr ⟨hframe, fields, hnext⟩
 
 #print axioms collect_sound
+theorem trim_preserves {Match Draw : Type} (matchInst : core.ops.function.Fn Match (Option String) Bool)
+    (drawInst : core.ops.function.FnMut Draw Usize Usize) (map : Slice GenTile)
+    (center width : I32) (matcher : Match) (draw : Draw) (valid : Draw → Prop) (mayClear : Nat → Prop)
+    (hw : 0 < width.val ∧ width.val ≤ 30) (hcenter : 0 ≤ center.val ∧ center.val < width.val * width.val)
+    (hmap : (map.length : Int) = width.val * width.val) (hvalid : valid draw)
+    (hdraw : ∀ state len, valid state → 0 < len.val → len.val ≤ 900 →
+      drawInst.call_mut state len ⦃ r => r.1.val < len.val ∧ valid r.2 ⦄)
+    (hmatch : ∀ (pos : Nat), (pos : Int) ∈ squareSites center.val 1 width.val → ∀ tile,
+      map.val[pos]? = some tile → matchInst.call matcher tile.above ⦃ yes => yes = true → mayClear pos ⦄) :
+    trim_resources.trim_primary matchInst drawInst map center width matcher draw ⦃ result =>
+      frame map result.1 (fun pos => (pos : Int) ∈ squareSites center.val 1 width.val ∧ mayClear pos) ∧
+        valid result.2 ⦄ := by
+  apply WP.spec_mono (trim_preserves_non_tag matchInst drawInst map center width matcher
+    draw valid mayClear hw hcenter hmap hvalid hdraw hmatch)
+  rintro _ ⟨outside, _, validDone⟩
+  exact ⟨outside, validDone⟩
+
 #print axioms trim_preserves
+#print axioms trim_preserves_non_tag
 
 end PrimaryTrim

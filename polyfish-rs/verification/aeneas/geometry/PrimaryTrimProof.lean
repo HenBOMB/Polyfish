@@ -1,4 +1,5 @@
 import VillagePruningProof
+import GenTileFrame
 
 open Aeneas Aeneas.Std Result
 open polyfish.mapgen VillageArithmetic
@@ -40,22 +41,22 @@ private theorem swap_members (sites : Slice I32) (pick last : Usize)
 
 private def clearTag (tile : GenTile) : GenTile := { tile with above := none }
 
-theorem clear_preserves {Draw : Type} (drawInst : core.ops.function.FnMut Draw Usize Usize)
+theorem clear_preserves_non_tag {Draw : Type} (drawInst : core.ops.function.FnMut Draw Usize Usize)
     (map : Slice GenTile) (candidates : Slice I32) (draw : Draw) (valid : Draw → Prop)
     (mayClear : Nat → Prop) (hsize : candidates.length ≤ 900) (hvalid : valid draw)
     (hdraw : ∀ state len, valid state → 0 < len.val → len.val ≤ 900 →
       drawInst.call_mut state len ⦃ r => r.1.val < len.val ∧ valid r.2 ⦄)
     (hindices : ∀ index ∈ candidates.val, 0 ≤ index.val ∧ index.val.toNat < map.length ∧ mayClear index.val.toNat) :
     trim_resources.clear_excess drawInst map candidates draw ⦃ result =>
-      frame map result.1 mayClear ∧ valid result.2.2 ⦄ := by
+      frame map result.1 mayClear ∧ GenTileFrame.nonTag map result.1 ∧ valid result.2.2 ⦄ := by
   let inv (state : Slice GenTile × Slice I32 × Draw × Usize) : Prop :=
     let (current, active, rng, remaining) := state
-    frame map current mayClear ∧ valid rng ∧ active.length = candidates.length ∧
+    frame map current mayClear ∧ GenTileFrame.nonTag map current ∧ valid rng ∧ active.length = candidates.length ∧
       remaining.val ≤ active.length ∧ ∀ index ∈ active.val, index ∈ candidates.val
   unfold trim_resources.clear_excess trim_resources.clear_excess_loop
   refine loop.spec_decr_nat (fun (state : Slice GenTile × Slice I32 × Draw × Usize) => state.2.2.2.val)
-    inv _ _ _ ?_ ⟨⟨rfl, fun _ _ => rfl⟩, hvalid, rfl, le_rfl, fun _ h => h⟩
-  rintro ⟨current, active, rng, remaining⟩ ⟨hframe, hv, hlen, hremaining, hactive⟩
+    inv _ _ _ ?_ ⟨⟨rfl, fun _ _ => rfl⟩, fun _ => rfl, hvalid, rfl, le_rfl, fun _ h => h⟩
+  rintro ⟨current, active, rng, remaining⟩ ⟨hframe, fields, hv, hlen, hremaining, hactive⟩
   change frame map current mayClear at hframe
   change valid rng at hv
   change active.length = candidates.length at hlen
@@ -95,16 +96,32 @@ theorem clear_preserves {Draw : Type} (drawInst : core.ops.function.FnMut Draw U
     have hpositionVal : position.val = index.val.toNat := by scalar_tac
     have haddress : position.val < current.length := by have hfLength := hframe.1; omega
     apply WP.spec_bind (Slice.index_mut_usize_spec current position haddress)
-    rintro ⟨tile, back⟩ ⟨_, hback⟩
+    rintro ⟨tile, back⟩ ⟨htile, hback⟩
     apply (WP.spec_ok _).mpr
-    refine ⟨⟨?_, hnextRng, hswapLen.trans hlen, by omega, ?_⟩, ?_⟩
+    refine ⟨⟨?_, ?_, hnextRng, hswapLen.trans hlen, by omega, ?_⟩, ?_⟩
     · rw [hback]
       exact frame_update map current mayClear position _ hframe (by simpa only [hpositionVal] using hallowed)
+    · rw [hback]
+      exact GenTileFrame.setting_tag map current position tile none haddress htile fields
     · exact fun selected hselected => hactive selected (hswapMem selected hselected)
     · change last.val < remaining.val
       omega
-  · simp [hmore, WP.spec_ok, hframe, hv]
+  · simp [hmore, WP.spec_ok, hframe, fields, hv]
+
+theorem clear_preserves {Draw : Type} (drawInst : core.ops.function.FnMut Draw Usize Usize)
+    (map : Slice GenTile) (candidates : Slice I32) (draw : Draw) (valid : Draw → Prop)
+    (mayClear : Nat → Prop) (hsize : candidates.length ≤ 900) (hvalid : valid draw)
+    (hdraw : ∀ state len, valid state → 0 < len.val → len.val ≤ 900 →
+      drawInst.call_mut state len ⦃ r => r.1.val < len.val ∧ valid r.2 ⦄)
+    (hindices : ∀ index ∈ candidates.val, 0 ≤ index.val ∧ index.val.toNat < map.length ∧ mayClear index.val.toNat) :
+    trim_resources.clear_excess drawInst map candidates draw ⦃ result =>
+      frame map result.1 mayClear ∧ valid result.2.2 ⦄ := by
+  apply WP.spec_mono (clear_preserves_non_tag drawInst map candidates draw valid
+    mayClear hsize hvalid hdraw hindices)
+  rintro _ ⟨outside, _, validDone⟩
+  exact ⟨outside, validDone⟩
 
 #print axioms clear_preserves
+#print axioms clear_preserves_non_tag
 
 end PrimaryTrim
