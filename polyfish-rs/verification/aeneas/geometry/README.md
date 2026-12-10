@@ -43,7 +43,7 @@ Ensure the Rustup `cargo` and `rustc` proxies remain on `PATH`. Use `--offline` 
 
 The [GitHub Actions workflow](../../../../.github/workflows/aeneas-geometry.yml)
 uses Ubuntu 24.04 x86-64 and pins action revisions and archive hashes. The gate
-ran locally on Apple Silicon. The hosted Linux workflow has yet to run.
+ran locally on Apple Silicon. The hosted Linux workflow runs on pull requests.
 
 ## Capital composition
 
