@@ -1,0 +1,75 @@
+from pathlib import Path
+
+
+SHEET = Path('Specifications/mapgen.md')
+SOURCE = Path('polyfish-rs/src')
+GEOMETRY = Path('polyfish-rs/verification/aeneas/geometry')
+RESOURCE_SQUARE_PROOF = GEOMETRY / 'CapitalResourceSquaresProof.lean'
+RESOURCE_VISIT_PROOF = GEOMETRY / 'ResourceVisitProof.lean'
+OUTER_VILLAGE_GATE = GEOMETRY / 'verify_village_placement.py'
+WORKFLOW_COMPLETION = Path('polyfish-rs/verification/anneal/mapgen_aeneas_completion.py')
+
+
+class ResourceClaimTests:
+    def test_rejects_broader_resource_claims(self):
+        for old, new in (
+            ("every profile, width 1 through 30, and radius 0 through 2", "every profile, every width, and radius 0 through 3"),
+            ("whose entry in the phase input settlement slice equals 2",
+             "whose entry in the phase output settlement slice is nonzero"),
+            ("The result must satisfy `BoardVillagePlacement.phaseResult` for the same",
+             "The result may come from any generator phase with the same"),
+            ("must be an in-bounds\n  row-major index", "may be any signed index"),
+            ("and these input markers, the resource loops' target-to-write relations,\n"
+             "  and preservation on the final board.", "and these input markers. Every final village is preserved."),
+            ('completes on a row-major tile slice of length\n  `width²`', 'completes on any tile slice'),
+            ("In the gate's checked Cargo development configuration on x86-64 Linux,\n"
+             "  `resources::visit_unoccupied`", "In every deployment, `resources::visit_unoccupied`"),
+            ('For every terrain and valid\n  chooser state, the callback must successfully return',
+             'The callback may fail or return'),
+            ('one captured helper invocation. Separate proof obligations cover the',
+             'the completed generator, including the'),
+        ):
+            with self.subTest(old=old):
+                self.assert_rejected(SHEET, old, new, 'reviewed wording')
+        self.assert_rejected(
+            SHEET,
+            "In the gate's checked Cargo development configuration on x86-64 Linux, for\n  every profile, width",
+            "In every Cargo build configuration, for\n  every profile, width",
+            'reviewed wording',
+        )
+
+    def test_rejects_unbound_resource_evidence(self):
+        for path, old, new, diagnostic in (
+            (SHEET, '`CapitalResourceSquares.excludes_selected_villages`',
+             '`CapitalResourceSquares.excludes_capitals`', 'must link the captured entries'),
+            (SOURCE / 'functions.rs', 'for y in (cy - radius)..=(cy + radius)',
+             'for y in (cy - radius)..=(cy + radius + 1)', 'reviewed production square helper'),
+            (RESOURCE_SQUARE_PROOF, '(hindex : center.val = (capital.val : Int))',
+             '(hindex : center.val ≤ (capital.val : Int))', 'Reviewed capital resource square proof changed'),
+            (RESOURCE_SQUARE_PROOF, '#print axioms excludes_selected_villages', '',
+             'Every capital resource square theorem must have exactly one Lean axiom audit'),
+            (OUTER_VILLAGE_GATE,
+             "compile_proof(args, baseline, baseline_env, 'CapitalResourceSquaresProof', RESOURCE_SQUARE_THEOREMS)",
+             'pass', 'Reviewed village loop capture, translation or audit changed'),
+            (OUTER_VILLAGE_GATE, "PRIMARY_RESOURCE_TARGET, SQUARE_TARGET))",
+             "PRIMARY_RESOURCE_TARGET))", 'Reviewed village loop capture, translation or audit changed'),
+            (OUTER_VILLAGE_GATE, "if name == 'resource-square-source-mutation':",
+             "if False:", 'Reviewed village loop capture, translation or audit changed'),
+            (SHEET, '`ResourceVisit.visit_preserves_frame`', '`ResourceVisit.visit_preserves_generator`',
+             'The resource visit claim must link the captured entries'),
+            (SOURCE / 'mapgen/resources.rs', 'if tile.above.is_none() {', 'if tile.above.is_some() {',
+             'reviewed production writer'),
+            (RESOURCE_VISIT_PROOF, '(hvalid : valid choose)', '(hvalid : True)', 'Reviewed resource visit proof changed'),
+            (RESOURCE_VISIT_PROOF, '#print axioms visit_preserves_frame', '',
+             'Every resource visit theorem must have exactly one Lean axiom audit'),
+            (OUTER_VILLAGE_GATE, "compile_proof(args, baseline, baseline_env, 'ResourceVisitProof', RESOURCE_VISIT_THEOREMS)",
+             'pass', 'Reviewed village loop capture, translation or audit changed'),
+            (OUTER_VILLAGE_GATE, "if name == 'resource-visit-mutation':",
+             "if False:", 'Reviewed village loop capture, translation or audit changed'),
+            (WORKFLOW_COMPLETION,
+             "        'aeneas-village-placement-evidence', 'aeneas-village-eligibility-evidence',\n",
+             "        'aeneas-village-eligibility-evidence',\n",
+             'requires current-attempt development completion evidence'),
+        ):
+            with self.subTest(path=path, old=old):
+                self.assert_rejected(path, old, new, diagnostic)

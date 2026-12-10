@@ -7,6 +7,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from mapgen_resource_claim_tests import ResourceClaimTests
+
 
 REPO = Path(__file__).resolve().parents[3]
 CHECKER = Path('polyfish-rs/verification/anneal/check_mapgen_claims.py')
@@ -47,7 +49,6 @@ RUIN_PROOF = PLACEMENT.with_name('RuinTargetProof.lean')
 RUIN_PASS_PROOF = PLACEMENT.with_name('RuinPassProof.lean')
 RUIN_PASS_RNG = PLACEMENT.with_name('RuinPassRng.lean')
 PRIMARY_RESOURCE_PROOF = PLACEMENT.with_name('PrimaryResourceProof.lean')
-RESOURCE_SQUARE_PROOF = GEOMETRY.with_name('CapitalResourceSquaresProof.lean')
 RANGE = Path('polyfish-rs/verification/aeneas/range_sampling')
 NEXT_FLOAT_PROOF = RANGE / 'NextFloatProof.lean'
 NEXT_FLOAT_GATE = RANGE / 'verify_next_float_release.py'
@@ -56,7 +57,6 @@ BOARD_INIT_GATE = GEOMETRY.with_name('verify_board_init_release.py')
 BOARD_INIT_SOURCE = Path('polyfish-rs/src/mapgen/board_init.rs')
 RNG_RELEASE = Path('polyfish-rs/verification/aeneas/rng/verify_release.py')
 MAPGEN = Path('polyfish-rs/src/mapgen.rs')
-FUNCTIONS = MAPGEN.with_name('functions.rs')
 WRITES = Path('polyfish-rs/src/mapgen/village_writes.rs')
 LIGHTHOUSES = Path('polyfish-rs/src/mapgen/lighthouses.rs')
 RUINS = Path('polyfish-rs/src/mapgen/ruins.rs')
@@ -64,7 +64,7 @@ RNG_STEP = '      - name: Verify the production RNG bounds\n'
 RNG_RELEASE_STEP = '      - name: Verify the production release RNG bounds\n'
 
 
-class ClaimsTest(unittest.TestCase):
+class ClaimsTest(ResourceClaimTests, unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         workspace = tempfile.TemporaryDirectory()
@@ -580,51 +580,6 @@ class ClaimsTest(unittest.TestCase):
              'pass', 'Reviewed village loop capture, translation or audit changed'),
             (OUTER_VILLAGE_GATE, "compile_proof(args, baseline, baseline_env, 'RuinPassRng', SEEDED_RUIN_PASS_THEOREMS)",
              'pass', 'Reviewed village loop capture, translation or audit changed'),
-        ):
-            with self.subTest(path=path, old=old):
-                self.assert_rejected(path, old, new, diagnostic)
-
-    def test_rejects_broader_resource_square_claims(self):
-        for old, new in (
-            ("every profile, width 1 through 30, and radius 0 through 2", "every profile, every width, and radius 0 through 3"),
-            ("whose entry in the phase input settlement slice equals 2",
-             "whose entry in the phase output settlement slice is nonzero"),
-            ("The result must satisfy `BoardVillagePlacement.phaseResult` for the same",
-             "The result may come from any generator phase with the same"),
-            ("must be an in-bounds\n  row-major index", "may be any signed index"),
-            ("and these input markers, the resource loops' target-to-write relations,\n"
-             "  and preservation on the final board.", "and these input markers. Every final village is preserved."),
-        ):
-            with self.subTest(old=old):
-                self.assert_rejected(SHEET, old, new, 'reviewed wording')
-        self.assert_rejected(
-            SHEET,
-            "In the gate's checked Cargo development configuration on x86-64 Linux, for\n  every profile, width",
-            "In every Cargo build configuration, for\n  every profile, width",
-            'reviewed wording',
-        )
-
-    def test_rejects_unbound_resource_square_evidence(self):
-        for path, old, new, diagnostic in (
-            (SHEET, '`CapitalResourceSquares.excludes_selected_villages`',
-             '`CapitalResourceSquares.excludes_capitals`', 'must link the captured entries'),
-            (FUNCTIONS, 'for y in (cy - radius)..=(cy + radius)',
-             'for y in (cy - radius)..=(cy + radius + 1)', 'reviewed production square helper'),
-            (RESOURCE_SQUARE_PROOF, '(hindex : center.val = (capital.val : Int))',
-             '(hindex : center.val ≤ (capital.val : Int))', 'Reviewed capital resource square proof changed'),
-            (RESOURCE_SQUARE_PROOF, '#print axioms excludes_selected_villages', '',
-             'Every capital resource square theorem must have exactly one Lean axiom audit'),
-            (OUTER_VILLAGE_GATE,
-             "compile_proof(args, baseline, baseline_env, 'CapitalResourceSquaresProof', RESOURCE_SQUARE_THEOREMS)",
-             'pass', 'Reviewed village loop capture, translation or audit changed'),
-            (OUTER_VILLAGE_GATE, "PRIMARY_RESOURCE_TARGET, SQUARE_TARGET))",
-             "PRIMARY_RESOURCE_TARGET))", 'Reviewed village loop capture, translation or audit changed'),
-            (OUTER_VILLAGE_GATE, "if name == 'resource-square-source-mutation':",
-             "if False:", 'Reviewed village loop capture, translation or audit changed'),
-            (WORKFLOW_COMPLETION,
-             "        'aeneas-village-placement-evidence', 'aeneas-village-eligibility-evidence',\n",
-             "        'aeneas-village-eligibility-evidence',\n",
-             'requires current-attempt development completion evidence'),
         ):
             with self.subTest(path=path, old=old):
                 self.assert_rejected(path, old, new, diagnostic)
