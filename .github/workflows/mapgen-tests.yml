@@ -39,5 +39,8 @@ jobs:
       - name: Test post-terrain village writes
         run: 'cargo test --locked --lib mapgen::village_writes::tests::'
 
+      - name: Test ruin attempt writes
+        run: 'cargo test --locked --lib mapgen::ruins::tests::'
+
       - name: Check symmetric spacing witness
         run: cargo test --locked --test drylands_placement symmetric_drylands_spacing_counterexample -- --ignored
