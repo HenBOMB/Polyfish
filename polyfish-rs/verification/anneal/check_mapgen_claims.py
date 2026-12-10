@@ -896,6 +896,7 @@ def check_claims(requests: dict[Path, Request]) -> None:
     check_workflow_gate(RELEASE_VILLAGE_GATE, RELEASE_VILLAGE_INVOCATION, job_name="geometry-release")
     check_workflow_gate(NEXT_FLOAT_GATE, NEXT_FLOAT_INVOCATION, job_name="geometry-release")
     check_workflow_gate(BOARD_INIT_GATE, BOARD_INIT_INVOCATION, job_name="geometry-release")
+    check_workflow_gate(GEOMETRY / "verify_capital_writes_release.py", job_name="geometry-release")
     check_workflow_gate(ELIGIBILITY_GATE, ELIGIBILITY_INVOCATION)
     mapgen_requests = {
         path: request

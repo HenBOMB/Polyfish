@@ -136,6 +136,38 @@ python3 "$GATE_DIR/verify_capital_release.py" --repo "$REPO" \
   --rng "$TOOLS/rng-release-evidence" --range "$TOOLS/range-release-evidence"
 ```
 
+### Release capital initialization writes
+
+The [capital write gate](verify_capital_writes_release.py) captures
+`capital_writes::stamp_capitals` and `capital_writes::mark_capitals` from the
+default-feature production library with Cargo
+`--lib --locked --release --target x86_64-unknown-linux-gnu`.
+The [Lean proof](CapitalWritesProof.lean) checks exact ordered updates and
+preserved slice lengths. Stamping requires nonnegative capital indices
+within both the map and land slices, enough tribe entries for the supplied
+capital list, and a tag callback that successfully returns `"capital"`.
+Each stamp sets the tile to Field, applies the tag and both tribe affinities,
+preserves the tile index, and sets its land flag. Repeated positions are
+processed in input order.
+
+The marker pass requires nonnegative supplied indices within the settlement
+slice. It writes status 2 exactly at those positions and preserves all other
+entries. From an initially zero settlement slice, the result has status 2
+at the supplied positions and zero at every other position. The release
+gate recaptures a source mutation writing status 1 and requires the marker
+proof to fail at that write.
+
+The extracted functions do not draw from the RNG. Quadrant selection,
+establishing these input conditions inside the generator, and later board
+stages remain separate proof obligations. The Rust binding trusts the
+pinned compiler, Charon, Aeneas, and its slice and integer models.
+
+```bash
+python3 "$GATE_DIR/verify_capital_writes_release.py" --repo "$REPO" \
+  --out "$TOOLS/capital-writes-release-evidence" --aeneas "$TOOLS/aeneas" \
+  --lean "$TOOLS/lean/bin/lean" --mathlib "$TOOLS/mathlib"
+```
+
 ## Profile and terrain eligibility
 
 The [placement gate](verify_placement.py) captures `MapgenProfile::supports`
