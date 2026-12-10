@@ -4,6 +4,7 @@ open Aeneas Aeneas.Std Result
 open polyfish.dotnet_rng
 
 namespace PolyfishRandom
+open Arithmetic
 
 private theorem returned {α : Type} (r : Result α) (expected : α) (h : r ⦃ x => x = expected ⦄) :
     r = ok expected := by
@@ -16,21 +17,22 @@ private theorem returned {α : Type} (r : Result α) (expected : α) (h : r ⦃ 
   | vis e k => exact (WP.spec_vis e k |>.mp h).elim
   | div => exact (WP.spec_div.mp h).elim
 
-private theorem index0_next : ((0#usize) + (1#usize)) = ok 1#usize := by
+private theorem index0_next (wrap : Bool) : uadd wrap 0#usize 1#usize = ok 1#usize := by
   apply returned
-  apply WP.spec_mono (Usize.add_spec (by scalar_tac))
+  apply WP.spec_mono (uadd_spec wrap (by scalar_tac))
   intro x hx
   exact UScalar.eq_of_val_eq hx
 
-private theorem index21_next : ((21#usize) + (1#usize)) = ok 22#usize := by
+private theorem index21_next (wrap : Bool) : uadd wrap 21#usize 1#usize = ok 22#usize := by
   apply returned
-  apply WP.spec_mono (Usize.add_spec (by scalar_tac))
+  apply WP.spec_mono (uadd_spec wrap (by scalar_tac))
   intro x hx
   exact UScalar.eq_of_val_eq hx
 
-private theorem diff : ((1440537475#i32) - (2028425576#i32)) = ok (-587888101)#i32 := by
+private theorem diff (wrap : Bool) :
+    isub wrap 1440537475#i32 2028425576#i32 = ok (-587888101)#i32 := by
   apply returned
-  apply WP.spec_mono (I32.sub_spec (by scalar_tac) (by scalar_tac))
+  apply WP.spec_mono (isub_spec wrap (by scalar_tac) (by scalar_tac))
   intro x hx
   exact IScalar.eq_of_val_eq hx
 
@@ -48,15 +50,26 @@ private theorem store_spec (rng : DotNetRandom) (value : I32) :
 -- The two proof paths check the production sampler and the mutant.
 set_option linter.unusedTactic false in
 set_option linter.unreachableTactic false in
+set_option linter.unusedSimpArgs false in
 private theorem sampleFromZero (rng : DotNetRandom)
     (hr : rng.inext = 0#usize ∧ rng.inextp = 21#usize ∧
       rng.seed_array.index_usize 1#usize = ok 1440537475#i32 ∧
       rng.seed_array.index_usize 22#usize = ok 2028425576#i32) :
     rng.internal_sample ⦃ outcome => outcome.1.val = 1559595546 ⦄ := by
   obtain ⟨hl, hr, ha, hb⟩ := hr
-  simp only [DotNetRandom.internal_sample, hl, hr, index0_next, index21_next, bind_ok,
+  have hi0 : Usize.wrapping_add 0#usize 1#usize = 1#usize :=
+    Result.ok_injective (index0_next true)
+  have hi21 : Usize.wrapping_add 21#usize 1#usize = 22#usize :=
+    Result.ok_injective (index21_next true)
+  have hd : I32.wrapping_sub 1440537475#i32 2028425576#i32 = (-587888101)#i32 :=
+    Result.ok_injective (diff true)
+  have h0 := index0_next false
+  have h21 := index21_next false
+  have hdiff := diff false
+  simp only [uadd, isub, Bool.false_eq_true, ite_false] at h0 h21 hdiff
+  simp only [DotNetRandom.internal_sample, hl, hr, hi0, hi21, h0, h21, lift, bind_ok,
     ite_eq_right (show ¬ 1#usize ≥ 56#usize by decide),
-    ite_eq_right (show ¬ 22#usize ≥ 56#usize by decide), ha, hb, diff,
+    ite_eq_right (show ¬ 22#usize ≥ 56#usize by decide), ha, hb, hdiff, hd,
     ite_eq_right (show (-587888101)#i32 ≠ MBIG by unfold MBIG; decide)]
   first
   | change store rng (-587888101)#i32 ⦃ outcome => _ ⦄
@@ -65,11 +78,14 @@ private theorem sampleFromZero (rng : DotNetRandom)
     rw [hv]
     decide
   | rw [ite_eq_left (show (-587888101)#i32 < 0#i32 by decide)]
-    change (do let value ← (-587888101)#i32 + MBIG; store rng value) ⦃ outcome => _ ⦄
     have hb : MBIG.val = 2147483647 := by unfold MBIG; decide
     have hlo : I32.min ≤ ((-587888101)#i32).val + MBIG.val := by rw [hb]; scalar_tac
     have hhi : ((-587888101)#i32).val + MBIG.val ≤ I32.max := by rw [hb]; scalar_tac
-    apply WP.spec_bind (I32.add_spec hlo hhi)
+    first
+    | change (do let value ← iadd false (-587888101)#i32 MBIG; store rng value) ⦃ outcome => _ ⦄
+      apply WP.spec_bind (iadd_spec false hlo hhi)
+    | change (do let value ← iadd true (-587888101)#i32 MBIG; store rng value) ⦃ outcome => _ ⦄
+      apply WP.spec_bind (iadd_spec true hlo hhi)
     intro value hv
     apply WP.spec_mono (store_spec rng value)
     intro _ hstore
