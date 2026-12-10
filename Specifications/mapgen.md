@@ -146,7 +146,18 @@ from the shared capital ranges directly.
   index and every tile with positive settlement status unchanged. Given the
   checked village placement result's settlement slice and a row-major tile slice of
   the same board size, an attempt at a recorded selection returns `None`
-  with that tile slice unchanged for any callbacks. For each tribe, the
+  with that tile slice unchanged for any callbacks. The captured
+  `ruins::place` loop takes tile and settlement-status slices of length
+  `tile_count`. Given a valid initial draw state, each draw with that count
+  from a valid state must succeed, return an in-bounds index, and leave a valid
+  state. The adjacency callback must successfully return a Boolean for
+  every tile slice of that length, the supplied settlement-status slice
+  and every in-bounds index. The tag callback must successfully return a
+  string. Under these premises, the loop completes with the same tile slice
+  length, preserves every tile with positive settlement status, and leaves
+  a valid draw state. For positive `tile_count` and a valid initial RNG
+  state, the seeded theorem satisfies the draw premises using the checked
+  development `next_range(0, tile_count)` model. For each tribe, the
   captured `primary_resource` selector returns a tag different from
   `"village"` and `"capital"`.
   [`village_placement::collect`](../polyfish-rs/src/mapgen/village_placement.rs) ·
@@ -172,6 +183,9 @@ from the shared capital ranges directly.
   [`RuinTarget.try_place_preserves_other_tiles`](../polyfish-rs/verification/aeneas/geometry/RuinTargetProof.lean) ·
   [`RuinTarget.try_place_preserves_all_positive_statuses`](../polyfish-rs/verification/aeneas/geometry/RuinTargetProof.lean) ·
   [`RuinTarget.selected_villages_reject_ruin_targets`](../polyfish-rs/verification/aeneas/geometry/RuinTargetProof.lean) ·
+  [`ruins::place`](../polyfish-rs/src/mapgen/ruins.rs) ·
+  [`RuinPass.place_preserves_settled_tiles`](../polyfish-rs/verification/aeneas/geometry/RuinPassProof.lean) ·
+  [`RuinPass.place_seeded_preserves_settled_tiles`](../polyfish-rs/verification/aeneas/geometry/RuinPassRng.lean) ·
   [`primary_resource`](../polyfish-rs/src/mapgen.rs) ·
   [`PrimaryResource.primary_resource_excludes_settlement_tags`](../polyfish-rs/verification/aeneas/geometry/PrimaryResourceProof.lean) ·
   [`generate_map` call sites](../polyfish-rs/src/mapgen.rs) ·
