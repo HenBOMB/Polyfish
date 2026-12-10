@@ -9,6 +9,7 @@ from pathlib import Path
 
 from mapgen_quadrant_filter_claim_tests import QuadrantFilterClaimTests
 from mapgen_resource_claim_tests import ResourceClaimTests
+from mapgen_structure_tag_claim_tests import StructureTagClaimTests
 
 
 REPO = Path(__file__).resolve().parents[3]
@@ -71,7 +72,7 @@ RNG_STEP = '      - name: Verify the production RNG bounds\n'
 RNG_RELEASE_STEP = '      - name: Verify the production release RNG bounds\n'
 
 
-class ClaimsTest(QuadrantFilterClaimTests, ResourceClaimTests, unittest.TestCase):
+class ClaimsTest(QuadrantFilterClaimTests, ResourceClaimTests, StructureTagClaimTests, unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         workspace = tempfile.TemporaryDirectory()
