@@ -52,7 +52,8 @@ RESOURCE_VISIT_CLAIM = (
     "The chooser's inner flag is true exactly when the radius is 1. "
     "The loop leaves a valid chooser state and preserves the tile slice length, every tile "
     "outside the captured square, every tile with a tag on entry, and all non-tag fields of every tile. "
-    "The result covers one captured helper invocation. Separate proof obligations cover the "
+    "The result covers one captured invocation of the historical `FnMut` reference writer. "
+    "The generator source calls the separate explicit-state writer. Separate proof obligations cover the "
     "generator's call sequence, the actual chooser satisfying its premises, the other resource passes, "
     "and preservation on the final board."
 )
@@ -137,7 +138,7 @@ def check_resource_visit_binding(links, repo, gate, workflow, check_lean_audits)
     definitions = re.findall(rb"^pub\(super\) fn visit_unoccupied\([^\n]*\n.*?^}\n",
                              visit_source.read_bytes(), re.MULTILINE | re.DOTALL)
     if len(definitions) != 1 or hashlib.sha256(definitions[0]).hexdigest() != REVIEWED_VISIT_SOURCE:
-        raise ValueError("The resource visit claim requires the reviewed production writer")
+        raise ValueError("The resource visit claim requires the reviewed reference writer")
     check_lean_audits(proof, RESOURCE_VISIT_NAMESPACE, RESOURCE_VISIT_AUDITS, "resource visit")
     if hashlib.sha256(proof.read_bytes()).hexdigest() != REVIEWED_VISIT_PROOF:
         raise ValueError("Reviewed resource visit proof changed")

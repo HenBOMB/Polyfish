@@ -1,6 +1,53 @@
 use super::GenTile;
-use crate::{TerrainType, functions::get_square_indices};
+use crate::{TerrainType, dotnet_rng::DotNetRandom, functions::get_square_indices};
 
+pub(super) trait ResourceRoll {
+    fn roll(
+        &self,
+        rng: &mut DotNetRandom,
+        count: &mut usize,
+        inner: bool,
+        terrain: TerrainType,
+    ) -> Option<String>;
+}
+
+fn visit_unoccupied_with_roll(
+    map: &mut [GenTile],
+    center: i32,
+    radius: i32,
+    width: i32,
+    chooser: &impl ResourceRoll,
+    rng: &mut DotNetRandom,
+    count: &mut usize,
+) {
+    let sites = get_square_indices(center, radius, width);
+    let inner = radius == 1;
+    let mut slot = 0;
+    while slot < sites.len() {
+        let tile = &mut map[sites[slot] as usize];
+        if tile.above.is_none() {
+            if let Some(tag) = chooser.roll(rng, count, inner, tile.terrain_type) {
+                tile.above = Some(tag);
+            }
+        }
+        slot += 1;
+    }
+}
+
+pub(super) fn visit_settlement_with_roll(
+    map: &mut [GenTile],
+    center: i32,
+    width: i32,
+    chooser: &impl ResourceRoll,
+    rng: &mut DotNetRandom,
+    count: &mut usize,
+) {
+    visit_unoccupied_with_roll(map, center, 1, width, chooser, rng, count);
+    visit_unoccupied_with_roll(map, center, 2, width, chooser, rng, count);
+}
+
+// Reference kernel for the existing capture and differential tests.
+#[allow(dead_code)]
 pub(super) fn visit_unoccupied(
     map: &mut [GenTile],
     center: i32,
@@ -22,6 +69,7 @@ pub(super) fn visit_unoccupied(
     }
 }
 
+#[allow(dead_code)]
 pub(super) fn visit_settlement(
     map: &mut [GenTile],
     center: i32,

@@ -15,9 +15,19 @@ class ResourceClaimTests:
     def test_requires_hosted_settlement_order_recapture(self):
         gate = GEOMETRY / 'verify_village_release.py'
         for removed in (
-            '        check_settlement_resource_loop(args, commit, source_bytes[SETTLEMENT_LOOP], env, chooser_env, scratch)\n',
+            '        loop_env = check_settlement_resource_loop(args, commit, source_bytes[SETTLEMENT_LOOP], env, chooser_env, scratch)\n',
             "        lean_env = capture_settlement_resource_loop(args, mutant, dest, env, chooser_env)\n",
             "'wrapping_sub slot',",
+        ):
+            with self.subTest(removed=removed):
+                self.assert_rejected(gate, removed, '', 'Reviewed release village capture')
+
+    def test_requires_hosted_settlement_count_recapture(self):
+        gate = GEOMETRY / 'verify_village_release.py'
+        for removed in (
+            '        check_settlement_resource_bridge(args, commit, source_bytes, env, loop_env, scratch)\n',
+            '        lean_env = capture_settlement_resource_bridge(args, mutant, dest, env, loop_env)\n',
+            "'0#usize',",
         ):
             with self.subTest(removed=removed):
                 self.assert_rejected(gate, removed, '', 'Reviewed release village capture')
@@ -421,7 +431,7 @@ class ResourceClaimTests:
             (GEOMETRY / 'VillagePruningProof.lean', 'ok (I32.wrapping_mul x y)', 'ok (I32.wrapping_mul x x)',
              'Reviewed early resource proof dependency changed'),
             (SOURCE / 'mapgen/resources.rs', 'visit_unoccupied(map, center, 1, width, choose);',
-             'visit_unoccupied(map, center, 2, width, choose);', 'Reviewed early resource production source changed'),
+             'visit_unoccupied(map, center, 2, width, choose);', 'Reviewed early resource source changed'),
             (GEOMETRY / 'EarlyResourceCarry.lean', 'prep => rngOf prep = state', 'prep => True',
              'Reviewed early resource proof changed'),
             (GEOMETRY / 'SettlementResourceProof.lean', '#print axioms visit_settlement_exact', '',
@@ -708,8 +718,8 @@ class ResourceClaimTests:
              'The callback may fail or return'),
             ("The chooser's inner flag is true exactly when the\n  radius is 1.",
              "The chooser's inner flag is true for every radius."),
-            ('one captured helper invocation. Separate proof obligations cover the',
-             'the completed generator, including the'),
+            ('one captured invocation of the historical `FnMut` reference writer.',
+             'the completed generator.'),
         ):
             with self.subTest(old=old):
                 self.assert_rejected(SHEET, old, new, 'reviewed wording')
@@ -742,8 +752,8 @@ class ResourceClaimTests:
              "if False:", 'Reviewed village loop capture, translation or audit changed'),
             (SHEET, '`ResourceVisit.visit_preserves_frame`', '`ResourceVisit.visit_preserves_generator`',
              'The resource visit claim must link the captured entries'),
-            (SOURCE / 'mapgen/resources.rs', 'if tile.above.is_none() {', 'if tile.above.is_some() {',
-             'reviewed production writer'),
+            (SOURCE / 'mapgen/resources.rs', 'if tile.above.is_none() {\n            if let Some(tag) = choose(',
+             'if tile.above.is_some() {\n            if let Some(tag) = choose(', 'reviewed reference writer'),
             (RESOURCE_VISIT_PROOF, '(hvalid : valid choose)', '(hvalid : True)', 'Reviewed resource visit proof changed'),
             (RESOURCE_VISIT_PROOF, '#print axioms visit_preserves_frame', '',
              'Every resource visit theorem must have exactly one Lean axiom audit'),
