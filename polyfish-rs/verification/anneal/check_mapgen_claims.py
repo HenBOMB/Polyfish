@@ -12,6 +12,7 @@ from mapgen_outer_village_binding import (
     OUTER_VILLAGE_CLAIM, OUTER_VILLAGE_INVOCATION, check_outer_village_binding, production_phase_is_bound,
 )
 from mapgen_range_binding import RANGE_INVOCATION, RELEASE_RANGE_CLAIM, RELEASE_RANGE_INVOCATION, check_range_binding
+from mapgen_release_capital_binding import CAPITAL_RELEASE_CLAIM, CAPITAL_RELEASE_INVOCATION, check_release_capital_binding
 from mapgen_release_rng import RELEASE_CLAIM, RELEASE_INVOCATION, check_release_rng_gate
 from mapgen_verification_scope import check_aeneas_development_profile, check_anneal_compilation, check_scope_text
 from mapgen_village_eligibility_binding import ELIGIBILITY_CLAIM, ELIGIBILITY_INVOCATION, check_village_eligibility_binding
@@ -28,12 +29,6 @@ GEOMETRY_NAMESPACE = "PolyfishGeometry"
 GEOMETRY_THEOREM = f"{GEOMETRY_NAMESPACE}.square_indices_correct"
 CAPITAL_GATE = GEOMETRY / "verify_capital.py"
 CAPITAL_RELEASE_GATE = GEOMETRY / "verify_capital_release.py"
-CAPITAL_RELEASE_INVOCATION = (
-    'python3 "$gate/verify_capital_release.py" --repo "$GITHUB_WORKSPACE" '
-    '--out "$RUNNER_TEMP/aeneas-capital-release-evidence" --aeneas "$tools/aeneas" '
-    '--lean "$tools/lean/bin/lean" --mathlib "$tools/mathlib" '
-    '--rng "$RUNNER_TEMP/aeneas-rng-release-evidence" --range "$RUNNER_TEMP/aeneas-range-release-evidence"'
-)
 CAPITAL_BINDING = GEOMETRY / "CapitalBinding.lean"
 CAPITAL_NAMESPACE = "CapitalBinding"
 CAPITAL_THEOREM = f"{CAPITAL_NAMESPACE}.classifier_returns"
@@ -104,6 +99,7 @@ CLAIM_TEXT = {
         "coordinates inside a selected pair of windows, checked index arithmetic succeeds and the "
         "classifier recovers that quadrant."
     ),
+    CAPITAL_RELEASE_GATE: CAPITAL_RELEASE_CLAIM,
     ANNEAL / "tile-rotation/request.json": (
         "For a square board of width 1 through 30, rotating any valid row-major tile index by 180 "
         "degrees returns a valid index whose row and column are reversed. A second rotation returns "
@@ -879,7 +875,6 @@ def check_claims(requests: dict[Path, Request]) -> None:
         (GEOMETRY_GATE, CAPITAL_GATE, PLACEMENT_GATE, PRUNING_GATE, RNG_GATE, RANGE_GATE, OUTER_VILLAGE_GATE,
          ELIGIBILITY_GATE),
     )
-    check_workflow_gate(CAPITAL_RELEASE_GATE, CAPITAL_RELEASE_INVOCATION)
     check_workflow_gate(OUTER_VILLAGE_GATE, OUTER_VILLAGE_INVOCATION)
     check_workflow_gate(ELIGIBILITY_GATE, ELIGIBILITY_INVOCATION)
     mapgen_requests = {
@@ -894,6 +889,11 @@ def check_claims(requests: dict[Path, Request]) -> None:
             links = [(match[1], repo_file(SHEET.parent / match[2])) for match in matches]
             if len(links) >= 3 and links[-2:] == [("Aeneas gate", CAPITAL_GATE), ("CI workflow", GEOMETRY_WORKFLOW)]:
                 path = check_capital_claim(links)
+            elif links[-2:] == [("Aeneas gate", CAPITAL_RELEASE_GATE), ("CI workflow", GEOMETRY_WORKFLOW)]:
+                path = CAPITAL_RELEASE_GATE
+                check_workflow_gate(path, CAPITAL_RELEASE_INVOCATION)
+                check_release_capital_binding(links, REPO, path, GEOMETRY_WORKFLOW,
+                                              check_rust_entry, lean_source, check_lean_audits)
             elif any(links[-2:] == [("Aeneas gate", gate), ("CI workflow", GEOMETRY_WORKFLOW)]
                      for gate in (RNG_GATE, RNG_RELEASE_GATE)):
                 path = check_rng_claim(links, links[-2][1])
