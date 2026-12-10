@@ -78,22 +78,33 @@ jobs:
             --capital "$RUNNER_TEMP/aeneas-capital-evidence/baseline" \
             --rng "$RUNNER_TEMP/aeneas-rng-evidence/baseline"
 
+      - name: Require completed proof gates
+        if: always()
+        shell: bash
+        run: |
+          python3 "$GITHUB_WORKSPACE/polyfish-rs/verification/aeneas/geometry/verify_completion.py" \
+            --run-dir "$RUNNER_TEMP" --commit "$GITHUB_SHA" \
+            aeneas-geometry-evidence aeneas-capital-evidence aeneas-placement-evidence aeneas-rng-evidence
+
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with:
           name: aeneas-geometry-evidence
           path: |
             ${{ runner.temp }}/aeneas-geometry-evidence/provenance.txt
+            ${{ runner.temp }}/aeneas-geometry-evidence/completion.json
             ${{ runner.temp }}/aeneas-geometry-evidence/baseline/*.lean
             ${{ runner.temp }}/aeneas-geometry-evidence/baseline/*.log
             ${{ runner.temp }}/aeneas-geometry-evidence/mutation/*.lean
             ${{ runner.temp }}/aeneas-geometry-evidence/mutation/*.log
             ${{ runner.temp }}/aeneas-capital-evidence/provenance.txt
+            ${{ runner.temp }}/aeneas-capital-evidence/completion.json
             ${{ runner.temp }}/aeneas-capital-evidence/baseline/*.lean
             ${{ runner.temp }}/aeneas-capital-evidence/baseline/*.log
             ${{ runner.temp }}/aeneas-capital-evidence/mutation/*.lean
             ${{ runner.temp }}/aeneas-capital-evidence/mutation/*.log
             ${{ runner.temp }}/aeneas-placement-evidence/provenance.txt
+            ${{ runner.temp }}/aeneas-placement-evidence/completion.json
             ${{ runner.temp }}/aeneas-placement-evidence/*/*.lean
             ${{ runner.temp }}/aeneas-placement-evidence/*/*.log
             ${{ runner.temp }}/aeneas-geometry-tools/aeneas-import-cache.log
@@ -115,6 +126,7 @@ jobs:
           name: aeneas-rng-evidence
           path: |
             ${{ runner.temp }}/aeneas-rng-evidence/provenance.txt
+            ${{ runner.temp }}/aeneas-rng-evidence/completion.json
             ${{ runner.temp }}/aeneas-rng-evidence/mutation-source-sha256.txt
             ${{ runner.temp }}/aeneas-rng-evidence/baseline/*.lean
             ${{ runner.temp }}/aeneas-rng-evidence/baseline/*.log

@@ -13,7 +13,7 @@ GATE_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(GATE_DIR.parent / 'geometry'))
 from verify import (  # noqa: E402
     AENEAS_VERSION, CHARON_VERSION, LEAN_VERSION, LEAN_COMMIT, RUST_NIGHTLY,
-    RUST_COMMIT, MATHLIB_COMMIT, check_axioms, require, run,
+    RUST_COMMIT, MATHLIB_COMMIT, check_axioms, record_completion, require, run,
 )
 
 
@@ -137,6 +137,7 @@ def main():
             compile_module(name, dest, args, lean_env, expected_axioms)
         run_mutation(crate, scratch, source, args, env)
     require((args.repo / SOURCE).read_bytes() == source, 'Production source was modified during verification')
+    record_completion(args.out, commit)
 
 
 if __name__ == '__main__':
