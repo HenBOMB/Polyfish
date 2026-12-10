@@ -22,24 +22,24 @@ RELEASE_INDEPENDENT = (
     'aeneas-board-init-release-evidence', 'aeneas-capital-writes-release-evidence',
     'aeneas-quadrant-filter-release-evidence', 'aeneas-quadrant-scores-release-evidence',
     'aeneas-structure-tag-release-evidence', 'aeneas-materialization-release-evidence',
+    'aeneas-board-tiles-dense-release-evidence',
 )
 AENEAS_OUTPUTS = DEVELOPMENT + RELEASE_RNG + RELEASE_INDEPENDENT
 
 
 class CompletionTests:
     def test_requires_completion_check_for_each_gate(self):
-        groups = (
-            (DEVELOPMENT[:4], DEVELOPMENT[4:7], DEVELOPMENT[7:]),
-            (RELEASE_RNG[:2], RELEASE_RNG[2:4], RELEASE_RNG[4:6], RELEASE_RNG[6:]),
-            (RELEASE_INDEPENDENT[:2], RELEASE_INDEPENDENT[2:4], RELEASE_INDEPENDENT[4:]),
-        )
-        for lane in groups:
-            outputs = ' \\\n            '.join(' '.join(group) for group in lane)
-            names = tuple(name for group in lane for name in group)
+        heading = '      - name: Require completed proof gates\n'
+        workflow = (self.repo / WORKFLOW).read_text()
+        completion_steps = workflow.split(heading)[1:]
+        for block, names in zip(completion_steps, (DEVELOPMENT, RELEASE_RNG, RELEASE_INDEPENDENT), strict=True):
+            step = heading + block.partition('\n\n')[0]
+            configured = set(step.split()) & set(AENEAS_OUTPUTS)
+            self.assertEqual(configured, set(names))
             for name in names:
                 with self.subTest(output=name):
                     self.assert_rejected(
-                        WORKFLOW, outputs, ' '.join(item for item in names if item != name),
+                        WORKFLOW, step, step.replace(name, '', 1),
                         'with a later completion check',
                     )
         step = '      - name: Require completed proof gates\n        if: always()'

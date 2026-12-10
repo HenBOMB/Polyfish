@@ -28,6 +28,7 @@ LANES = {
         'aeneas-structure-tag-release-evidence',
         'aeneas-quadrant-scores-release-evidence',
         'aeneas-materialization-release-evidence',
+        'aeneas-board-tiles-dense-release-evidence',
     ),
 }
 RELEASE_WORKERS = ('release-rng', 'release-independent')
