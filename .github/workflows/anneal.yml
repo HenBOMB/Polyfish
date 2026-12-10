@@ -17,7 +17,7 @@ jobs:
       - name: Test specification binding checks
         run: |
           python3 -B polyfish-rs/verification/anneal/test_mapgen_claims.py
-          python3 -B polyfish-rs/verification/aeneas/geometry/test_board_init_capture.py
+          python3 -B polyfish-rs/verification/aeneas/geometry/test_release_source_capture.py
       - name: Check specification bindings
         id: claims
         run: |

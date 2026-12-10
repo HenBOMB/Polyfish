@@ -15,6 +15,7 @@ use std::collections::HashSet;
 
 mod board_init;
 mod capital_geometry;
+mod capital_writes;
 mod lighthouses;
 mod placement;
 mod quadrants;
@@ -411,22 +412,18 @@ fn generate_map(settings: MapGenSettings, profile: MapgenProfile) -> GameState {
             // Assign affinity later when iterating tribes to match index
         }
 
-        // Assign affinities now that positions are chosen
-        for (i, &cap) in capital_cells.iter().enumerate() {
-            let tribe = settings.tribes[i];
-            map[cap as usize].above = Some("capital".to_string());
-            map[cap as usize].tribe_affinity = Some(tribe);
-            map[cap as usize].orig_tribe_affinity = Some(tribe);
-            map[cap as usize].terrain_type = TerrainType::Field;
-            is_land[cap as usize] = true;
-        }
+        capital_writes::stamp_capitals(
+            &capital_cells,
+            &settings.tribes,
+            &mut map,
+            &mut is_land,
+            &|| "capital".to_string(),
+        );
     }
 
     // 2. Village Spawning (Pre-terrain / Suburbs)
     let mut village_map = board_init::empty_settlements(tile_count);
-    for &cap in &capital_cells {
-        village_map[cap as usize] = 2;
-    }
+    capital_writes::mark_capitals(&capital_cells, &mut village_map);
 
     if settings.map_type == MapType::Lakes || settings.map_type == MapType::Archipelago {
         // Suburbs (1-2 per capital, within radius 3, distance >= 3)
