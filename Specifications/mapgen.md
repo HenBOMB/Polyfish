@@ -551,6 +551,29 @@ from the shared capital ranges directly.
   [Village placement Aeneas gate](../polyfish-rs/verification/aeneas/geometry/verify_village_placement.py) ·
   [CI workflow](../.github/workflows/aeneas-geometry.yml)
 
+- In the gate's checked Cargo development configuration on x86-64 Linux,
+  `starfish::place` completes on a tile slice of length `tile_count` for any
+  signed 32-bit requested starfish count under the following premises. The
+  initial draw state must be valid. A draw at `tile_count` must succeed from
+  every valid draw state, return an index in `[0, tile_count)`, and leave a valid
+  state. The proximity callback must successfully return a Boolean for every
+  tile slice of the same length and every index in that range. The tag callback
+  must successfully return a string for the supplied state. The result preserves
+  the tile slice length, all non-tag fields of every tile, and the full contents
+  of every tile tagged on entry. The final draw state is valid. For a positive
+  `tile_count` and a valid input RNG state, the seeded theorem satisfies the draw
+  premise with the checked development `DotNetRandom::next_range(0, tile_count)`.
+  This covers one captured pass. Separate proof obligations cover generator
+  dispatch, the supplied count and callback behavior, and preservation on the
+  final board.
+  [`starfish::place`](../polyfish-rs/src/mapgen/starfish.rs) ·
+  [`DotNetRandom::next_range`](../polyfish-rs/src/dotnet_rng.rs) ·
+  [`Starfish.try_place_preserves_tagged`](../polyfish-rs/verification/aeneas/geometry/StarfishProof.lean) ·
+  [`Starfish.place_preserves_tagged`](../polyfish-rs/verification/aeneas/geometry/StarfishProof.lean) ·
+  [`Starfish.place_seeded_preserves_tagged`](../polyfish-rs/verification/aeneas/geometry/StarfishRng.lean) ·
+  [Village placement Aeneas gate](../polyfish-rs/verification/aeneas/geometry/verify_village_placement.py) ·
+  [CI workflow](../.github/workflows/aeneas-geometry.yml)
+
 - In the pinned Cargo release capture of the production library for
   `x86_64-unknown-linux-gnu` with default features,
   `quadrant_capitals::filter_candidates` terminates for every input vector of
