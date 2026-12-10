@@ -595,10 +595,11 @@ the captured guaranteed starting resource, settlement visit, fairness,
 and primary trim helpers in Lean under the pinned Cargo development
 configuration. Each stage folds a supplied ordered list of jobs. The
 settlement list must equal the row-major positive-status positions in
-the checked placement output. Preparing the chooser at each of those
-positions must succeed and retain the incoming RNG state. Each chooser
-step from a valid state, at either visit radius and for any terrain, must
-succeed and leave a valid RNG state.
+the checked placement output. Each visit passes the updated chooser state
+from the radius-one pass to the radius-two pass. Preparing the chooser at
+each of those positions must succeed and retain the incoming RNG state. Each
+chooser step from a valid state, at either visit radius and for any terrain,
+must succeed and leave a valid RNG state.
 
 The proof uses the checked development `next_index` for the other
 resource stages, given a valid initial RNG. It requires in-bounds
@@ -607,7 +608,8 @@ scores must allow the captured addition by four, and the maximum score
 must be below `i32::MAX`. Each fairness and trim center must correspond
 to status 2 in the placement input settlement slice. The board and
 settlement dimensions must agree at the checked width, from 1 through
-30. With those premises the sequence preserves the complete finished
+30. The Lean vector model assumes successful allocation. With the stated
+premises, the sequence preserves the complete finished
 tiles at the placement's 0-to-1 settlement positions, the map length,
 and validity of the draw state. This supplies the carry property needed
 by the late-writer composition. Generator dispatch, its capital job
