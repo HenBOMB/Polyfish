@@ -439,7 +439,10 @@ class ClaimsTest(unittest.TestCase):
         for old, new in (
             ('and an eligibility callback that returns the\n  specified Boolean on each index, the candidate scan',
              'the candidate scan'),
-            ('and a tag\n  callback that successfully returns `"village"`', 'for every final board'),
+            ('the draw callback `|len| rng.next_index(len)`\n'
+             '  using the captured `DotNetRandom::next_index` from a valid initial RNG state',
+             'any draw callback'),
+            ('and a tag callback that successfully returns `"village"` on each call', 'for every final board'),
             ('callback that successfully returns `"village"`', 'callback that returns any string'),
             ("gate's checked Cargo development configuration on x86-64 Linux", 'deployed release configuration'),
         ):
@@ -805,7 +808,13 @@ class ClaimsTest(unittest.TestCase):
             ('with default features, the post-terrain village', 'with any features, the post-terrain village'),
             ('for every profile and width 1 through 30. It requires a tile',
              'for every profile and positive width. It requires a tile'),
-            ('that length, a valid input RNG state', 'any length, any input RNG state'),
+            ('that length, the draw callback `|len| rng.next_index(len)` using the captured\n'
+             '  `DotNetRandom::next_index` from a valid initial RNG state',
+             'any length, any input RNG state'),
+            ('the draw callback `|len| rng.next_index(len)` using the captured\n'
+             '  `DotNetRandom::next_index` from a valid initial RNG state',
+             'any draw callback with a valid initial RNG state'),
+            ('and a tag callback\n  that successfully returns `"village"` on each call', 'and any tag callback'),
             ('This claim ends at the phase\'s returned arrays.', 'These statements hold for the final board.'),
             ('Whether that branch executes\n  with these inputs is a separate proof obligation.',
              'The generator always executes this branch with these inputs.'),

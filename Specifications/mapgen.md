@@ -122,13 +122,15 @@ from the shared capital ranges directly.
 - In the gate's checked Cargo development configuration on x86-64 Linux, for
   a tile count from 0 to 900 and an eligibility callback that returns the
   specified Boolean on each index, the candidate scan terminates and returns
-  exactly the accepted indices in row-major order. Given a valid initial RNG
-  state, width 1 through 30, a tile count of width squared, tile, land-flag
-  and settlement-status slices of that length in row-major order, and a tag
-  callback that successfully returns `"village"`, `village_writes::place_post_terrain`
-  exhausts its eligible candidate list and leaves a valid RNG state. Each selected
-  tile was eligible on input, including Chebyshev distance at least 3
-  from status-2 capital markers. Selected pairs meet the profile spacing
+  exactly the accepted indices in row-major order. Given width 1 through 30,
+  a tile count of width squared, tile, land-flag and settlement-status slices
+  of that length in row-major order, the draw callback `|len| rng.next_index(len)`
+  using the captured `DotNetRandom::next_index` from a valid initial RNG state,
+  and a tag callback that successfully returns `"village"` on each call,
+  `village_writes::place_post_terrain` exhausts its eligible candidate list
+  and leaves a valid RNG state. Each selected tile was eligible on input,
+  including Chebyshev distance at least 3 from status-2 capital markers.
+  Selected pairs meet the profile spacing
   threshold. The phase sets each selected settlement status to 1, sets its
   tile tag to village, and converts its Forest terrain to Field. Other tile
   fields and all unselected tile and settlement entries retain their input
@@ -225,10 +227,12 @@ from the shared capital ranges directly.
   `x86_64-unknown-linux-gnu` with default features, the post-terrain village
   phase terminates for every profile and width 1 through 30. It requires a tile
   count of `width²`, row-major tile, land-flag, and settlement-status slices of
-  that length, a valid input RNG state, and a tag callback that successfully
-  returns `"village"`. The collector returns the exact eligible indices in
-  row-major order under the profile's land, occupancy, terrain, edge, and
-  settlement clearance rules. The phase exhausts the candidate list and leaves
+  that length, the draw callback `|len| rng.next_index(len)` using the captured
+  `DotNetRandom::next_index` from a valid initial RNG state, and a tag callback
+  that successfully returns `"village"` on each call. The collector returns
+  the exact eligible indices in row-major order under the profile's land,
+  occupancy, terrain, edge, and settlement clearance rules. The phase
+  exhausts the candidate list and leaves
   a valid RNG state. Each selected tile was eligible on input and is at
   Chebyshev distance at least 3 from each supplied status-2 capital marker.
   Selected pairs are at distance at least 2 for DrylandsSpacing and DenseDrylands,
