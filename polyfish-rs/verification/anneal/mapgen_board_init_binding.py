@@ -29,7 +29,7 @@ BOARD_INIT_INVOCATION = (
 NAMESPACE = "InitialBoardProof"
 THEOREMS = tuple(f"{NAMESPACE}.{name}" for name in ("initial_board_exact", "empty_settlements_exact"))
 EVIDENCE = "aeneas-board-init-release-evidence"
-REVIEWED_GATE = "d7b89f9ae47401974083b9552725584199d963cab31c80a1fea97b985b0e14a8"
+REVIEWED_GATE = "66054e10831f97f45a35d26472bc7e88723cef8e402225698299f3fbd078be30"
 REVIEWED_PROOF = "fcf6dd3263537bbc3a232c5428e853aa45cb26d0043e8d5dc020d9acd9d71494"
 REVIEWED_SOURCE = "ce6f91591e30da3582567f98ccfe502cbff7541c29770b5bce0629ccb7526322"
 
