@@ -21,6 +21,13 @@ CAPITAL_GATE = GEOMETRY / "verify_capital.py"
 CAPITAL_BINDING = GEOMETRY / "CapitalBinding.lean"
 CAPITAL_NAMESPACE = "CapitalBinding"
 CAPITAL_THEOREM = f"{CAPITAL_NAMESPACE}.classifier_returns"
+PLACEMENT_GATE = GEOMETRY / "verify_placement.py"
+PLACEMENT_PROOF = GEOMETRY / "PlacementProof.lean"
+PLACEMENT_NAMESPACE = "PolyfishPlacement"
+PLACEMENT_RULES = (
+    ("MapgenProfile::supports", f"{PLACEMENT_NAMESPACE}.profile_supports"),
+    ("village_terrain_allows", f"{PLACEMENT_NAMESPACE}.village_terrain_eligible"),
+)
 RNG = ANNEAL.parent / "aeneas/rng"
 RNG_GATE = RNG / "verify.py"
 RNG_METHODS = ("new", "internal_sample")
@@ -461,6 +468,93 @@ def check_rng_claim(links: list[tuple[str, Path]]) -> Path:
     return RNG_GATE
 
 
+def check_placement_claim(links: list[tuple[str, Path]]) -> Path:
+    source = MAPGEN / "placement.rs"
+    expected_links = [
+        link for entry, theorem in PLACEMENT_RULES
+        for link in ((f"`{entry}`", source), (f"`{theorem}`", PLACEMENT_PROOF))
+    ] + [("Aeneas gate", PLACEMENT_GATE), ("CI workflow", GEOMETRY_WORKFLOW)]
+    if links != expected_links:
+        raise ValueError("The placement claim must link each production function to its theorem and CI gate")
+    theorems = {theorem for _, theorem in PLACEMENT_RULES}
+    for entry, _ in PLACEMENT_RULES:
+        check_rust_entry(source, entry.rsplit("::", 1)[-1])
+    check_lean_audits(PLACEMENT_PROOF, PLACEMENT_NAMESPACE, theorems, "placement")
+    proof_text = lean_source(PLACEMENT_PROOF)
+    if re.findall(r"^import (\w+)$", proof_text, re.MULTILINE) != ["PlacementModel"]:
+        raise ValueError("The placement proof must import the generated model")
+    contracts = (
+        "def widths : List I32 := [11#iscalar, 14#iscalar, 16#iscalar, 18#iscalar, 20#iscalar, 30#iscalar]",
+        "def allowedProfile (profile : MapgenProfile) (width : I32) (mapType : MapType) "
+        "(players : Usize) (symmetric : Bool) : Prop := profile = .Legacy ∨ "
+        "(width ∈ widths ∧ mapType = .Drylands ∧ players = 2#usize ∧ symmetric = false)",
+        "theorem profile_supports (profile : MapgenProfile) (width : I32) (mapType : MapType) "
+        "(players : Usize) (symmetric : Bool) : ∃ allowed : Bool, "
+        "_root_.polyfish.mapgen.placement.MapgenProfile.supports profile width mapType players symmetric "
+        "= .ok allowed ∧ (allowed = true ↔ allowedProfile profile width mapType players symmetric) := by",
+        "theorem village_terrain_eligible (terrain : TerrainType) : ∃ allowed : Bool, "
+        "_root_.polyfish.mapgen.placement.village_terrain_allows terrain = .ok allowed ∧ "
+        "(allowed = true ↔ terrain = .Field ∨ terrain = .Forest) := by",
+    )
+    if not all(contract in " ".join(proof_text.split()) for contract in contracts):
+        raise ValueError("The placement proof must retain the configuration and terrain contracts")
+
+    try:
+        script = ast.parse(PLACEMENT_GATE.read_text(encoding="utf-8"))
+        settings = python_assignments(script.body)
+        targets = ast.literal_eval(settings["TARGETS"])
+        audited = ast.literal_eval(settings["THEOREMS"])
+        functions = {item.name: item for item in script.body if isinstance(item, ast.FunctionDef)}
+        prepare, main = functions["prepare"], functions["main"]
+        imports = {
+            alias.name for item in script.body if isinstance(item, ast.ImportFrom) and item.module == "verify"
+            for alias in item.names if alias.asname is None
+        }
+    except (KeyError, SyntaxError, TypeError, ValueError) as exc:
+        raise ValueError("Could not read the Aeneas placement gate's capture and axiom checks") from exc
+
+    capture_settings = python_assignments(prepare.body)
+    main_settings = python_assignments(main.body)
+    assignments = (
+        (settings.get("SOURCE"), "Path('polyfish-rs/src/mapgen/placement.rs')"),
+        (settings.get("PROOFS"), "Path(__file__).parent"),
+        (capture_settings.get("targets"), "[part for target in TARGETS for part in ('--start-from', target)]"),
+        (capture_settings.get("llbc"), "dest / 'PlacementModel.llbc'"),
+        (capture_settings.get("options"), "['--lib', '--locked']"),
+        (main_settings.get("proof"), "(PROOFS / 'PlacementProof.lean').read_text()"),
+    )
+    layout_ok = all(same_ast(node, ast.parse(expr, mode="eval").body) for node, expr in assignments)
+    expected_targets = tuple(f"crate::mapgen::placement::{entry}" for entry, _ in PLACEMENT_RULES)
+    if not layout_ok or targets != expected_targets or audited != theorems:
+        raise ValueError("The placement gate must capture both entries and audit the linked theorems")
+    if not {"run", "compile_model", "check_proof"} <= imports:
+        raise ValueError("The placement gate must use the audited geometry proof helpers")
+
+    captures = {ast.unparse(call.args[0]) for call in python_calls(prepare, "run") if call.args}
+    commands = {
+        "[args.aeneas / 'charon', 'cargo', '--preset=aeneas', '--sysroot', 'default', *targets, '--dest-file', llbc, '--', *options]",
+        "[args.aeneas / 'aeneas', '-backend', 'lean', '-dest', dest, '-no-progress-bar', '-print-error-emitters', '-filter-trait-methods', llbc]",
+    }
+    compile_calls = [call for call in python_calls(prepare, "compile_model")
+                     if [ast.unparse(arg) for arg in call.args] == ["dest", "args", "'PlacementModel'"]]
+    if not commands <= captures or len(compile_calls) != 1:
+        raise ValueError("The placement gate must capture and compile the production model")
+
+    baseline = [
+        call for call in python_calls(main, "check_proof")
+        if not call.keywords and [ast.unparse(arg) for arg in call.args] == [
+            "baseline", "'PlacementProof.lean'", "proof", "baseline_env", "args", "THEOREMS",
+        ]
+    ]
+    if len(baseline) != 1 or not any(
+        [ast.unparse(arg) for arg in call.args] == ["repo / 'polyfish-rs'", "baseline", "env", "args"]
+        for call in python_calls(main, "prepare")
+    ):
+        raise ValueError("The placement gate must check the linked proof against the production crate")
+    check_workflow_gate(PLACEMENT_GATE)
+    return PLACEMENT_GATE
+
+
 def check_claims(requests: dict[Path, Request]) -> None:
     mapgen_requests = {
         path: request
@@ -477,6 +571,8 @@ def check_claims(requests: dict[Path, Request]) -> None:
                 path = check_capital_claim(links)
             elif links[-2:] == [("Aeneas gate", RNG_GATE), ("CI workflow", GEOMETRY_WORKFLOW)]:
                 path = check_rng_claim(links)
+            elif links[-2:] == [("Aeneas gate", PLACEMENT_GATE), ("CI workflow", GEOMETRY_WORKFLOW)]:
+                path = check_placement_claim(links)
             elif links and links[-1][1] == GEOMETRY_WORKFLOW:
                 path = check_geometry_claim(links)
             else:
@@ -497,6 +593,8 @@ def check_claims(requests: dict[Path, Request]) -> None:
         raise ValueError("Aeneas capital verification is missing from the claim sheet")
     if RNG_GATE not in documented:
         raise ValueError("Aeneas RNG verification is missing from the claim sheet")
+    if PLACEMENT_GATE not in documented:
+        raise ValueError("Aeneas placement verification is missing from the claim sheet")
 
 
 def matrix_entry(path: Path) -> dict[str, str]:
