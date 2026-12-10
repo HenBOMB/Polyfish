@@ -959,3 +959,36 @@ key. Raw lookup distinguishes `Some(Some(value))` from an absent entry.
 Showing that the generator supplies such a row-major vector, that the real
 prepare and `IndexMap` operations satisfy the hypotheses, and that later work
 retains the lookup in the returned state remain separate proof obligations.
+
+## Stored tile keys in captured helpers
+
+The [initializer corollary](StartBoardKeysProof.lean) gives the complete
+ordered list of stored `GenTile.idx` values after the captured seeded Drylands
+duel initialization, including capital stamping. Under the existing
+two-tribe and capital tag premises, the keys are the zero-based vector
+positions. The start-board release gate checks the corollary.
+
+The [writer corollaries](VillageBoardKeysProof.lean) preserve the full ordered
+key list of a supplied board for the captured post-terrain placement helper,
+one complete per-settlement resource visit, the starfish pass and the
+lighthouse pass. Each uses its existing board, draw and callback premises.
+The village release gate checks these four corollaries.
+
+The [starting-resource writer](StartingResourceProof.lean) and
+[square wrapper](StartingResourceSquareProof.lean) also preserve the stored
+key at every slot, including altered tiles. The wrapper's hypotheses include
+a supplied list of at most 900 in-bounds indices, a nonnegative capital
+index, and the same valid draw and successful tag premises as the existing
+whole-tile frame. Both village gates check these stronger postconditions.
+
+The [materialization corollary](MaterializationKeysProof.lean) projects the
+input tiles' stored keys from the captured traversal's appended rows, in
+order. It retains the existing string bounds and the supplied prepare and
+emit callback premises. The materialization release gate checks this
+corollary.
+
+The initializer, village writers and materialization use separate generated
+tile types. The remaining executable key frames include the pre-terrain
+and biome loops, fairness, primary trimming and the ruin pass. The actual
+generator chain into materialization and the concrete output stores remain
+outside these corollaries.

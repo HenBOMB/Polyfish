@@ -140,6 +140,7 @@ def main():
         baseline = args.out / 'baseline'
         lean_env = capture(args, args.repo / 'polyfish-rs', baseline, env, sources, dependencies)
         compile_proof(args, baseline, lean_env, PROOF, THEOREMS)
+        compile_proof(args, baseline, lean_env, 'StartBoardKeysProof', ('StartBoardKeys.initialized_from_seed_keys',))
         mutated = scratch / 'mutant'
         mutate(args.repo, commit, mutated, sources[SOURCE], args.out, source_path=SOURCE,
                boundary=b'MapType::Drylands | MapType::Lakes | MapType::Archipelago | MapType::WaterWorld',

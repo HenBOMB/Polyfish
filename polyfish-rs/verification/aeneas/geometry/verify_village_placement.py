@@ -94,9 +94,11 @@ FAIRNESS_THEOREMS = ('CapitalFairness.inject_preserves_outside',)
 FAIRNESS_PHASE_THEOREMS = ('CapitalFairness.preserves_selected_villages',)
 FAIRNESS_RNG_THEOREMS = ('CapitalFairness.inject_seeded',)
 STARTING_RESOURCE_ORDER_THEOREMS = ('StartingResources.remove_preserves_order',)
-STARTING_RESOURCE_WRITE_THEOREMS = ('StartingResources.place_preserves_tagged',)
+STARTING_RESOURCE_WRITE_THEOREMS = tuple(f'StartingResources.{name}' for name in (
+    'place_preserves_keys_and_tagged', 'place_preserves_tagged',
+))
 STARTING_RESOURCE_SQUARE_THEOREMS = tuple(f'StartingResources.{name}' for name in (
-    'collect_preserves_membership', 'square_preserves_tagged_and_capital',
+    'collect_preserves_membership', 'square_preserves_keys_tagged_and_capital', 'square_preserves_tagged_and_capital',
 ))
 STARTING_RESOURCE_RNG_THEOREMS = ('StartingResources.radius_one_seeded',)
 TRIM_WRITE_THEOREMS = ('PrimaryTrim.clear_preserves',)
