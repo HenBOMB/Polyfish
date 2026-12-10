@@ -20,6 +20,7 @@ DEVELOPMENT_OUTPUTS = (
 RELEASE_OUTPUTS = (
     'aeneas-rng-release-evidence', 'aeneas-range-release-evidence', 'aeneas-capital-release-evidence',
     'aeneas-village-release-evidence', 'aeneas-next-float-release-evidence',
+    'aeneas-board-init-release-evidence',
 )
 AENEAS_OUTPUTS = DEVELOPMENT_OUTPUTS + RELEASE_OUTPUTS
 WORKFLOW = Path('.github/workflows/aeneas-geometry.yml')
@@ -280,6 +281,7 @@ class ClaimsTest(unittest.TestCase):
             'verify_capital_release.py" --repo "$GITHUB_WORKSPACE"',
             'verify_village_release.py" --repo "$GITHUB_WORKSPACE"',
             'verify_next_float_release.py" --repo "$GITHUB_WORKSPACE"',
+            'verify_board_init_release.py" --repo "$GITHUB_WORKSPACE"',
             'verify_placement.py" --repo "$GITHUB_WORKSPACE"',
             'verify_village_pruning.py" --repo "$GITHUB_WORKSPACE"',
             'verify_village_placement.py" --repo "$GITHUB_WORKSPACE"',
@@ -390,6 +392,7 @@ class ClaimsTest(unittest.TestCase):
             'aeneas/geometry/verify_capital_release.py',
             'aeneas/geometry/verify_village_release.py',
             'aeneas/range_sampling/verify_next_float_release.py',
+            'aeneas/geometry/verify_board_init_release.py',
             'aeneas/geometry/verify_placement.py', 'aeneas/geometry/verify_village_pruning.py',
             'aeneas/geometry/verify_village_placement.py',
             'aeneas/geometry/verify_village_eligibility.py',
@@ -678,7 +681,12 @@ class ClaimsTest(unittest.TestCase):
 
     def test_rejects_unbound_eligibility_source_or_evidence(self):
         self.assert_rejected(
-            MAPGEN, 'let tile_count = size * size;', 'let tile_count = size * size - 1;',
+            Path('polyfish-rs/src/mapgen/board_init.rs'),
+            'let tile_count = size * size;', 'let tile_count = size * size - 1;',
+            'production square-board collection call',
+        )
+        self.assert_rejected(
+            MAPGEN, 'board_init::initial_board(settings.size)', 'board_init::initial_board(MapSize::Tiny)',
             'production square-board collection call',
         )
         self.assert_rejected(
