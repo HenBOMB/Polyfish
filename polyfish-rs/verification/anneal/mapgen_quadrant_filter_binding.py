@@ -1,7 +1,7 @@
 import hashlib
 import re
 
-from mapgen_aeneas_completion import LANES
+from mapgen_aeneas_completion import COMPLETION_HELPERS, LANES
 from mapgen_release_capital_binding import SHARED_HELPERS, helper_digest
 from mapgen_release_village_binding import (
     REVIEWED_CAPTURE_HELPERS, REVIEWED_COMPLETION_HELPERS, REVIEWED_GATE as REVIEWED_CAPTURE,
@@ -62,6 +62,6 @@ def check_quadrant_filter_binding(links, repo, gate, workflow, check_lean_audits
     if (
         LANES["release"].count(EVIDENCE) != 1
         or EVIDENCE in LANES["development"]
-        or helper_digest(completion, {"check_records", "main"}) != REVIEWED_COMPLETION_HELPERS
+        or helper_digest(completion, COMPLETION_HELPERS) != REVIEWED_COMPLETION_HELPERS
     ):
         raise ValueError("The quadrant filter claim requires current-attempt release completion evidence")

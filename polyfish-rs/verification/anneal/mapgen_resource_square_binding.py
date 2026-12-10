@@ -1,7 +1,7 @@
 import hashlib
 import re
 
-from mapgen_aeneas_completion import LANES
+from mapgen_aeneas_completion import COMPLETION_HELPERS, LANES
 from mapgen_asymmetric_tail_binding import TAIL_CLAIM, TAIL_ENTRY, TAIL_PROOF, check_asymmetric_tail_binding
 from mapgen_fairness_binding import FAIRNESS_CLAIM, FAIRNESS_PROOF, check_fairness_binding
 from mapgen_lighthouse_writes_binding import (
@@ -71,7 +71,7 @@ REVIEWED_PROOFS = {
 }
 REVIEWED_CAPTURE_HELPERS = "c29bcbd59c2451be94dd4c436567d35af41d4e6f706bc4000c50043dca1fdd64"
 REVIEWED_COMPLETION = "540d14dbe4048f1c47137ba13adb0bb74df368edb6d7d5ba3d879c4cff131a34"
-REVIEWED_COMPLETION_HELPERS = "193f18d3ab79f6523d2af9f160224623e7156e9b42d5b62e012711133a72ad88"
+REVIEWED_COMPLETION_HELPERS = "85099e0d71ea723c88139a3afb9b22f5b6e5ccea23d83e94a5b0463470a3e4c9"
 
 
 def check_square_source(square_source):
@@ -159,7 +159,7 @@ def check_resource_binding(links, repo, gate, workflow, check_lean_audits):
         LANES["development"].count(RESOURCE_EVIDENCE) != 1
         or RESOURCE_EVIDENCE in LANES["release"]
         or hashlib.sha256((geometry / "verify_completion.py").read_bytes()).hexdigest() != REVIEWED_COMPLETION
-        or helper_digest(completion, {"check_records", "main"}) != REVIEWED_COMPLETION_HELPERS
+        or helper_digest(completion, COMPLETION_HELPERS) != REVIEWED_COMPLETION_HELPERS
     ):
         raise ValueError("The resource claim requires current-attempt development completion evidence")
     return proof
