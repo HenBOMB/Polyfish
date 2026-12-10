@@ -23,6 +23,7 @@ mod quadrant_capitals;
 mod quadrants;
 mod resources;
 mod ruins;
+mod structure_tag;
 mod symmetry;
 mod village_candidates;
 mod village_eligibility;
@@ -1473,29 +1474,11 @@ fn generate_map(settings: MapGenSettings, profile: MapgenProfile) -> GameState {
         } else if let Some(tribe) = gen_tile.tribe_affinity {
             t_state.climate = tribe_to_climate(tribe);
         }
-        if let Some(ref s) = gen_tile.above {
-            match s.as_str() {
-                "village" | "capital" => {
-                    use crate::states::StructureState;
-                    use crate::types::StructureType;
-                    let mut s_state = StructureState::default();
-                    s_state.structure_type = StructureType::Village;
-                    game_state.structures.insert(gen_tile.idx, Some(s_state));
-                }
-                "lighthouse" => {
-                    use crate::states::StructureState;
-                    use crate::types::StructureType;
-                    let mut s_state = StructureState::default();
-                    s_state.structure_type = StructureType::Lighthouse;
-                    game_state.structures.insert(gen_tile.idx, Some(s_state));
-                }
-                "ruin" => {
-                    use crate::states::StructureState;
-                    use crate::types::StructureType;
-                    let mut s_state = StructureState::default();
-                    s_state.structure_type = StructureType::Ruin;
-                    game_state.structures.insert(gen_tile.idx, Some(s_state));
-                }
+        let tag = gen_tile.above.as_deref();
+        if let Some(structure) = tag.and_then(structure_tag::from_tag) {
+            game_state.structures.insert(gen_tile.idx, Some(structure));
+        } else if let Some(tag) = tag {
+            match tag {
                 "fruit" => {
                     use crate::states::ResourceState;
                     use crate::types::ResourceType;
