@@ -802,15 +802,32 @@ in-bounds center, valid RNG, and current board of the required length with
 representable tags. Under those premises, the loop preserves every
 initially tagged tile, all non-tag fields, the tile count, and RNG validity.
 Any newly set tag is `fruit`, `crop`, `spores`, `game`, `metal`, or `fish`. The
-ordered fold of the modeled visits equals the settlement-visit part of `EarlyResourceCarry`
-with this preparation and chooser. Linking the real Rust callback's
-mutable closure state and returned board and RNG to that model remains
-open. Generator dispatch is bound by source shape. Starting-resource,
-fairness, trim work, and generator reachability remain separate proof
-obligations. [Lean theorems](SettlementResourceLoopProof.lean)
+ordered fold of the modeled visits equals the settlement-visit part of
+`EarlyResourceCarry` with this preparation and chooser. The captured
+historical `FnMut` traversal serves as the reference model.
+[Lean theorems](SettlementResourceLoopProof.lean)
 
 The release gate recaptures a reverse-order mutation and requires the
 original order theorem to reject it before recording a fresh receipt.
+
+The production writer passes RNG and count as separate mutable arguments
+to the chooser. A second release capture includes the concrete visit and
+both radius visits. Its renderer keeps the translated visitor, chooser
+dispatch, and outer loop, and links preparation, square geometry, center
+collection, chooser execution, and RNG to the separately checked models.
+The bridge proves that the captured concrete visit returns
+the same board and RNG as the reference model, and that both radius visits
+thread the same updated count. The native outer loop then satisfies the
+carry theorem without the earlier callback correspondence premise. The
+gate recaptures a variant that resets the count between the radii and
+requires the exact settlement theorem to reject it.
+[Bridge proof](SettlementResourceBridgeProof.lean) ·
+[Bridge renderer](render_settlement_resource_bridge.py)
+
+The generator binding checks the source call to the extracted loop and
+its route through the explicit-state writer. Reachability with the actual
+board, status slice and RNG, composition with starting-resource, fairness
+and trimming, and the final board remain separate proof obligations.
 
 ## Starfish placement
 

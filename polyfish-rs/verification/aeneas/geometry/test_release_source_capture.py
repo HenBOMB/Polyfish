@@ -163,6 +163,7 @@ class ResourceChooserCallerScopeTest(unittest.TestCase):
             fixture = Path(temp) / 'mapgen.rs'
             fixture.write_bytes(disabled)
             village.check_resource_chooser_source(fixture, repo / village.CHOOSER)
+            village.check_settlement_resource_bridge_source(fixture, repo / village.SETTLEMENT_LOOP, repo / village.RESOURCES)
         with self.assertRaisesRegex(SystemExit, 'Reviewed generator materialization source changed'):
             materialization.audit_generator_source(disabled)
 
@@ -201,6 +202,28 @@ class ResourceChooserCallerScopeTest(unittest.TestCase):
                     path.write_text(original.replace(before, after, 1))
                     with self.assertRaisesRegex(ValueError, 'resource (preparation and chooser|chooser wiring)|visit-loop call site'):
                         village.check_resource_chooser_source(generator, chooser)
+                    path.write_text(original)
+
+    def test_release_source_checks_bind_explicit_borrows_and_reference_dispatch(self):
+        repo = Path(__file__).resolve().parents[4]
+        with tempfile.TemporaryDirectory() as temp:
+            loop = Path(temp) / 'settlement_resources.rs'
+            writer = Path(temp) / 'resources.rs'
+            generator = repo / village.GENERATOR
+            loop.write_bytes((repo / village.SETTLEMENT_LOOP).read_bytes())
+            writer.write_bytes((repo / village.RESOURCES).read_bytes())
+            village.check_settlement_resource_bridge_source(generator, loop, writer)
+            for path, before, after, diagnostic in (
+                (loop, 'resources::visit_settlement_with_roll(', 'resources::visit_settlement(', 'visit-loop call site'),
+                (writer, 'chooser.roll(rng, count, inner, tile.terrain_type)',
+                 'chooser.roll(rng, &mut 0, inner, tile.terrain_type)', 'explicit borrow dispatch changed'),
+            ):
+                with self.subTest(path=path.name):
+                    original = path.read_text()
+                    self.assertEqual(original.count(before), 1)
+                    path.write_text(original.replace(before, after, 1))
+                    with self.assertRaisesRegex(ValueError, diagnostic):
+                        village.check_settlement_resource_bridge_source(generator, loop, writer)
                     path.write_text(original)
 
 

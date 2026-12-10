@@ -39,7 +39,7 @@ RESOURCE_CHOOSER_CLAIM = (
     "The counter bridge uses the roll model's wrapping `UInt64` representation for 64-bit `usize`. "
     "The generator source guard checks the reviewed preparation and chooser calls and their arguments. The helper "
     "proofs start with supplied inputs. Separate proof obligations cover reachability through the generator's "
-    "enclosing control flow, its actual inputs and resource RNG, the complete settlement visit sequence, and the final board."
+    "enclosing control flow, its actual inputs and resource RNG, the complete generator resource phases, and the final board."
 )
 
 NAMESPACE = "ResourceChooserWiring"
@@ -51,7 +51,7 @@ REVIEWED_WIRING = {
     "polyfish-rs/verification/aeneas/geometry/ResourceChooserWiringProof.lean": "9c10cf3f052a8aff7cb00ebd35297fd5bae9a3633be812e6eefdee999fcf85c2",
     "polyfish-rs/verification/aeneas/geometry/ResourceWiringPrimitives.lean": "5859e5e40c21bfe0fd1d157fccbb1304b30ebad837c994e122884d54e8226c23",
     "polyfish-rs/verification/aeneas/geometry/render_chooser_wiring.py": "ee60644f82de04cdb17378be4389f19461eac00900075dbdbcf157e38ec191b2",
-    "polyfish-rs/verification/anneal/mapgen_resource_chooser_source.py": "19c73d4ca3489e4b5a5fa3eede2450bd71b017a19ee0dc862d6b9a5e63225c71",
+    "polyfish-rs/verification/anneal/mapgen_resource_chooser_source.py": "48f04e561c1f961018580b75d05978fb651f5932bb9f9bd0a01146dbf8dfbec0",
 }
 
 

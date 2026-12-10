@@ -21,8 +21,8 @@ class SettlementResourceLoopClaimTests:
         for original, replacement in (
             ('width 1 through 30', 'any width'),
             ('and a supplied status slice of that length,', 'and a status slice of arbitrary length,'),
-            ('leaves the Rust `settlement_resources::visit_center` call opaque.',
-             'proves the body of the Rust `settlement_resources::visit_center` call.'),
+            ('`settlement_resources::visit_center` call is opaque.',
+             '`settlement_resources::visit_center` call is proved in that slice.'),
             ('model of the borrowed mutable callback is an explicit premise.',
              'model of the borrowed mutable callback follows from the capture.'),
             ('both the updated tile slice and the updated RNG.', 'only the updated tile slice.'),
@@ -33,7 +33,7 @@ class SettlementResourceLoopClaimTests:
             ('at most `usize::MAX`.', 'of any length.'),
             ('standard-library `f32::from_bits` semantics.', 'arbitrary float conversion.'),
             ('and turns the opaque visit into a parameter.', 'and proves the opaque visit body.'),
-            ('The `generate_map` binding checks the call and its arguments in source.',
+            ('The `generate_map` binding checks the call and its arguments and the route to the explicit-state writer in source.',
              'The `generate_map` binding proves the call executes with these arguments.'),
             ('equals the settlement-visit section of `EarlyResourceCarry`', 'equals all of `EarlyResourceCarry`'),
         ):

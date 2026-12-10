@@ -37,12 +37,15 @@ from render_chooser_wiring import OPAQUE_ROOTS, PUBLIC_ENTRIES, audit_wiring_cap
 from render_settlement_resource_loop import (
     ENTRIES as SETTLEMENT_LOOP_ENTRIES, OPAQUE_ROOTS as SETTLEMENT_LOOP_OPAQUES, audit_loop_capture, render_loop,
 )
+from render_settlement_resource_bridge import BRIDGE_OPAQUES, audit_bridge_capture, render_bridge
 from verify_completion import completion_record
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from anneal.mapgen_outer_village_binding import production_phase_is_bound  # noqa: E402
 from anneal.mapgen_late_features_source import check_late_feature_sources  # noqa: E402
-from anneal.mapgen_resource_chooser_source import check_resource_chooser_source  # noqa: E402
+from anneal.mapgen_resource_chooser_source import (  # noqa: E402
+    check_resource_chooser_source, check_settlement_resource_bridge_source,
+)
 from anneal.mapgen_settlement_handoff_source import check_settlement_handoff_source  # noqa: E402
 
 
@@ -80,6 +83,10 @@ SETTLEMENT_LOOP_PROOF = 'SettlementResourceLoopProof'
 SETTLEMENT_LOOP_THEOREMS = tuple(f'SettlementResourceLoop.{name}' for name in (
     'prepare_center_exact', 'visit_all_ordered', 'visit_all_no_centers', 'modeled_center_carry', 'visit_all_modeled_carry',
     'orderedVisits_earlyResource',
+))
+SETTLEMENT_BRIDGE_PROOF = 'SettlementResourceBridgeProof'
+SETTLEMENT_BRIDGE_THEOREMS = tuple(f'SettlementResourceBridge.{name}' for name in (
+    'visit_settlement_exact', 'visit_center_exact', 'visit_all_exact', 'visit_all_carry',
 ))
 CHOICE_PROOFS = {
     'ResourceProbabilityProof': tuple(f'ResourceProbability.{name}' for name in (
@@ -518,8 +525,8 @@ def capture_settlement_resource_loop(args, repo, dest, env, chooser_env):
 
 def check_settlement_resource_loop(args, commit, loop_source, env, chooser_env, scratch):
     dest = args.out / 'settlement-resource-loop'
-    lean_env = capture_settlement_resource_loop(args, args.repo, dest, env, chooser_env)
-    compile_proof(args, dest, lean_env, SETTLEMENT_LOOP_PROOF, SETTLEMENT_LOOP_THEOREMS)
+    baseline_env = capture_settlement_resource_loop(args, args.repo, dest, env, chooser_env)
+    compile_proof(args, dest, baseline_env, SETTLEMENT_LOOP_PROOF, SETTLEMENT_LOOP_THEOREMS)
 
     dest = args.out / 'settlement-resource-order-mutation'
     with tempfile.TemporaryDirectory(prefix='settlement-resource-order-', dir=scratch) as work:
@@ -532,6 +539,47 @@ def check_settlement_resource_loop(args, commit, loop_source, env, chooser_env, 
         check_proof(dest, filename, (PROOFS / filename).read_text(), lean_env, args,
                     expected_errors=("'change' tactic failed", 'wrapping_sub slot',
                                      "'SettlementResourceLoop.visit_all_ordered' depends on axioms:"))
+    return baseline_env
+
+
+def capture_settlement_resource_bridge(args, repo, dest, env, loop_env):
+    crate = repo / 'polyfish-rs'
+    model = 'SettlementResourceBridge'
+    llbc = capture(args, crate, dest, env, model, 'crate::mapgen::settlement_resources::visit_all', opaque=BRIDGE_OPAQUES)
+    audit_bridge_capture(llbc, crate, RELEASE_TARGET)
+    log = dest / 'aeneas.log'
+    rc, _ = run([args.aeneas / 'aeneas', '-backend', 'lean', '-dest', dest, '-no-progress-bar',
+                 '-print-error-emitters', '-filter-trait-methods', llbc], dest, env, log)
+    require(rc == 0, f'Aeneas settlement resource bridge translation failed: {log}')
+    (dest / 'CapturedSettlementResourceBridge.lean').write_text(render_bridge((dest / f'{model}.lean').read_text()))
+    (dest / 'capture.json').write_text(json.dumps({
+        'target': RELEASE_TARGET,
+        'llbc_sha256': hashlib.sha256(llbc.read_bytes()).hexdigest(),
+        'opaque_roots': BRIDGE_OPAQUES,
+    }, indent=2) + '\n')
+    lean_env = dict(loop_env, LEAN_PATH=str(dest) + os.pathsep + loop_env['LEAN_PATH'])
+    compile_proof(args, dest, lean_env, 'CapturedSettlementResourceBridge', ())
+    return lean_env
+
+
+def check_settlement_resource_bridge(args, commit, source_bytes, env, loop_env, scratch):
+    dest = args.out / 'settlement-resource-bridge'
+    lean_env = capture_settlement_resource_bridge(args, args.repo, dest, env, loop_env)
+    compile_proof(args, dest, lean_env, SETTLEMENT_BRIDGE_PROOF, SETTLEMENT_BRIDGE_THEOREMS)
+
+    dest = args.out / 'settlement-resource-count-mutation'
+    with tempfile.TemporaryDirectory(prefix='settlement-resource-count-', dir=scratch) as work:
+        mutant = Path(work) / 'source'
+        boundary = b'visit_unoccupied_with_roll(map, center, 1, width, chooser, rng, count);'
+        mutate(args.repo, commit, mutant, source_bytes[RESOURCES], args.out, source_path=RESOURCES,
+               boundary=boundary, replacement=boundary + b'\n    *count = 0;')
+        require(all((mutant / path).read_bytes() == content for path, content in source_bytes.items() if path != RESOURCES),
+                'Commit and working settlement resource bridge sources differ')
+        lean_env = capture_settlement_resource_bridge(args, mutant, dest, env, loop_env)
+        filename = f'{SETTLEMENT_BRIDGE_PROOF}.lean'
+        check_proof(dest, filename, (PROOFS / filename).read_text(), lean_env, args,
+                    expected_errors=('unsolved goals', '0#usize',
+                                     "'SettlementResourceBridge.visit_settlement_exact' depends on axioms:"))
 
 
 def check_choice_mutations(args, commit, source_bytes, env, scratch):
@@ -609,6 +657,7 @@ def main():
     check_settlement_handoff_source(source_bytes[GENERATOR], source_bytes[HANDOFF])
     check_late_feature_sources(source_bytes[GENERATOR], source_bytes[LATE_FEATURES])
     check_resource_chooser_source(args.repo / GENERATOR, args.repo / CHOOSER)
+    check_settlement_resource_bridge_source(args.repo / GENERATOR, args.repo / SETTLEMENT_LOOP, args.repo / RESOURCES)
     rust_env, versions = check_toolchain(args)
     (args.out / 'provenance.txt').write_text(
         f'Git commit: {commit}\nTarget: {RELEASE_TARGET}\n'
@@ -641,7 +690,8 @@ def main():
         roll_env = check_rolls(args, commit, source_bytes, env, lean_env, scratch)
         check_choice_models(args, baseline, env, roll_env)
         chooser_env = check_chooser_wiring(args, commit, source_bytes[CHOOSER], env, roll_env, scratch)
-        check_settlement_resource_loop(args, commit, source_bytes[SETTLEMENT_LOOP], env, chooser_env, scratch)
+        loop_env = check_settlement_resource_loop(args, commit, source_bytes[SETTLEMENT_LOOP], env, chooser_env, scratch)
+        check_settlement_resource_bridge(args, commit, source_bytes, env, loop_env, scratch)
         check_choice_mutations(args, commit, source_bytes, env, scratch)
         check_sequence_mutation(args, lean_env)
         compile_handoff_alias(args, baseline, lean_env)

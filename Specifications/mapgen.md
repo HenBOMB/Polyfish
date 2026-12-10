@@ -513,7 +513,8 @@ from the shared capital ranges directly.
   radius is 1. The loop leaves a valid chooser state and preserves
   the tile slice length, every tile outside the captured square, every tile
   with a tag on entry, and all non-tag fields of every tile. The result covers
-  one captured helper invocation. Separate proof obligations cover the
+  one captured invocation of the historical `FnMut` reference writer. The
+  generator source calls the separate explicit-state writer. Separate proof obligations cover the
   generator's call sequence, the actual chooser satisfying its premises, the
   other resource passes, and preservation on the final board.
   [`resources::visit_unoccupied`](../polyfish-rs/src/mapgen/resources.rs) ·
@@ -619,7 +620,8 @@ from the shared capital ranges directly.
   of starting resource, settlement visit, fairness, and primary trim jobs in
   that order. The release gate captures production village placement, the square
   helper, and those four resource writers together and checks the sequence
-  against that capture. The width must be 1 through 30, and the placement input
+  against that capture. The modeled settlement step uses the historical `FnMut` writer as a reference.
+  The generator source calls the separate explicit-state writer. The width must be 1 through 30, and the placement input
   tile and settlement slices must each have length `width²`. The sequence starts with
   the output tiles of a checked `BoardVillagePlacement.phaseResult` at that
   width and tile count. The supplied visit centers must equal the row-major
@@ -849,7 +851,7 @@ from the shared capital ranges directly.
   source guard checks the reviewed preparation and chooser calls and their
   arguments. The helper proofs start with supplied inputs. Separate proof
   obligations cover reachability through the generator's enclosing control flow,
-  its actual inputs and resource RNG, the complete settlement visit sequence, and
+  its actual inputs and resource RNG, the complete generator resource phases, and
   the final board.
   [`resource_chooser::prepare`](../polyfish-rs/src/mapgen/resource_chooser.rs) ·
   [`resource_chooser::choose`](../polyfish-rs/src/mapgen/resource_chooser.rs) ·
@@ -1198,8 +1200,8 @@ from the shared capital ranges directly.
   for a width from 1 through 30 and tile, land, and settlement slices that each match the
   square's tile count. It requires a valid initial draw state, a successful in-bounds draw
   retaining a valid state for every valid draw state and supplied length from 1 through 900,
-  and a successful `"village"` tag callback. One captured per-settlement resource visit
-  preserves the full key list through radii one and two, for an in-bounds center on a square
+  and a successful `"village"` tag callback. The captured historical `FnMut` reference settlement
+  visit preserves the full key list through radii one and two, for an in-bounds center on a square
   of width 1 through 30. The chooser starts valid and must succeed and leave a valid state for
   each valid chooser state, both radius flags, and every terrain. The captured
   starting-resource writer preserves every stored key for at most 900 supplied in-bounds
@@ -1320,13 +1322,14 @@ from the shared capital ranges directly.
   returns the input board and RNG without a visit. The captured preparation takes an in-bounds
   center and a tile slice of length `width²`, reads affinity from the current center tile with a
   Luxidoor fallback, looks up the primary tag, and returns the exact primary-resource preparation
-  count, at most 9. The gate leaves the Rust `settlement_resources::visit_center` call opaque.
+  count, at most 9. The order and conditional carry proofs use a slice in which the Rust
+  `settlement_resources::visit_center` call is opaque.
   Its correspondence to the model of the borrowed mutable callback is an explicit premise. For
   every current board of length `width²` with representable tag byte lengths, every valid RNG
   state, and every in-bounds center, the supplied visit must equal the model that prepares the
-  center and visits radii one and two using the checked chooser. This equality includes both the
-  updated tile slice and the updated RNG. It remains to show that the real Rust callback and its
-  mutable borrow updates satisfy this equality. Under that premise and a supplied initial board
+  center and uses the historical `FnMut` reference to visit radii one and two with the checked chooser.
+  This equality includes both the updated tile slice and the updated RNG. The conditional theorem
+  takes the equality as an input. Under that premise and a supplied initial board
   of length `width²` with representable tags and valid RNG, the loop completes, preserves its
   tile slice length, all non-tag fields and the full contents of each tile tagged on entry, leaves
   valid RNG, and adds only tags from `{fruit, crop, spores, game, metal, fish}`. The modeled fold with the
@@ -1341,8 +1344,8 @@ from the shared capital ranges directly.
   semantics, including `alloc/src/str.rs` and `core/src/str/converts.rs`.
   The checked probability, cap, binary32 roll and same-attempt `next_float` models rely on the
   local LLBC float translation, checksum-pinned binary32 and binary64 models, and standard-library
-  `f32::from_bits` semantics. The `generate_map` binding checks the call and its arguments in
-  source. Separate proof obligations cover whether the generator reaches the helper with its actual
+  `f32::from_bits` semantics. The `generate_map` binding checks the call and its arguments and the route
+  to the explicit-state writer in source. Separate proof obligations cover whether the generator reaches the helper with its actual
   tile and status slices and resource RNG, composition with starting-resource, fairness and trim work,
   later writes, and the returned `GameState`.
   [`settlement_resources::visit_all`](../polyfish-rs/src/mapgen/settlement_resources.rs) ·
