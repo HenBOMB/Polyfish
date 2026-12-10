@@ -16,6 +16,7 @@ from verify_capital_writes_release import SOURCE as WRITES_SOURCE, THEOREMS as W
 from verify_quadrant_filter_release import digest
 from verify_quadrant_select_release import FUNCTIONS as SELECT_FUNCTIONS, PROOFS as SELECT_PROOFS
 from verify_village_placement import compile_proof
+from anneal.mapgen_start_board_binding import start_board_generator_is_bound
 
 
 MODEL = 'StartBoard'
@@ -42,18 +43,8 @@ PROOFS = (
 
 
 def check_generator_call(path):
-    source = path.read_text()
-    require(len(re.findall(r'^mod start_board;$', source, re.M)) == 1, 'Expected production start_board module')
-    source = re.sub(r'//[^\n]*', '', source)
-    prefix = ' '.join(source.split())
-    boundary = (
-        'fn generate_map(settings: MapGenSettings, profile: MapgenProfile) -> GameState { '
-        'let mut rng = DotNetRandom::new(start_board::rng_seed(settings.seed)); '
-        'let start_board::InitialBoard { size, tile_count, mut map, mut is_land, mut capital_cells, '
-        'mut village_map, } = start_board::initialize( settings.size, settings.map_type, &settings.tribes, '
-        '&mut |low, high| rng.next_range(low, high), &|| "capital".to_string(), );'
-    )
-    require(prefix.count(boundary) == 1, 'Expected the generator to call the captured prefix with its original RNG and tag')
+    require(start_board_generator_is_bound(path),
+            'Expected the generator to call the captured prefix with its original RNG and tag')
 
 
 def audit_capture(crate, llbc, sources):
