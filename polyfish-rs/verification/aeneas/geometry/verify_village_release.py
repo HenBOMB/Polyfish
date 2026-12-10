@@ -15,9 +15,11 @@ from pathlib import Path
 from verify import check_proof, check_toolchain, compile_model, mutate, record_completion, require, run
 from verify_capital_release import RELEASE_CHECKS, TARGET as RELEASE_TARGET, require_dependencies
 from verify_village_placement import (
-    COLLECTOR, DEPENDENCIES, DRAW_THEOREMS, ELIGIBILITY, GENERATOR, MODEL, PLACE_THEOREMS, PROOFS,
-    PRUNING_THEOREMS, RNG_SOURCE, SEEDED_THEOREMS, SOURCE, TARGET, audit_capture, compile_board_rules, compile_proof,
-    render_index, render_range,
+    COLLECTOR, CORNERS, CORNER_THEOREMS, DEPENDENCIES, DRAW_THEOREMS, ELIGIBILITY, GENERATOR,
+    LIGHTHOUSE_WRITE_TARGET, LIGHTHOUSE_WRITE_THEOREMS, MODEL, PLACE_THEOREMS, PROOFS, PRUNING_THEOREMS,
+    RNG_SOURCE, RUINS, RUIN_PASS_THEOREMS, RUIN_TARGET, RUIN_THEOREMS, SEEDED_THEOREMS, SOURCE,
+    STARFISH, STARFISH_TARGET, STARFISH_THEOREMS, TAIL_THEOREMS, TARGET, audit_capture,
+    compile_board_rules, compile_proof, render_index, render_range,
 )
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
@@ -25,25 +27,36 @@ from anneal.mapgen_outer_village_binding import production_phase_is_bound  # noq
 
 
 BOARD_SOURCES = (SOURCE, COLLECTOR, ELIGIBILITY, GENERATOR, *DEPENDENCIES)
+TAIL_TARGETS = {RUIN_TARGET: RUINS, STARFISH_TARGET: STARFISH, LIGHTHOUSE_WRITE_TARGET: CORNERS}
+TAIL_PROOFS = (
+    ('LighthouseCornersProof', CORNER_THEOREMS),
+    ('LighthouseWritesProof', LIGHTHOUSE_WRITE_THEOREMS),
+    ('RuinTargetProof', RUIN_THEOREMS),
+    ('RuinPassProof', RUIN_PASS_THEOREMS),
+    ('StarfishProof', STARFISH_THEOREMS),
+    ('AsymmetricTailProof', TAIL_THEOREMS),
+)
 PLACEMENT = SOURCE.with_name('placement.rs')
 
 
-def capture(args, crate, dest, env, model, entry):
+def capture(args, crate, dest, env, model, entry, *, additional_targets=()):
     dest.mkdir()
     llbc = dest / f'{model}.llbc'
     options = ['--lib', '--locked', '--release', '--target', RELEASE_TARGET]
     if args.offline:
         options.append('--offline')
+    roots = [arg for target in (entry, *additional_targets) for arg in ('--start-from', target)]
     log = dest / 'charon.log'
     rc, _ = run([args.aeneas / 'charon', 'cargo', '--preset=aeneas', '--sysroot', 'default',
-                 '--start-from', entry, '--dest-file', llbc, '--', *options], crate, env, log)
+                 *roots, '--dest-file', llbc, '--', *options], crate, env, log)
     require(rc == 0 and llbc.is_file(), f'Release village capture failed: {log}')
     return llbc
 
 
-def capture_board(args, repo, dest, env, source_bytes, dependencies):
+def capture_board(args, repo, dest, env, source_bytes, dependencies, *, tail=False):
     crate = repo / 'polyfish-rs'
-    llbc = capture(args, crate, dest, env, MODEL, TARGET)
+    roots = {TARGET: SOURCE, **TAIL_TARGETS} if tail else {TARGET: SOURCE}
+    llbc = capture(args, crate, dest, env, MODEL, TARGET, additional_targets=tuple(roots)[1:])
     data = json.loads(llbc.read_bytes())
     model = data['translated']
     targets = model['target_information']
@@ -53,17 +66,23 @@ def capture_board(args, repo, dest, env, source_bytes, dependencies):
             and targets[0]['value']['target_pointer_size'] == 8,
             f'Expected a 64-bit {RELEASE_TARGET} capture: {llbc}')
     require(model['runtime_checks'] == RELEASE_CHECKS, f'Unexpected release runtime checks: {llbc}')
-    contents = {
-        (crate / file['name']['Local']).resolve(): file['contents']
-        for file in model['files'] if file and 'Local' in file['name']
-    }
-    for path in BOARD_SOURCES:
+    files = {f['id']: f for f in model['files'] if f and 'Local' in f['name']}
+    contents = {(crate / f['name']['Local']).resolve(): f.get('contents') for f in files.values()}
+    sources = (*BOARD_SOURCES, *TAIL_TARGETS.values()) if tail else BOARD_SOURCES
+    for path in sources:
         resolved = (repo / path).resolve()
         require(contents.get(resolved) == source_bytes[path].decode('utf-8'), f'Captured source mismatch: {path}')
+    for root, path in roots.items():
+        name = [{'Ident': [part, 0]} for part in ('polyfish', *root.split('::')[1:])]
+        functions = [f for f in model['fun_decls'] if f and f['item_meta']['name'] == name]
+        require(len(functions) == 1, f'Expected one captured {root}: {llbc}')
+        entry = files[functions[0]['item_meta']['span']['Untagged']['data']['file_id']]
+        require((crate / entry['name']['Local']).resolve() == (repo / path).resolve(),
+                f'Expected {root} in its production source: {llbc}')
     (dest / 'capture.json').write_text(json.dumps({
         'target': RELEASE_TARGET, 'runtime_checks': model['runtime_checks'],
         'llbc_sha256': hashlib.sha256(llbc.read_bytes()).hexdigest(),
-        'source_sha256': {str(path): hashlib.sha256(source_bytes[path]).hexdigest() for path in BOARD_SOURCES},
+        'source_sha256': {str(path): hashlib.sha256(source_bytes[path]).hexdigest() for path in sources},
     }, indent=2) + '\n')
     log = dest / 'aeneas.log'
     rc, _ = run([args.aeneas / 'aeneas', '-backend', 'lean', '-dest', dest, '-no-progress-bar',
@@ -117,6 +136,22 @@ def check_mutations(args, commit, source_bytes, env, dependencies, scratch):
         check_proof(dest, filename, (PROOFS / filename).read_text(), lean_env, args, expected_errors=errors)
 
 
+def check_tail_mutation(args, commit, source_bytes, env, dependencies, scratch):
+    mutated = scratch / 'starfish-occupied-source'
+    mutate(args.repo, commit, mutated, source_bytes[STARFISH], args.out, source_path=STARFISH,
+           boundary=b'&& tile.above.is_none()', replacement=b'&& tile.above.is_some()')
+    sources = (*BOARD_SOURCES, *TAIL_TARGETS.values())
+    changed = {path: (mutated / path).read_bytes() for path in sources}
+    require(all(changed[path] == source_bytes[path] for path in sources if path != STARFISH),
+            'Commit and working tail sources differ')
+    dest = args.out / 'starfish-occupied-mutation'
+    lean_env = capture_board(args, mutated, dest, env, changed, dependencies, tail=True)
+    compile_proof(args, dest, lean_env, 'VillagePruningProof', PRUNING_THEOREMS)
+    filename = 'StarfishProof.lean'
+    check_proof(dest, filename, (PROOFS / filename).read_text(), lean_env, args,
+                expected_errors=("'change' tactic failed", 'is_some tile.above'))
+
+
 def main():
     parser = argparse.ArgumentParser(description='Check the production post-terrain village phase in Cargo release')
     for name in ('repo', 'out', 'aeneas', 'lean', 'mathlib', 'rng', 'range'):
@@ -132,7 +167,7 @@ def main():
     args.out.mkdir(parents=True, exist_ok=False)
     commit = run(['git', 'rev-parse', 'HEAD'], args.repo)
     dependencies = require_dependencies(args, commit)
-    source_bytes = {p: (args.repo / p).read_bytes() for p in (*BOARD_SOURCES, RNG_SOURCE)}
+    source_bytes = {p: (args.repo / p).read_bytes() for p in (*BOARD_SOURCES, *TAIL_TARGETS.values(), RNG_SOURCE)}
     require(production_phase_is_bound(source_bytes[GENERATOR].decode(), source_bytes[SOURCE].decode()),
             'Missing the production village placement call or captured collection transition')
     rust_env, versions = check_toolchain(args)
@@ -148,14 +183,17 @@ def main():
         index = args.out / 'index'
         capture_index(args, index, env)
         baseline = args.out / 'baseline'
-        lean_env = capture_board(args, args.repo, baseline, env, source_bytes, dependencies)
+        lean_env = capture_board(args, args.repo, baseline, env, source_bytes, dependencies, tail=True)
         compile_board_rules(args, baseline, lean_env)
         shutil.copyfile(index / 'NextIndexSlice.lean', baseline / 'NextIndexSlice.lean')
         compile_proof(args, baseline, lean_env, 'NextIndexSlice', ())
         compile_proof(args, baseline, lean_env, 'BoardVillagePlacementProof', PLACE_THEOREMS)
         compile_proof(args, baseline, lean_env, 'OuterVillageRng', DRAW_THEOREMS)
         compile_proof(args, baseline, lean_env, 'BoardVillagePlacementRng', SEEDED_THEOREMS)
+        for module, theorems in TAIL_PROOFS:
+            compile_proof(args, baseline, lean_env, module, theorems)
         check_mutations(args, commit, source_bytes, env, dependencies, scratch)
+        check_tail_mutation(args, commit, source_bytes, env, dependencies, scratch)
     require(all((args.repo / path).read_bytes() == data for path, data in source_bytes.items()),
             'Production village source changed during verification')
     record_completion(args.out, commit)

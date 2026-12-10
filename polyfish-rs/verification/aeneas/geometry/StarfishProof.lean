@@ -1,7 +1,7 @@
-import VillagePruning
+import VillagePruningProof
 
 open Aeneas Aeneas.Std Result ControlFlow
-open polyfish polyfish.mapgen
+open polyfish polyfish.mapgen VillageArithmetic
 
 namespace Starfish
 
@@ -143,19 +143,23 @@ theorem place_preserves_tagged {Draw Neighbors Tag : Type}
       apply WP.spec_bind (try_place_preserves_tagged neighborsInst tagInst current index neighbors tagState
         hlo hbound (hneighbors current index hlength hlo hhi) htag)
       rintro ⟨placedNow, updated⟩ hupdated
-      have hcounts : (if placedNow then placed + 1#i32 else ok placed) ⦃ next =>
+      have hcounts (wrap : Bool) : (if placedNow then addBy wrap placed 1#i32 else ok placed) ⦃ next =>
           0 ≤ next.val ∧ next.val ≤ attempted.val + 1 ⦄ := by
         cases placedNow with
         | false => simp only [Bool.false_eq_true, ite_false, WP.spec_ok]; exact ⟨hplaced, by omega⟩
         | true =>
           simp only [ite_true]
-          apply WP.spec_mono (I32.add_spec (x := placed) (y := 1#i32) (by scalar_tac) (by scalar_tac))
+          apply WP.spec_mono (add_wp wrap (x := placed) (y := 1#i32) (by scalar_tac) (by scalar_tac))
           intro next hnext
           have hnextVal : next.val = placed.val + 1 := by scalar_tac
           exact ⟨by omega, by omega⟩
-      apply WP.spec_bind hcounts
+      first
+      | refine WP.spec_bind (hcounts false) ?_
+      | refine WP.spec_bind (hcounts true) ?_
       intro nextPlaced ⟨hnextPlacedLo, hnextPlacedHi⟩
-      apply WP.spec_bind (I32.add_spec (x := attempted) (y := 1#i32) (by scalar_tac) (by scalar_tac))
+      first
+      | refine WP.spec_bind (add_wp false (x := attempted) (y := 1#i32) (by scalar_tac) (by scalar_tac)) ?_
+      | refine WP.spec_bind (add_wp true (x := attempted) (y := 1#i32) (by scalar_tac) (by scalar_tac)) ?_
       intro nextAttempted hnextAttempted
       have hnextVal : nextAttempted.val = attempted.val + 1 := by scalar_tac
       apply (WP.spec_ok _).mpr

@@ -314,7 +314,7 @@ def main():
             ('mark-mutation', SOURCE, b'settlements[index as usize] = 1;', b'settlements[index as usize] = 2;',
              'VillageWritesProof', ('unsolved goals', 'settlements.update i 2#i32')),
             ('corner-mutation', CORNERS, b'size * size - 1', b'size + 1',
-             'LighthouseCornersProof', ('`simp` made no progress', 'LighthouseCorners.corners_exact')),
+             'LighthouseCornersProof', ('unsolved goals', 'width + 1#i32')),
             ('lighthouse-write-mutation', CORNERS, b'map[sites[slot] as usize]',
              b'map[(sites[slot] + 1) as usize]', 'LighthouseWritesProof',
              ("'change' tactic failed", 'index + 1#i32')),
@@ -366,6 +366,8 @@ def main():
                 compile_proof(args, mutation, mutation_env, 'GeometryUniversal', UNIVERSAL_THEOREMS)
             if name == 'starting-resource-write-mutation':
                 compile_proof(args, mutation, mutation_env, 'StartingResourceOrder', STARTING_RESOURCE_ORDER_THEOREMS)
+            if name == 'starfish-occupied-mutation':
+                compile_proof(args, mutation, mutation_env, 'VillagePruningProof', PRUNING_THEOREMS)
             check_proof(mutation, filename, (PROOFS / filename).read_text(), mutation_env, args,
                         expected_errors=errors)
     for path, data in source_bytes.items():

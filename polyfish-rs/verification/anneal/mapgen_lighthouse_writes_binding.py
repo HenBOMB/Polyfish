@@ -15,7 +15,7 @@ LIGHTHOUSE_WRITES_CLAIM = (
 )
 LIGHTHOUSE_WRITES_AUDITS = ("LighthouseWrites.place_exact", "LighthouseWrites.place_preserves_selected")
 REVIEWED_LIGHTHOUSE_WRITES = "5d88ea2d563a5864ac683d46663828fb935a46e570f043d4188adc8f8ee07bc4"
-REVIEWED_LIGHTHOUSE_PROOF = "f41fcee4a484d8371fa729022aa4260fe0488f491f57f0a941960628d638e220"
+REVIEWED_LIGHTHOUSE_PROOF = "8666e80a270e21ee4429882ed36d37b266e7aea511b7021610a9e5cbe391f9f2"
 
 
 def check_lighthouse_writes_binding(links, repo, gate, workflow, check_lean_audits):

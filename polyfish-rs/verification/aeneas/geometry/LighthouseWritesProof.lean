@@ -1,7 +1,7 @@
 import LighthouseCornersProof
 
 open Aeneas Aeneas.Std Result
-open polyfish.mapgen PolyfishVillagePruning VillageEligibility VillageWrites
+open polyfish.mapgen PolyfishVillagePruning VillageEligibility VillageWrites VillageArithmetic
 
 namespace LighthouseWrites
 
@@ -44,7 +44,9 @@ private theorem place_loop_exact {Tag : Type} (makeTag : core.ops.function.Fn Ta
   change current.length = map.length at hlen
   change current.val = (sites.val.take slot.val).foldl (stamp tag) map.val at hrecord
   unfold lighthouses.place_loop.body
-  simp only [lift, bind_ok]
+  have hliftSites : lift (Array.to_slice sites) = ok (Array.to_slice sites) := rfl
+  have hliftIndex (index : I32) : lift (IScalar.hcast .Usize index) = ok (IScalar.hcast .Usize index) := rfl
+  simp only [hliftSites, hliftIndex, bind_ok]
   by_cases hmore : slot.val < sites.length
   · have hcondition : slot < (Array.to_slice sites).len := by
       simpa [UScalar.lt_equiv, Slice.length, Array.to_slice, Array.length] using hmore
@@ -62,18 +64,23 @@ private theorem place_loop_exact {Tag : Type} (makeTag : core.ops.function.Fn Ta
       simpa only [position, lift, WP.spec_ok] using IScalar.hcast_inBounds_spec .Usize index ⟨hpos, hcast⟩
     have hpositionVal : position.val = Position index := by unfold Position; scalar_tac
     have haddress : position.val < current.length := by omega
-    change (do
+    let update (wrap : Bool) := do
       let (tile, back) ← current.index_mut_usize position
-      let nextSlot ← slot + 1#usize
-      ok (ControlFlow.cont (β := Slice GenTile) (back (tagged tag tile), nextSlot))) ⦃ _ ⦄
-    apply WP.spec_bind (Slice.index_mut_usize_spec current position haddress)
+      let nextSlot ← bump wrap slot
+      ok (ControlFlow.cont (β := Slice GenTile) (back (tagged tag tile), nextSlot))
+    first
+    | change update false ⦃ _ ⦄
+    | change update true ⦃ _ ⦄
+    refine WP.spec_bind (Slice.index_mut_usize_spec current position haddress) ?_
     rintro ⟨tile, back⟩ ⟨htile, hback⟩
     have hsize : sites.length ≤ Usize.max := by
       simpa [Array.to_slice, Array.length] using sites.to_slice.property
     have hslot : slot.val + (1#usize).val ≤ Usize.max := by
       change slot.val + 1 ≤ Usize.max
       omega
-    apply WP.spec_bind (Usize.add_spec (x := slot) (y := 1#usize) hslot)
+    first
+    | refine WP.spec_bind (bump_wp false hslot) ?_
+    | refine WP.spec_bind (bump_wp true hslot) ?_
     intro nextSlot hnextSlot
     have hnext : nextSlot.val = slot.val + 1 := by scalar_tac
     apply (WP.spec_ok _).mpr

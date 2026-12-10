@@ -1,11 +1,18 @@
 import BoardVillagePlacementProof
 
 open Aeneas Aeneas.Std Result
-open polyfish.mapgen PolyfishVillagePruning VillageEligibility
+open polyfish.mapgen PolyfishVillagePruning VillageEligibility VillageArithmetic
 
 namespace LighthouseCorners
 
 private def cornerIndices (w : Int) : List Int := [0, w - 1, w * (w - 1), w * w - 1]
+
+private def cornersBy (wrap : Bool) (width : I32) : Result (Array I32 4#usize) := do
+  let last ← subBy wrap width 1#i32
+  let bottom ← mulBy wrap width last
+  let area ← mulBy wrap width width
+  let lastIndex ← subBy wrap area 1#i32
+  ok (Array.make 4#usize [0#i32, last, bottom, lastIndex])
 
 theorem corners_exact (width : I32) (hw : 0 < width.val ∧ width.val ≤ 30) :
     lighthouses.corners width ⦃ r => r.val.map IScalar.val = cornerIndices width.val ⦄ := by
@@ -16,16 +23,23 @@ theorem corners_exact (width : I32) (hw : 0 < width.val ∧ width.val ≤ 30) :
   have hsquareLower : 1 ≤ width.val * width.val := by nlinarith
   have hsquareUpper : width.val * width.val ≤ 900 := by
     nlinarith [Int.mul_nonneg hnonnegative hleftUpper]
-  unfold lighthouses.corners
-  apply WP.spec_bind (I32.sub_spec (x := width) (y := 1#i32) (by scalar_tac) (by scalar_tac))
+  have hshape : ∃ wrap, lighthouses.corners width = cornersBy wrap width := by
+    first
+    | exact ⟨false, rfl⟩
+    | refine ⟨true, ?_⟩
+      simp [lighthouses.corners, cornersBy, subBy, mulBy, lift]
+  obtain ⟨wrap, hshape⟩ := hshape
+  rw [hshape]
+  unfold cornersBy
+  apply WP.spec_bind (sub_wp wrap (x := width) (y := 1#i32) (by scalar_tac) (by scalar_tac))
   intro last hlast
   have hl : last.val = width.val - 1 := by scalar_tac
   have hb : width.val * last.val ≤ width.val * width.val := by rw [hl]; nlinarith
-  apply WP.spec_bind (I32.mul_spec (x := width) (y := last) (by rw [hl]; scalar_tac) (by scalar_tac))
+  apply WP.spec_bind (mul_wp wrap (x := width) (y := last) (by rw [hl]; scalar_tac) (by scalar_tac))
   intro bottom hbottom
-  apply WP.spec_bind (I32.mul_spec (x := width) (y := width) (by scalar_tac) (by scalar_tac))
+  apply WP.spec_bind (mul_wp wrap (x := width) (y := width) (by scalar_tac) (by scalar_tac))
   intro area harea
-  apply WP.spec_bind (I32.sub_spec (x := area) (y := 1#i32) (by scalar_tac) (by scalar_tac))
+  apply WP.spec_bind (sub_wp wrap (x := area) (y := 1#i32) (by scalar_tac) (by scalar_tac))
   intro lastIndex hlastIndex
   simp [cornerIndices, hlast, hbottom, harea, hlastIndex]
 
