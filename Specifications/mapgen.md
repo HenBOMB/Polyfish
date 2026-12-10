@@ -668,10 +668,30 @@ from the shared capital ranges directly.
   [Aeneas gate](../polyfish-rs/verification/aeneas/geometry/verify_quadrant_select_release.py) ·
   [CI workflow](../.github/workflows/aeneas-geometry.yml)
 
+- The captured materialization loop in the pinned Cargo release configuration for
+  `x86_64-unknown-linux-gnu` with default features uses a Lean model writer in this proof.
+  The supplied tile vector must have distinct signed 32-bit keys, and modeled string tags must have
+  UTF-8 byte length at most `usize::MAX`. The prepare callback must succeed for every state and tile.
+  The writer applies the ordered structure events to an initially empty model store. The assumed store
+  laws say lookup in the empty store returns `None`. Inserting an optional value `v` at key `k` gives
+  `Some(v)` when looking up `k` and preserves lookup at every other key. For every signed 32-bit query,
+  the modeled raw lookup returns `Some(Some(value))` if an event supplies that value at the key and
+  `None` if the key has no event. The flattened lookup returns `Some(value)` or `None`, respectively.
+  The proof uses the checked traversal and its UTF-8 byte models. The real Rust `IndexMap` laws,
+  allocation success, the actual generator callbacks, and lookup in the returned `GameState` remain
+  separate proof obligations.
+  [`materialize::visit_materialization`](../polyfish-rs/src/mapgen/materialize.rs) ·
+  [`StructureMaterializationProof.visit_exact`](../polyfish-rs/verification/aeneas/geometry/StructureMaterializationProof.lean) ·
+  [`StructureLookupModel.lookup_from_empty_unique`](../polyfish-rs/verification/aeneas/geometry/StructureLookupModel.lean) ·
+  [`StructureLookupModel.findStructure_of_event`](../polyfish-rs/verification/aeneas/geometry/StructureLookupModel.lean) ·
+  [`StructureLookupModel.lookup_after_materialization`](../polyfish-rs/verification/aeneas/geometry/StructureLookupModel.lean) ·
+  [Materialization Aeneas gate](../polyfish-rs/verification/aeneas/geometry/verify_structure_materialization_release.py) ·
+  [CI workflow](../.github/workflows/aeneas-geometry.yml)
+
 ## Scope and verification
 
 The integer RNG, floating range, binary32 draw, board initialization, structure materialization traversal,
-capital sampling, structure tag classification, quadrant candidate scoring,
+modeled structure lookup, capital sampling, structure tag classification, quadrant candidate scoring,
 two-player quadrant selection,
 quadrant score filtering, capital writes, and post-terrain village release claims apply to
 the pinned Cargo release configuration on x86-64 Linux. The other Aeneas
