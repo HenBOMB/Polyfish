@@ -812,6 +812,62 @@ from the shared capital ranges directly.
   [Release resource choice Aeneas gate](../polyfish-rs/verification/aeneas/geometry/verify_village_release.py) ·
   [CI workflow](../.github/workflows/aeneas-geometry.yml)
 
+- In the pinned Cargo release configuration on `x86_64-unknown-linux-gnu` with
+  default features, the gate captures the production `resource_chooser::prepare`
+  and `resource_chooser::choose` helpers. For a square of width 1 through 30, an
+  in-bounds center, and a tile slice of length width squared, preparation returns
+  zero for an empty primary tag. Otherwise it counts exactly the present tags with
+  the same UTF-8 bytes as the supplied primary tag in the radius-one square.
+  Preparation requires each present tile tag to have byte length at most
+  `usize::MAX` and assumes successful site-vector allocation. Its result is at
+  most 9. The chooser's Field branch uses fruit and either spores for Cymanti or
+  crop for every other tribe. Forest uses game, Mountain uses metal, and Water
+  uses fish. The fruit, farm, game, and fish count flags are true exactly when the
+  inner flag is true and the corresponding tag bytes equal the supplied primary
+  tag. The release gate recaptures a mutation that uses the inner flag alone for
+  fruit and requires the exact plan theorem to reject it. The capture passes the
+  typed thresholds, tags, count, and flags to the roll models, using the cap
+  wrapper for Field, Forest, and Water. Field, Forest, Mountain, and Water each
+  use one modeled `next_float` call. Mountain uses its uncapped threshold and
+  retains the supplied count. The other terrains return no tag with unchanged RNG
+  and count. Starting with valid RNG, the chooser completes, leaves valid RNG, and
+  returns a count at most `max(3, count)`. Any returned owned tag belongs to
+  `{fruit, crop, spores, game, metal, fish}`. The preparation followed by one
+  chooser call gives the same tag and RNG guarantees with a count at most 9 under
+  the preparation and chooser premises. The binding trusts the pinned compiler,
+  Charon, Aeneas and the local model wiring. The gate checks the pinned sysroot
+  sources for byte equality, emptiness, borrowing string bytes, and copying a
+  borrowed tag into an owned string. The model trusts the standard-library
+  byte-copy and byte-view semantics, including the transitive `str::to_owned`
+  implementation in `alloc/src/str.rs` and the UTF-8 view in
+  `core/src/str/converts.rs`. Owned-tag conversion assumes successful string
+  allocation. The opaque numeric and RNG calls are linked to the checked
+  probability, cap, binary32 roll and same-attempt `next_float` models. The float
+  bridge relies on the checksum-pinned Lean binary64 and binary32 models and the
+  standard-library `f32::from_bits` semantics. The counter bridge uses the roll
+  model's wrapping `UInt64` representation for 64-bit `usize`. The generator
+  source guard checks the reviewed preparation and chooser calls and their
+  arguments. The helper proofs start with supplied inputs. Separate proof
+  obligations cover reachability through the generator's enclosing control flow,
+  its actual inputs and resource RNG, the complete settlement visit sequence, and
+  the final board.
+  [`resource_chooser::prepare`](../polyfish-rs/src/mapgen/resource_chooser.rs) ·
+  [`resource_chooser::choose`](../polyfish-rs/src/mapgen/resource_chooser.rs) ·
+  [Reviewed generator chooser call sites](../polyfish-rs/src/mapgen.rs) ·
+  [`ResourceChooserWiring.plan_exact`](../polyfish-rs/verification/aeneas/geometry/ResourceChooserWiringProof.lean) ·
+  [`ResourceChooserWiring.matches_primary_exact`](../polyfish-rs/verification/aeneas/geometry/ResourceChooserWiringProof.lean) ·
+  [`ResourceChooserWiring.prepare_exact`](../polyfish-rs/verification/aeneas/geometry/ResourceChooserWiringProof.lean) ·
+  [`ResourceChooserWiring.own_borrowed_resource`](../polyfish-rs/verification/aeneas/geometry/ResourceChooserWiringProof.lean) ·
+  [`ResourceChooserWiring.choose_wiring`](../polyfish-rs/verification/aeneas/geometry/ResourceChooserWiringProof.lean) ·
+  [`ResourceChooserWiring.choose_carry`](../polyfish-rs/verification/aeneas/geometry/ResourceChooserWiringProof.lean) ·
+  [`ResourceChooserWiring.choose_skips`](../polyfish-rs/verification/aeneas/geometry/ResourceChooserWiringProof.lean) ·
+  [`ResourceChooserWiring.prepare_then_choose`](../polyfish-rs/verification/aeneas/geometry/ResourceChooserWiringProof.lean) ·
+  [Chooser model wiring](../polyfish-rs/verification/aeneas/geometry/ResourceWiringPrimitives.lean) ·
+  [Chooser capture and sysroot validator](../polyfish-rs/verification/aeneas/geometry/render_chooser_wiring.py) ·
+  [Pinned Lean and capture tools](../.github/actions/setup-aeneas/action.yml) ·
+  [Release resource chooser wiring Aeneas gate](../polyfish-rs/verification/aeneas/geometry/verify_village_release.py) ·
+  [CI workflow](../.github/workflows/aeneas-geometry.yml)
+
 - In the gate's checked Cargo development configuration on x86-64 Linux,
   `starfish::place` completes on a tile slice of length `tile_count` for any
   signed 32-bit requested starfish count under the following premises. The
@@ -1138,6 +1194,7 @@ from the shared capital ranges directly.
 The initial village candidate coverage, integer RNG, floating range, binary32 draw, binary32 resource rolls,
 resource preparation and modeled choices, board initialization,
 structure materialization traversal, modeled structure insertion,
+captured resource chooser wiring,
 modeled structure lookup, capital sampling, structure tag classification, quadrant candidate scoring,
 Drylands settlement handoff, combined village preservation,
 settlement visit scheduling, early resource preservation,

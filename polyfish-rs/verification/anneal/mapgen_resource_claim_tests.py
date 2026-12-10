@@ -22,6 +22,56 @@ class ResourceClaimTests:
             with self.subTest(removed=removed):
                 self.assert_rejected(gate, removed, '', 'Reviewed release village capture')
 
+    def test_rejects_broader_captured_resource_chooser_claims(self):
+        claim = '[`ResourceChooserWiring.choose_wiring`]('
+        for old, new in (
+            ('the pinned Cargo release configuration on `x86_64-unknown-linux-gnu` with default features',
+             'every target and feature combination'),
+            ('width 1 through 30, an in-bounds center, and a tile slice of length width squared',
+             'any width, center, and tile slice'),
+            ('present tile tag to have byte length at most `usize::MAX` and assumes successful site-vector allocation.',
+             'present tile tag to be arbitrary and handles unsuccessful site-vector allocation.'),
+            ('the corresponding tag bytes equal the supplied primary tag.', 'the corresponding tags are case-insensitively equal.'),
+            ('The release gate recaptures a mutation that uses the inner flag alone for fruit and requires the exact plan theorem '
+             'to reject it.', 'The gate accepts the inner flag alone for fruit.'),
+            ('Mountain uses its uncapped threshold and retains the supplied count.', 'Mountain uses the counted resource cap.'),
+            ('with unchanged RNG and count.', 'after consuming one RNG draw.'),
+            ('Starting with valid RNG', 'Starting with any RNG state'),
+            ('a count at most `max(3, count)`', 'a count at most 3 for every initial count'),
+            ('The preparation followed by one chooser call', 'The complete generator resource visit sequence'),
+            ('the transitive `str::to_owned` implementation in `alloc/src/str.rs` and the UTF-8 view in `core/src/str/converts.rs`.',
+             'a verified proof of the complete Rust string implementation.'),
+            ('Owned-tag conversion assumes successful string allocation.', 'Owned-tag conversion succeeds even on allocation failure.'),
+            ('the checksum-pinned Lean binary64 and binary32 models and the standard-library `f32::from_bits` semantics.',
+             'a verified proof of all floating-point behavior on every target.'),
+            ('Separate proof obligations cover reachability through the generator\'s enclosing control flow,',
+             'The proof establishes generator reachability through all enclosing control flow, including a false guard.'),
+        ):
+            with self.subTest(old=old):
+                self.assert_rejected(SHEET, old, new, 'reviewed wording', claim=claim)
+        self.assert_rejected(SHEET, 'captured resource chooser wiring,', '', 'Aeneas compilation scope')
+
+    def test_rejects_unbound_captured_resource_chooser_evidence(self):
+        proof = GEOMETRY / 'ResourceChooserWiringProof.lean'
+        for path, old, new, diagnostic in (
+            (SHEET, '`ResourceChooserWiring.choose_wiring`', '`ResourceChooserWiring.runPlan`',
+             'resource chooser claim must link its production helpers, wiring proof, validator and release gate'),
+            (proof, '#print axioms choose_wiring', '',
+             'Every resource chooser wiring theorem must have exactly one Lean axiom audit'),
+            (proof, 'result.2.2.val ≤ 9', 'result.2.2.val ≤ 10', 'Reviewed resource chooser wiring dependency changed'),
+            (GEOMETRY / 'ResourceWiringPrimitives.lean', 'String.fromUTF8? ⟨', 'some "village" -- ⟨',
+             'Reviewed resource chooser wiring dependency changed'),
+            (GEOMETRY / 'render_chooser_wiring.py', "'alloc/src/string.rs': '3c1c", "'alloc/src/string.rs': '4c1c",
+             'Reviewed resource chooser wiring dependency changed'),
+            (Path('polyfish-rs/verification/anneal/mapgen_resource_chooser_source.py'),
+             'calls.count(CHOOSER_CALLS) != 1:', 'False:', 'Reviewed resource chooser wiring dependency changed'),
+            (Path('.github/workflows/aeneas-geometry.yml'),
+             '            ${{ runner.temp }}/aeneas-village-release-evidence/*/*.llbc\n', '',
+             'resource chooser release artifact must include its capture, models and logs'),
+        ):
+            with self.subTest(path=path, old=old):
+                self.assert_rejected(path, old, new, diagnostic)
+
     def test_rejects_broader_resource_choice_claims(self):
         claim = '[`PreparedField.draw_carry`]('
         for old, new in (
