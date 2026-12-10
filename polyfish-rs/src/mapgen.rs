@@ -24,6 +24,7 @@ mod quadrant_capitals;
 mod quadrants;
 mod resources;
 mod ruins;
+mod starfish;
 mod starting_resources;
 mod structure_tag;
 mod symmetry;
@@ -1327,32 +1328,22 @@ fn generate_map(settings: MapGenSettings, profile: MapgenProfile) -> GameState {
     } else {
         tile_count / 25
     };
-    let mut placed_starfish = 0;
-    for _ in 0..1000 {
-        if placed_starfish >= starfish_count {
-            break;
-        }
-        let idx = rng.next_range(0, tile_count);
-        if (map[idx as usize].terrain_type == TerrainType::Water
-            || map[idx as usize].terrain_type == TerrainType::Ocean)
-            && map[idx as usize].above.is_none()
-        {
-            // Starfish proximity check (cannot be next to other starfish, lighthouse, or city)
-            let neighbors = get_square(idx, 1, size);
-            let safe = neighbors.iter().all(|&n| {
+    starfish::place(
+        &mut map,
+        tile_count,
+        starfish_count,
+        &mut |count| rng.next_range(0, count),
+        &|map, idx| {
+            get_square(idx, 1, size).iter().all(|&n| {
                 let above = map[n as usize].above.as_deref();
                 above != Some("starfish")
                     && above != Some("lighthouse")
                     && above != Some("capital")
                     && above != Some("village")
-            });
-
-            if safe {
-                map[idx as usize].above = Some("starfish".to_string());
-                placed_starfish += 1;
-            }
-        }
-    }
+            })
+        },
+        &|| "starfish".to_string(),
+    );
 
     // Place Lighthouses on all 4 corners if version >= 114
     lighthouses::place(&mut map, size, settings.version, &|| "lighthouse".to_string());

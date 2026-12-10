@@ -57,6 +57,9 @@ jobs:
       - name: Test primary-resource trimming
         run: 'cargo test --locked --lib mapgen::trim_resources::tests::'
 
+      - name: Test starfish placement
+        run: 'cargo test --locked --lib mapgen::starfish::tests::'
+
       - name: Test ruin attempt writes
         run: 'cargo test --locked --lib mapgen::ruins::tests::'
 
