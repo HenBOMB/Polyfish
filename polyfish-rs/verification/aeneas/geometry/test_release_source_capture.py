@@ -19,7 +19,7 @@ CAPTURES = (
     (board_init, board_init.ROOTS),
     (capital_writes, tuple(f'{capital_writes.ROOT}::{entry}' for entry in ('stamp_capitals', 'mark_capitals'))),
     (structure_tag, (structure_tag.ROOT,)),
-    (materialization, (materialization.ROOT,)),
+    (materialization, (materialization.ROOT, materialization.INSERT_ROOT)),
     (start_board, tuple(f'crate::{entry}' for entry in start_board.FUNCTIONS)),
 )
 
@@ -70,6 +70,11 @@ class ReleaseSourceCaptureTest(unittest.TestCase):
             with self.subTest(gate=gate.MODEL):
                 model, sources = self.fixture(gate, roots)
                 self.assertTrue(self.audit(gate, model, sources).is_file())
+
+    def test_requires_the_captured_structure_insert(self):
+        model, sources = self.fixture(materialization, (materialization.ROOT,))
+        with self.assertRaisesRegex(SystemExit, 'Expected one captured .*::insert_structure'):
+            self.audit(materialization, model, sources)
 
     def test_rejects_missing_null_and_different_contents_for_each_required_source(self):
         for gate, roots in CAPTURES:
@@ -153,6 +158,17 @@ class ResourceChooserCallerScopeTest(unittest.TestCase):
                         else:
                             with self.assertRaises(CaptureRequired):
                                 village.main()
+
+
+class MaterializationCallbackBindingTest(unittest.TestCase):
+    def test_requires_the_reviewed_generator_insert_callback(self):
+        source = Path(__file__).resolve().parents[4] / materialization.GENERATOR
+        original = source.read_bytes()
+        materialization.audit_callbacks(original)
+        write = b'game_state.structures.insert(key, value);'
+        self.assertIn(write, original)
+        with self.assertRaisesRegex(SystemExit, 'Reviewed generator materialization callbacks changed'):
+            materialization.audit_callbacks(original.replace(write, b'game_state.structures.insert(0, value);', 1))
 
 
 class StringEqualityModelTest(unittest.TestCase):

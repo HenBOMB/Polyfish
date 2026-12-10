@@ -99,7 +99,7 @@ def modelEmit (laws : StoreLaws Store) :
   { FnOnceInst := ⟨fun _ _ => ok ()⟩
     call_mut := fun emission (tile, _, value) => ok ((), recordRow laws emission (tile, value)) }
 
-private theorem emitted_keys (tiles : List GenTile) :
+theorem emitted_keys (tiles : List GenTile) :
     List.Sublist ((structureEvents (tiles.map expectedRow)).map Prod.fst) (tiles.map GenTile.idx) := by
   induction tiles with
   | nil => simp [structureEvents]
@@ -135,5 +135,6 @@ theorem lookup_after_materialization (laws : StoreLaws Store) (tiles : alloc.vec
 #print axioms lookup_from_empty_unique
 #print axioms findStructure_of_event
 #print axioms lookup_after_materialization
+#print axioms emitted_keys
 
 end StructureLookupModel
