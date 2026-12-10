@@ -627,3 +627,29 @@ The Rust source correspondence of both primitives is trusted.
 The gate checks the classifier theorem against the same capture. It also
 recaptures a mutation that adds one to the tile key given to `emit` and
 requires Lean to reject the unchanged traversal proof.
+
+## Conditional structure store lookup
+
+The [lookup model](StructureLookupModel.lean) supplies a Lean callback to the
+captured materialization loop. It records the ordered rows and inserts each
+structure event into a formal store, starting from empty. `StoreLaws` is an
+explicit theorem argument. It requires empty lookup to return `None` and
+insertion to give `Some(value)` at the written key while preserving every
+other lookup. These laws distinguish an absent entry from a stored `None`.
+
+Along with the traversal's tag bounds and successful preparation, the
+composition requires distinct keys in the supplied tiles. Each key in
+the event sequence comes from the same ordered input subsequence. After
+materialization through the modeled callback, lookup at every signed
+32-bit key gives exactly the optional structure associated with that key
+in the ordered events. A separate lemma identifies that result for any
+supplied event in the sequence. The theorem checks both the raw nested
+option and the flattened accessor result. The release gate checks these
+theorems against the same captured traversal.
+
+The Rust `IndexMap` implementation and the generator's real callbacks have
+no instance of these laws here. A concrete proof needs to establish the
+laws for the pinned Rust store under successful allocation, relate the real
+callbacks to the modeled writes, and establish the input and final-field
+premises in the generator. The lemma therefore applies to the explicit
+store model and callback, with final `GameState` lookup still to prove.

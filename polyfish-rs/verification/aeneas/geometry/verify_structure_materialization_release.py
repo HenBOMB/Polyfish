@@ -23,6 +23,9 @@ SOURCE = Path('polyfish-rs/src/mapgen/materialize.rs')
 GENERATOR = Path('polyfish-rs/src/mapgen.rs')
 SOURCES = (SOURCE, GENERATOR, *TAG_SOURCES)
 THEOREMS = ('StructureMaterializationProof.visit_exact',)
+LOOKUP_THEOREMS = tuple(f'StructureLookupModel.{name}' for name in (
+    'lookup_from_empty_unique', 'findStructure_of_event', 'lookup_after_materialization',
+))
 STRING_VIEW = (
     '@[rust_fun "alloc::string::{alloc::string::String}::as_str"]\n'
     'axiom alloc.string.String.as_str : String → Result Str'
@@ -118,6 +121,7 @@ def main():
         baseline = args.out / 'baseline'
         lean_env = check_capture(args, args.repo / 'polyfish-rs', baseline, env, sources)
         compile_proof(args, baseline, lean_env, PROOF, THEOREMS)
+        compile_proof(args, baseline, lean_env, 'StructureLookupModel', LOOKUP_THEOREMS)
         mutant = scratch / 'mutant'
         mutate(args.repo, commit, mutant, sources[SOURCE], args.out, source_path=SOURCE,
                boundary=b'emit(tile, prepared, structure);',
