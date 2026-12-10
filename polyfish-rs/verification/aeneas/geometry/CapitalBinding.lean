@@ -126,7 +126,7 @@ theorem axisDecoder_eq (kind : Fin 6) (bucket : Fin 3) (c : Nat) (hc : c < width
   simpa [mapgen.capital_axis_for_coordinate, scanFrom, testWindow, CapitalContract.decodeAxis,
     List.range_eq_range'] using axisLoop_eq kind bucket c 0 hc (Nat.zero_le _)
 
-#print axioms axisDecoder_eq
+#print axioms CapitalBinding.axisDecoder_eq
 
 def playerBucket (players : Std.Usize) : Fin 3 :=
   if players.val < 5 then 0 else if players.val < 10 then 1 else 2
@@ -191,7 +191,7 @@ private theorem decodedAxis_bound {w s c q : Nat}
     (h : CapitalContract.decodeAxis w s c = some q) : q < s :=
   List.mem_range.mp (List.mem_of_find?_eq_some h)
 
-theorem classifier_eq (kind : Fin 6) (players : Std.Usize) (idx : Nat)
+private theorem classifier_eq (kind : Fin 6) (players : Std.Usize) (idx : Nat)
     (hi : idx < width kind * width kind) :
     mapgen.capital_spawn_quadrant (i32 idx) (i32 (width kind)) players =
       Result.ok ((CapitalContract.decode (width kind) (side (playerBucket players)) idx).map i32) := by
@@ -263,7 +263,7 @@ theorem classifier_returns (kind : Fin 6) (players : Std.Usize) (idx : Std.I32)
   have h := classifier_eq kind players idx.val.toNat hBoard
   rwa [inputFits] at h
 
-#print axioms classifier_returns
+#print axioms CapitalBinding.classifier_returns
 
 theorem sampled_window_roundtrip (kind : Fin 6) (players : Std.Usize)
     (qx qy : Fin (side (playerBucket players))) (x y : Nat)
@@ -282,7 +282,7 @@ theorem sampled_window_roundtrip (kind : Fin 6) (players : Std.Usize)
   rw [classifier_eq kind players _ onBoard, decodeEq]
   rfl
 
-#print axioms sampled_window_roundtrip
+#print axioms CapitalBinding.sampled_window_roundtrip
 
 private theorem mul_eq (x y : Nat) (hx : x < 2147483648) (hy : y < 2147483648)
     (hxy : x * y < 2147483648) : i32 x * i32 y = Result.ok (i32 (x * y)) := by
@@ -328,6 +328,6 @@ theorem sampled_checked_construction (kind : Fin 6) (players : Std.Usize)
   rw [mul_eq y (width kind) (by omega) (by omega) (by omega), bind_ok, add_eq _ x areaBound, bind_ok]
   exact h.2.2.2.2.2
 
-#print axioms sampled_checked_construction
+#print axioms CapitalBinding.sampled_checked_construction
 
 end CapitalBinding
