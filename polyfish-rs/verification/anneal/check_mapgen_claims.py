@@ -49,6 +49,10 @@ from mapgen_resource_square_binding import RESOURCE_CLAIMS, check_resource_bindi
 from mapgen_settlement_handoff_binding import (
     SETTLEMENT_HANDOFF_CLAIM, SETTLEMENT_HANDOFF_GATE, SETTLEMENT_HANDOFF_PROOF, check_settlement_handoff_binding,
 )
+from mapgen_settlement_resource_loop_binding import (
+    SETTLEMENT_RESOURCE_LOOP_CLAIM, SETTLEMENT_RESOURCE_LOOP_GATE, SETTLEMENT_RESOURCE_LOOP_PROOF,
+    check_settlement_resource_loop_binding,
+)
 from mapgen_settlement_schedule_binding import (
     SETTLEMENT_SCHEDULE_CLAIM, SETTLEMENT_SCHEDULE_GATE, SETTLEMENT_SCHEDULE_PROOF, check_settlement_schedule_binding,
 )
@@ -207,6 +211,7 @@ CLAIM_TEXT = {
     GEOMETRY / TILE_KEY_PROOF: TILE_KEY_CLAIM,
     GEOMETRY / TILE_FIELD_PROOF: TILE_FIELD_CLAIM,
     GEOMETRY / SETTLEMENT_SCHEDULE_PROOF: SETTLEMENT_SCHEDULE_CLAIM,
+    GEOMETRY / SETTLEMENT_RESOURCE_LOOP_PROOF: SETTLEMENT_RESOURCE_LOOP_CLAIM,
     GEOMETRY / SETTLEMENT_HANDOFF_PROOF: SETTLEMENT_HANDOFF_CLAIM,
     GEOMETRY / COVERAGE_PROOF: COVERAGE_CLAIM,
     ELIGIBILITY_GATE: ELIGIBILITY_CLAIM,
@@ -1032,6 +1037,10 @@ def check_claims(requests: dict[Path, Request]) -> None:
             elif links[-2:] == [(RESOURCE_CHOOSER_GATE, RELEASE_VILLAGE_GATE), ("CI workflow", GEOMETRY_WORKFLOW)]:
                 path = check_resource_chooser_binding(links, REPO, RELEASE_VILLAGE_GATE, GEOMETRY_WORKFLOW,
                                                       check_lean_audits)
+            elif links[-2:] == [(SETTLEMENT_RESOURCE_LOOP_GATE, RELEASE_VILLAGE_GATE),
+                                ("CI workflow", GEOMETRY_WORKFLOW)]:
+                path = check_settlement_resource_loop_binding(links, REPO, RELEASE_VILLAGE_GATE, GEOMETRY_WORKFLOW,
+                                                               check_lean_audits)
             elif links[-2:] == [("Aeneas gate", NEXT_FLOAT_GATE), ("CI workflow", GEOMETRY_WORKFLOW)]:
                 path = NEXT_FLOAT_GATE
                 check_next_float_binding(links, REPO, path, GEOMETRY_WORKFLOW, check_lean_audits)

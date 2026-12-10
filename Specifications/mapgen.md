@@ -1310,6 +1310,63 @@ from the shared capital ranges directly.
   [Tile field frames release Aeneas gate](../polyfish-rs/verification/aeneas/geometry/verify_village_release.py) ·
   [CI workflow](../.github/workflows/aeneas-geometry.yml)
 
+- In the pinned Cargo release configuration on `x86_64-unknown-linux-gnu` with default features,
+  the gate captures `settlement_resources::visit_all` and `settlement_resources::prepare_center`.
+  For a square of width 1 through 30, a tile count of `width²`, and a supplied status slice of that
+  length, the captured loop visits every index with a strictly positive status once in row-major
+  order. Each visit receives the board and RNG returned by the previous visit. The order theorem assumes an
+  initial invariant and a successful supplied visit preserving it for every state satisfying
+  that invariant and every in-bounds positive-status center. With no positive statuses the loop
+  returns the input board and RNG without a visit. The captured preparation takes an in-bounds
+  center and a tile slice of length `width²`, reads affinity from the current center tile with a
+  Luxidoor fallback, looks up the primary tag, and returns the exact primary-resource preparation
+  count, at most 9. The gate leaves the Rust `settlement_resources::visit_center` call opaque.
+  Its correspondence to the model of the borrowed mutable callback is an explicit premise. For
+  every current board of length `width²` with representable tag byte lengths, every valid RNG
+  state, and every in-bounds center, the supplied visit must equal the model that prepares the
+  center and visits radii one and two using the checked chooser. This equality includes both the
+  updated tile slice and the updated RNG. It remains to show that the real Rust callback and its
+  mutable borrow updates satisfy this equality. Under that premise and a supplied initial board
+  of length `width²` with representable tags and valid RNG, the loop completes, preserves its
+  tile slice length, all non-tag fields and the full contents of each tile tagged on entry, leaves
+  valid RNG, and adds only tags from `{fruit, crop, spores, game, metal, fish}`. The modeled fold with the
+  collected visit order equals the settlement-visit section of `EarlyResourceCarry` with this
+  preparation and chooser. The gate recaptures a reversed-index visit loop and requires the
+  order proof to reject it. The vector and string models assume successful allocation of the
+  center vector, site vectors and owned tags. Preparation requires each present tile tag to have
+  UTF-8 byte length at most `usize::MAX`. The modeled carry requires the same byte bound on the
+  initial tile slice. The binding trusts the pinned compiler, Charon, Aeneas, and the renderer
+  that links the captured collector and chooser preparation calls to their checked models and turns
+  the opaque visit into a parameter. It trusts standard-library string byte equality, view and copy
+  semantics, including `alloc/src/str.rs` and `core/src/str/converts.rs`.
+  The checked probability, cap, binary32 roll and same-attempt `next_float` models rely on the
+  local LLBC float translation, checksum-pinned binary32 and binary64 models, and standard-library
+  `f32::from_bits` semantics. The `generate_map` binding checks the call and its arguments in
+  source. Separate proof obligations cover whether the generator reaches the helper with its actual
+  tile and status slices and resource RNG, composition with starting-resource, fairness and trim work,
+  later writes, and the returned `GameState`.
+  [`settlement_resources::visit_all`](../polyfish-rs/src/mapgen/settlement_resources.rs) ·
+  [`settlement_resources::prepare_center`](../polyfish-rs/src/mapgen/settlement_resources.rs) ·
+  [Opaque `settlement_resources::visit_center`](../polyfish-rs/src/mapgen/settlement_resources.rs) ·
+  [`settlement_centers::collect`](../polyfish-rs/src/mapgen/settlement_centers.rs) ·
+  [`resources::visit_settlement`](../polyfish-rs/src/mapgen/resources.rs) ·
+  [Reviewed `generate_map` settlement resource call](../polyfish-rs/src/mapgen.rs) ·
+  [`SettlementCenters.collect_exact`](../polyfish-rs/verification/aeneas/geometry/SettlementCentersProof.lean) ·
+  [`ResourceChooserWiring.prepare_exact`](../polyfish-rs/verification/aeneas/geometry/ResourceChooserWiringProof.lean) ·
+  [`ResourceChooserWiring.choose_carry`](../polyfish-rs/verification/aeneas/geometry/ResourceChooserWiringProof.lean) ·
+  [`SettlementResource.visit_settlement_preserves_and_tags`](../polyfish-rs/verification/aeneas/geometry/SettlementResourceProof.lean) ·
+  [Early-resource visit model](../polyfish-rs/verification/aeneas/geometry/EarlyResourceCarry.lean) ·
+  [`SettlementResourceLoop.visit_all_ordered`](../polyfish-rs/verification/aeneas/geometry/SettlementResourceLoopProof.lean) ·
+  [`SettlementResourceLoop.visit_all_no_centers`](../polyfish-rs/verification/aeneas/geometry/SettlementResourceLoopProof.lean) ·
+  [`SettlementResourceLoop.prepare_center_exact`](../polyfish-rs/verification/aeneas/geometry/SettlementResourceLoopProof.lean) ·
+  [`SettlementResourceLoop.modeled_center_carry`](../polyfish-rs/verification/aeneas/geometry/SettlementResourceLoopProof.lean) ·
+  [`SettlementResourceLoop.orderedVisits_earlyResource`](../polyfish-rs/verification/aeneas/geometry/SettlementResourceLoopProof.lean) ·
+  [`SettlementResourceLoop.visit_all_modeled_carry`](../polyfish-rs/verification/aeneas/geometry/SettlementResourceLoopProof.lean) ·
+  [Settlement resource capture validator and renderer](../polyfish-rs/verification/aeneas/geometry/render_settlement_resource_loop.py) ·
+  [Pinned Lean and capture tools](../.github/actions/setup-aeneas/action.yml) ·
+  [Release settlement resource loop Aeneas gate](../polyfish-rs/verification/aeneas/geometry/verify_village_release.py) ·
+  [CI workflow](../.github/workflows/aeneas-geometry.yml)
+
 ## Scope and verification
 
 The initial village candidate coverage, integer RNG, floating range, binary32 draw, binary32 resource rolls,
@@ -1317,6 +1374,7 @@ resource preparation and modeled choices, board initialization,
 structure materialization traversal, modeled structure insertion, stored tile keys,
 fairness, trimming, and ruin tile field frames,
 captured resource chooser wiring, dense tile storage,
+settlement resource loop ordering and modeled carry,
 modeled structure lookup, capital sampling, structure tag classification, quadrant candidate scoring,
 Drylands settlement handoff, combined village preservation,
 settlement visit scheduling, early resource preservation,

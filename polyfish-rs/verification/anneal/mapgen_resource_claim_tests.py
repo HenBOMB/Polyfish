@@ -289,6 +289,7 @@ class ResourceClaimTests:
                              'early resource preservation,', 'Aeneas compilation scope')
 
     def test_rejects_unbound_settlement_schedule_evidence(self):
+        claim = '[Release settlement schedule Aeneas gate]('
         for path, old, new, diagnostic in (
             (SHEET, '`SettlementCenters.collect_exact`', '`SettlementCenters.collect`',
              'settlement schedule claim must link its source, proofs and release gate'),
@@ -308,7 +309,7 @@ class ResourceClaimTests:
              'Reviewed settlement schedule proof changed'),
         ):
             with self.subTest(path=path, old=old):
-                self.assert_rejected(path, old, new, diagnostic)
+                self.assert_rejected(path, old, new, diagnostic, claim=claim if path == SHEET else None)
 
     def test_rejects_broader_village_preservation_claims(self):
         claim = '[`VillagePreservation.run`]('

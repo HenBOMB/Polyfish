@@ -761,37 +761,56 @@ The release gate binds the opaque chooser calls to the existing probability,
 roll, and RNG models. It checks the pinned sysroot sources for byte equality,
 emptiness, borrowing string bytes, and copying a borrowed tag into an owned
 string. The standard-library byte and successful allocation semantics and
-the local model wiring are trusted. The generator source guard checks the
-call sequence and arguments around preparation and each chooser invocation.
+the local model wiring are trusted. The source guard matches the generator's
+call to `settlement_resources::visit_all` and checks the reviewed production
+bytes of the extracted loop and chooser.
 Generator reachability, the real placement inputs and resource RNG, and the
 rest of the board's construction remain separate proof obligations.
 The release gate also recaptures a mutation that uses the inner flag alone for
 fruit and requires the original exact plan theorem to reject it.
 
-The [settlement resource loop proof](SettlementResourceLoopProof.lean)
-checks the captured scan and indexed visit loop for square widths 1 through
-30, with one supplied status per tile and successful allocation of the center
-vector. When each visit succeeds, the loop visits every positive-status center
-in row-major order. Each call receives the board and RNG from the previous
-visit. With no positive center, the result is the input board and RNG. The
-captured preparation reads affinity from the current center tile, uses the
-Luxidoor fallback if absent, and applies the verified primary-resource
-preparation, whose count is at most nine under its geometry, string and
-allocation premises.
+The release gate captures `visit_all` and `prepare_center` from the default-feature
+production library with Cargo `--lib --locked --release --target x86_64-unknown-linux-gnu`.
+The bridge trusts the pinned compiler, Charon, Aeneas, and a local renderer
+that parameterizes the opaque
+`visit_center` call and links the captured definitions to the separately checked
+collector, chooser preparation, and shared board and RNG types from the same
+run. The renderer and the chooser's string, numeric, and RNG models are part of
+the source-to-Lean binding. [Release gate](verify_village_release.py) ·
+[Renderer](render_settlement_resource_loop.py)
 
-The carry theorem takes a contract equating each per-center visit to the
-modeled pair of radius-one and radius-two visits. The resulting ordered fold
-equals the settlement-visit section of `EarlyResourceCarry`, instantiated with
-this preparation and chooser. Under the per-center contract, valid geometry and
-RNG, representable initial tag byte lengths, and successful allocations, the
-loop preserves every previously tagged tile and all non-tag fields, leaves a
-valid RNG, and adds only the six resource tags. The compiler
-capture keeps the per-center call opaque. Its mutable closure capture and
-backward projections still need a linking proof. The generator link checks
-the extracted loop call by source shape. Starting-resource, fairness, and
-trim work and generator reachability are outside this loop proof.
-The release gate recaptures reversed settlement visits and requires the
-original order proof to reject them.
+The order theorem takes a square width from 1 through 30, a tile count of
+`width²`, a status slice of that length, and successful allocation of the
+center vector. It takes an invariant that holds for the input board and RNG.
+Each supplied visit must succeed and preserve that invariant for every
+invariant state and positive-status center in bounds. The loop visits those
+centers in row-major order, passing the board and RNG from each visit to the
+next. With no positive center it returns the input board and RNG without
+calling the callback.
+
+The preparation theorem requires an in-bounds center, a tile slice of
+length `width²`, tag byte lengths at most `usize::MAX`, and successful
+allocation of the site vector. It reads affinity from the current center
+tile, uses Luxidoor if affinity is absent, and returns the checked
+primary-resource preparation count, at most nine.
+
+The carry theorem also requires a tile slice of length `width²`, a valid
+initial RNG, representable initial tag byte lengths, and successful vector
+and string allocations. Its per-center contract equates the supplied visit
+to modeled preparation and both radius-one and radius-two visits for each
+in-bounds center, valid RNG, and current board of the required length with
+representable tags. Under those premises, the loop preserves every
+initially tagged tile, all non-tag fields, the tile count, and RNG validity.
+Any newly set tag is `fruit`, `crop`, `spores`, `game`, `metal`, or `fish`. The
+ordered fold of the modeled visits equals the settlement-visit part of `EarlyResourceCarry`
+with this preparation and chooser. Linking the real Rust callback's
+mutable closure state and returned board and RNG to that model remains
+open. Generator dispatch is bound by source shape. Starting-resource,
+fairness, trim work, and generator reachability remain separate proof
+obligations. [Lean theorems](SettlementResourceLoopProof.lean)
+
+The release gate recaptures a reverse-order mutation and requires the
+original order theorem to reject it before recording a fresh receipt.
 
 ## Starfish placement
 
