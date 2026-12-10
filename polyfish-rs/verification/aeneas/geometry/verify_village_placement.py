@@ -95,6 +95,9 @@ TRIM_SQUARE_THEOREMS = ('PrimaryTrim.collect_sound', 'PrimaryTrim.trim_preserves
 TRIM_PHASE_THEOREMS = ('PrimaryTrim.trim_seeded_preserves_selected',)
 STARFISH_THEOREMS = ('Starfish.try_place_preserves_tagged', 'Starfish.place_preserves_tagged')
 STARFISH_RNG_THEOREMS = ('Starfish.place_seeded_preserves_tagged',)
+TAIL_THEOREMS = tuple(f'AsymmetricTail.{name}' for name in (
+    'late_writers_preserve_protected', 'phase_positions_are_protected', 'late_writers_preserve_selected',
+))
 
 
 def render_index(raw, llbc, source, relative_to=None):
@@ -286,6 +289,7 @@ def main():
         compile_proof(args, baseline, baseline_env, 'PrimaryTrimPhase', TRIM_PHASE_THEOREMS)
         compile_proof(args, baseline, baseline_env, 'StarfishProof', STARFISH_THEOREMS)
         compile_proof(args, baseline, baseline_env, 'StarfishRng', STARFISH_RNG_THEOREMS)
+        compile_proof(args, baseline, baseline_env, 'AsymmetricTailProof', TAIL_THEOREMS)
 
         resource_proof = (PROOFS / 'CapitalResourceSquaresProof.lean').read_text()
         radius_bound = 'radius.val ≤ 2)'
@@ -295,6 +299,14 @@ def main():
         check_proof(radius_mutation, 'CapitalResourceSquaresProof.lean',
                     resource_proof.replace(radius_bound, 'radius.val ≤ 3)'), baseline_env, args,
                     expected_errors=('omega could not prove the goal',))
+
+        tail_proof = (PROOFS / 'AsymmetricTailProof.lean').read_text()
+        edge = 'edgePolicy profile (edgeDistance (Int.ofNat pos) width.val) = true'
+        require(tail_proof.count(edge) == 1, 'Expected one edge premise in the late-writer proof')
+        edge_mutation = args.out / 'late-writer-edge-mutation'
+        edge_mutation.mkdir()
+        check_proof(edge_mutation, 'AsymmetricTailProof.lean', tail_proof.replace(edge, edge.replace('= true', '= false')),
+                    baseline_env, args, expected_errors=('`contradiction` failed', 'false = false'))
 
         for name, source, boundary, replacement, module, errors in (
             ('draw-mutation', SOURCE, b'candidates[draw(candidates.len())]', b'candidates[draw(candidates.len()) + 1]',
