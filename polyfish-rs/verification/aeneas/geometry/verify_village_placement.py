@@ -37,7 +37,7 @@ DEPENDENCIES = (
 )
 TARGET = 'crate::mapgen::village_writes::place_post_terrain'
 CORNER_TARGET = 'crate::mapgen::lighthouses::corners'
-RUIN_TARGET = 'crate::mapgen::ruins::try_place'
+RUIN_TARGET = 'crate::mapgen::ruins::place'
 PRIMARY_RESOURCE_TARGET = 'crate::mapgen::primary_resource'
 MODEL = 'VillagePruning'
 PRUNING_THEOREMS = tuple(f'PolyfishVillagePruning.{name}' for name in (
@@ -63,6 +63,8 @@ RUIN_THEOREMS = tuple(f'RuinTarget.{name}' for name in (
     'try_place_preserves_other_tiles', 'try_place_preserves_all_positive_statuses',
     'selected_villages_reject_ruin_targets',
 ))
+RUIN_PASS_THEOREMS = ('RuinPass.place_preserves_settled_tiles',)
+SEEDED_RUIN_PASS_THEOREMS = ('RuinPass.place_seeded_preserves_settled_tiles',)
 PRIMARY_RESOURCE_THEOREMS = ('PrimaryResource.primary_resource_excludes_settlement_tags',)
 
 
@@ -234,6 +236,8 @@ def main():
         compile_proof(args, baseline, baseline_env, 'BoardVillagePlacementRng', SEEDED_THEOREMS)
         compile_proof(args, baseline, baseline_env, 'LighthouseCornersProof', CORNER_THEOREMS)
         compile_proof(args, baseline, baseline_env, 'RuinTargetProof', RUIN_THEOREMS)
+        compile_proof(args, baseline, baseline_env, 'RuinPassProof', RUIN_PASS_THEOREMS)
+        compile_proof(args, baseline, baseline_env, 'RuinPassRng', SEEDED_RUIN_PASS_THEOREMS)
         compile_proof(args, baseline, baseline_env, 'PrimaryResourceProof', PRIMARY_RESOURCE_THEOREMS)
 
         for name, source, boundary, replacement, module, errors in (
@@ -245,6 +249,8 @@ def main():
              'LighthouseCornersProof', ('`simp` made no progress', 'LighthouseCorners.corners_exact')),
             ('ruin-target-mutation', RUINS, b'settlements[index as usize] > 0', b'settlements[index as usize] > 1',
              'RuinTargetProof', ('unsolved goals', '⊢ 1 <')),
+            ('ruin-pass-mutation', RUINS, b'attempted += 1;', b'attempted += 0;',
+             'RuinPassProof', ("'change' tactic failed", 'attempted + 0#i32')),
         ):
             mutated = args.out / f'{name}-source'
             mutate(args.repo, commit, mutated, source_bytes[source], args.out, source_path=source,
@@ -255,10 +261,12 @@ def main():
             mutation = args.out / name
             mutation_env = prepare(args, mutated, mutation, env, dependencies)
             filename = f'{module}.lean'
-            if name in ('draw-mutation', 'corner-mutation', 'ruin-target-mutation'):
+            if name in ('draw-mutation', 'corner-mutation', 'ruin-target-mutation', 'ruin-pass-mutation'):
                 compile_board_rules(args, mutation, mutation_env)
-            if name in ('corner-mutation', 'ruin-target-mutation'):
+            if name in ('corner-mutation', 'ruin-target-mutation', 'ruin-pass-mutation'):
                 compile_proof(args, mutation, mutation_env, 'BoardVillagePlacementProof', PLACE_THEOREMS)
+            if name == 'ruin-pass-mutation':
+                compile_proof(args, mutation, mutation_env, 'RuinTargetProof', RUIN_THEOREMS)
             check_proof(mutation, filename, (PROOFS / filename).read_text(), mutation_env, args,
                         expected_errors=errors)
     for path, data in source_bytes.items():

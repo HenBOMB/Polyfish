@@ -282,11 +282,22 @@ Given the placement result's settlement slice and an aligned tile slice,
 an attempt targeting a selected village returns no placement and preserves
 the entire supplied tile slice without premises on either callback.
 
+The [ruin pass proof](RuinPassProof.lean) checks the extracted bounded loop.
+Given tile and settlement slices of the supplied tile count, in-bounds draws
+that preserve draw validity, and successful adjacency and tag callbacks on
+the slices and indices they receive, the loop terminates with the original
+tile slice length and preserves every positive-status tile. The
+[seeded version](RuinPassRng.lean) uses the verified development
+`next_range(0, tile_count)` model for a positive tile count and a valid
+initial RNG state. This is a result about the captured helper and its
+callback premises.
+
 The [primary resource proof](PrimaryResourceProof.lean) checks that the
 extracted `primary_resource` selector returns a tag different from
 `village` and `capital` for every tribe. The resource-removal loop, the
-generator's complete ruin pass, and the final structure insertion are
+generator-to-helper connection and the final structure insertion remain
 separate proof obligations.
 
-The placement gate checks both helpers. It rejects the original ruin proof
-when the captured guard is changed to permit status 1 on an untagged tile.
+The development placement gate rejects the original ruin proofs after
+changing the guard to permit status 1 on an untagged tile or removing the
+attempt counter's increase.

@@ -30,10 +30,75 @@ pub(super) fn try_place(
     Some(is_water)
 }
 
+pub(super) fn place(
+    map: &mut [GenTile],
+    settlements: &[i32],
+    tile_count: i32,
+    ruin_count: i32,
+    max_water_ruins: i32,
+    draw: &mut impl FnMut(i32) -> i32,
+    neighbors_permit: &impl Fn(&[GenTile], &[i32], i32) -> bool,
+    make_tag: &impl Fn() -> String,
+) {
+    let mut attempted = 0;
+    let mut placed = 0;
+    let mut water_ruins = 0;
+    while attempted < 2000 && placed < ruin_count {
+        let index = draw(tile_count);
+        if let Some(is_water) = try_place(
+            map,
+            settlements,
+            index,
+            water_ruins < max_water_ruins,
+            neighbors_permit,
+            make_tag,
+        ) {
+            placed += 1;
+            if is_water {
+                water_ruins += 1;
+            }
+        }
+        attempted += 1;
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::cell::Cell;
+
+    #[test]
+    fn ruin_pass_keeps_draw_order_and_both_limits() {
+        for (limit, expected_draws) in [(0, 0), (2, 4), (3, 2000)] {
+            let mut map = std::array::from_fn::<_, 4, _>(|index| GenTile::new(index as i32));
+            map[0].above = Some("village".to_string());
+            map[0].terrain_type = TerrainType::Field;
+            map[1].terrain_type = TerrainType::Water;
+            map[3].terrain_type = TerrainType::Field;
+            let mut draws = 0;
+            place(
+                &mut map,
+                &[1, 0, 0, 0],
+                4,
+                limit,
+                1,
+                &mut |count| {
+                    assert_eq!(count, 4);
+                    let index = draws % count;
+                    draws += 1;
+                    index
+                },
+                &|_, _, _| true,
+                &|| "ruin".to_string(),
+            );
+            assert_eq!(draws, expected_draws);
+            assert_eq!(map[0].above.as_deref(), Some("village"));
+            assert_eq!(map[2].above.as_deref(), None);
+            let expected = (limit > 0).then_some("ruin");
+            assert_eq!(map[1].above.as_deref(), expected);
+            assert_eq!(map[3].above.as_deref(), expected);
+        }
+    }
 
     #[test]
     fn ruin_targets_require_empty_tag_and_nonpositive_status() {
