@@ -102,8 +102,6 @@ from the shared capital ranges directly.
   index, the placement loop terminates with no remaining candidates and a valid
   RNG state. It selects only initial candidates, at most the initial count, and
   every pair of selected villages meets the profile's Chebyshev spacing threshold.
-  The eligibility check, including clearance from existing capitals, and the
-  board writes remain separate proof obligations.
   [`village_placement::collect`](../polyfish-rs/src/mapgen/village_placement.rs) ·
   [`OuterVillage.collect_exact`](../polyfish-rs/verification/aeneas/geometry/InitialCandidatesProof.lean) ·
   [`OuterVillage.collect_bounds`](../polyfish-rs/verification/aeneas/geometry/InitialCandidatesProof.lean) ·
@@ -114,6 +112,35 @@ from the shared capital ranges directly.
   [`OuterVillage.place_with_seeded_draws`](../polyfish-rs/verification/aeneas/geometry/OuterVillageRng.lean) ·
   [`generate_map` call sites](../polyfish-rs/src/mapgen.rs) ·
   [Aeneas gate](../polyfish-rs/verification/aeneas/geometry/verify_village_placement.py) ·
+  [CI workflow](../.github/workflows/aeneas-geometry.yml)
+
+- In the gate's checked Cargo development configuration on x86-64 Linux, for
+  any profile and board width 1 through 30, the post-terrain collector
+  terminates and returns exactly the eligible indices in row-major order.
+  The tile count must equal `width²`, and the supplied tile, land-flag, and
+  settlement-status slices must each contain exactly `width²` entries in that
+  order. An eligible tile has its land flag set and status zero. Legacy
+  excludes Mountain terrain, and the other profiles require Field or Forest.
+  Ring depth is the distance in tiles to the nearest board edge. DrylandsEdge
+  and DenseDrylands allow ring 1 and deeper. Legacy and
+  DrylandsSpacing allow ring 2 and deeper, skipping ring 3. In the supplied
+  settlement slice, status zero is empty, status 2 is a capital marker, and
+  every other nonzero status is an ordinary settlement. Eligible tiles have
+  Chebyshev distance at least 3 from every capital marker. Ordinary settlements
+  require distance at least 2 for DrylandsSpacing and DenseDrylands, and at
+  least 3 for Legacy and DrylandsEdge.
+  [`village_eligibility::collect`](../polyfish-rs/src/mapgen/village_eligibility.rs) ·
+  [`generate_map` call site](../polyfish-rs/src/mapgen.rs) ·
+  [`MapgenProfile::village_candidate_allows`](../polyfish-rs/src/mapgen/placement.rs) ·
+  [`VillageEligibility.edge_exact`](../polyfish-rs/verification/aeneas/geometry/VillageEligibilityProof.lean) ·
+  [`VillageEligibility.blocks_exact`](../polyfish-rs/verification/aeneas/geometry/VillageEligibilityProof.lean) ·
+  [`VillageEligibility.clearance_exact`](../polyfish-rs/verification/aeneas/geometry/VillageEligibilityProof.lean) ·
+  [`VillageEligibility.candidate_exact`](../polyfish-rs/verification/aeneas/geometry/VillageEligibilityProof.lean) ·
+  [`VillageEligibility.candidate_matches_callback`](../polyfish-rs/verification/aeneas/geometry/VillageEligibilityProof.lean) ·
+  [`VillageEligibility.collect_board_exact`](../polyfish-rs/verification/aeneas/geometry/BoardEligibilityProof.lean) ·
+  [`VillageEligibility.collected_clearance`](../polyfish-rs/verification/aeneas/geometry/BoardEligibilityProof.lean) ·
+  [`VillageEligibility.collected_capital_clearance`](../polyfish-rs/verification/aeneas/geometry/BoardEligibilityProof.lean) ·
+  [Aeneas gate](../polyfish-rs/verification/aeneas/geometry/verify_village_eligibility.py) ·
   [CI workflow](../.github/workflows/aeneas-geometry.yml)
 
 - For every signed 32-bit board size from 1 to 30, radius from 0 to 30, and
@@ -188,6 +215,10 @@ Cargo development configuration on x86-64 Linux. Deployed binaries require
 separate verification.
 
 These individual claims do not establish end-to-end properties of the final board.
+
+The village eligibility proof begins with the supplied arrays. Their construction,
+the placement callbacks that write to the board, and later map phases remain
+separate proof obligations.
 
 The initial capital sampling proof begins with a selected quadrant and ends
 with classification of the resulting index. Quadrant selection, later moves

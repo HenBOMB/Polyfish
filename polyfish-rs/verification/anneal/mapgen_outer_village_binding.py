@@ -12,8 +12,7 @@ OUTER_VILLAGE_CLAIM = (
     "whose initial states satisfy their respective empty-history relations and whose calls succeed and "
     "extend those histories by the selected index, the placement loop terminates with no remaining candidates and "
     "a valid RNG state. It selects only initial candidates, at most the initial count, and every pair "
-    "of selected villages meets the profile's Chebyshev spacing threshold. The eligibility check, including "
-    "clearance from existing capitals, and the board writes remain separate proof obligations."
+    "of selected villages meets the profile's Chebyshev spacing threshold."
 )
 OUTER_VILLAGE_INVOCATION = (
     'python3 "$gate/verify_village_placement.py" --repo "$GITHUB_WORKSPACE" '
