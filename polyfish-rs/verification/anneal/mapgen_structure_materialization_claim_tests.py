@@ -7,6 +7,8 @@ GEOMETRY = Path('polyfish-rs/verification/aeneas/geometry')
 PROOF = GEOMETRY / 'StructureMaterializationProof.lean'
 LOOKUP_MODEL = GEOMETRY / 'StructureLookupModel.lean'
 INSERTION_PROOF = GEOMETRY / 'StructureInsertionProof.lean'
+FRAME_PROOF = GEOMETRY / 'FinalStructureFrameProof.lean'
+FRAME_SOURCE = SOURCE.with_name('final_structure_frame.rs')
 VIEW = GEOMETRY / 'StringByteView.lean'
 GATE = GEOMETRY / 'verify_structure_materialization_release.py'
 WORKFLOW_COMPLETION = Path('polyfish-rs/verification/anneal/mapgen_aeneas_completion.py')
@@ -110,7 +112,7 @@ class StructureMaterializationClaimTests:
             ('raw lookup in the model returns `Some(Some(value))`', 'the real Rust `IndexMap` returns `Some(value)`'),
             ('generator link pins its production source.', 'generator link proves it reaches both callbacks.'),
             ('row-major keys on the actual input, actual preparation, the real Rust `IndexMap` laws and allocation, '
-             'and preservation through the continuation to the returned `GameState`.',
+             "and composition with the generator's concrete callbacks through the returned `GameState`.",
              'the supplied input. Every returned `GameState` contains the exact structures.'),
         ):
             with self.subTest(old=old):
@@ -130,6 +132,47 @@ class StructureMaterializationClaimTests:
              'Every structure insertion theorem must have exactly one Lean axiom audit'),
             (INSERTION_PROOF, '(List.range tiles.val.length).map Int.ofNat',
              '(List.range (tiles.val.length + 1)).map Int.ofNat', 'Reviewed structure insertion proof changed'),
+        ):
+            with self.subTest(path=path, old=old):
+                self.assert_rejected(path, old, new, diagnostic)
+
+    def test_final_structure_frame_requires_reviewed_scope(self):
+        claim = '[`FinalStructureFrameProof.preserve_exact`]('
+        for old, new in (
+            ('`x86_64-unknown-linux-gnu` with default features', '`x86_64-unknown-linux-gnu` with all features'),
+            ('calls the supplied finish callback once.', 'may skip the supplied finish callback.'),
+            ('If the callback succeeds,', 'Even when the callback fails,'),
+            ("The translated result also carries the callback's updated state.",
+             'The translated result carries the original callback state.'),
+            ('uses no `IndexMap` operations or laws.', 'establishes the real Rust `IndexMap` laws.'),
+            ('This wiring is checked by source pins.', 'This wiring is proved from captured Rust.'),
+            ('Generator reachability, concrete callback success and effects, actual store contents, and final '
+             '`IndexMap` lookup remain separate proof obligations.', 'The generator always reaches the helper, '
+             'and final lookup returns every materialized structure.'),
+        ):
+            with self.subTest(old=old):
+                self.assert_rejected(SHEET, old, new, 'reviewed wording', claim=claim)
+        self.assert_rejected(SHEET, 'final structure-field frame, ', '', 'Aeneas compilation scope')
+
+    def test_final_structure_frame_requires_bound_source_and_evidence(self):
+        for path, old, new, diagnostic in (
+            (SHEET, '`FinalStructureFrameProof.preserve_success`', '`FinalStructureFrameProof.preserve_exact`',
+             'The final structure-frame claim must link the helper, generator return source, proof and release gate'),
+            (Path('polyfish-rs/src/mapgen.rs'), 'GameState {\n        structures,\n        ..game_state',
+             'GameState {\n        structures: Default::default(),\n        ..game_state',
+             'Reviewed generator materialization source changed'),
+            (FRAME_SOURCE, 'tile.capital_of = pid;', 'tile.capital_of = 0;',
+             'Reviewed final structure-frame source changed'),
+            (FRAME_PROOF, '#print axioms preserve_success', '',
+             'Every final structure frame theorem must have exactly one Lean axiom audit'),
+            (FRAME_PROOF, 'ok (structures, after)) := by rfl', 'ok (structures, initial)) := by rfl',
+             'Reviewed final structure-frame proof changed'),
+            (GATE, '        compile_proof(args, baseline, lean_env, FRAME_PROOF, FRAME_THEOREMS)\n', '',
+             'Reviewed release materialization capture, proof or mutation binding changed'),
+            (GATE, "('frame-skip-finish-mutation', FRAME_SOURCE,", "('frame-skip-finish-mutation', SOURCE,",
+             'Reviewed release materialization capture, proof or mutation binding changed'),
+            (WORKFLOW_COMPLETION, "        'aeneas-materialization-release-evidence',\n", '',
+             'The materialization claim requires current-attempt release completion evidence'),
         ):
             with self.subTest(path=path, old=old):
                 self.assert_rejected(path, old, new, diagnostic)

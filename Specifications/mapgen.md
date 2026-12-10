@@ -1176,8 +1176,8 @@ from the shared capital ranges directly.
   The proof relies on the pinned compiler, Charon, Aeneas, and the trusted string
   and owned-vector models. Separate proof obligations cover generator
   reachability, row-major keys on the actual input, actual preparation, the real
-  Rust `IndexMap` laws and allocation, and preservation through the continuation
-  to the returned `GameState`.
+  Rust `IndexMap` laws and allocation, and composition with the generator's
+  concrete callbacks through the returned `GameState`.
   [`materialize::insert_structure`](../polyfish-rs/src/mapgen/materialize.rs) ·
   [Reviewed generator materialization source](../polyfish-rs/src/mapgen.rs) ·
   [`StructureMaterializationProof.visit_exact_with_invariant`](../polyfish-rs/verification/aeneas/geometry/StructureMaterializationProof.lean) ·
@@ -1189,6 +1189,27 @@ from the shared capital ranges directly.
   [`StructureInsertionProof.lookup_after_visit`](../polyfish-rs/verification/aeneas/geometry/StructureInsertionProof.lean) ·
   [`StructureInsertionProof.lookup_at_classified_row`](../polyfish-rs/verification/aeneas/geometry/StructureInsertionProof.lean) ·
   [Structure insertion Aeneas gate](../polyfish-rs/verification/aeneas/geometry/verify_structure_materialization_release.py) ·
+  [CI workflow](../.github/workflows/aeneas-geometry.yml)
+
+- In the pinned Cargo release capture of the production library for
+  `x86_64-unknown-linux-gnu` with default features, the captured generic
+  `final_structure_frame::preserve` calls the supplied finish callback once.
+  If the callback succeeds, the Rust helper returns the identical supplied structures
+  value. The translated result also carries the callback's updated state. The proof
+  quantifies over both types and uses no `IndexMap` operations or laws. It relies on the pinned compiler,
+  Charon, and Aeneas. The release gate freshly captures a Rust change that skips
+  the callback and requires the unchanged proof to fail.
+  The reviewed generator source moves the post-materialization structures field
+  through the helper and uses the returned field in `GameState`. The concrete
+  callback passes only the mutable tile and tribe fields and the starting-board
+  inputs to `populate_starting_board`. This wiring is checked by source pins.
+  Generator reachability, concrete callback success and effects, actual store
+  contents, and final `IndexMap` lookup remain separate proof obligations.
+  [`final_structure_frame::preserve`](../polyfish-rs/src/mapgen/final_structure_frame.rs) ·
+  [Reviewed generator return source](../polyfish-rs/src/mapgen.rs) ·
+  [`FinalStructureFrameProof.preserve_exact`](../polyfish-rs/verification/aeneas/geometry/FinalStructureFrameProof.lean) ·
+  [`FinalStructureFrameProof.preserve_success`](../polyfish-rs/verification/aeneas/geometry/FinalStructureFrameProof.lean) ·
+  [Final structure-frame Aeneas gate](../polyfish-rs/verification/aeneas/geometry/verify_structure_materialization_release.py) ·
   [CI workflow](../.github/workflows/aeneas-geometry.yml)
 
 - In the pinned Cargo release captures for `x86_64-unknown-linux-gnu` with default features,
@@ -1467,7 +1488,7 @@ from the shared capital ranges directly.
 
 The initial village candidate coverage, integer RNG, floating range, binary32 draw, binary32 resource rolls,
 resource preparation and modeled choices, board initialization,
-structure materialization traversal, modeled structure insertion, stored tile keys,
+structure materialization traversal, modeled structure insertion, final structure-field frame, stored tile keys,
 fairness, trimming, and ruin tile field frames,
 captured resource chooser wiring, dense tile storage,
 captured late-feature sequencing,

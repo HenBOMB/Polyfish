@@ -60,6 +60,8 @@ from mapgen_settlement_schedule_binding import (
 )
 from mapgen_start_board_claim import START_BOARD_CLAIM, START_BOARD_INVOCATION, check_start_board_binding
 from mapgen_structure_materialization_binding import (
+    FINAL_STRUCTURE_FRAME_CLAIM, FINAL_STRUCTURE_FRAME_GATE, FINAL_STRUCTURE_FRAME_PROOF,
+    check_final_structure_frame_binding,
     STRUCTURE_INSERTION_CLAIM, STRUCTURE_INSERTION_GATE, STRUCTURE_INSERTION_PROOF, check_structure_insertion_binding,
     check_structure_insertion_source,
     STRUCTURE_MATERIALIZATION_CLAIM, STRUCTURE_MATERIALIZATION_INVOCATION, check_structure_materialization_binding,
@@ -183,6 +185,7 @@ CLAIM_TEXT = {
     STRUCTURE_MATERIALIZATION_GATE: STRUCTURE_MATERIALIZATION_CLAIM,
     STRUCTURE_LOOKUP_MODEL: STRUCTURE_LOOKUP_MODEL_CLAIM,
     GEOMETRY / STRUCTURE_INSERTION_PROOF: STRUCTURE_INSERTION_CLAIM,
+    GEOMETRY / FINAL_STRUCTURE_FRAME_PROOF: FINAL_STRUCTURE_FRAME_CLAIM,
     ANNEAL / "tile-rotation/request.json": (
         "For a square board of width 1 through 30, rotating any valid row-major tile index by 180 "
         "degrees returns a valid index whose row and column are reversed. A second rotation returns "
@@ -1091,6 +1094,10 @@ def check_claims(requests: dict[Path, Request]) -> None:
                                  ("CI workflow", GEOMETRY_WORKFLOW)]:
                 path = check_structure_insertion_binding(links, REPO, STRUCTURE_MATERIALIZATION_GATE,
                                                          GEOMETRY_WORKFLOW, check_lean_audits)
+            elif links[-2:] == [(FINAL_STRUCTURE_FRAME_GATE, STRUCTURE_MATERIALIZATION_GATE),
+                                 ("CI workflow", GEOMETRY_WORKFLOW)]:
+                path = check_final_structure_frame_binding(links, REPO, STRUCTURE_MATERIALIZATION_GATE,
+                                                            GEOMETRY_WORKFLOW, check_lean_audits)
             elif links[-2:] == [(TILE_KEY_GATE, STRUCTURE_MATERIALIZATION_GATE),
                                  ("CI workflow", GEOMETRY_WORKFLOW)]:
                 path = check_tile_key_binding(links, REPO, STRUCTURE_MATERIALIZATION_GATE, GEOMETRY_WORKFLOW)
