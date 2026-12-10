@@ -2,25 +2,32 @@ name: Anneal pilot
 
 on:
   workflow_dispatch:
+  pull_request:
 
 permissions:
   contents: read
 
 jobs:
+  bindings:
+    runs-on: ubuntu-24.04
+    outputs:
+      matrix: ${{ steps.claims.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check specification bindings
+        id: claims
+        run: |
+          matrix="$(python3 polyfish-rs/verification/anneal/check_mapgen_claims.py)"
+          echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
+
   verify:
+    needs: bindings
     name: Verify ${{ matrix.proof.name }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     strategy:
       fail-fast: false
-      matrix:
-        proof:
-          - name: map-bounds
-            request: polyfish-rs/verification/anneal/request.json
-          - name: village-spacing
-            request: polyfish-rs/verification/anneal/village-spacing/request.json
-          - name: capital-quadrants
-            request: polyfish-rs/verification/anneal/capital-quadrants/request.json
+      matrix: ${{ fromJSON(needs.bindings.outputs.matrix) }}
     steps:
       - uses: actions/checkout@v4
 
@@ -41,6 +48,6 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: anneal-${{ matrix.proof.name }}-receipt
+          name: ${{ matrix.proof.receipt }}
           path: ${{ runner.temp }}/anneal-receipt.json
           if-no-files-found: ignore
