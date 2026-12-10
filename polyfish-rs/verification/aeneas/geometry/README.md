@@ -468,6 +468,44 @@ proof obligations.
 The development placement gate rejects the original proof after shifting
 the board write target by one row-major index.
 
+## Guaranteed Drylands starting-resource writes
+
+The [starting-resource square proof](StartingResourceSquareProof.lean)
+checks the captured `starting_resources::place_drylands_from_square`
+helper in the pinned Cargo development configuration. The supplied
+square can contain up to 900 in-bounds indices, and the capital index
+must be nonnegative. From a valid initial draw state, each draw with
+length 1 through 900 from a valid state must succeed, return an index
+below the length, and leave a valid state. The tag callback must succeed.
+The helper preserves the whole input tile at every initially tagged
+index, at the capital index, and outside the supplied square. The slice
+length stays the same, and the final draw state is valid.
+
+The [collector proof](StartingResourceSquareProof.lean) checks that the
+captured scan returns at most one candidate per supplied entry and that
+every returned candidate is in the square, is different from the capital,
+and initially has an empty tag. The [removal proof](StartingResourceOrder.lean)
+checks that choosing a slot returns that slot's value and removes it from
+the active prefix, keeping all other active entries in their original
+order. The shrinking prefix replaces the old removal from a vector. It
+has the same remaining length for each draw, and the local backing slice
+is dropped after placement. The existing coastal and other non-Drylands
+branches use their original selection code.
+
+The [seeded radius-one composition](StartingResourceRng.lean) sequences
+the captured square-index helper with radius one and the captured writer,
+and supplies the draw premise using the checked development `next_index`
+model. It requires a tile slice of length `width²` for widths 1 through
+30, an in-bounds capital, a valid input RNG state, and a successful tag
+callback. It preserves the same tiles, with the supplied square replaced
+by the clipped radius-one square.
+
+The development placement gate rejects the write proof after shifting
+the board write target by one row-major index. The checked helper takes
+the square, capital index, required count, and callbacks as inputs. The
+generator dispatch, radius-one argument, per-capital outer loop, and
+presence of earlier village tags on entry are separate proof obligations.
+
 ## Versioned lighthouse writes
 
 The [lighthouse writer proof](LighthouseWritesProof.lean) checks the
