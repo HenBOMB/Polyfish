@@ -44,3 +44,21 @@ Ensure the Rustup `cargo` and `rustc` proxies remain on `PATH`. Use `--offline` 
 The [GitHub Actions workflow](../../../../.github/workflows/aeneas-geometry.yml)
 uses Ubuntu 24.04 x86-64 and pins action revisions and archive hashes. The gate
 ran locally on Apple Silicon. The hosted Linux workflow has yet to run.
+
+## Capital composition
+
+The same workflow runs `verify_capital.py` after the square-neighborhood gate.
+Run it locally with the flags above and a separate output directory. It captures
+`capital_spawn_quadrant` from the actual crate, checks
+[`CapitalContract.lean`](CapitalContract.lean) and
+[`CapitalBinding.lean`](CapitalBinding.lean), then recaptures a disposable copy
+with an inclusive upper endpoint. The original boundary and universal proofs
+must fail on that copy, and a separate theorem checks its new boundary result.
+
+The binding covers every in-bounds index on widths 11, 14, 16, 18, 20, and 30,
+and all `usize` player counts. It proves exact classification and termination,
+plus the roundtrip through checked index arithmetic when both sampled
+coordinates lie inside the selected windows. The RNG and later capital moves
+remain separate proof obligations. Lean checks the generated model; the
+connection to Rust trusts the pinned Charon/Aeneas translation and its library
+models.

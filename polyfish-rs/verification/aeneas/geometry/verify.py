@@ -56,33 +56,35 @@ def check_axioms(output, expected_theorems):
             f'Unexpected: {sorted(audited - expected_theorems)}.')
 
 
-def capture(crate, dest, env, args):
+def capture(crate, dest, env, args, *, model='Geometry', target=TARGET, source_path=SOURCE):
     dest.mkdir()
-    llbc = dest / 'Geometry.llbc'
+    llbc = dest / f'{model}.llbc'
     manifest_options = ['--lib', '--locked']
     if args.offline:
         manifest_options.append('--offline')
     rc, _ = run([args.aeneas / 'charon', 'cargo', '--preset=aeneas', '--sysroot', 'default',
-                 '--start-from', TARGET, '--dest-file', llbc, '--', *manifest_options],
+                 '--start-from', target, '--dest-file', llbc, '--', *manifest_options],
                 crate, env, dest / 'charon.log')
     require(rc == 0 and llbc.is_file(), f'Production capture failed: {dest / "charon.log"}')
     rc, _ = run([args.aeneas / 'aeneas', '-backend', 'lean', '-dest', dest, '-no-progress-bar',
                  '-print-error-emitters', '-filter-trait-methods', llbc], dest, env, dest / 'aeneas.log')
     require(rc == 0, f'Aeneas translation failed: {dest / "aeneas.log"}')
-    generated = (dest / 'Geometry.lean').read_text()
+    generated_path = dest / f'{model}.lean'
+    generated = generated_path.read_text()
     require(not re.search(r'^\s*(axiom|opaque)\s|\b(sorry|admit)\b', generated, re.M),
-            f'Generated translation contains an assumption: {dest / "Geometry.lean"}')
-    require('polyfish::functions::get_square_indices' in generated and 'src/functions.rs' in generated,
+            f'Generated translation contains an assumption: {generated_path}')
+    function_name = f'polyfish::{target.removeprefix("crate::")}'
+    require(function_name in generated and str(source_path.relative_to('polyfish-rs')) in generated,
             'Translation did not identify the production function')
     return dest
 
 
-def compile_model(dest, args):
+def compile_model(dest, args, model='Geometry'):
     backend = args.aeneas / 'backends/lean/.lake/build/lib/lean'
     mathlib = args.mathlib / '.lake/build/lib/lean'
     dependencies = sorted((args.mathlib / '.lake/packages').glob('*/.lake/build/lib/lean'))
     lean_env = dict(os.environ, LEAN_PATH=os.pathsep.join(map(str, [dest, backend, mathlib, *dependencies])))
-    rc, _ = run([args.lean, '-o', 'Geometry.olean', 'Geometry.lean'], dest, lean_env, dest / 'lean.log')
+    rc, _ = run([args.lean, '-o', f'{model}.olean', f'{model}.lean'], dest, lean_env, dest / 'lean.log')
     require(rc == 0, f'Generated model failed to check: {dest / "lean.log"}')
     return lean_env
 
@@ -100,7 +102,9 @@ def check_proof(dest, filename, proof, env, args, expected_theorems=(), *, expec
     print(f'{dest.name} {filename}: Lean exit {rc}', flush=True)
 
 
-def mutate(repo, commit, mutated, source_bytes, out):
+def mutate(repo, commit, mutated, source_bytes, out, *, source_path=SOURCE,
+           boundary=b'if x >= 0 && x < size && y >= 0 && y < size {',
+           replacement=b'if x >= 0 && x < size - 1 && y >= 0 && y < size {'):
     archive = out / 'mutation.tar'
     subprocess.run(['git', 'archive', '--output', archive, commit,
                     'polyfish-rs/Cargo.toml', 'polyfish-rs/Cargo.lock', 'polyfish-rs/src',
@@ -108,23 +112,23 @@ def mutate(repo, commit, mutated, source_bytes, out):
     mutated.mkdir()
     subprocess.run(['tar', '-xf', archive, '-C', mutated], cwd=out, check=True)
     archive.unlink()
-    source = mutated / SOURCE
+    source = mutated / source_path
     require(source.read_bytes() == source_bytes, 'Commit and working geometry source differ')
-    boundary = b'if x >= 0 && x < size && y >= 0 && y < size {'
     require(source_bytes.count(boundary) == 1, 'Expected one geometry boundary condition to mutate')
-    source.write_bytes(source_bytes.replace(boundary, b'if x >= 0 && x < size - 1 && y >= 0 && y < size {'))
+    source.write_bytes(source_bytes.replace(boundary, replacement))
 
 
-def main():
-    parser = argparse.ArgumentParser(description='Check Polyfish production Rust geometry in Lean')
+def parse_gate_args(description):
+    parser = argparse.ArgumentParser(description=description)
     for arg in ('repo', 'out', 'aeneas', 'lean', 'mathlib'):
         parser.add_argument(f'--{arg}', required=True, type=lambda s: Path(s).resolve())
     parser.add_argument('--offline', action='store_true')
     args = parser.parse_args()
     args.out.mkdir(parents=True, exist_ok=False)
-    repo = args.repo
-    source_bytes = (repo / SOURCE).read_bytes()
-    commit = run(['git', 'rev-parse', 'HEAD'], repo)
+    return args
+
+
+def check_toolchain(args):
     rust_env = dict(os.environ, RUSTUP_TOOLCHAIN=RUST_NIGHTLY)
     rust_version = run(['rustc', '--version', '--verbose'], args.out, rust_env)
     require(f'commit-hash: {RUST_COMMIT}' in rust_version.splitlines(), f'Expected Rust {RUST_COMMIT}')
@@ -140,6 +144,15 @@ def main():
     require(f'version {LEAN_VERSION},' in versions['Lean'] and LEAN_COMMIT in versions['Lean'],
             f'Expected Lean {LEAN_VERSION} at {LEAN_COMMIT}')
     require(versions['Mathlib'] == MATHLIB_COMMIT, f'Expected Mathlib {MATHLIB_COMMIT}')
+    return rust_env, versions
+
+
+def main():
+    args = parse_gate_args('Check Polyfish production Rust geometry in Lean')
+    repo = args.repo
+    source_bytes = (repo / SOURCE).read_bytes()
+    commit = run(['git', 'rev-parse', 'HEAD'], repo)
+    rust_env, versions = check_toolchain(args)
     (args.out / 'provenance.txt').write_text(
         f'Git commit: {commit}\nProduction source: {repo / SOURCE}\n'
         f'Production source SHA-256: {hashlib.sha256(source_bytes).hexdigest()}\n' +
