@@ -26,6 +26,7 @@ mod resource_rolls;
 mod resources;
 mod ruins;
 mod settlement_centers;
+mod settlement_handoff;
 mod starfish;
 mod start_board;
 mod starting_resources;
@@ -351,7 +352,7 @@ fn generate_map(settings: MapGenSettings, profile: MapgenProfile) -> GameState {
         mut map,
         mut is_land,
         mut capital_cells,
-        mut village_map,
+        village_map,
     } = start_board::initialize(
         settings.size,
         settings.map_type,
@@ -360,11 +361,15 @@ fn generate_map(settings: MapGenSettings, profile: MapgenProfile) -> GameState {
         &|| "capital".to_string(),
     );
 
-    let player_count = settings.tribes.len();
-    // The v1.1 simulator exposes non-symmetric 1v1 maps. Keep the legacy
-    // generation path for the other modes and Drylands seed compatibility.
-    let shape_water = uses_shaped_water(settings.map_type, player_count, settings.symmetric);
+    let mut village_map = settlement_handoff::SettlementHandoff::new(
+        settings.map_type,
+        settings.tribes.len(),
+        settings.symmetric,
+        village_map,
+    );
+    let shape_water = village_map.shapes_water();
     let mut fishing_capitals = Vec::new();
+
     // 2. Village Spawning (Pre-terrain / Suburbs)
 
     if settings.map_type == MapType::Lakes || settings.map_type == MapType::Archipelago {
@@ -387,7 +392,7 @@ fn generate_map(settings: MapGenSettings, profile: MapgenProfile) -> GameState {
 
             while sub_count > 0 && !candidates.is_empty() {
                 let idx = candidates.remove(rng.next_index(candidates.len()));
-                village_map[idx as usize] = 1;
+                village_map.mark_before_placement(idx as usize, 1);
                 map[idx as usize].above = Some("village".to_string());
                 map[idx as usize].terrain_type = TerrainType::Field;
                 is_land[idx as usize] = true;
@@ -429,7 +434,7 @@ fn generate_map(settings: MapGenSettings, profile: MapgenProfile) -> GameState {
         let mut placed = 0;
         while placed < pre_terrain_count && !all_candidates.is_empty() {
             let idx = all_candidates.remove(rng.next_index(all_candidates.len()));
-            village_map[idx as usize] = 1;
+            village_map.mark_before_placement(idx as usize, 1);
             map[idx as usize].above = Some("village".to_string());
             map[idx as usize].terrain_type = TerrainType::Field;
             placed += 1;
@@ -568,7 +573,12 @@ fn generate_map(settings: MapGenSettings, profile: MapgenProfile) -> GameState {
 
         if shape_water {
             is_land = water::layout(
-                settings.map_type, size, &noise, &mut village_map, &mut capital_cells, &mut rng,
+                settings.map_type,
+                size,
+                &noise,
+                village_map.water_statuses().expect("shaped-water settlements"),
+                &mut capital_cells,
+                &mut rng,
             );
             for (&cap, &tribe) in capital_cells.iter().zip(&settings.tribes) {
                 map[cap as usize].orig_tribe_affinity = Some(tribe);
@@ -577,7 +587,7 @@ fn generate_map(settings: MapGenSettings, profile: MapgenProfile) -> GameState {
                     fishing_capitals.push(cap);
                 }
             }
-            for (tile, settlement) in map.iter_mut().zip(&village_map) {
+            for (tile, settlement) in map.iter_mut().zip(village_map.iter()) {
                 tile.above = match settlement {
                     1 => Some("village".to_string()),
                     2 => Some("capital".to_string()),
@@ -656,7 +666,7 @@ fn generate_map(settings: MapGenSettings, profile: MapgenProfile) -> GameState {
                     .collect();
 
                 if let Some(&idx) = candidates.get(rng.next_index(candidates.len())) {
-                    village_map[idx as usize] = 1;
+                    village_map.mark_before_placement(idx as usize, 1);
                     if map[idx as usize].terrain_type == TerrainType::Forest {
                         map[idx as usize].terrain_type = TerrainType::Field;
                     }
@@ -690,7 +700,7 @@ fn generate_map(settings: MapGenSettings, profile: MapgenProfile) -> GameState {
                 }
 
                 let idx = candidates[rng.next_index(candidates.len())];
-                village_map[idx as usize] = 1;
+                village_map.mark_before_placement(idx as usize, 1);
                 if map[idx as usize].terrain_type == TerrainType::Forest {
                     map[idx as usize].terrain_type = TerrainType::Field;
                 }
@@ -749,7 +759,7 @@ fn generate_map(settings: MapGenSettings, profile: MapgenProfile) -> GameState {
 
                 used_landmasses.insert(landmass_id[best_v as usize]);
                 capital_cells.push(best_v);
-                village_map[best_v as usize] = 2;
+                village_map.mark_before_placement(best_v as usize, 2);
                 map[best_v as usize].above = Some("capital".to_string());
                 map[best_v as usize].tribe_affinity = Some(tribe);
                 map[best_v as usize].orig_tribe_affinity = Some(tribe);
@@ -812,7 +822,7 @@ fn generate_map(settings: MapGenSettings, profile: MapgenProfile) -> GameState {
                 }
 
                 let idx = candidates[rng.next_index(candidates.len())];
-                village_map[idx as usize] = 1;
+                village_map.mark_before_placement(idx as usize, 1);
                 if map[idx as usize].terrain_type == TerrainType::Forest {
                     map[idx as usize].terrain_type = TerrainType::Field;
                 }
@@ -862,7 +872,7 @@ fn generate_map(settings: MapGenSettings, profile: MapgenProfile) -> GameState {
                 let (best_v, _) = scored_villages.remove(best_idx);
 
                 capital_cells.push(best_v);
-                village_map[best_v as usize] = 2;
+                village_map.mark_before_placement(best_v as usize, 2);
                 map[best_v as usize].above = Some("capital".to_string());
                 map[best_v as usize].tribe_affinity = Some(tribe);
                 map[best_v as usize].orig_tribe_affinity = Some(tribe);
@@ -983,8 +993,7 @@ fn generate_map(settings: MapGenSettings, profile: MapgenProfile) -> GameState {
         }
     }
 
-    // Post-terrain Villages (only for quadrant-based maps: Drylands, Lakes, Archipelago, WaterWorld)
-    if self::packs_post_terrain_villages(settings.map_type, shape_water) {
+    let mut village_map = village_map.place_post_terrain(|mut village_map| {
         village_writes::place_post_terrain(
             tile_count,
             size,
@@ -995,7 +1004,8 @@ fn generate_map(settings: MapGenSettings, profile: MapgenProfile) -> GameState {
             &mut |len| rng.next_index(len),
             &|| "village".to_string(),
         );
-    }
+        village_map
+    });
 
     // Tiny Island Villages (Pangea/Continents/WaterWorld)
     if !shape_water && matches!(settings.map_type, MapType::Pangea | MapType::Continents | MapType::WaterWorld)

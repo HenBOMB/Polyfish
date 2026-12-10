@@ -30,6 +30,7 @@ from mapgen_range_binding import (
 )
 from mapgen_release_capital_binding import CAPITAL_RELEASE_CLAIM, CAPITAL_RELEASE_INVOCATION, check_release_capital_binding
 from mapgen_release_rng import RELEASE_CLAIM, RELEASE_INVOCATION, check_release_rng_gate
+from mapgen_settlement_handoff_source import check_settlement_handoff_source
 from mapgen_release_village_binding import RELEASE_VILLAGE_CLAIM, check_release_village_binding
 from mapgen_resource_roll_binding import (
     RESOURCE_ROLL_CLAIM, RESOURCE_ROLL_GATE, RESOURCE_ROLL_PROOF, check_resource_roll_binding,
@@ -1058,6 +1059,9 @@ def check_claims(requests: dict[Path, Request]) -> None:
     if set(CLAIM_TEXT) != documented:
         raise ValueError("Reviewed wording must match the verified claims")
     check_proof_domains(requests)
+    source = REPO / "polyfish-rs/src"
+    check_settlement_handoff_source((source / "mapgen.rs").read_bytes(),
+                                    (source / "mapgen/settlement_handoff.rs").read_bytes())
 
 
 def matrix_entry(path: Path) -> dict[str, str]:

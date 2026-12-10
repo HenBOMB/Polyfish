@@ -114,33 +114,21 @@ REVIEWED_PRIMARY_RESOURCE_SHA256 = "ef6a9a0e1eb1e94a25df7ad68dfc7aa951e0fcdd3b1b
 def production_phase_is_bound(generator: str, writes: str) -> bool:
     implementation = re.search(r"^fn generate_map\([^\n]*\{\n(.*?)^\}", generator, re.MULTILINE | re.DOTALL)
     calls = " ".join(implementation[1].split()) if implementation else ""
-    guards = {
-        "uses_capital_quadrants": (
-            "pub(crate) fn uses_capital_quadrants(map_type: MapType) -> bool { "
-            "matches!( map_type, MapType::Drylands | MapType::Lakes | MapType::Archipelago | MapType::WaterWorld ) }"
-        ),
-        "packs_post_terrain_villages": (
-            "pub(crate) fn packs_post_terrain_villages(map_type: MapType, shape_water: bool) -> bool { "
-            "uses_capital_quadrants(map_type) && (!shape_water || map_type == MapType::Lakes) }"
-        ),
-    }
-    for name, reviewed in guards.items():
-        definitions = re.findall(
-            rf"^pub\(crate\) fn {name}\([^\n]*\{{\n.*?^\}}",
-            generator, re.MULTILINE | re.DOTALL,
-        )
-        if [" ".join(definition.split()) for definition in definitions] != [reviewed]:
-            return False
+    handoff = (
+        'let mut village_map = settlement_handoff::SettlementHandoff::new( '
+        'settings.map_type, settings.tribes.len(), settings.symmetric, village_map, ); '
+        'let shape_water = village_map.shapes_water();'
+    )
     phase = (
-        'if self::packs_post_terrain_villages(settings.map_type, shape_water) { '
+        'let mut village_map = village_map.place_post_terrain(|mut village_map| { '
         'village_writes::place_post_terrain( tile_count, size, profile, &mut map, &is_land, '
-        '&mut village_map, &mut |len| rng.next_index(len), &|| "village".to_string(), ); }'
+        '&mut village_map, &mut |len| rng.next_index(len), &|| "village".to_string(), ); village_map });'
     )
     transition = (
         'let candidates = village_eligibility::collect(tile_count, width, profile, map, land, settlements); '
         'place_on_board(candidates, draw, map, settlements, profile, width, make_tag);'
     )
-    return calls.count(phase) == 1 and " ".join(writes.split()).count(transition) == 1
+    return calls.count(handoff) == 1 and calls.count(phase) == 1 and " ".join(writes.split()).count(transition) == 1
 
 
 def check_outer_village_binding(
