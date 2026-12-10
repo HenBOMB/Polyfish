@@ -1367,6 +1367,49 @@ from the shared capital ranges directly.
   [Release settlement resource loop Aeneas gate](../polyfish-rs/verification/aeneas/geometry/verify_village_release.py) ·
   [CI workflow](../.github/workflows/aeneas-geometry.yml)
 
+- In the pinned Cargo development and release captures on `x86_64-unknown-linux-gnu` with
+  default features, the captured `late_features::place` has exactly the result of calling the
+  ruin helper, then the supplied starfish count callback, then the starfish helper, then the
+  lighthouse helper. The starfish and lighthouse writers receive the preceding writer's tile
+  slice. The ruin stage's returned draw state goes to the starfish stage, and the sequencer
+  returns the lighthouse tile slice with the starfish draw state. The equality includes modeled
+  failures at any stage. For the village preservation theorem, the width must be 1 through 30,
+  the tile count must be `width²`, and the tail tile slice and the placement input tile and
+  settlement slices must each have that length. A supplied `BoardVillagePlacement.phaseResult`
+  must relate the placement inputs and outputs for the same width, tile count, profile, land
+  flags, and placement draw-validity predicate. The sequencer uses that result's output
+  settlement slice. At each slot whose settlement status changed from 0 to 1 in the placement
+  result, the tail input tile must equal the complete finished tile recorded there. The water
+  ruin limit must be zero, and the count callback must succeed with the supplied starfish count.
+  The initial tail draw state must be valid. A draw at `width²` from every valid state must
+  succeed, return an in-bounds index, and leave a valid state. For every current tile slice of
+  that length and every in-bounds index, both neighbor callbacks must successfully return a
+  Boolean. The ruin callback receives the placement output settlement slice. The ruin and
+  starfish tag callbacks must succeed, and at version 114 and above the lighthouse tag callback
+  must succeed with the supplied tag. Under these premises, the sequencer completes with the
+  same tile slice length and a valid draw state, and each newly marked tile still equals its
+  complete finished placement tile. The captures rely on the pinned compiler, Charon, Aeneas,
+  and its models of integer arithmetic, slices, borrows, and vectors with successful allocation.
+  The release gate recaptures a Rust source change that moves lighthouses before ruins and
+  requires the order theorem to fail. The caller check verifies the reviewed Rust dispatch and
+  callback text. A separate whole-generator source check guards the enclosing code. Runtime
+  reachability, the real generator's inputs and callbacks, carry across earlier phases, symmetry
+  dispatch, materialization, and the returned `GameState` remain separate proof obligations.
+  [`late_features::place`](../polyfish-rs/src/mapgen/late_features.rs) ·
+  [`ruins::place`](../polyfish-rs/src/mapgen/ruins.rs) ·
+  [`starfish::place`](../polyfish-rs/src/mapgen/starfish.rs) ·
+  [`lighthouses::place`](../polyfish-rs/src/mapgen/lighthouses.rs) ·
+  [Generator call site](../polyfish-rs/src/mapgen.rs) ·
+  [Reviewed dispatch source check](../polyfish-rs/verification/anneal/mapgen_late_features_source.py) ·
+  [Whole-generator source check](../polyfish-rs/verification/aeneas/geometry/verify_structure_materialization_release.py) ·
+  [`LateFeatures.place_exact`](../polyfish-rs/verification/aeneas/geometry/LateFeaturesOrder.lean) ·
+  [`LateFeatures.place_preserves_selected`](../polyfish-rs/verification/aeneas/geometry/LateFeaturesProof.lean) ·
+  [`AsymmetricTail.late_writers_preserve_selected`](../polyfish-rs/verification/aeneas/geometry/AsymmetricTailProof.lean) ·
+  [`BoardVillagePlacement.phaseResult`](../polyfish-rs/verification/aeneas/geometry/BoardVillagePlacementProof.lean) ·
+  [Late-feature sequencer development Aeneas gate](../polyfish-rs/verification/aeneas/geometry/verify_village_placement.py) ·
+  [Late-feature sequencer release Aeneas gate](../polyfish-rs/verification/aeneas/geometry/verify_village_release.py) ·
+  [CI workflow](../.github/workflows/aeneas-geometry.yml)
+
 ## Scope and verification
 
 The initial village candidate coverage, integer RNG, floating range, binary32 draw, binary32 resource rolls,
@@ -1374,6 +1417,7 @@ resource preparation and modeled choices, board initialization,
 structure materialization traversal, modeled structure insertion, stored tile keys,
 fairness, trimming, and ruin tile field frames,
 captured resource chooser wiring, dense tile storage,
+captured late-feature sequencing,
 settlement resource loop ordering and modeled carry,
 modeled structure lookup, capital sampling, structure tag classification, quadrant candidate scoring,
 Drylands settlement handoff, combined village preservation,

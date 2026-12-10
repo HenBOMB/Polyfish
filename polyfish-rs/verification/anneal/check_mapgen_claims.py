@@ -66,6 +66,9 @@ from mapgen_structure_materialization_binding import (
 )
 from mapgen_structure_tag_binding import STRUCTURE_TAG_CLAIM, STRUCTURE_TAG_INVOCATION, check_structure_tag_binding
 from mapgen_tile_field_binding import TILE_FIELD_CLAIM, TILE_FIELD_GATE, TILE_FIELD_PROOF, check_tile_field_binding
+from mapgen_late_features_binding import (
+    LATE_FEATURE_CLAIM, LATE_FEATURE_GATE, LATE_FEATURE_PROOF, check_late_features_binding,
+)
 from mapgen_tile_key_binding import TILE_KEY_CLAIM, TILE_KEY_GATE, TILE_KEY_PROOF, check_tile_key_binding
 from mapgen_verification_scope import check_aeneas_development_profile, check_anneal_compilation, check_scope_text
 from mapgen_village_eligibility_binding import ELIGIBILITY_CLAIM, ELIGIBILITY_INVOCATION, check_village_eligibility_binding
@@ -211,6 +214,7 @@ CLAIM_TEXT = {
     GEOMETRY / RESOURCE_CHOOSER_PROOF: RESOURCE_CHOOSER_CLAIM,
     GEOMETRY / TILE_KEY_PROOF: TILE_KEY_CLAIM,
     GEOMETRY / TILE_FIELD_PROOF: TILE_FIELD_CLAIM,
+    GEOMETRY / LATE_FEATURE_PROOF: LATE_FEATURE_CLAIM,
     GEOMETRY / SETTLEMENT_SCHEDULE_PROOF: SETTLEMENT_SCHEDULE_CLAIM,
     GEOMETRY / SETTLEMENT_RESOURCE_LOOP_PROOF: SETTLEMENT_RESOURCE_LOOP_CLAIM,
     GEOMETRY / SETTLEMENT_HANDOFF_PROOF: SETTLEMENT_HANDOFF_CLAIM,
@@ -1087,6 +1091,8 @@ def check_claims(requests: dict[Path, Request]) -> None:
                 path = check_tile_key_binding(links, REPO, STRUCTURE_MATERIALIZATION_GATE, GEOMETRY_WORKFLOW)
             elif links[-2:] == [(TILE_FIELD_GATE, RELEASE_VILLAGE_GATE), ("CI workflow", GEOMETRY_WORKFLOW)]:
                 path = check_tile_field_binding(links, REPO, RELEASE_VILLAGE_GATE, GEOMETRY_WORKFLOW, check_lean_audits)
+            elif links[-2:] == [(LATE_FEATURE_GATE, RELEASE_VILLAGE_GATE), ("CI workflow", GEOMETRY_WORKFLOW)]:
+                path = check_late_features_binding(links, REPO, RELEASE_VILLAGE_GATE, GEOMETRY_WORKFLOW, check_lean_audits)
             elif any(links[-2:] == [("Aeneas gate", gate), ("CI workflow", GEOMETRY_WORKFLOW)]
                      for gate in (RANGE_GATE, RANGE_RELEASE_GATE)):
                 path = links[-2][1]

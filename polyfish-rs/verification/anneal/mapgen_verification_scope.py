@@ -10,6 +10,7 @@ AENEAS_SCOPE = (
     "structure materialization traversal, modeled structure insertion, stored tile keys, "
     "fairness, trimming, and ruin tile field frames, "
     "captured resource chooser wiring, dense tile storage, "
+    "captured late-feature sequencing, "
     "settlement resource loop ordering and modeled carry, "
     "modeled structure lookup, capital sampling, "
     "structure tag classification, quadrant candidate scoring, Drylands settlement handoff, "
