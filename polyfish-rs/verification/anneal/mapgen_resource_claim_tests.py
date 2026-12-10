@@ -11,6 +11,40 @@ WORKFLOW_COMPLETION = Path('polyfish-rs/verification/anneal/mapgen_aeneas_comple
 
 
 class ResourceClaimTests:
+    def test_rejects_broader_lighthouse_write_claims(self):
+        for old, new in (
+            ("In the gate's checked Cargo development configuration on x86-64 Linux,\n"
+             "  `lighthouses::place`", "In every deployment, `lighthouses::place`"),
+            ('Below version 114 it returns the unchanged slice.', 'Below version 115 it returns the unchanged slice.'),
+            ('At version 114 and above, the tag callback must successfully return the',
+             'The tag callback may fail before returning the'),
+            ('`BoardVillagePlacement.phaseResult` for the same width, the helper preserves\n'
+             '  the contents of the selected village indices as they stood on entry to the',
+             '`BoardVillagePlacement.phaseResult` for any width, the generator preserves\n'
+             '  all villages on the final board past the'),
+        ):
+            with self.subTest(old=old):
+                self.assert_rejected(SHEET, old, new, 'reviewed wording')
+
+    def test_rejects_unbound_lighthouse_write_evidence(self):
+        for path, old, new, diagnostic in (
+            (SHEET, '`LighthouseWrites.place_preserves_selected`', '`LighthouseWrites.place_exact`',
+             'The lighthouse write claim must link the captured writer'),
+            (SOURCE / 'mapgen/lighthouses.rs', 'map[sites[slot] as usize]', 'map[(sites[slot] + 1) as usize]',
+             'reviewed production writer'),
+            (GEOMETRY / 'LighthouseWritesProof.lean', 'version.val < 114 → result = map',
+             'version.val < 115 → result = map', 'Reviewed lighthouse write proof changed'),
+            (GEOMETRY / 'LighthouseWritesProof.lean', '#print axioms place_preserves_selected', '',
+             'Every lighthouse write theorem must have exactly one Lean axiom audit'),
+            (OUTER_VILLAGE_GATE,
+             "compile_proof(args, baseline, baseline_env, 'LighthouseWritesProof', LIGHTHOUSE_WRITE_THEOREMS)",
+             'pass', 'Reviewed village loop capture, translation or audit changed'),
+            (OUTER_VILLAGE_GATE, "if name == 'lighthouse-write-mutation':",
+             'if False:', 'Reviewed village loop capture, translation or audit changed'),
+        ):
+            with self.subTest(path=path, old=old):
+                self.assert_rejected(path, old, new, diagnostic)
+
     def test_rejects_broader_fairness_claims(self):
         for old, new in (
             ("In the gate's checked Cargo development configuration on x86-64 Linux,\n"

@@ -504,6 +504,23 @@ from the shared capital ranges directly.
   [Aeneas gate](../polyfish-rs/verification/aeneas/geometry/verify_quadrant_filter_release.py) ·
   [CI workflow](../.github/workflows/aeneas-geometry.yml)
 
+- In the gate's checked Cargo development configuration on x86-64 Linux,
+  `lighthouses::place` completes on a row-major tile slice of length `width²`
+  for widths 1 through 30. Below version 114 it returns the unchanged slice.
+  At version 114 and above, the tag callback must successfully return the
+  specified string for the supplied state. The helper sets that tag at the
+  four corner indices, keeps all other fields and entries unchanged, and
+  preserves the slice length. Given a result satisfying
+  `BoardVillagePlacement.phaseResult` for the same width, the helper preserves
+  the contents of the selected village indices as they stood on entry to the
+  lighthouse pass. Generator execution and later board phases remain separate
+  proof obligations.
+  [`lighthouses::place`](../polyfish-rs/src/mapgen/lighthouses.rs) ·
+  [`LighthouseWrites.place_exact`](../polyfish-rs/verification/aeneas/geometry/LighthouseWritesProof.lean) ·
+  [`LighthouseWrites.place_preserves_selected`](../polyfish-rs/verification/aeneas/geometry/LighthouseWritesProof.lean) ·
+  [Village placement Aeneas gate](../polyfish-rs/verification/aeneas/geometry/verify_village_placement.py) ·
+  [CI workflow](../.github/workflows/aeneas-geometry.yml)
+
 ## Scope and verification
 
 The integer RNG, floating range, binary32 draw, board initialization, capital sampling,
