@@ -161,14 +161,24 @@ class ResourceChooserCallerScopeTest(unittest.TestCase):
 
 
 class MaterializationCallbackBindingTest(unittest.TestCase):
-    def test_requires_the_reviewed_generator_insert_callback(self):
+    def test_requires_reviewed_generator_source_around_insert_callback(self):
         source = Path(__file__).resolve().parents[4] / materialization.GENERATOR
         original = source.read_bytes()
-        materialization.audit_callbacks(original)
+        materialization.audit_generator_source(original)
+        materialization.audit_generator_source(original + b'\n// Additional test notes.\n')
+        call = b'    materialize::visit_materialization(\n'
         write = b'game_state.structures.insert(key, value);'
-        self.assertIn(write, original)
-        with self.assertRaisesRegex(SystemExit, 'Reviewed generator materialization callbacks changed'):
-            materialization.audit_callbacks(original.replace(write, b'game_state.structures.insert(0, value);', 1))
+        suffix = b'    // Assign capital_of to tiles\n'
+        for before, after in (
+            (write, b'game_state.structures.insert(0, value);'),
+            (call, b'    #[cfg(any())]\n' + call),
+            (call, b'    game_state.structures.insert(0, None);\n' + call),
+            (suffix, suffix + b'    game_state.structures.clear();\n'),
+        ):
+            with self.subTest(after=after):
+                self.assertEqual(original.count(before), 1)
+                with self.assertRaisesRegex(SystemExit, 'Reviewed generator materialization source changed'):
+                    materialization.audit_generator_source(original.replace(before, after, 1))
 
 
 class StringEqualityModelTest(unittest.TestCase):

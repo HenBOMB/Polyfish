@@ -918,12 +918,15 @@ store model and callback, with final `GameState` lookup still to prove.
 
 The [insertion proof](StructureInsertionProof.lean) checks the captured
 `materialize::insert_structure` helper and composes it with the captured
-traversal. With a structure, the helper calls the supplied insert with the
-stored `GenTile.idx` and `Some(structure)`. It returns true after that call.
-With no structure, it leaves the insert state unchanged and returns false.
-The generator binds the insert callback to `game_state.structures.insert`.
-The release gate pins the generator's preparation and emission source span
-and rejects a recapture that adds one to the insert key.
+traversal. With a structure, the helper forwards the supplied key and
+`Some(structure)` to the insert callback and returns true after that call
+succeeds. With no structure, it leaves the insert state unchanged and returns
+false. The model emitter supplies `GenTile.idx` as the key. The reviewed
+generator supplies a callback that calls `game_state.structures.insert`.
+The release gate pins the bytes of `mapgen.rs` through the end of `generate_map`
+and rejects a recapture that adds one to the insert key. The source check
+establishes continuity of the reviewed text. Generator execution and the store
+on entry to the traversal remain separate proof obligations.
 
 The composition assumes an initially empty store with `StoreLaws`, successful
 preparation, and modeled string tags whose UTF-8 length fits in `usize`.

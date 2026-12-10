@@ -32,9 +32,8 @@ INSERTION_THEOREMS = tuple(f'{INSERTION_PROOF}.{name}' for name in (
     'insert_some_exact', 'insert_none_exact', 'row_major_keys_unique',
     'row_major_key_at', 'lookup_after_visit', 'lookup_at_classified_row',
 ))
-EMITTER_START = b'\n    materialize::visit_materialization(\n'
-EMITTER_END = b'\n    // Assign capital_of to tiles\n'
-REVIEWED_CALLBACKS = '95a790544add3f5bffdf96e0f6e330a5761d734cdab9e163646b8f21ad828f07'
+GENERATOR_TESTS = b'\n#[cfg(test)]\nmod tests {\n'
+REVIEWED_GENERATOR = '462db574898961c70195c768dd7541b0aa268a5baa13e4d3197149e48d6000dc'
 STRING_VIEW = (
     '@[rust_fun "alloc::string::{alloc::string::String}::as_str"]\n'
     'axiom alloc.string.String.as_str : String → Result Str'
@@ -54,12 +53,10 @@ def model_string_view(generated):
     return model_byte_equality(with_view)
 
 
-def audit_callbacks(generator):
-    _, _, suffix = generator.partition(EMITTER_START)
-    callbacks, _, _ = suffix.partition(EMITTER_END)
-    require(generator.count(EMITTER_START) == 1 and suffix.count(EMITTER_END) == 1
-            and hashlib.sha256(callbacks).hexdigest() == REVIEWED_CALLBACKS,
-            'Reviewed generator materialization callbacks changed')
+def audit_generator_source(generator):
+    production, _, _ = generator.partition(GENERATOR_TESTS)
+    require(generator.count(GENERATOR_TESTS) == 1 and hashlib.sha256(production).hexdigest() == REVIEWED_GENERATOR,
+            'Reviewed generator materialization source changed')
 
 
 def audit_capture(crate, llbc, sources):
@@ -119,7 +116,7 @@ def main():
     require(not any(k in overrides or k.startswith(prefixes) for k in os.environ),
             'The structure materialization gate requires default Cargo and compiler environment settings')
     sources = {p: (args.repo / p).read_bytes() for p in SOURCES}
-    audit_callbacks(sources[GENERATOR])
+    audit_generator_source(sources[GENERATOR])
     commit = run(['git', 'rev-parse', 'HEAD'], args.repo)
     rust_env, versions = check_toolchain(args)
     check_stdlib(args, rust_env)
