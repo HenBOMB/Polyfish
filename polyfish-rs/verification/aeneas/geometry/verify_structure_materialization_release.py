@@ -33,7 +33,7 @@ INSERTION_THEOREMS = tuple(f'{INSERTION_PROOF}.{name}' for name in (
     'row_major_key_at', 'lookup_after_visit', 'lookup_at_classified_row',
 ))
 GENERATOR_TESTS = b'\n#[cfg(test)]\nmod tests {\n'
-REVIEWED_GENERATOR = "8f7923c34d6526c93ef0813a772837659a028d9c9e25cdf7c44f992699a9960e"
+REVIEWED_GENERATOR = "5b7ea2ba1f68d06daa298245a76c57626ef0f2251f086dabde6547f25f433730"
 STRING_VIEW = (
     '@[rust_fun "alloc::string::{alloc::string::String}::as_str"]\n'
     'axiom alloc.string.String.as_str : String → Result Str'

@@ -40,7 +40,7 @@ REVIEWED_WRITERS = {
 }
 REVIEWED_DRAW_SOURCE = "ad67841da498d63cff103a7c5e369b95d3cc9184394b745d5d4f8194b3cc9df1"
 REVIEWED_DEPENDENCIES = {
-    "ResourceVisitProof.lean": "fea7b2005d8711dc4a3744f97da9b2ad91edb32523ce6725a22eaeb0b56f4352",
+    "ResourceVisitProof.lean": "110f169ec98c091ccc9f8b97959f2ef0ca2f4818bd4f28d67d1bda82eea27767",
     "StartingResourceRng.lean": "d6fd95f32182fe472ff3991a8aaacba836cf83d412187551f37475c0dfae1cf5",
     "CapitalFairnessRng.lean": "0bfeeaabe5abef2e1d3a50acb974a910b488e7c77ee72b2a5682fb149c8a4f9f",
     "PrimaryTrimSquare.lean": "090b8fe13df9f38e27364e296620549e8b06c8c923a4a31fdfa18401095fb554",
@@ -52,11 +52,11 @@ REVIEWED_DEPENDENCIES = {
 AUDITED_PROOFS = {
     "SettlementResourceProof.lean": (
         "SettlementResource", ("visit_settlement_exact", "visit_settlement_preserves"),
-        "dbfc01ce38290ab992c4028597eb6d2408385197d02260cd9e87d6325810b7de",
+        "85e7967e2ac81068a7971cdc8f7c3a4ec516098ea237957a4ce1bd0cd9ff6eb6",
     ),
     EARLY_RESOURCE_PROOF: (
         "EarlyResourceCarry", ("phase_carry",),
-        "e35f87eb88868045b00be7615f1b6046e06a9b25ce5024c4fa47e3e5ef362f2e",
+        "5fb2ce8f8240c1a36c303d3ebc0fc0841f826427d92e605c66c949aa27add1d9",
     ),
 }
 
@@ -103,7 +103,8 @@ def check_early_resource_binding(links, repo, gate, workflow, check_lean_audits,
             raise ValueError(f"Reviewed early resource proof dependency changed in {filename}")
     for filename, (namespace, theorems, reviewed) in AUDITED_PROOFS.items():
         path = geometry / filename
-        check_lean_audits(path, namespace, {f"{namespace}.{theorem}" for theorem in theorems}, "early resource")
+        audited = (*theorems, "visit_settlement_preserves_and_tags") if namespace == "SettlementResource" else theorems
+        check_lean_audits(path, namespace, {f"{namespace}.{theorem}" for theorem in audited}, "early resource")
         if hashlib.sha256(path.read_bytes()).hexdigest() != reviewed:
             raise ValueError(f"Reviewed early resource proof changed in {filename}")
     check_release_village_capture(release_gate)

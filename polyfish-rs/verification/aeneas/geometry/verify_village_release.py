@@ -33,6 +33,9 @@ from render_resource_rolls import (
 )
 from render_resource_probability import CAP_CONSTANT_ERROR, PROBABILITY_ERROR, render_probability
 from render_chooser_wiring import OPAQUE_ROOTS, PUBLIC_ENTRIES, audit_wiring_capture, render_wiring, stdlib_digests
+from render_settlement_resource_loop import (
+    ENTRIES as SETTLEMENT_LOOP_ENTRIES, OPAQUE_ROOTS as SETTLEMENT_LOOP_OPAQUES, audit_loop_capture, render_loop,
+)
 from verify_completion import completion_record
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
@@ -45,6 +48,7 @@ BOARD_SOURCES = (SOURCE, COLLECTOR, ELIGIBILITY, GENERATOR, *DEPENDENCIES)
 TAIL_TARGETS = {RUIN_TARGET: RUINS, STARFISH_TARGET: STARFISH, LIGHTHOUSE_WRITE_TARGET: CORNERS}
 PROBABILITY = SOURCE.with_name('resource_probability.rs')
 CHOOSER = SOURCE.with_name('resource_chooser.rs')
+SETTLEMENT_LOOP = SOURCE.with_name('settlement_resources.rs')
 PROBABILITY_TYPES = GENERATOR.with_name('types.rs')
 PROBABILITY_ROOT = 'crate::mapgen::resource_probability'
 RESOURCE_TARGETS = {
@@ -67,6 +71,11 @@ CHOOSER_PROOF = 'ResourceChooserWiringProof'
 CHOOSER_THEOREMS = tuple(f'ResourceChooserWiring.{name}' for name in (
     'plan_exact', 'matches_primary_exact', 'prepare_exact', 'own_borrowed_resource', 'choose_wiring',
     'choose_carry', 'choose_skips', 'prepare_then_choose',
+))
+SETTLEMENT_LOOP_PROOF = 'SettlementResourceLoopProof'
+SETTLEMENT_LOOP_THEOREMS = tuple(f'SettlementResourceLoop.{name}' for name in (
+    'prepare_center_exact', 'visit_all_ordered', 'visit_all_no_centers', 'modeled_center_carry', 'visit_all_modeled_carry',
+    'orderedVisits_earlyResource',
 ))
 CHOICE_PROOFS = {
     'ResourceProbabilityProof': tuple(f'ResourceProbability.{name}' for name in (
@@ -443,8 +452,8 @@ def check_chooser_wiring(args, commit, chooser_source, env, roll_env, scratch):
     dest = args.out / 'resource-chooser'
     sysroot = Path(run(['rustc', '--print', 'sysroot'], args.repo / 'polyfish-rs', env))
     stdlib = stdlib_digests(sysroot)
-    lean_env = capture_chooser_wiring(args, args.repo, dest, env, roll_env, stdlib)
-    compile_proof(args, dest, lean_env, CHOOSER_PROOF, CHOOSER_THEOREMS)
+    baseline_env = capture_chooser_wiring(args, args.repo, dest, env, roll_env, stdlib)
+    compile_proof(args, dest, baseline_env, CHOOSER_PROOF, CHOOSER_THEOREMS)
 
     dest = args.out / 'resource-chooser-flag-mutation'
     with tempfile.TemporaryDirectory(prefix='chooser-flag-', dir=scratch) as work:
@@ -457,6 +466,46 @@ def check_chooser_wiring(args, commit, chooser_source, env, roll_env, scratch):
         check_proof(dest, filename, (PROOFS / filename).read_text(), lean_env, args,
                     expected_errors=('error: unsolved goals', '⊢ inner = countWhen primary (toStr "fruit"',
                                      "'ResourceChooserWiring.plan_exact' depends on axioms:"))
+    return baseline_env
+
+
+def capture_settlement_resource_loop(args, repo, dest, env, chooser_env):
+    crate = repo / 'polyfish-rs'
+    first, *rest = (f'crate::mapgen::settlement_resources::{name}' for name in SETTLEMENT_LOOP_ENTRIES)
+    raw_model = 'SettlementResourceLoop'
+    llbc = capture(args, crate, dest, env, raw_model, first, additional_targets=rest, opaque=SETTLEMENT_LOOP_OPAQUES)
+    audit_loop_capture(llbc, crate, RELEASE_TARGET)
+    log = dest / 'aeneas.log'
+    rc, _ = run([args.aeneas / 'aeneas', '-backend', 'lean', '-dest', dest, '-no-progress-bar',
+                 '-print-error-emitters', '-filter-trait-methods', llbc], dest, env, log)
+    require(rc == 0, f'Aeneas settlement resource loop translation failed: {log}')
+    (dest / 'CapturedSettlementResourceLoop.lean').write_text(render_loop((dest / f'{raw_model}.lean').read_text()))
+    (dest / 'capture.json').write_text(json.dumps({
+        'target': RELEASE_TARGET,
+        'llbc_sha256': hashlib.sha256(llbc.read_bytes()).hexdigest(),
+        'opaque_roots': SETTLEMENT_LOOP_OPAQUES,
+    }, indent=2) + '\n')
+    lean_env = dict(chooser_env, LEAN_PATH=str(dest) + os.pathsep + chooser_env['LEAN_PATH'])
+    compile_proof(args, dest, lean_env, 'CapturedSettlementResourceLoop', ())
+    return lean_env
+
+
+def check_settlement_resource_loop(args, commit, loop_source, env, chooser_env, scratch):
+    dest = args.out / 'settlement-resource-loop'
+    lean_env = capture_settlement_resource_loop(args, args.repo, dest, env, chooser_env)
+    compile_proof(args, dest, lean_env, SETTLEMENT_LOOP_PROOF, SETTLEMENT_LOOP_THEOREMS)
+
+    dest = args.out / 'settlement-resource-order-mutation'
+    with tempfile.TemporaryDirectory(prefix='settlement-resource-order-', dir=scratch) as work:
+        mutant = Path(work) / 'source'
+        mutate(args.repo, commit, mutant, loop_source, args.out, source_path=SETTLEMENT_LOOP,
+               boundary=b'visit_center(map, centers[slot], width, rng);',
+               replacement=b'visit_center(map, centers[centers.len() - 1 - slot], width, rng);')
+        lean_env = capture_settlement_resource_loop(args, mutant, dest, env, chooser_env)
+        filename = f'{SETTLEMENT_LOOP_PROOF}.lean'
+        check_proof(dest, filename, (PROOFS / filename).read_text(), lean_env, args,
+                    expected_errors=("'change' tactic failed", 'wrapping_sub slot',
+                                     "'SettlementResourceLoop.visit_all_ordered' depends on axioms:"))
 
 
 def check_choice_mutations(args, commit, source_bytes, env, scratch):
@@ -527,17 +576,11 @@ def main():
             'Expected the release next_float proof from this checkout and run')
     dependencies.append(args.next_float)
     source_paths = dict.fromkeys((*BOARD_SOURCES, *TAIL_TARGETS.values(), *RESOURCE_TARGETS.values(),
-                                 CENTERS, RESOURCE_ROLLS, PROBABILITY_TYPES, CHOOSER, HANDOFF, RNG_SOURCE))
+                                 CENTERS, RESOURCE_ROLLS, PROBABILITY_TYPES, CHOOSER, SETTLEMENT_LOOP, HANDOFF, RNG_SOURCE))
     source_bytes = {p: (args.repo / p).read_bytes() for p in source_paths}
     require(production_phase_is_bound(source_bytes[GENERATOR].decode(), source_bytes[SOURCE].decode()),
             'Missing the production village placement call or captured collection transition')
     check_settlement_handoff_source(source_bytes[GENERATOR], source_bytes[HANDOFF])
-    generator = re.search(r'^fn generate_map\([^\n]*\{\n(.*?)^\}',
-                          source_bytes[GENERATOR].decode(), re.M | re.S)
-    center_call = ('let village_positions = settlement_centers::collect(tile_count, &village_map); '
-                   'for &v in &village_positions {')
-    require(generator and ' '.join(generator[1].split()).count(center_call) == 1,
-            'Missing the production settlement center schedule call')
     check_resource_chooser_source(args.repo / GENERATOR, args.repo / CHOOSER)
     rust_env, versions = check_toolchain(args)
     (args.out / 'provenance.txt').write_text(
@@ -570,7 +613,8 @@ def main():
         compile_proof(args, baseline, lean_env, 'VillagePreservationProof', VILLAGE_PRESERVATION_THEOREMS)
         roll_env = check_rolls(args, commit, source_bytes, env, lean_env, scratch)
         check_choice_models(args, baseline, env, roll_env)
-        check_chooser_wiring(args, commit, source_bytes[CHOOSER], env, roll_env, scratch)
+        chooser_env = check_chooser_wiring(args, commit, source_bytes[CHOOSER], env, roll_env, scratch)
+        check_settlement_resource_loop(args, commit, source_bytes[SETTLEMENT_LOOP], env, chooser_env, scratch)
         check_choice_mutations(args, commit, source_bytes, env, scratch)
         check_sequence_mutation(args, lean_env)
         compile_handoff_alias(args, baseline, lean_env)

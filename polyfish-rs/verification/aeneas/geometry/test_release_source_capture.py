@@ -153,7 +153,7 @@ class ResourceChooserCallerScopeTest(unittest.TestCase):
     def test_chooser_source_shape_does_not_establish_reachability(self):
         repo = Path(__file__).resolve().parents[4]
         generator = (repo / village.GENERATOR).read_bytes()
-        beginning = b'    let village_positions = settlement_centers::collect(tile_count, &village_map);\n'
+        beginning = b'    settlement_resources::visit_all(&mut map, &village_map, tile_count, size, &mut rng);\n'
         following = b'    // --- Starting Territory Fairness Pass'
         self.assertEqual(generator.count(beginning), 1)
         self.assertEqual(generator.count(following), 1)
@@ -172,7 +172,12 @@ class ResourceChooserCallerScopeTest(unittest.TestCase):
             fixture = Path(temp)
             generator = fixture / 'mapgen.rs'
             chooser = fixture / 'resource_chooser.rs'
-            sources = {generator: (repo / village.GENERATOR).read_text(), chooser: (repo / village.CHOOSER).read_text()}
+            loop = fixture / 'settlement_resources.rs'
+            sources = {
+                generator: (repo / village.GENERATOR).read_text(),
+                chooser: (repo / village.CHOOSER).read_text(),
+                loop: (repo / village.SETTLEMENT_LOOP).read_text(),
+            }
             for path, source in sources.items():
                 path.write_text(source)
             village.check_resource_chooser_source(generator, chooser)
@@ -183,16 +188,18 @@ class ResourceChooserCallerScopeTest(unittest.TestCase):
                 (chooser, 'value.as_str() == primary', 'value.as_str() != primary'),
                 (chooser, 'Some(String::from(value))', 'Some(String::from("capital"))'),
                 (chooser, 'resource_probability::capped(fruit, *count, count_fruit)', 'fruit'),
-                (generator, 'resource_chooser::prepare(&map, v, size, primary_res)',
-                 'resource_chooser::prepare(&map, v + 1, size, primary_res)'),
-                (generator, 'resource_chooser::choose(&mut rng,', 'resource_chooser::choose(&mut other_rng,'),
+                (loop, 'resource_chooser::prepare(map, center, width, primary)',
+                 'resource_chooser::prepare(map, center + 1, width, primary)'),
+                (loop, 'resource_chooser::choose(rng,', 'resource_chooser::choose(other_rng,'),
+                (generator, 'settlement_resources::visit_all(&mut map, &village_map, tile_count, size, &mut rng);',
+                 'settlement_resources::visit_all(&mut map, &village_map, tile_count, size, &mut other_rng);'),
             )
             for path, before, after in cases:
                 with self.subTest(before=before):
                     original = sources[path]
                     self.assertEqual(original.count(before), 1)
                     path.write_text(original.replace(before, after, 1))
-                    with self.assertRaisesRegex(ValueError, 'resource (preparation and chooser|chooser wiring)'):
+                    with self.assertRaisesRegex(ValueError, 'resource (preparation and chooser|chooser wiring)|visit-loop call site'):
                         village.check_resource_chooser_source(generator, chooser)
                     path.write_text(original)
 

@@ -12,10 +12,20 @@ WORKFLOW_COMPLETION = Path('polyfish-rs/verification/anneal/mapgen_aeneas_comple
 
 
 class ResourceClaimTests:
+    def test_requires_hosted_settlement_order_recapture(self):
+        gate = GEOMETRY / 'verify_village_release.py'
+        for removed in (
+            '        check_settlement_resource_loop(args, commit, source_bytes[SETTLEMENT_LOOP], env, chooser_env, scratch)\n',
+            "        lean_env = capture_settlement_resource_loop(args, mutant, dest, env, chooser_env)\n",
+            "'wrapping_sub slot',",
+        ):
+            with self.subTest(removed=removed):
+                self.assert_rejected(gate, removed, '', 'Reviewed release village capture')
+
     def test_requires_hosted_chooser_flag_recapture_and_plan_rejection(self):
         gate = GEOMETRY / 'verify_village_release.py'
         for removed in (
-            '        check_chooser_wiring(args, commit, source_bytes[CHOOSER], env, roll_env, scratch)\n',
+            '        chooser_env = check_chooser_wiring(args, commit, source_bytes[CHOOSER], env, roll_env, scratch)\n',
             "        lean_env = capture_chooser_wiring(args, mutant, dest, env, roll_env, stdlib)\n",
             "'⊢ inner = countWhen primary (toStr \"fruit\"',",
         ):
@@ -282,10 +292,10 @@ class ResourceClaimTests:
         for path, old, new, diagnostic in (
             (SHEET, '`SettlementCenters.collect_exact`', '`SettlementCenters.collect`',
              'settlement schedule claim must link its source, proofs and release gate'),
-            (SOURCE / 'mapgen.rs', 'settlement_centers::collect(tile_count, &village_map)',
-             'settlement_centers::collect(tile_count - 1, &village_map)', 'collector and visit-loop call site'),
-            (SOURCE / 'mapgen.rs', 'for &v in &village_positions {',
-             'for &v in village_positions.iter().rev() {', 'collector and visit-loop call site'),
+            (SOURCE / 'mapgen/settlement_resources.rs', 'settlement_centers::collect(tile_count, settlements)',
+             'settlement_centers::collect(tile_count - 1, settlements)', 'collector and visit-loop call site'),
+            (SOURCE / 'mapgen/settlement_resources.rs', 'visit_center(map, centers[slot], width, rng);',
+             'visit_center(map, centers[centers.len() - 1 - slot], width, rng);', 'collector and visit-loop call site'),
             (SOURCE / 'mapgen/settlement_centers.rs', 'settlements[index as usize] > 0',
              'settlements[index as usize] > 1', 'Reviewed settlement schedule source changed'),
             (SOURCE / 'mapgen/village_placement.rs', 'candidates.push(index);',
