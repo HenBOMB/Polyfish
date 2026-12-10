@@ -20,6 +20,7 @@ pub mod replay;
 pub mod research;
 pub mod score;
 pub mod settings;
+pub mod settlement;
 pub mod states;
 pub mod training_api;
 pub mod types;
