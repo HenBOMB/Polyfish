@@ -103,6 +103,7 @@ STARFISH_RNG_THEOREMS = ('Starfish.place_seeded_preserves_tagged',)
 TAIL_THEOREMS = tuple(f'AsymmetricTail.{name}' for name in (
     'late_writers_preserve_protected', 'phase_positions_are_protected', 'late_writers_preserve_selected',
 ))
+VILLAGE_PRESERVATION_THEOREMS = ('VillagePreservation.preserves_selected',)
 
 
 def render_index(raw, llbc, source, relative_to=None):
@@ -298,6 +299,7 @@ def main():
         compile_proof(args, baseline, baseline_env, 'StarfishProof', STARFISH_THEOREMS)
         compile_proof(args, baseline, baseline_env, 'StarfishRng', STARFISH_RNG_THEOREMS)
         compile_proof(args, baseline, baseline_env, 'AsymmetricTailProof', TAIL_THEOREMS)
+        compile_proof(args, baseline, baseline_env, 'VillagePreservationProof', VILLAGE_PRESERVATION_THEOREMS)
 
         resource_proof = (PROOFS / 'CapitalResourceSquaresProof.lean').read_text()
         radius_bound = 'radius.val ≤ 2)'
@@ -315,6 +317,15 @@ def main():
         edge_mutation.mkdir()
         check_proof(edge_mutation, 'AsymmetricTailProof.lean', tail_proof.replace(edge, edge.replace('= true', '= false')),
                     baseline_env, args, expected_errors=('`contradiction` failed', 'false = false'))
+
+        preservation_proof = (PROOFS / 'VillagePreservationProof.lean').read_text()
+        status_call = 'afterResources phaseOutput.2.1 width'
+        require(preservation_proof.count(status_call) == 1, 'Expected one placement settlement handoff')
+        status_mutation = args.out / 'village-preservation-status-mutation'
+        status_mutation.mkdir()
+        check_proof(status_mutation, 'VillagePreservationProof.lean',
+                    preservation_proof.replace(status_call, 'afterResources (Slice.from [] (by simp)) width'),
+                    baseline_env, args, expected_errors=("'change' tactic failed", 'Slice.from []'))
 
         for name, source, boundary, replacement, module, errors in (
             ('draw-mutation', SOURCE, b'candidates[draw(candidates.len())]', b'candidates[draw(candidates.len()) + 1]',

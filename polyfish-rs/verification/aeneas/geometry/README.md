@@ -692,6 +692,29 @@ check each captured form and establish exact scalar values under the
 loop and board bounds. The preceding resource composition establishes
 the carry premise under its own input contracts.
 
+## Composed development village preservation
+
+The [development composition](VillagePreservationProof.lean) runs the
+early resource sequence followed by the ruin, starfish and lighthouse
+sequence from one checked `BoardVillagePlacement.phaseResult`. The
+early sequence starts from that result's tile slice and valid RNG
+state. The tail receives the updated tiles and RNG, and the same
+placement result's output settlement slice. Its ruin water limit is
+zero. The checked development `next_range(0, tile_count)` supplies the
+tail draws. The early sequence establishes the carry premise used by
+the late-writer proof.
+
+With the checked dimensions and the supplied resource job, capital
+marker, chooser, proximity, and tag callback premises from the two
+sequence proofs, the composition completes. The Lean vector model
+assumes successful allocation. The result preserves the board
+length and valid RNG, and preserves each finished village tile whose
+settlement status changed from 0 to 1 in the placement result. The
+gate rejects the composition with an empty settlement slice at the
+late-writer handoff. The generator's dispatch, actual jobs and callback
+construction, a release build composition, and final structure
+materialization and lookup remain separate proof obligations.
+
 ## Release structure tag classification
 
 The [structure tag proof](StructureTagProof.lean) checks the captured
