@@ -23,7 +23,7 @@ from verify_village_placement import (
     SEEDED_THEOREMS, SETTLEMENT_RESOURCE_TARGET, SETTLEMENT_RESOURCE_THEOREMS, SOURCE, SQUARE_SOURCE,
     SQUARE_TARGET, STARFISH, STARFISH_TARGET, STARFISH_THEOREMS, STARTING_RESOURCES,
     STARTING_RESOURCE_ORDER_THEOREMS, STARTING_RESOURCE_RNG_THEOREMS, STARTING_RESOURCE_SQUARE_THEOREMS,
-    STARTING_RESOURCE_TARGET, STARTING_RESOURCE_WRITE_THEOREMS, TAIL_THEOREMS, TARGET, TRIM_PHASE_THEOREMS,
+    STARTING_RESOURCE_TARGET, STARTING_RESOURCE_WRITE_THEOREMS, TAIL_THEOREMS, TARGET, TILE_FIELD_THEOREMS, TRIM_PHASE_THEOREMS,
     TRIM_RESOURCES, TRIM_RESOURCE_TARGET, TRIM_SQUARE_THEOREMS, TRIM_WRITE_THEOREMS, UNIVERSAL_THEOREMS,
     VILLAGE_PRESERVATION_THEOREMS,
     audit_capture, compile_board_rules, compile_proof, compile_square_alias, render_index, render_range,
@@ -93,6 +93,7 @@ BOARD_KEY_THEOREMS = tuple(f'VillageBoardKeys.{name}' for name in (
     'place_post_terrain_keys', 'visit_settlement_keys', 'lighthouse_keys', 'starfish_keys',
 ))
 TAIL_PROOFS = (
+    ('GenTileFrame', TILE_FIELD_THEOREMS),
     ('LighthouseCornersProof', CORNER_THEOREMS),
     ('LighthouseWritesProof', LIGHTHOUSE_WRITE_THEOREMS),
     ('RuinTargetProof', RUIN_THEOREMS),
@@ -270,6 +271,44 @@ def check_square_mutation(args, commit, source_bytes, env, dependencies, scratch
     filename = 'GeometryUniversal.lean'
     check_proof(dest, filename, (PROOFS / filename).read_text(), lean_env, args,
                 expected_errors=('Type mismatch', 'wrapping_add 1#i32'))
+
+
+def check_tile_field_mutations(args, commit, source_bytes, env, dependencies, scratch):
+    mutations = (
+        (FAIRNESS, b'let tile = &mut map[candidates[slot] as usize];',
+         b'let tile = &mut map[candidates[slot] as usize];\n        tile.idx = 0;',
+         'CapitalFairnessProof', 'idx := 0#i32'),
+        (TRIM_RESOURCES, b'tile.above = None;',
+         b'tile.terrain_type = crate::types::TerrainType::Water;\n        tile.above = None;',
+         'PrimaryTrimProof', 'TerrainType.Water, above := none'),
+        (RUINS, b'tile.above = Some(tag);', b'tile.idx = 0;\n    tile.above = Some(tag);',
+         'RuinTargetProof', 'idx := 0#i32'),
+    )
+    mutated = scratch / 'tile-fields-source'
+    path, boundary, replacement, _, _ = mutations[0]
+    mutate(args.repo, commit, mutated, source_bytes[path], args.out, source_path=path,
+           boundary=boundary, replacement=replacement)
+    for path, boundary, replacement, _, _ in mutations[1:]:
+        require((mutated / path).read_bytes() == source_bytes[path] and source_bytes[path].count(boundary) == 1,
+                f'Expected one reviewed tile field mutation site in {path}')
+        (mutated / path).write_bytes(source_bytes[path].replace(boundary, replacement))
+    sources = dict.fromkeys((*BOARD_SOURCES, *TAIL_TARGETS.values(), *RESOURCE_TARGETS.values(), CENTERS, HANDOFF))
+    expected = {path: source_bytes[path] for path in sources}
+    for path, boundary, replacement, _, _ in mutations:
+        expected[path] = source_bytes[path].replace(boundary, replacement)
+    require(all((mutated / path).read_bytes() == contents for path, contents in expected.items()),
+            'Commit and working tile field mutation sources differ')
+    dest = args.out / 'tile-fields-mutation'
+    lean_env = capture_board(args, mutated, dest, env, expected, dependencies, tail=True, resources=True)
+    compile_board_rules(args, dest, lean_env)
+    compile_proof(args, dest, lean_env, 'BoardVillagePlacementProof', PLACE_THEOREMS)
+    compile_square_alias(args, dest, lean_env)
+    compile_proof(args, dest, lean_env, 'GeometryUniversal', UNIVERSAL_THEOREMS)
+    compile_proof(args, dest, lean_env, 'GenTileFrame', TILE_FIELD_THEOREMS)
+    for _, _, _, module, error in mutations:
+        filename = f'{module}.lean'
+        check_proof(dest, filename, (PROOFS / filename).read_text(), lean_env, args,
+                    expected_errors=("'change' tactic failed", error))
 
 
 def check_center_mutation(args, commit, source_bytes, env, dependencies, scratch):
@@ -539,6 +578,7 @@ def main():
         check_mutations(args, commit, source_bytes, env, dependencies, scratch)
         check_tail_mutation(args, commit, source_bytes, env, dependencies, scratch)
         check_square_mutation(args, commit, source_bytes, env, dependencies, scratch)
+        check_tile_field_mutations(args, commit, source_bytes, env, dependencies, scratch)
         check_center_mutation(args, commit, source_bytes, env, dependencies, scratch)
         check_handoff_mutations(args, commit, source_bytes, env, dependencies, scratch)
     require(all((args.repo / path).read_bytes() == data for path, data in source_bytes.items()),

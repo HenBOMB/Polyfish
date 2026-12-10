@@ -52,6 +52,7 @@ RELEASE_VILLAGE_INVOCATION = (
 )
 
 AUDITS = {
+    "GenTileFrame.lean": ("GenTileFrame", ("setting_tag", "keys_and_terrain")),
     "InitialCandidatesProof.lean": ("OuterVillage", ("collect_exact", "collect_bounds")),
     "OuterVillageRng.lean": ("OuterVillage", ("nextIndex_valid",)),
     "VillageWritesProof.lean": ("VillageWrites", ("mark_exact", "finish_exact")),
@@ -69,6 +70,10 @@ AUDITS = {
     "RuinPassProof.lean": ("RuinPass", ("place_preserves_settled_tiles",)),
     "RuinPassRng.lean": ("RuinPass", ("place_seeded_preserves_settled_tiles",)),
     "PrimaryResourceProof.lean": ("PrimaryResource", ("primary_resource_excludes_settlement_tags",)),
+}
+RUIN_FIELD_AUDITS = {
+    "RuinTargetProof.lean": ("try_place_preserves_non_tag_and_positive",),
+    "RuinPassProof.lean": ("place_preserves_non_tag_and_settled",),
 }
 COLLECT_INPUTS = (
     "(tileCount : I32) (eligible : Int → Bool) (htiles : 0 ≤ tileCount.val ∧ tileCount.val ≤ 900) "
@@ -96,14 +101,15 @@ CONTRACTS = {
 }
 
 # The gate validates and renders next_index and composes the checked prerequisite captures.
-REVIEWED_GATE_SHA256 = "7717518c1462f4181dede348e5a148ea3a1cdfeaf89f87ed476e2d7001c86ac4"
+REVIEWED_GATE_SHA256 = "c71592482c77346ce74a8b161cee028b80c1679258ee56bfdfc6a85b92cc2f51"
 REVIEWED_WRITE_PROOFS = {
+    "GenTileFrame.lean": "dd82a486b110fc843282831ee910734e0753f29dacab3cad592d1f808363f86e",
     "VillageWritesProof.lean": "2868095b4e5345fc706292a60877719563ef0a0346d3e5cba2ef044b2a5d6fc9",
     "BoardVillagePlacementProof.lean": "ea83a963ae78422a18563bc44f14bf3fdc6ddbe3e9f9016214168c4ad1e85f6a",
     "BoardVillagePlacementRng.lean": "52609f952ba183d9c6e8691e754705c066a6dcf61a263cb00024d83d92baba94",
     "LighthouseCornersProof.lean": "2201f6cb094475c2b84c48b3063b2aa22204e264e0ceca0cda8e767c751d4524",
-    "RuinTargetProof.lean": "0734847930852e7106c60803320a9488428a4cf346465ea01129db6b32346e74",
-    "RuinPassProof.lean": "e118438598c15205a99fed1cdf3de94500a9c5a73e711be01749b848c8d5413f",
+    "RuinTargetProof.lean": "78c9cfa3c8e542c199994d7dc9df30216553084bffe6011a4ef6cf2354dfee12",
+    "RuinPassProof.lean": "996e630e7287dc2b83a1d08fc7b505287abd12e1ddf340985648b01dc9f8f134",
     "RuinPassRng.lean": "6197c92fc73989632948ea8c04a1308d936192669ff3eec121144d469e391284",
     "PrimaryResourceProof.lean": "8bb644b78e2d85116dd8948ad138f64e27b881866be88554c1468b739b88b626",
 }
@@ -224,7 +230,8 @@ def check_outer_village_binding(
 
     for file, (namespace, names) in AUDITS.items():
         proof = geometry / file
-        check_lean_audits(proof, namespace, {f"{namespace}.{name}" for name in names}, "village loop")
+        audits = {f"{namespace}.{name}" for name in (*names, *RUIN_FIELD_AUDITS.get(file, ()))}
+        check_lean_audits(proof, namespace, audits, "village loop")
         statement = " ".join(lean_source(proof).split())
         if (any(contract not in statement for contract in CONTRACTS.get(file, ()))
                 or (file in REVIEWED_WRITE_PROOFS

@@ -79,9 +79,10 @@ LIGHTHOUSE_WRITE_THEOREMS = ('LighthouseWrites.place_exact', 'LighthouseWrites.p
 RUIN_THEOREMS = tuple(f'RuinTarget.{name}' for name in (
     'target_excluded_exact', 'target_excluded_at_positive_status', 'try_place_preserves_excluded_tile',
     'try_place_preserves_other_tiles', 'try_place_preserves_all_positive_statuses',
-    'selected_villages_reject_ruin_targets',
+    'try_place_preserves_non_tag_and_positive', 'selected_villages_reject_ruin_targets',
 ))
-RUIN_PASS_THEOREMS = ('RuinPass.place_preserves_settled_tiles',)
+RUIN_PASS_THEOREMS = ('RuinPass.place_preserves_settled_tiles', 'RuinPass.place_preserves_non_tag_and_settled')
+TILE_FIELD_THEOREMS = ('GenTileFrame.setting_tag', 'GenTileFrame.keys_and_terrain')
 SEEDED_RUIN_PASS_THEOREMS = ('RuinPass.place_seeded_preserves_settled_tiles',)
 PRIMARY_RESOURCE_THEOREMS = ('PrimaryResource.primary_resource_excludes_settlement_tags',)
 RESOURCE_SQUARE_THEOREMS = ('CapitalResourceSquares.excludes_selected_villages',)
@@ -90,7 +91,7 @@ SETTLEMENT_RESOURCE_THEOREMS = tuple(f'SettlementResource.{name}' for name in (
     'visit_settlement_exact', 'visit_settlement_preserves',
 ))
 EARLY_RESOURCE_THEOREMS = ('EarlyResourceCarry.phase_carry',)
-FAIRNESS_THEOREMS = ('CapitalFairness.inject_preserves_outside',)
+FAIRNESS_THEOREMS = ('CapitalFairness.inject_preserves_outside', 'CapitalFairness.inject_preserves_non_tag')
 FAIRNESS_PHASE_THEOREMS = ('CapitalFairness.preserves_selected_villages',)
 FAIRNESS_RNG_THEOREMS = ('CapitalFairness.inject_seeded',)
 STARTING_RESOURCE_ORDER_THEOREMS = ('StartingResources.remove_preserves_order',)
@@ -101,8 +102,8 @@ STARTING_RESOURCE_SQUARE_THEOREMS = tuple(f'StartingResources.{name}' for name i
     'collect_preserves_membership', 'square_preserves_keys_tagged_and_capital', 'square_preserves_tagged_and_capital',
 ))
 STARTING_RESOURCE_RNG_THEOREMS = ('StartingResources.radius_one_seeded',)
-TRIM_WRITE_THEOREMS = ('PrimaryTrim.clear_preserves',)
-TRIM_SQUARE_THEOREMS = ('PrimaryTrim.collect_sound', 'PrimaryTrim.trim_preserves')
+TRIM_WRITE_THEOREMS = ('PrimaryTrim.clear_preserves', 'PrimaryTrim.clear_preserves_non_tag')
+TRIM_SQUARE_THEOREMS = ('PrimaryTrim.collect_sound', 'PrimaryTrim.trim_preserves', 'PrimaryTrim.trim_preserves_non_tag')
 TRIM_PHASE_THEOREMS = ('PrimaryTrim.trim_seeded_preserves_selected',)
 STARFISH_THEOREMS = ('Starfish.try_place_preserves_tagged', 'Starfish.place_preserves_tagged')
 STARFISH_RNG_THEOREMS = ('Starfish.place_seeded_preserves_tagged',)
@@ -291,6 +292,7 @@ def main():
         compile_proof(args, baseline, baseline_env, 'BoardVillagePlacementRng', SEEDED_THEOREMS)
         compile_proof(args, baseline, baseline_env, 'LighthouseCornersProof', CORNER_THEOREMS)
         compile_proof(args, baseline, baseline_env, 'LighthouseWritesProof', LIGHTHOUSE_WRITE_THEOREMS)
+        compile_proof(args, baseline, baseline_env, 'GenTileFrame', TILE_FIELD_THEOREMS)
         compile_proof(args, baseline, baseline_env, 'RuinTargetProof', RUIN_THEOREMS)
         compile_proof(args, baseline, baseline_env, 'RuinPassProof', RUIN_PASS_THEOREMS)
         compile_proof(args, baseline, baseline_env, 'RuinPassRng', SEEDED_RUIN_PASS_THEOREMS)
@@ -391,6 +393,9 @@ def main():
                 compile_proof(args, mutation, mutation_env, 'BoardVillagePlacementProof', PLACE_THEOREMS)
             if name == 'lighthouse-write-mutation':
                 compile_proof(args, mutation, mutation_env, 'LighthouseCornersProof', CORNER_THEOREMS)
+            if name in ('ruin-target-mutation', 'ruin-pass-mutation', 'fairness-write-mutation',
+                        'trim-resource-write-mutation'):
+                compile_proof(args, mutation, mutation_env, 'GenTileFrame', TILE_FIELD_THEOREMS)
             if name == 'ruin-pass-mutation':
                 compile_proof(args, mutation, mutation_env, 'RuinTargetProof', RUIN_THEOREMS)
             if name in ('resource-visit-mutation', 'settlement-visit-order-mutation', 'fairness-write-mutation',
