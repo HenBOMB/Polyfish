@@ -1427,11 +1427,11 @@ fn install_replay(state: &Arc<AppState>, replay: Replay, filename: String) -> Js
     if let Err(error) = ReplayExecutor::execute(&replay) {
         return replay_error_json(error);
     }
-    let playback = match ReplayPlayback::new(replay) {
+    let mut playback = match ReplayPlayback::new(replay) {
         Ok(playback) => playback,
         Err(error) => return replay_error_json(error),
     };
-    let response = replay_playback_json(&playback, Some(&filename));
+    let response = replay_playback_json(&mut playback, Some(&filename));
     *state.replay.lock().unwrap() = Some(playback);
     Json(response)
 }
@@ -1440,7 +1440,8 @@ fn replay_error_json(error: impl std::fmt::Display) -> Json<Value> {
     Json(serde_json::json!({ "status": "error", "message": error.to_string() }))
 }
 
-fn replay_playback_json(playback: &ReplayPlayback, filename: Option<&str>) -> Value {
+fn replay_playback_json(playback: &mut ReplayPlayback, filename: Option<&str>) -> Value {
+    let village_belief = replay_villages::observe(playback);
     let game = playback.game();
     let mut tiles: Vec<_> = game.state.tiles.values().collect();
     tiles.sort_by_key(|tile| tile.coords.idx);
@@ -1454,7 +1455,7 @@ fn replay_playback_json(playback: &ReplayPlayback, filename: Option<&str>) -> Va
         "currentCommand": playback.current_command(),
         "metadata": playback.replay().metadata,
         "result": playback.replay().result,
-        "villageBelief": replay_villages::observe(playback),
+        "villageBelief": village_belief,
         "state": {
             "settings": game.state.settings,
             "tiles": tiles,
