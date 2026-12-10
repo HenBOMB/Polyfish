@@ -25,6 +25,7 @@ from verify_village_placement import (
     STARTING_RESOURCE_ORDER_THEOREMS, STARTING_RESOURCE_RNG_THEOREMS, STARTING_RESOURCE_SQUARE_THEOREMS,
     STARTING_RESOURCE_TARGET, STARTING_RESOURCE_WRITE_THEOREMS, TAIL_THEOREMS, TARGET, TRIM_PHASE_THEOREMS,
     TRIM_RESOURCES, TRIM_RESOURCE_TARGET, TRIM_SQUARE_THEOREMS, TRIM_WRITE_THEOREMS, UNIVERSAL_THEOREMS,
+    VILLAGE_PRESERVATION_THEOREMS,
     audit_capture, compile_board_rules, compile_proof, compile_square_alias, render_index, render_range,
 )
 
@@ -230,6 +231,17 @@ def check_center_mutation(args, commit, source_bytes, env, dependencies, scratch
                 expected_errors=("'change' tactic failed", '> 1#i32'))
 
 
+def check_sequence_mutation(args, lean_env):
+    filename = 'VillagePreservationProof.lean'
+    source = (PROOFS / filename).read_text()
+    handoff = 'afterResources phaseOutput.2.1 width version tileCount ruinCount starfishCount draw'
+    require(source.count(handoff) == 1, 'Expected one resource RNG handoff')
+    dest = args.out / 'village-preservation-rng-mutation'
+    dest.mkdir()
+    check_proof(dest, filename, source.replace(handoff, handoff.removesuffix('draw') + 'phaseOutput.2.2'),
+                lean_env, args, expected_errors=("'change' tactic failed", 'phaseOutput.2.2'))
+
+
 def main():
     parser = argparse.ArgumentParser(description='Check the production post-terrain village phase in Cargo release')
     for name in ('repo', 'out', 'aeneas', 'lean', 'mathlib', 'rng', 'range'):
@@ -281,6 +293,8 @@ def main():
         compile_square_alias(args, baseline, lean_env)
         for module, theorems in RESOURCE_PROOFS:
             compile_proof(args, baseline, lean_env, module, theorems)
+        compile_proof(args, baseline, lean_env, 'VillagePreservationProof', VILLAGE_PRESERVATION_THEOREMS)
+        check_sequence_mutation(args, lean_env)
         check_mutations(args, commit, source_bytes, env, dependencies, scratch)
         check_tail_mutation(args, commit, source_bytes, env, dependencies, scratch)
         check_square_mutation(args, commit, source_bytes, env, dependencies, scratch)
