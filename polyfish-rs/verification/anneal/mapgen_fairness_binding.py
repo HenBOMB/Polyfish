@@ -18,11 +18,11 @@ FAIRNESS_CLAIM = (
     "correspondence, prior changes at selected indices, and later board phases."
 )
 FAIRNESS_PROOF = "CapitalFairnessProof.lean"
-REVIEWED_FAIRNESS_SOURCE = "8fa55fe6814fd5eea6667890f1996e29a28be4cb497b3e298770f7ccf5a2b72e"
+REVIEWED_FAIRNESS_SOURCE = "50064ed0a7ebe5530879aebac14d371e9c7558e4014fe0d8aae7b81ee25f1bab"
 FAIRNESS_AUDITS = {
     FAIRNESS_PROOF: (
         "CapitalFairness", "inject_preserves_outside",
-        "910334db7e1a50c11712d5d3dc23c6d74799a41216be9f0e87ed4e3de6f1658c",
+        "54fb65f15a83527f15b4f3998986292fb06c6f8d0d7140c43ff502575ea1ddc8",
     ),
     "OuterVillageRng.lean": (
         "OuterVillage", "nextIndex_valid",
@@ -30,11 +30,11 @@ FAIRNESS_AUDITS = {
     ),
     "CapitalFairnessRng.lean": (
         "CapitalFairness", "inject_seeded",
-        "0bfeeaabe5abef2e1d3a50acb974a910b488e7c77ee72b2a5682fb149c8a4f9f",
+        "9b680a9a639ea77d232e20874902524a599224aca0802f962ed8318d03c71572",
     ),
     "CapitalFairnessPhase.lean": (
         "CapitalFairness", "preserves_selected_villages",
-        "a5303d261c8d10ed978b82c11f68390c3c839ea8fdc8458a0bbd6b16a7cced93",
+        "7c726a2621996774bceaa1b9e2ae0998318bedc7cf254fb93044461f0f737f56",
     ),
 }
 
@@ -61,6 +61,8 @@ def check_fairness_binding(links, repo, gate, workflow, check_lean_audits):
         audits = {f"{namespace}.{theorem}"}
         if filename == FAIRNESS_PROOF:
             audits.add("CapitalFairness.inject_preserves_non_tag")
+        if filename == "CapitalFairnessRng.lean":
+            audits.add("CapitalFairness.productionDraw_valid")
         check_lean_audits(proof, namespace, audits, "fairness")
         if hashlib.sha256(proof.read_bytes()).hexdigest() != reviewed:
             raise ValueError(f"Reviewed fairness proof changed in {filename}")

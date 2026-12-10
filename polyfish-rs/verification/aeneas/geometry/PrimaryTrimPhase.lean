@@ -1,15 +1,11 @@
 import CapitalResourceSquaresProof
-import OuterVillageRng
+import CapitalFairnessRng
 import PrimaryTrimSquare
 
 open Aeneas Aeneas.Std Result
 open polyfish.dotnet_rng polyfish.mapgen PolyfishGeometry PolyfishRandom PolyfishVillagePruning VillageWrites
 
 namespace PrimaryTrim
-
-private def productionDraw : core.ops.function.FnMut DotNetRandom Usize Usize where
-  FnOnceInst := {call_once := fun rng len => Prod.fst <$> OuterVillage.nextIndex rng len}
-  call_mut := OuterVillage.nextIndex
 
 theorem trim_seeded_preserves_selected {Match PhaseDraw : Type}
     (matchInst : core.ops.function.Fn Match (Option String) Bool)
@@ -22,14 +18,14 @@ theorem trim_seeded_preserves_selected {Match PhaseDraw : Type}
     (hmatch : ∀ tag, matchInst.call matcher tag ⦃ _ => True ⦄)
     (hindex : center.val = (capital.val : Int)) (hcapital : settlements.val[capital.val]'capital.isLt = 2#i32)
     (hphase : BoardVillagePlacement.phaseResult tileCount width profile phaseInput land settlements phaseValid phaseOutput) :
-    trim_resources.trim_primary matchInst productionDraw map center width matcher rng ⦃ result =>
-      result.1.length = map.length ∧ Valid result.2 ∧
+    trim_resources.trim_primary matchInst CapitalFairness.productionDraw map center width matcher rng () ⦃ result =>
+      result.2.length = map.length ∧ Valid result.1 ∧
       ∃ (initial remaining : alloc.vec.Vec I32) (chosen : List I32),
         remaining.val = [] ∧ PruningTrace profile width initial chosen remaining ∧
         recorded phaseInput finishedTile chosen phaseOutput.1 ∧
         recorded settlements (fun _ => 1#i32) chosen phaseOutput.2.1 ∧
         ∀ selected ∈ chosen, ∀ pos : Nat, (pos : Int) = selected.val →
-          result.1.val[pos]? = map.val[pos]? ⦄ := by
+          result.2.val[pos]? = map.val[pos]? ⦄ := by
   have hgeometry := square_indices_correct center 1#i32 width hw (by decide) hcenter
   have hexcludes := CapitalResourceSquares.excludes_selected_villages tileCount width 1#i32 center
     profile phaseInput land settlements phaseValid phaseOutput capital hw (by decide) hcenter hindex hcapital hphase
@@ -38,8 +34,8 @@ theorem trim_seeded_preserves_selected {Match PhaseDraw : Type}
   have hmatchTotal (pos : Nat) (_ : (pos : Int) ∈ squareSites center.val 1 width.val) (tile : GenTile)
       (_ : map.val[pos]? = some tile) : matchInst.call matcher tile.above ⦃ b => b = true → True ⦄ :=
     WP.spec_mono (hmatch tile.above) (fun _ _ _ => trivial)
-  apply WP.spec_mono (trim_preserves matchInst productionDraw map center width matcher rng Valid (fun _ => True)
-    hw hcenter hmap hvalid OuterVillage.nextIndex_valid hmatchTotal)
+  apply WP.spec_mono (trim_preserves matchInst CapitalFairness.productionDraw map center width matcher rng Valid (fun _ => True)
+    hw hcenter hmap hvalid CapitalFairness.productionDraw_valid hmatchTotal)
   intro result ⟨hframe, hv⟩
   refine ⟨hframe.1, hv, initial, remaining, chosen, hempty, htrace, htiles, hsettlements, ?_⟩
   intro selected hselected pos hpos

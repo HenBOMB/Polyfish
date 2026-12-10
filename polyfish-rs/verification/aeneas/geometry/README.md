@@ -555,8 +555,9 @@ with length 1 through 900 from a valid state must succeed, return an
 index below the length, and leave a valid state. The proof checks that
 the shuffle retains the original radius-two square's membership as an
 upper bound on the write targets. The returned tile slice keeps its
-length and all tiles outside that square unchanged. The
-[seeded theorem](CapitalFairnessRng.lean) satisfies the draw premise with
+length and all tiles outside that square unchanged. Fairness and primary
+trimming pass draw state as a value and return its final value to the caller.
+The [seeded theorem](CapitalFairnessRng.lean) satisfies the draw premise with
 the checked development `next_index` model.
 
 The [placement composition](CapitalFairnessPhase.lean) also shows that

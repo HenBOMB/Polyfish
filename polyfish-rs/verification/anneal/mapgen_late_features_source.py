@@ -3,7 +3,7 @@ import hashlib
 
 START = b"    // Overlapping village areas and the fairness pass can add resources after a capital's roll.\n"
 END = b"    // --- Symmetric Map Preset (CreateFromPreset / Competitive 1v1 Mirroring) ---\n"
-REVIEWED_DISPATCH = "6242556057ae038b949f12aec1833255572e70c099138cee73272fcfd05dbbf9"
+REVIEWED_DISPATCH = "283289ecbdb85b6b2d7f7193c81e1b14962890f2006fe82d1aebb54fd39ac07f"
 REVIEWED_WRAPPER = "e263da652f82e962368c005bb00cef63987678e78b6006fa00b26f52dbff45d6"
 
 

@@ -97,7 +97,7 @@ REVIEWED_DEPENDENCIES = {
     "SettlementCentersProof.lean": "6829c8500cb2f3e80eb16baf7a86adfdd84ecd1bd7fa9e9d6b060fea562ed716",
     "ResourceVisitProof.lean": "110f169ec98c091ccc9f8b97959f2ef0ca2f4818bd4f28d67d1bda82eea27767",
     "SettlementResourceProof.lean": "85e7967e2ac81068a7971cdc8f7c3a4ec516098ea237957a4ce1bd0cd9ff6eb6",
-    "EarlyResourceCarry.lean": "5fb2ce8f8240c1a36c303d3ebc0fc0841f826427d92e605c66c949aa27add1d9",
+    "EarlyResourceCarry.lean": "1f8fc775b78cf095feaa3794b5cd4a63fea410480e3c94f28e5579108de8a385",
     BRIDGE_PROOF: "d0212d723a9e1b38da34db5df58990a62ad9437a92f8f2531bca4a9405c6c894",
     "render_settlement_resource_bridge.py": "3f79cbd8a5e0c6b9469bb28cd5785a009c5c7b5fac1e704a077010491c2d0e79",
 }
