@@ -11,7 +11,9 @@ else:
 # The gate and translator sit on the trusted side of the Rust-to-Lean boundary.
 # Changes to these files require reviewing how the gate constructs and checks its model.
 REVIEWED_RANGE_PIPELINE = {
-    "verify_model.py": "80b3800a64bd9b83ba5d6d8c8b8c78200a3d21a337be383a35d057c557a16dd2",
+    "verify_model.py": "df76da6c91cae28bcfcadb51ec758d37559c21c65bebcd720877f4d4720dc00a",
+    "../geometry/development_capture.py": "3c469c0bbaad418415276763732718ef804a7284319c1529ec7aebdee23f53e5",
+    "../rng/verify.py": "441b79bff67aeaef1e763f90888fe7088e75f3ecff22032220acd4db20932cad",
     "verify_float.py": "2651a789242d94c88fa30cb1507dc6c2e0aada9c5943a948b609309bb3b1b0a4",
     "audit_range_llbc.py": "41b07d666c873dc3f08d2f93f72faf8509b084fa89ec9af73f62a628b0abb0c9",
     "map_range_slice.py": "68cbe8dba0b2ca216d180f40cacc1ac58be4469db9b08d714d91e7fc0a0bc232",

@@ -11,6 +11,7 @@ import sys
 import tempfile
 from pathlib import Path
 
+from development_capture import DEVELOPMENT_TARGET, audit_native_development_capture, check_native_capture_environment
 from verify import SOURCE as SQUARE_SOURCE, TARGET as SQUARE_TARGET
 from verify import UNIVERSAL_THEOREMS, capture, check_axioms, check_proof, check_toolchain, compile_model, mutate, require, run
 from verify_completion import MARKER, completion_record, record_completion
@@ -53,6 +54,9 @@ STARTING_RESOURCE_TARGET = 'crate::mapgen::starting_resources::place_drylands_fr
 TRIM_RESOURCE_TARGET = 'crate::mapgen::trim_resources::trim_primary'
 STARFISH_TARGET = 'crate::mapgen::starfish::place'
 MODEL = 'VillagePruning'
+CAPTURE_SOURCES = (
+    CORNERS, RUINS, GENERATOR, SQUARE_SOURCE, RESOURCES, FAIRNESS, STARTING_RESOURCES, TRIM_RESOURCES, STARFISH,
+)
 PRUNING_THEOREMS = tuple(f'PolyfishVillagePruning.{name}' for name in (
     'distance_spec', 'prune_exact', 'prune_shrinks', 'pruning_trace',
 ))
@@ -173,6 +177,7 @@ def capture_index(args, dest, env):
                       '--start-from', 'crate::dotnet_rng::DotNetRandom::next_index', '--dest-file', llbc,
                       '--', *options], crate, dict(env, CARGO_TARGET_DIR=str(crate / 'target')), dest / 'charon.log')
         require(rc == 0 and llbc.is_file(), f'Production next_index capture failed: {dest / "charon.log"}')
+    audit_native_development_capture(llbc, crate_name='polyfish_range_spike')
     audit_capture(llbc, source)
     rc, raw = run([args.aeneas / 'charon', 'pretty-print', '--hide-storage-statements', llbc],
                   dest, log=dest / 'NextIndex.llbc.txt')
@@ -196,22 +201,29 @@ def compile_proof(args, dest, env, module, audits):
     check_axioms(output, audits)
 
 
+def audit_development_capture(repo, llbc):
+    model = audit_native_development_capture(llbc)
+    crate = repo / 'polyfish-rs'
+    files = model.get('files')
+    require(isinstance(files, list), f'Expected captured source records: {llbc}')
+    captured_sources = {}
+    for item in files:
+        if item and (local := item['name'].get('Local')) is not None:
+            path = (crate / local).resolve()
+            captured_sources.setdefault(path, []).append(item.get('contents'))
+    for path in CAPTURE_SOURCES:
+        source = (repo / path).resolve()
+        require(captured_sources.get(source) == [source.read_bytes().decode('utf-8')],
+                f'Expected the exact production source: {path}')
+
+
 def prepare(args, repo, dest, env, extra):
     capture(repo / 'polyfish-rs', dest, env, args, model=MODEL, target=TARGET, source_path=SOURCE,
             additional_targets=(CORNER_TARGET, LIGHTHOUSE_WRITE_TARGET, RUIN_TARGET, RESOURCE_VISIT_TARGET,
                                 SETTLEMENT_RESOURCE_TARGET, FAIRNESS_TARGET,
                                 STARTING_RESOURCE_TARGET, TRIM_RESOURCE_TARGET, STARFISH_TARGET,
                                 PRIMARY_RESOURCE_TARGET, SQUARE_TARGET))
-    metadata = json.loads((dest / f'{MODEL}.llbc').read_bytes())['translated']
-    require(metadata['runtime_checks'] == {'ub_checks': True, 'overflow_checks': True, 'contract_checks': False},
-            'Expected the checked Cargo development capture')
-    for path in (CORNERS, RUINS, GENERATOR, SQUARE_SOURCE, RESOURCES, FAIRNESS, STARTING_RESOURCES, TRIM_RESOURCES, STARFISH):
-        relative = path.relative_to('polyfish-rs').as_posix()
-        captured_sources = [
-            item['contents'].encode('utf-8') for item in metadata['files']
-            if item and item['name'].get('Local', '').endswith(relative)
-        ]
-        require(captured_sources == [(repo / path).read_bytes()], f'Expected the exact production source: {path}')
+    audit_development_capture(repo, dest / f'{MODEL}.llbc')
     lean_env = compile_model(dest, args, MODEL)
     lean_env['LEAN_PATH'] += os.pathsep + os.pathsep.join(map(str, extra))
     return lean_env
@@ -238,6 +250,7 @@ def main():
         parser.add_argument(f'--{name}', required=True, type=lambda s: Path(s).resolve())
     parser.add_argument('--offline', action='store_true')
     args = parser.parse_args()
+    check_native_capture_environment(os.environ)
     args.out.mkdir(parents=True, exist_ok=False)
     commit = run(['git', 'rev-parse', 'HEAD'], args.repo)
     for directory in (args.pruning, args.rng, args.range):
@@ -257,7 +270,7 @@ def main():
     rust_env, versions = check_toolchain(args)
     env = dict(rust_env, CARGO_PROFILE_DEV_DEBUG='0', CARGO_PROFILE_DEV_INCREMENTAL='false')
     (args.out / 'provenance.txt').write_text(
-        f'Git commit: {commit}\nBuild: pinned Cargo development configuration\n'
+        f'Git commit: {commit}\nTarget: {DEVELOPMENT_TARGET}\nBuild: pinned Cargo development configuration\n'
         + ''.join(f'Production source SHA-256: {path} {hashlib.sha256(data).hexdigest()}\n'
                   for path, data in source_bytes.items())
         + ''.join(f'{name}: {version}\n' for name, version in versions.items()))

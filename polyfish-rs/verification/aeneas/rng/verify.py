@@ -11,6 +11,7 @@ from pathlib import Path
 
 GATE_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(GATE_DIR.parent / 'geometry'))
+from development_capture import DEVELOPMENT_TARGET, audit_native_development_capture, check_native_capture_environment  # noqa: E402
 from verify import (  # noqa: E402
     AENEAS_VERSION, CHARON_VERSION, LEAN_VERSION, LEAN_COMMIT, RUST_NIGHTLY,
     RUST_COMMIT, MATHLIB_COMMIT, check_axioms, record_completion, require, run,
@@ -42,6 +43,7 @@ def capture(crate, dest, env, args):
     rc, _ = run([args.aeneas / 'charon', 'cargo', '--preset=aeneas', '--sysroot', 'default',
                  *targets, '--dest-file', llbc, '--', *options], crate, env, log)
     require(rc == 0 and llbc.is_file(), f'Production capture failed: {log}')
+    audit_native_development_capture(llbc)
     log = dest / 'aeneas.log'
     rc, _ = run([args.aeneas / 'aeneas', '-backend', 'lean', '-dest', dest, '-no-progress-bar',
                  '-print-error-emitters', '-filter-trait-methods', llbc], dest, env, log)
@@ -119,13 +121,14 @@ def main():
         parser.add_argument(f'--{arg}', required=True, type=lambda s: Path(s).resolve())
     parser.add_argument('--offline', action='store_true')
     args = parser.parse_args()
+    check_native_capture_environment(os.environ)
     args.out.mkdir(parents=True, exist_ok=False)
     source = (args.repo / SOURCE).read_bytes()
     commit = run(['git', 'rev-parse', 'HEAD'], args.repo)
     rust_env = dict(os.environ, RUSTUP_TOOLCHAIN=RUST_NIGHTLY)
     versions = require_versions(args, rust_env)
     (args.out / 'provenance.txt').write_text(
-        f'Git commit: {commit}\nProduction source: {args.repo / SOURCE}\n'
+        f'Git commit: {commit}\nTarget: {DEVELOPMENT_TARGET}\nProduction source: {args.repo / SOURCE}\n'
         f'Production source SHA-256: {hashlib.sha256(source).hexdigest()}\n' +
         ''.join(f'{name}: {version}\n' for name, version in versions.items()))
     crate = args.repo / 'polyfish-rs'
