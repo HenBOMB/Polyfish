@@ -21,7 +21,7 @@ THEOREMS = {
         'unpack_pack_positive_normal', 'shifted_mantissa', 'rounded_mantissa_bounds',
         'first_rounded_bounds', 'normal_round_result', 'unpack_ofNat_positive_exact',
     )),
-    'FloatPositiveRange': ('PolyfishBinary64.offset_bounds',),
+    'FloatPositiveRange': ('PolyfishBinary64.offset_bounds', 'PolyfishBinary64.sample_product_unpack'),
     'CertifiedRange': tuple(f'PolyfishBinary64.{name}' for name in (
         'captured_offset', 'nextRange_positive', 'seeded_nextRange_positive',
     )),

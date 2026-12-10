@@ -143,6 +143,23 @@ private theorem truncation_bound (a : Float.Model) (m : Nat) (e : Int) (hm : 0 <
   rw [val]
   exact ⟨Int.natCast_nonneg _, Int.ofNat_lt.mpr hi⟩
 
+theorem sample_product_unpack (raw : Nat) (rawBound : raw < 2147483647) :
+    let value := Float.Model.mul (Float.Model.ofNat raw) Binary64Reference.reciprocal
+    value.unpack = .zero .positive ∨
+      ∃ (m : Nat) (e : Int) (hm : 0 < m), value.unpack = .finite .positive m e hm ∧
+        2^52 ≤ m ∧ m < 2^53 ∧ -83 ≤ e ∧ e ≤ -50 := by
+  dsimp only
+  by_cases zero : raw = 0
+  · subst raw
+    exact Or.inl (by cbv)
+  · obtain ⟨am, ae, ap, aBits, aMin, aMax, aELo, aEHi, _⟩ :=
+      ofNat_normal_units raw (by omega) (by omega)
+    obtain ⟨m, e, hm, bits, mMin, mMax, eLo, eHi, _⟩ :=
+      boundedMul (Float.Model.ofNat raw) Binary64Reference.reciprocal am 4503599629467648 ae (-83)
+        ap (by decide) aBits Binary64Reference.reciprocal_unpacked aMin aMax (by decide) (by decide)
+        (by omega) (by omega) (by omega) (by omega)
+    exact Or.inr ⟨m, e, hm, bits, mMin, mMax, by omega, by omega⟩
+
 theorem offset_bounds (raw span : Nat) (rawBound : raw < 2147483647)
     (spanPos : 0 < span) (spanBound : span < 2^32) :
     0 ≤ Binary64Reference.offset raw span ∧
@@ -213,5 +230,6 @@ theorem offset_bounds (raw span : Nat) (rawBound : raw < 2147483647)
     exact truncation_bound _ m e hp span mBits (by omega) (by omega) bound spanBound
 
 #print axioms offset_bounds
+#print axioms sample_product_unpack
 
 end PolyfishBinary64

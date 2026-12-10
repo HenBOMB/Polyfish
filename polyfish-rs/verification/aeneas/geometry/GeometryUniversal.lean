@@ -360,7 +360,7 @@ private theorem length_row_le (cx radius size y : Int) :
     simp only [List.flatMap_cons, List.length_append, List.length_cons]
     omega
 
-private theorem length_square_le (idx radius size : Int) :
+theorem length_square_le (idx radius size : Int) :
     (squareSites idx radius size).length ≤ (2 * radius + 1).toNat * (2 * radius + 1).toNat := by
   suffices ∀ ys : List Int,
       (ys.flatMap (row (idx % size) radius size)).length ≤ ys.length * (2 * radius + 1).toNat by
@@ -541,3 +541,4 @@ end PolyfishGeometry
 #print axioms PolyfishGeometry.center_mem_squareSites
 #print axioms PolyfishGeometry.squareSites_index_in_bounds
 #print axioms PolyfishGeometry.squareSites_sorted
+#print axioms PolyfishGeometry.length_square_le

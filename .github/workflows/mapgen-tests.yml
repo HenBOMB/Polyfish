@@ -48,6 +48,12 @@ jobs:
       - name: Test per-village resource writes
         run: 'cargo test --locked --lib mapgen::resources::tests::'
 
+      - name: Check typed resource probabilities and cap parity
+        run: 'cargo test --locked --lib mapgen::resource_probability::tests::'
+
+      - name: Check ordered resource preparation parity
+        run: 'cargo test --locked --lib mapgen::resource_preparation::tests::'
+
       - name: Test capital fairness resource writes
         run: 'cargo test --locked --lib mapgen::fairness::tests::'
 

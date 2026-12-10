@@ -215,18 +215,6 @@ jobs:
             --lean "$tools/lean/bin/lean" --mathlib "$tools/mathlib" \
             --rng "$RUNNER_TEMP/aeneas-rng-release-evidence" --range "$RUNNER_TEMP/aeneas-range-release-evidence"
 
-      - name: Verify the release post-terrain village phase
-        shell: bash
-        run: |
-          tools="$RUNNER_TEMP/aeneas-geometry-tools"
-          gate="$GITHUB_WORKSPACE/polyfish-rs/verification/aeneas/geometry"
-          export RUSTUP_HOME="$tools/rustup"
-          export CARGO_HOME="$tools/cargo"
-          python3 "$gate/verify_village_release.py" --repo "$GITHUB_WORKSPACE" \
-            --out "$RUNNER_TEMP/aeneas-village-release-evidence" --aeneas "$tools/aeneas" \
-            --lean "$tools/lean/bin/lean" --mathlib "$tools/mathlib" \
-            --rng "$RUNNER_TEMP/aeneas-rng-release-evidence" --range "$RUNNER_TEMP/aeneas-range-release-evidence"
-
       - name: Verify the production release biome RNG draw
         shell: bash
         run: |
@@ -238,6 +226,19 @@ jobs:
             --out "$RUNNER_TEMP/aeneas-next-float-release-evidence" --aeneas "$tools/aeneas" \
             --lean "$tools/lean/bin/lean" --mathlib "$tools/mathlib" \
             --rng "$RUNNER_TEMP/aeneas-rng-release-evidence" --range "$RUNNER_TEMP/aeneas-range-release-evidence"
+
+      - name: Verify the release post-terrain village phase
+        shell: bash
+        run: |
+          tools="$RUNNER_TEMP/aeneas-geometry-tools"
+          gate="$GITHUB_WORKSPACE/polyfish-rs/verification/aeneas/geometry"
+          export RUSTUP_HOME="$tools/rustup"
+          export CARGO_HOME="$tools/cargo"
+          python3 "$gate/verify_village_release.py" --repo "$GITHUB_WORKSPACE" \
+            --out "$RUNNER_TEMP/aeneas-village-release-evidence" --aeneas "$tools/aeneas" \
+            --lean "$tools/lean/bin/lean" --mathlib "$tools/mathlib" \
+            --rng "$RUNNER_TEMP/aeneas-rng-release-evidence" --range "$RUNNER_TEMP/aeneas-range-release-evidence" \
+            --next-float "$RUNNER_TEMP/aeneas-next-float-release-evidence"
 
       - name: Verify the production release two-player quadrant selector
         shell: bash
@@ -339,6 +340,9 @@ jobs:
             ${{ runner.temp }}/aeneas-village-release-evidence/*/*.lean
             ${{ runner.temp }}/aeneas-village-release-evidence/*/*.log
             ${{ runner.temp }}/aeneas-village-release-evidence/*/*.txt
+            ${{ runner.temp }}/aeneas-village-release-evidence/resource-rolls/probability-capture.json
+            ${{ runner.temp }}/aeneas-village-release-evidence/resource-rolls/probability/ResourceProbability.llbc
+            ${{ runner.temp }}/aeneas-village-release-evidence/resource-rolls/probability/charon.log
           if-no-files-found: ignore
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2

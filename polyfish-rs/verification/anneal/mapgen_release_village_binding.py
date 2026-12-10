@@ -1,4 +1,5 @@
 import hashlib
+import re
 
 from mapgen_aeneas_completion import COMPLETION_HELPERS, LANES
 from mapgen_outer_village_binding import AUDITS, production_phase_is_bound
@@ -54,7 +55,12 @@ COVERAGE_THEOREMS = tuple(f"{COVERAGE_NAMESPACE}.{name}" for name in (
 ))
 REVIEWED_COVERAGE_PROOF = "19d69c31b9ac0982204ad236a5eb99db069beb7c1595b2b6a3a7a486c90f1bbe"
 RELEASE_VILLAGE_EVIDENCE = "aeneas-village-release-evidence"
-REVIEWED_GATE = "11ca5e9a911257f991ea204a486f50a965bcde2b71bb80be91d31ca4597d1968"
+PROBABILITY_ARTIFACTS = (
+    "resource-rolls/probability-capture.json",
+    "resource-rolls/probability/ResourceProbability.llbc",
+    "resource-rolls/probability/charon.log",
+)
+REVIEWED_GATE = "0a4d2d45b01ed538d8a7e555adea050a5c7b3d81885a6bd7fbda6d5bd23076fe"
 REVIEWED_CAPTURE_HELPERS = "26ca96303b1467763a749d07936e6770fe8d922cad6ea48d9879fe4c9a545950"
 REVIEWED_COMPLETION_HELPERS = "85099e0d71ea723c88139a3afb9b22f5b6e5ccea23d83e94a5b0463470a3e4c9"
 PROOF_AUDITS = {
@@ -113,6 +119,14 @@ def check_release_village_binding(links, repo, gate, workflow, check_lean_audits
     if not production_phase_is_bound(generator.read_text(encoding="utf-8"), writes.read_text(encoding="utf-8")):
         raise ValueError("The release village claim requires the production call and callback sequence")
     check_release_village_capture(gate)
+    upload = re.search(
+        rf"^          name: {RELEASE_VILLAGE_EVIDENCE}-attempt-.*\n          path: \|\n((?: +[^\n]*\n)+?)"
+        r"^          if-no-files-found:", workflow.read_text(encoding="utf-8"), re.M,
+    )
+    paths = set(map(str.strip, upload[1].splitlines())) if upload else set()
+    prefix = f"${{{{ runner.temp }}}}/{RELEASE_VILLAGE_EVIDENCE}/"
+    if any(f"{prefix}{path}" not in paths for path in PROBABILITY_ARTIFACTS):
+        raise ValueError("The release village artifact must include the resource probability capture and provenance")
 
     for filename, (namespace, names) in PROOF_AUDITS.items():
         check_lean_audits(geometry / filename, namespace, {f"{namespace}.{name}" for name in names}, "release village")
