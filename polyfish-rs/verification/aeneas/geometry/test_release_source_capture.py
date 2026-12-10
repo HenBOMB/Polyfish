@@ -5,12 +5,14 @@ from pathlib import Path
 
 import verify_board_init_release as board_init
 import verify_capital_writes_release as capital_writes
+import verify_structure_tag_release as structure_tag
 from verify_capital_release import RELEASE_CHECKS, TARGET
 
 
 CAPTURES = (
     (board_init, board_init.ROOTS),
     (capital_writes, tuple(f'{capital_writes.ROOT}::{entry}' for entry in ('stamp_capitals', 'mark_capitals'))),
+    (structure_tag, (structure_tag.ROOT,)),
 )
 
 
@@ -75,6 +77,22 @@ class ReleaseSourceCaptureTest(unittest.TestCase):
                             self.audit(gate, model, sources)
                         self.assertEqual(str(failure.exception), f'Captured source mismatch: {path}')
                 model['files'][i] = entry
+
+
+class StringEqualityModelTest(unittest.TestCase):
+    def test_replaces_only_the_pinned_equality_declaration(self):
+        source = f'{structure_tag.STR_EQ}\n\ndef other := true\n'
+        self.assertEqual(structure_tag.model_byte_equality(source),
+                         source.replace('\naxiom ', '\ndef ').replace(
+                             'Result Bool\n', 'Result Bool := fun a b => ok (decide (a = b))\n'))
+
+    def test_rejects_missing_duplicate_or_unmodeled_operations(self):
+        equality = structure_tag.STR_EQ
+        for source in ('', f'{equality}\n{equality}', equality.replace('Result Bool', 'Result U8'),
+                       f'{equality}\naxiom other : Bool', f'{equality}\nopaque other : Bool',
+                       f'{equality}\ndef other : Bool := sorry'):
+            with self.subTest(source=source), self.assertRaises(SystemExit):
+                structure_tag.model_byte_equality(source)
 
 
 if __name__ == '__main__':
