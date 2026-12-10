@@ -14,6 +14,7 @@ use crate::types::{MapSize, MapType, TerrainType, TribeType};
 use std::collections::HashSet;
 
 mod capital_geometry;
+mod lighthouses;
 mod placement;
 mod quadrants;
 mod symmetry;
@@ -1438,7 +1439,7 @@ fn generate_map(settings: MapGenSettings, profile: MapgenProfile) -> GameState {
 
     // Place Lighthouses on all 4 corners if version >= 114
     if settings.version >= 114 {
-        let corners = [0, size - 1, size * (size - 1), size * size - 1];
+        let corners = lighthouses::corners(size);
         for &idx in &corners {
             map[idx as usize].above = Some("lighthouse".to_string());
         }
