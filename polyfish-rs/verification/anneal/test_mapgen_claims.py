@@ -43,6 +43,8 @@ BOARD_PLACEMENT_RNG = PLACEMENT.with_name('BoardVillagePlacementRng.lean')
 WRITES_PROOF = PLACEMENT.with_name('VillageWritesProof.lean')
 LIGHTHOUSE_PROOF = PLACEMENT.with_name('LighthouseCornersProof.lean')
 RUIN_PROOF = PLACEMENT.with_name('RuinTargetProof.lean')
+RUIN_PASS_PROOF = PLACEMENT.with_name('RuinPassProof.lean')
+RUIN_PASS_RNG = PLACEMENT.with_name('RuinPassRng.lean')
 PRIMARY_RESOURCE_PROOF = PLACEMENT.with_name('PrimaryResourceProof.lean')
 RANGE = Path('polyfish-rs/verification/aeneas/range_sampling')
 RNG_RELEASE = Path('polyfish-rs/verification/aeneas/rng/verify_release.py')
@@ -547,6 +549,38 @@ class ClaimsTest(unittest.TestCase):
              'pass', 'Reviewed village loop capture, translation or audit changed'),
             (OUTER_VILLAGE_GATE,
              "compile_proof(args, baseline, baseline_env, 'PrimaryResourceProof', PRIMARY_RESOURCE_THEOREMS)",
+             'pass', 'Reviewed village loop capture, translation or audit changed'),
+        ):
+            with self.subTest(path=path, old=old):
+                self.assert_rejected(path, old, new, diagnostic)
+
+    def test_rejects_broader_ruin_pass_claims(self):
+        for old, new in (
+            ('`ruins::place` loop takes tile and settlement-status slices of length',
+             'generator produces a final board with tile and settlement-status slices of length'),
+            ('return an in-bounds index, and leave a valid\n  state.',
+             'return any index and leave any draw state.'),
+            ('The tag callback must successfully return a\n  string.', 'The tag callback may fail.'),
+            ('For positive `tile_count` and a valid initial RNG\n  state',
+             'For any `tile_count` and RNG state'),
+            ('using the checked\n  development `next_range(0, tile_count)` model',
+             'using the release `next_range(0, tile_count)` model'),
+        ):
+            with self.subTest(old=old):
+                self.assert_rejected(SHEET, old, new, 'reviewed wording')
+
+    def test_rejects_unbound_ruin_pass_evidence(self):
+        for path, old, new, diagnostic in (
+            (SHEET, '`RuinPass.place_seeded_preserves_settled_tiles`',
+             '`RuinPass.place_preserves_settled_tiles`', 'must link the production entries'),
+            (RUINS, 'attempted += 1;', 'attempted += 0;', 'reviewed production ruin loop'),
+            (RUIN_PASS_PROOF, '(hmap : (map.length : Int) = tileCount.val)',
+             '(hmap : (map.length : Int) ≤ tileCount.val)', 'Village loop contract changed'),
+            (RUIN_PASS_RNG, '#print axioms place_seeded_preserves_settled_tiles', '',
+             'Every village loop theorem must have exactly one Lean axiom audit'),
+            (OUTER_VILLAGE_GATE, "compile_proof(args, baseline, baseline_env, 'RuinPassProof', RUIN_PASS_THEOREMS)",
+             'pass', 'Reviewed village loop capture, translation or audit changed'),
+            (OUTER_VILLAGE_GATE, "compile_proof(args, baseline, baseline_env, 'RuinPassRng', SEEDED_RUIN_PASS_THEOREMS)",
              'pass', 'Reviewed village loop capture, translation or audit changed'),
         ):
             with self.subTest(path=path, old=old):

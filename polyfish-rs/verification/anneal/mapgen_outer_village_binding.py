@@ -25,7 +25,14 @@ OUTER_VILLAGE_CLAIM = (
     "completes, preserves the tile slice length, and leaves every tile outside the target index and every tile "
     "with positive settlement status unchanged. Given the checked village placement result's settlement slice "
     "and a row-major tile slice of the same board size, an attempt at a recorded selection returns `None` with that tile slice "
-    "unchanged for any callbacks. For each tribe, the captured `primary_resource` selector returns a tag different "
+    "unchanged for any callbacks. The captured `ruins::place` loop takes tile and settlement-status slices of length "
+    "`tile_count`. Given a valid initial draw state, each draw with that count from a valid state must succeed, "
+    "return an in-bounds index, and leave a valid state. The adjacency callback must successfully return a Boolean "
+    "for every tile slice of that length, the supplied settlement-status slice and every in-bounds index. The tag callback "
+    "must successfully return a string. Under these premises, the loop completes with the same tile slice length, preserves "
+    "every tile with positive settlement status, and leaves a valid draw state. For positive `tile_count` and a valid "
+    "initial RNG state, the seeded theorem satisfies the draw premises using the checked development "
+    "`next_range(0, tile_count)` model. For each tribe, the captured `primary_resource` selector returns a tag different "
     'from `"village"` and `"capital"`.'
 )
 OUTER_VILLAGE_INVOCATION = (
@@ -57,6 +64,8 @@ AUDITS = {
         "try_place_preserves_other_tiles", "try_place_preserves_all_positive_statuses",
         "selected_villages_reject_ruin_targets",
     )),
+    "RuinPassProof.lean": ("RuinPass", ("place_preserves_settled_tiles",)),
+    "RuinPassRng.lean": ("RuinPass", ("place_seeded_preserves_settled_tiles",)),
     "PrimaryResourceProof.lean": ("PrimaryResource", ("primary_resource_excludes_settlement_tags",)),
 }
 COLLECT_INPUTS = (
@@ -92,9 +101,12 @@ REVIEWED_WRITE_PROOFS = {
     "BoardVillagePlacementRng.lean": "52609f952ba183d9c6e8691e754705c066a6dcf61a263cb00024d83d92baba94",
     "LighthouseCornersProof.lean": "69a00aaa251ecce8ba02f77873a3352ab006c05ad6ecd4690b79860733ec1836",
     "RuinTargetProof.lean": "0734847930852e7106c60803320a9488428a4cf346465ea01129db6b32346e74",
+    "RuinPassProof.lean": "651784d354d562c58f09321dbeeff5f80e3eae4b670adab96a757d88c626094a",
+    "RuinPassRng.lean": "6197c92fc73989632948ea8c04a1308d936192669ff3eec121144d469e391284",
     "PrimaryResourceProof.lean": "8bb644b78e2d85116dd8948ad138f64e27b881866be88554c1468b739b88b626",
 }
 REVIEWED_RUIN_HELPERS_SHA256 = "9e64c6d1e24c429a03824646fd38e9219de55c1d259adcad1fa0f3a82249fb39"
+REVIEWED_RUIN_PASS_SHA256 = "3f6afef6763299cfd26f95369e616ab3276d593e8246c7de10283255c25a870a"
 REVIEWED_PRIMARY_RESOURCE_SHA256 = "ef6a9a0e1eb1e94a25df7ad68dfc7aa951e0fcdd3b1b63aee9df1247e2d41f8f"
 
 
@@ -159,6 +171,9 @@ def check_outer_village_binding(
           for name in AUDITS["LighthouseCornersProof.lean"][1]),
         ("`ruins::try_place`", ruins),
         *((f"`RuinTarget.{name}`", geometry / "RuinTargetProof.lean") for name in AUDITS["RuinTargetProof.lean"][1]),
+        ("`ruins::place`", ruins),
+        ("`RuinPass.place_preserves_settled_tiles`", geometry / "RuinPassProof.lean"),
+        ("`RuinPass.place_seeded_preserves_settled_tiles`", geometry / "RuinPassRng.lean"),
         ("`primary_resource`", generator),
         ("`PrimaryResource.primary_resource_excludes_settlement_tags`", geometry / "PrimaryResourceProof.lean"),
         ("`generate_map` call sites", generator),
@@ -206,9 +221,12 @@ def check_outer_village_binding(
             or hashlib.sha256(corners.read_bytes()).hexdigest() != "15fd7ccb16b37aa963db69edc518211743884638f6d6be70c84267c6265aaefb"):
         raise ValueError("The village loop claim requires the production lighthouse corner targets and call site")
 
-    ruin_helpers = ruins.read_bytes().partition(b"pub(super) fn place(")[0]
+    ruin_helpers, ruin_pass_decl, ruin_pass_rest = ruins.read_bytes().partition(b"pub(super) fn place(")
     if hashlib.sha256(ruin_helpers).hexdigest() != REVIEWED_RUIN_HELPERS_SHA256:
         raise ValueError("The village loop claim requires the reviewed production ruin attempt helpers")
+    ruin_pass = ruin_pass_decl + ruin_pass_rest.partition(b"#[cfg(test)]")[0]
+    if hashlib.sha256(ruin_pass).hexdigest() != REVIEWED_RUIN_PASS_SHA256:
+        raise ValueError("The village loop claim requires the reviewed production ruin loop")
     primary = re.findall(
         r"^fn primary_resource\(tribe: TribeType\) -> &'static str \{\n.*?^\}\n",
         generator_text, re.MULTILINE | re.DOTALL,
