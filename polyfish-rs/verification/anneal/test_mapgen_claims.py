@@ -231,6 +231,14 @@ class ClaimsTest(CompletionTests, QuadrantFilterClaimTests, QuadrantScoresClaimT
             '        export CARGO_HOME="$tools/cargo"\n        export CARGO_PROFILE_DEV_DEBUG_ASSERTIONS=false',
             'documented Cargo development configuration',
         )
+        village = '          python3 "$gate/verify_village_placement.py"'
+        for override in ('CARGO_BUILD_TARGET=x86_64-unknown-linux-musl', 'CARGO_BUILD_RUSTFLAGS=-g',
+                         'CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS=-g', 'RUSTC_WORKSPACE_WRAPPER=wrapper'):
+            with self.subTest(override=override):
+                self.assert_rejected(
+                    WORKFLOW, village, f'          export {override}\n' + village,
+                    'documented Cargo development configuration',
+                )
 
     def test_rejects_disabled_or_failure_tolerant_steps(self):
         for setting in ('if: ${{ false }}', '"if": ${{ false }}', 'continue-on-error: true'):

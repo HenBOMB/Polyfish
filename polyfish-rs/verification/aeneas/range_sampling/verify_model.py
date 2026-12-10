@@ -10,6 +10,7 @@ from pathlib import Path
 
 DIRECTORY = Path(__file__).resolve().parent
 sys.path.insert(0, str(DIRECTORY.parent / 'geometry'))
+from development_capture import DEVELOPMENT_TARGET, audit_native_development_capture, check_native_capture_environment  # noqa: E402
 from verify import check_axioms, check_toolchain, require, run  # noqa: E402
 from verify_capital import BINDING_THEOREMS  # noqa: E402
 from verify_completion import record_completion  # noqa: E402
@@ -67,6 +68,7 @@ def capture_range(args, source, crate, env, dest, options):
                  '--start-from', 'crate::dotnet_rng::DotNetRandom::next_range', '--dest-file', llbc,
                  '--', '--lib', *options], crate, env, log)
     require(rc == 0 and llbc.is_file(), f'Production next_range capture failed: {log}')
+    audit_native_development_capture(llbc, crate_name='polyfish_range_spike')
     return llbc
 
 
@@ -108,13 +110,16 @@ def main():
         parser.add_argument(f'--{name}', required=True, type=lambda s: Path(s).resolve())
     parser.add_argument('--offline', action='store_true')
     args = parser.parse_args()
+    check_native_capture_environment(os.environ)
     args.out.mkdir(parents=True, exist_ok=False)
     source = args.repo / 'polyfish-rs/src/dotnet_rng.rs'
     inputs = [source, args.capital / 'CapitalModel.lean', args.rng / 'Rng.lean', args.rng / 'Rng.llbc']
+    for llbc in (args.capital / 'CapitalModel.llbc', args.rng / 'Rng.llbc'):
+        audit_native_development_capture(llbc)
     commit = run(['git', 'rev-parse', 'HEAD'], args.repo)
     rust_env, versions = check_toolchain(args)
     (args.out / 'provenance.txt').write_text(
-        f'Git commit: {commit}\n' +
+        f'Git commit: {commit}\nTarget: {DEVELOPMENT_TARGET}\n' +
         ''.join(f'Input SHA-256: {path} {hashlib.sha256(path.read_bytes()).hexdigest()}\n'
                 for path in inputs) +
         ''.join(f'{name}: {version}\n' for name, version in versions.items()))

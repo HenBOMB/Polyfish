@@ -25,6 +25,9 @@ ANNEAL_COMPILATION_FIELDS = {
 
 PROFILE_SWITCH = re.compile(r"(?<![\w-])--(?:release|profile|rustc-arg)(?:[\s=:]|$)")
 PROFILE_ENVIRONMENT = re.compile(r"\b(?:RUSTFLAGS|CARGO_ENCODED_RUSTFLAGS|CARGO_PROFILE_[A-Z0-9_]+)\b")
+TARGET_ENVIRONMENT = re.compile(r"\b(?:RUSTC(?:_(?:WORKSPACE_)?WRAPPER)?"
+                                r"|CARGO_BUILD_(?:TARGET|RUSTFLAGS|RUSTC(?:_(?:WORKSPACE_)?WRAPPER)?)"
+                                r"|CARGO_TARGET_[A-Z0-9_]+)\b")
 DEV_BUILD_OUTPUT_SETTINGS = {"CARGO_PROFILE_DEV_DEBUG", "CARGO_PROFILE_DEV_INCREMENTAL"}
 
 
@@ -51,7 +54,9 @@ def check_anneal_compilation(request: dict) -> None:
 
 def check_aeneas_development_profile(workflow: Path, setup: Path, capture_scripts: tuple[Path, ...]) -> None:
     for path in (workflow, setup):
-        if set(PROFILE_ENVIRONMENT.findall(path.read_text(encoding="utf-8"))) - DEV_BUILD_OUTPUT_SETTINGS:
+        source = path.read_text(encoding="utf-8")
+        if (set(PROFILE_ENVIRONMENT.findall(source)) - DEV_BUILD_OUTPUT_SETTINGS
+                or set(TARGET_ENVIRONMENT.findall(source)) - {"CARGO_TARGET_DIR"}):
             raise ValueError("The Aeneas workflow must keep the documented Cargo development configuration")
     for path in capture_scripts:
         try:
