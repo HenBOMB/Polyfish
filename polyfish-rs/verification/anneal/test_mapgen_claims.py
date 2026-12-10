@@ -16,6 +16,7 @@ from mapgen_quadrant_filter_claim_tests import QuadrantFilterClaimTests
 from mapgen_quadrant_scores_claim_tests import QuadrantScoresClaimTests
 from mapgen_quadrant_select_claim_tests import QuadrantSelectClaimTests
 from mapgen_resource_claim_tests import ResourceClaimTests
+from mapgen_settlement_resource_loop_claim_tests import SettlementResourceLoopClaimTests
 from mapgen_start_board_claim_tests import StartBoardClaimTests
 from mapgen_structure_materialization_claim_tests import StructureMaterializationClaimTests
 from mapgen_structure_tag_claim_tests import StructureTagClaimTests
@@ -71,7 +72,8 @@ RNG_RELEASE_STEP = '      - name: Verify the production release RNG bounds\n'
 
 class ClaimsTest(CompletionTests, ClaimMutationTests, BoardTilesDenseClaimTests, QuadrantFilterClaimTests,
                  QuadrantScoresClaimTests, QuadrantSelectClaimTests, ResourceClaimTests,
-                 SettlementHandoffSourceTests, StartBoardClaimTests, StructureMaterializationClaimTests, StructureTagClaimTests,
+                 SettlementHandoffSourceTests, SettlementResourceLoopClaimTests, StartBoardClaimTests,
+                 StructureMaterializationClaimTests, StructureTagClaimTests,
                  TileFieldClaimTests, TileKeyClaimTests, unittest.TestCase):
     def test_workflow_action_revisions_are_full_commit_ids(self):
         workflow = (REPO / WORKFLOW).read_text()
