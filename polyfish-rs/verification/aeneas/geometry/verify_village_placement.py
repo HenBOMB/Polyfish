@@ -22,6 +22,7 @@ from audit_range_llbc import audit_capture, named, tag
 from map_range_slice import main as render_range
 
 SOURCE = Path('polyfish-rs/src/mapgen/village_writes.rs')
+CORNERS = SOURCE.with_name('lighthouses.rs')
 COLLECTOR = SOURCE.with_name('village_placement.rs')
 ELIGIBILITY = Path('polyfish-rs/src/mapgen/village_eligibility.rs')
 GENERATOR = Path('polyfish-rs/src/mapgen.rs')
@@ -34,6 +35,7 @@ DEPENDENCIES = (
     SOURCE.parent / 'placement/village_spacing.rs',
 )
 TARGET = 'crate::mapgen::village_writes::place_post_terrain'
+CORNER_TARGET = 'crate::mapgen::lighthouses::corners'
 MODEL = 'VillagePruning'
 PRUNING_THEOREMS = tuple(f'PolyfishVillagePruning.{name}' for name in (
     'distance_spec', 'prune_exact', 'prune_shrinks', 'pruning_trace',
@@ -49,6 +51,10 @@ DRAW_THEOREMS = ('OuterVillage.nextIndex_valid',)
 WRITE_THEOREMS = ('VillageWrites.mark_exact', 'VillageWrites.finish_exact')
 PLACE_THEOREMS = ('BoardVillagePlacement.place_on_board_exact', 'BoardVillagePlacement.place_post_terrain_exact')
 SEEDED_THEOREMS = ('BoardVillagePlacement.place_post_terrain_seeded',)
+CORNER_THEOREMS = tuple(f'LighthouseCorners.{name}' for name in (
+    'corners_exact', 'corners_exclude_village_edges', 'eligible_disjoint_from_corners',
+    'placement_excludes_lighthouse_corners',
+))
 
 
 def render_index(raw, llbc, source):
@@ -139,13 +145,30 @@ def compile_proof(args, dest, env, module, audits):
 
 
 def prepare(args, repo, dest, env, extra):
-    capture(repo / 'polyfish-rs', dest, env, args, model=MODEL, target=TARGET, source_path=SOURCE)
+    capture(repo / 'polyfish-rs', dest, env, args, model=MODEL, target=TARGET, source_path=SOURCE,
+            additional_targets=(CORNER_TARGET,))
     metadata = json.loads((dest / f'{MODEL}.llbc').read_bytes())['translated']
     require(metadata['runtime_checks'] == {'ub_checks': True, 'overflow_checks': True, 'contract_checks': False},
             'Expected the checked Cargo development capture')
+    corner_sources = [
+        item['contents'] for item in metadata['files']
+        if item and item['name'].get('Local', '').endswith('src/mapgen/lighthouses.rs')
+    ]
+    require(corner_sources == [(repo / CORNERS).read_text()],
+            'Expected the exact production lighthouse corner source')
     lean_env = compile_model(dest, args, MODEL)
     lean_env['LEAN_PATH'] += os.pathsep + os.pathsep.join(map(str, extra))
     return lean_env
+
+
+def compile_board_rules(args, dest, env):
+    (dest / 'VillagePlacement.lean').write_text('import VillagePruning\n')
+    for module, audits in (
+        ('VillagePlacement', ()), ('VillagePruningProof', PRUNING_THEOREMS),
+        ('InitialCandidatesProof', COLLECT_THEOREMS), ('VillageEligibilityProof', RULE_THEOREMS),
+        ('BoardEligibilityProof', BOARD_THEOREMS), ('VillageWritesProof', WRITE_THEOREMS),
+    ):
+        compile_proof(args, dest, env, module, audits)
 
 
 def main():
@@ -160,13 +183,22 @@ def main():
         require(json.loads((directory / MARKER).read_text()) == completion_record(commit),
                 f'Expected current-run proof prerequisites at {directory}')
     source_bytes = {path: (args.repo / path).read_bytes()
-                    for path in (SOURCE, COLLECTOR, ELIGIBILITY, GENERATOR, RNG_SOURCE, *DEPENDENCIES)}
+                    for path in (SOURCE, CORNERS, COLLECTOR, ELIGIBILITY, GENERATOR, RNG_SOURCE, *DEPENDENCIES)}
     require(source_bytes[ELIGIBILITY].count(b'village_placement::collect(tile_count, |index| {') == 1,
             'Missing the production row-major collection call')
     call = (b'village_writes::place_post_terrain(\n            tile_count,\n            size,\n            profile,'
             b'\n            &mut map,\n            &is_land,\n            &mut village_map,'
             b'\n            &mut |len| rng.next_index(len),\n            &|| "village".to_string(),\n        );')
     require(source_bytes[GENERATOR].count(call) == 1, 'Missing the production village placement call')
+    lighthouse_pass = (
+        b'    if settings.version >= 114 {\n'
+        b'        let corners = lighthouses::corners(size);\n'
+        b'        for &idx in &corners {\n'
+        b'            map[idx as usize].above = Some("lighthouse".to_string());\n'
+        b'        }\n'
+        b'    }'
+    )
+    require(source_bytes[GENERATOR].count(lighthouse_pass) == 1, 'Missing the bounded lighthouse write sites')
     rust_env, versions = check_toolchain(args)
     env = dict(rust_env, CARGO_PROFILE_DEV_DEBUG='0', CARGO_PROFILE_DEV_INCREMENTAL='false')
     (args.out / 'provenance.txt').write_text(
@@ -182,42 +214,34 @@ def main():
         dependencies = (args.rng / 'baseline', args.range, args.range / 'float-proof')
         baseline_env = prepare(args, args.repo, baseline, env, dependencies)
         shutil.copyfile(index / 'NextIndexSlice.lean', baseline / 'NextIndexSlice.lean')
-        (baseline / 'VillagePlacement.lean').write_text('import VillagePruning\n')
-        compile_proof(args, baseline, baseline_env, 'VillagePlacement', ())
-        compile_proof(args, baseline, baseline_env, 'VillagePruningProof', PRUNING_THEOREMS)
+        compile_board_rules(args, baseline, baseline_env)
         compile_proof(args, baseline, baseline_env, 'NextIndexSlice', ())
-        compile_proof(args, baseline, baseline_env, 'InitialCandidatesProof', COLLECT_THEOREMS)
-        compile_proof(args, baseline, baseline_env, 'VillageEligibilityProof', RULE_THEOREMS)
-        compile_proof(args, baseline, baseline_env, 'BoardEligibilityProof', BOARD_THEOREMS)
-        compile_proof(args, baseline, baseline_env, 'VillageWritesProof', WRITE_THEOREMS)
         compile_proof(args, baseline, baseline_env, 'BoardVillagePlacementProof', PLACE_THEOREMS)
         compile_proof(args, baseline, baseline_env, 'OuterVillageRng', DRAW_THEOREMS)
         compile_proof(args, baseline, baseline_env, 'BoardVillagePlacementRng', SEEDED_THEOREMS)
+        compile_proof(args, baseline, baseline_env, 'LighthouseCornersProof', CORNER_THEOREMS)
 
-        for name, boundary, replacement, module, errors in (
-            ('draw-mutation', b'candidates[draw(candidates.len())]', b'candidates[draw(candidates.len()) + 1]',
+        for name, source, boundary, replacement, module, errors in (
+            ('draw-mutation', SOURCE, b'candidates[draw(candidates.len())]', b'candidates[draw(candidates.len()) + 1]',
              'BoardVillagePlacementProof', ("'change' tactic failed", '+ 1#usize')),
-            ('mark-mutation', b'settlements[index as usize] = 1;', b'settlements[index as usize] = 2;',
+            ('mark-mutation', SOURCE, b'settlements[index as usize] = 1;', b'settlements[index as usize] = 2;',
              'VillageWritesProof', ('unsolved goals', 'settlements.update i 2#i32')),
+            ('corner-mutation', CORNERS, b'size * size - 1', b'size + 1',
+             'LighthouseCornersProof', ('`simp` made no progress', 'LighthouseCorners.corners_exact')),
         ):
             mutated = args.out / f'{name}-source'
-            mutate(args.repo, commit, mutated, source_bytes[SOURCE], args.out, source_path=SOURCE,
+            mutate(args.repo, commit, mutated, source_bytes[source], args.out, source_path=source,
                    boundary=boundary, replacement=replacement)
             for path, data in source_bytes.items():
-                if path != SOURCE:
+                if path != source:
                     require((mutated / path).read_bytes() == data, f'Commit and production source differ: {path}')
             mutation = args.out / name
             mutation_env = prepare(args, mutated, mutation, env, dependencies)
             filename = f'{module}.lean'
-            if name == 'draw-mutation':
-                # Recompile dependents against the mutant model in this module search path.
-                for dependency, audits in (
-                    ('VillagePlacement', ()), ('VillagePruningProof', PRUNING_THEOREMS),
-                    ('InitialCandidatesProof', COLLECT_THEOREMS), ('VillageEligibilityProof', RULE_THEOREMS),
-                    ('BoardEligibilityProof', BOARD_THEOREMS), ('VillageWritesProof', WRITE_THEOREMS),
-                ):
-                    shutil.copyfile(baseline / f'{dependency}.lean', mutation / f'{dependency}.lean')
-                    compile_proof(args, mutation, mutation_env, dependency, audits)
+            if name in ('draw-mutation', 'corner-mutation'):
+                compile_board_rules(args, mutation, mutation_env)
+            if name == 'corner-mutation':
+                compile_proof(args, mutation, mutation_env, 'BoardVillagePlacementProof', PLACE_THEOREMS)
             check_proof(mutation, filename, (PROOFS / filename).read_text(), mutation_env, args,
                         expected_errors=errors)
     for path, data in source_bytes.items():
