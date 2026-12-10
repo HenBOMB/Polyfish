@@ -77,6 +77,44 @@ class ResourceClaimTests:
             with self.subTest(path=path, old=old):
                 self.assert_rejected(path, old, new, diagnostic)
 
+    def test_rejects_broader_settlement_handoff_claims(self):
+        claim = '[`DrylandsSettlementHandoff.handoff_after_marks`]('
+        for old, new in (
+            ('In the pinned Cargo release configuration on `x86_64-unknown-linux-gnu` with default features,',
+             'In every Cargo build,'),
+            ('the captured `SettlementHandoff` constructor for Drylands', 'the captured `SettlementHandoff` for every map kind'),
+            ('that handoff unchanged for every index and status.', 'that handoff unchanged except for status-2 entries.'),
+            ('returns no mutable borrow, and its backward model retains the same handoff.',
+             'returns a mutable slice whose writes are ignored.'),
+            ('settlement vector and yields exactly the callback result.', 'settlement vector and always returns successfully.'),
+            ('If the vector is the one returned by the checked Drylands duel initializer,',
+             'For every supplied vector,'),
+            ('statement covers the supplied vector and carries the initializer\'s own premises.',
+             'statement holds when the generator enters any earlier phase.'),
+            ('cover reaching the dispatcher with that vector in the generator, executing terrain and biome logic, '
+             'what the actual placement callback returns, and the final board.',
+             'end at initialization because every final board is verified.'),
+        ):
+            with self.subTest(old=old):
+                self.assert_rejected(SHEET, old, new, 'reviewed wording', claim=claim)
+        self.assert_rejected(SHEET, 'Drylands settlement handoff, combined village preservation,',
+                             'combined village preservation,', 'Aeneas compilation scope')
+
+    def test_rejects_unbound_settlement_handoff_evidence(self):
+        proof = GEOMETRY / 'SettlementHandoffProof.lean'
+        for path, old, new, diagnostic in (
+            (SHEET, '`DrylandsSettlementHandoff.handoff_after_marks`', '`DrylandsSettlementHandoff.marks_keep_statuses`',
+             'settlement handoff claim must link the initializer, handoff, proofs and release gate'),
+            (SHEET, '[Release settlement handoff Aeneas gate]', '[Development settlement handoff Aeneas gate]',
+             'Geometry claim must link to the Aeneas gate and CI workflow'),
+            (proof, '#print axioms water_cannot_borrow', '',
+             'Every settlement handoff theorem must have exactly one Lean axiom audit'),
+            (proof, '= inst.call_once place statuses := by', '= ok statuses := by',
+             'Reviewed settlement handoff proof changed'),
+        ):
+            with self.subTest(path=path, old=old):
+                self.assert_rejected(path, old, new, diagnostic)
+
     def test_rejects_broader_settlement_schedule_claims(self):
         claim = '[`EarlyResourceSchedule.phase_carry`]('
         for old, new in (

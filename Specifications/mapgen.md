@@ -261,6 +261,36 @@ from the shared capital ranges directly.
   [Aeneas gate](../polyfish-rs/verification/aeneas/geometry/verify_village_release.py) ·
   [CI workflow](../.github/workflows/aeneas-geometry.yml)
 
+- In the pinned Cargo release configuration on `x86_64-unknown-linux-gnu`
+  with default features, the captured `SettlementHandoff` constructor for
+  Drylands retains the supplied settlement vector and disables shaped water
+  for every player count and symmetry flag. Each pre-placement mark leaves
+  that handoff unchanged for every index and status. The water accessor
+  returns no mutable borrow, and its backward model retains the same handoff.
+  The placement dispatcher calls its supplied callback with the original
+  settlement vector and yields exactly the callback result. The composition
+  proves this handoff after any finite sequence of mark calls. If the vector
+  is the one returned by the checked Drylands duel initializer, the callback
+  receives both status-2 capital markers at their original indices. This
+  statement covers the supplied vector and carries the initializer's own
+  premises. On recaptured Rust mutations, the gate rejects enabling Drylands
+  marks or skipping placement for Drylands. The result relies on the pinned
+  compiler, Charon, Aeneas, and its models of vectors and mutable borrows.
+  Separate proof obligations cover reaching the dispatcher with that vector
+  in the generator, executing terrain and biome logic, what the actual
+  placement callback returns, and the final board.
+  [`SettlementHandoff`](../polyfish-rs/src/mapgen/settlement_handoff.rs) ·
+  [`start_board::initialize`](../polyfish-rs/src/mapgen/start_board.rs) ·
+  [Checked Drylands duel initializer](../polyfish-rs/verification/aeneas/geometry/StartBoardProof.lean) ·
+  [`DrylandsSettlementHandoff.new_keeps_statuses`](../polyfish-rs/verification/aeneas/geometry/SettlementHandoffProof.lean) ·
+  [`DrylandsSettlementHandoff.shape_water_disabled`](../polyfish-rs/verification/aeneas/geometry/SettlementHandoffProof.lean) ·
+  [`DrylandsSettlementHandoff.marks_keep_statuses`](../polyfish-rs/verification/aeneas/geometry/SettlementHandoffProof.lean) ·
+  [`DrylandsSettlementHandoff.water_cannot_borrow`](../polyfish-rs/verification/aeneas/geometry/SettlementHandoffProof.lean) ·
+  [`DrylandsSettlementHandoff.placement_receives_statuses`](../polyfish-rs/verification/aeneas/geometry/SettlementHandoffProof.lean) ·
+  [`DrylandsSettlementHandoff.handoff_after_marks`](../polyfish-rs/verification/aeneas/geometry/SettlementHandoffProof.lean) ·
+  [Release settlement handoff Aeneas gate](../polyfish-rs/verification/aeneas/geometry/verify_village_release.py) ·
+  [CI workflow](../.github/workflows/aeneas-geometry.yml)
+
 - For every signed 32-bit board size from 1 to 30, radius from 0 to 30, and
   center index from 0 to `size² − 1`, the square-neighborhood helper returns
   exactly the in-bounds cells whose coordinates differ from the center by at
@@ -979,7 +1009,7 @@ from the shared capital ranges directly.
 The integer RNG, floating range, binary32 draw, binary32 resource rolls, board initialization,
 structure materialization traversal,
 modeled structure lookup, capital sampling, structure tag classification, quadrant candidate scoring,
-combined village preservation,
+Drylands settlement handoff, combined village preservation,
 settlement visit scheduling, early resource preservation,
 late village preservation, two-player quadrant selection, Drylands duel capital initialization,
 quadrant score filtering, capital writes, and post-terrain village release claims apply to
