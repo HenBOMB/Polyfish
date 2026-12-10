@@ -556,6 +556,27 @@ requires the matcher to succeed for every input tag. The vector model
 assumes successful allocation. Generator dispatch, its capital marker
 correspondence, and later board phases remain separate proof obligations.
 
+## Starfish placement
+
+The [starfish proof](StarfishProof.lean) checks the captured
+`starfish::place` helper in the pinned Cargo development configuration.
+It takes a tile slice of length `tile_count` and a supplied starfish
+count. It completes and preserves the slice length, all non-tag fields,
+and the full contents of every tile tagged on entry. The initial draw
+state must be valid. A draw at `tile_count` must succeed from every
+valid state, return an index in `[0, tile_count)`, and leave a valid
+state. The proximity callback must succeed for each map of the same
+length and each such index. The tag callback must succeed. The result
+leaves a valid draw state.
+
+The [seeded proof](StarfishRng.lean) supplies the draw premise with the
+checked development `next_range(0, tile_count)` for a positive tile count.
+The generator keeps its starfish count calculation and string-based
+proximity check. The captured loop checks for Water or Ocean and an
+empty tag before querying proximity. The gate rejects the proof after
+inverting the empty-tag check. Generator dispatch, its count and
+callback arguments, and later phases remain separate proof obligations.
+
 ## Versioned lighthouse writes
 
 The [lighthouse writer proof](LighthouseWritesProof.lean) checks the
