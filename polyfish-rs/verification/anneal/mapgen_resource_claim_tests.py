@@ -11,6 +11,48 @@ WORKFLOW_COMPLETION = Path('polyfish-rs/verification/anneal/mapgen_aeneas_comple
 
 
 class ResourceClaimTests:
+    def test_rejects_broader_primary_trim_claims(self):
+        for old, new in (
+            ("In the gate's checked Cargo development configuration on x86-64 Linux,\n"
+             "  `trim_resources::trim_primary`", "In every Cargo build, `trim_resources::trim_primary`"),
+            ('`width²` for width 1 through 30 and an in-bounds capital index. The matching\n'
+             '  callback must successfully return a Boolean for each queried tag.',
+             'every width and capital value. The matching callback may fail.'),
+            ('For every valid draw state and length from 1 through 900, the\n'
+             '  draw must succeed, return an index below that length, and leave a valid state.',
+             'Every draw may return arbitrary values.'),
+            ('contents of every tile outside the clipped radius-one square. If the callback\n'
+             '  returns true only at permitted positions,',
+             'contents of every tile outside a radius-two square. Without a callback premise,'),
+            ('for the same width and status 2 at the capital index in that phase\'s input\n'
+             '  settlement slice', 'for any width and a positive status in that phase\'s output settlement slice'),
+            ('callback, and preservation on the final board.\n  [`trim_resources::trim_primary`]',
+             'callback. All final villages are preserved.\n  [`trim_resources::trim_primary`]'),
+        ):
+            with self.subTest(old=old):
+                self.assert_rejected(SHEET, old, new, 'reviewed wording')
+
+    def test_rejects_unbound_primary_trim_evidence(self):
+        for path, old, new, diagnostic in (
+            (SHEET, '`PrimaryTrim.trim_seeded_preserves_selected`', '`PrimaryTrim.trim_preserves`',
+             'primary trim claim must link the captured collector'),
+            (SOURCE / 'mapgen/trim_resources.rs', 'matches_tile(&map[index as usize], matches)',
+             'matches_tile(&map[(index + 1) as usize], matches)', 'reviewed production collector and writer'),
+            (SOURCE / 'mapgen/trim_resources.rs', 'let tile = &mut map[index as usize];',
+             'let tile = &mut map[(index + 1) as usize];', 'reviewed production collector and writer'),
+            (GEOMETRY / 'PrimaryTrimPhase.lean', "settlements.val[capital.val]'capital.isLt = 2#i32",
+             "settlements.val[capital.val]'capital.isLt = 1#i32", 'Reviewed primary trim proof changed'),
+            (GEOMETRY / 'PrimaryTrimSquare.lean', '#print axioms collect_sound', '',
+             'Every primary trim theorem must have exactly one Lean axiom audit'),
+            (OUTER_VILLAGE_GATE,
+             "compile_proof(args, baseline, baseline_env, 'PrimaryTrimPhase', TRIM_PHASE_THEOREMS)",
+             'pass', 'Reviewed village loop capture, translation or audit changed'),
+            (OUTER_VILLAGE_GATE, "('trim-resource-write-mutation', TRIM_RESOURCES,",
+             "('skipped-mutation', TRIM_RESOURCES,", 'Reviewed village loop capture, translation or audit changed'),
+        ):
+            with self.subTest(path=path, old=old):
+                self.assert_rejected(path, old, new, diagnostic)
+
     def test_rejects_broader_starting_resource_claims(self):
         for old, new in (
             ("In the gate's checked Cargo development configuration on x86-64 Linux,\n"
