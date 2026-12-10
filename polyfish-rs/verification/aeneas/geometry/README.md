@@ -1,10 +1,12 @@
-# Kernel-checked Polyfish geometry regression
+# Kernel-checked Polyfish geometry
 
-This gate extracts `polyfish::functions::get_square_indices` directly from the production Cargo checkout and proves that `get_square_indices(10, 1, 11)` returns exactly `[9, 10, 20, 21]` in the generated model. The same proof must fail after the gate changes `x < size` to `x < size - 1` in a disposable archived copy. A second proof checks the mutant's result `[9, 20]`, distinguishing an actual semantic regression from a tool or setup failure. The generated definitions remain byte-for-byte unchanged before Lean checks them.
+The gate extracts `polyfish::functions::get_square_indices` from the production Cargo checkout. Lean proves that the generated function terminates and returns exactly the clipped square for every board size from 1 to 30, radius from 0 to 30, and center index from 0 through `size² − 1`. The output contains the center and every in-bounds coordinate within the radius on both axes. Indices appear in strictly increasing row-major order.
 
-[Theorem](GeometryGate.lean) · [Gate](verify.py) · [Dependency cache](cache-deps.py)
+The concrete check proves that `get_square_indices(10, 1, 11)` returns `[9, 10, 20, 21]`. The gate changes `x < size` to `x < size - 1` in a disposable copy and requires both original proofs to fail. It also proves that the mutant returns `[9, 20]` for that input, confirming a regression within the quantified domain. Lean checks the generated definitions as emitted.
 
-Both accepted proofs report only Lean's standard `propext`, `Classical.choice` and `Quot.sound`. The gate rejects extra proof assumptions, `sorry`, `admit`, and native proof oracles. Lean checks the concrete theorem about the generated model. Applying that result to the Rust helper relies on the correctness of the pinned Charon/Aeneas translation and the relevant Rust standard-library models. The theorem covers one input to the neighborhood helper.
+The gate audits all six universal theorems and both concrete proofs and permits only Lean's standard `propext`, `Classical.choice` and `Quot.sound`. Applying the theorem to Rust relies on the pinned Charon/Aeneas translation and its models of checked integer arithmetic, inclusive ranges and vectors. The contract applies to the neighborhood helper under the input bounds above.
+
+[Universal proof](GeometryUniversal.lean) · [Concrete check](GeometryGate.lean) · [Gate](verify.py) · [Dependency cache](cache-deps.py)
 
 ## Pinned toolchain
 
