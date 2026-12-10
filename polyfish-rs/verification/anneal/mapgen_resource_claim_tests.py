@@ -11,6 +11,48 @@ WORKFLOW_COMPLETION = Path('polyfish-rs/verification/anneal/mapgen_aeneas_comple
 
 
 class ResourceClaimTests:
+    def test_rejects_broader_fairness_claims(self):
+        for old, new in (
+            ("In the gate's checked Cargo development configuration on x86-64 Linux,\n"
+             "  `fairness::inject`", "In the Cargo release configuration, `fairness::inject`"),
+            ('must be at most `i32::MAX - 4`, and the maximum score must be below\n  `i32::MAX`',
+             'and the maximum score may be any signed 32-bit integers'),
+            ('draw state and length from 1 through 900', 'draw state and any array length'),
+            ('`i32::MAX`. The tag callback must successfully return a string for the\n  supplied state.',
+             '`i32::MAX`. The tag callback may fail.'),
+            ("center's radius-two square", "center's radius-one square"),
+            ("`BoardVillagePlacement.phaseResult` for the same width and status 2 at the\n"
+             "  center index in that phase's input settlement slice",
+             "`BoardVillagePlacement.phaseResult` whose output has a positive status at the center index"),
+            ('the contents of its selected village indices as they stood on entry to fairness.',
+             'the contents of all village indices on the final board.'),
+        ):
+            with self.subTest(old=old):
+                self.assert_rejected(SHEET, old, new, 'reviewed wording')
+
+    def test_rejects_unbound_fairness_evidence(self):
+        for path, old, new, diagnostic in (
+            (SHEET, '`CapitalFairness.inject_seeded`', '`CapitalFairness.inject_preserves_outside`',
+             'The fairness claim must link the captured writer'),
+            (SOURCE / 'mapgen/fairness.rs', 'map[candidates[slot] as usize]', 'map[(candidates[slot] + 1) as usize]',
+             'reviewed production shuffle and writer'),
+            (SOURCE / 'mapgen/fairness.rs', 'candidates.swap(a, b);', 'candidates.swap(a, a);',
+             'reviewed production shuffle and writer'),
+            (GEOMETRY / 'CapitalFairnessProof.lean', '(hscore : score.val ≤ I32.max - 4)',
+             '(hscore : score.val ≤ I32.max - 2)', 'Reviewed fairness proof changed'),
+            (GEOMETRY / 'CapitalFairnessPhase.lean', "settlements.val[capital.val]'capital.isLt = 2#i32",
+             "settlements.val[capital.val]'capital.isLt = 1#i32", 'Reviewed fairness proof changed'),
+            (GEOMETRY / 'CapitalFairnessRng.lean', '#print axioms inject_seeded', '',
+             'Every fairness theorem must have exactly one Lean axiom audit'),
+            (OUTER_VILLAGE_GATE,
+             "compile_proof(args, baseline, baseline_env, 'CapitalFairnessPhase', FAIRNESS_PHASE_THEOREMS)",
+             'pass', 'Reviewed village loop capture, translation or audit changed'),
+            (OUTER_VILLAGE_GATE, "if name == 'fairness-write-mutation':",
+             'if False:', 'Reviewed village loop capture, translation or audit changed'),
+        ):
+            with self.subTest(path=path, old=old):
+                self.assert_rejected(path, old, new, diagnostic)
+
     def test_rejects_broader_resource_claims(self):
         for old, new in (
             ("every profile, width 1 through 30, and radius 0 through 2", "every profile, every width, and radius 0 through 3"),
