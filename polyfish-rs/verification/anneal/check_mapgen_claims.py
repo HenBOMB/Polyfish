@@ -52,6 +52,7 @@ RNG_PROOFS = (
 )
 RNG_MODULES = {module: {theorem} for module, theorem in RNG_PROOFS}
 RNG_MODULES["RngConstructorProof"].add("PolyfishRandom.seed_zero_inputs")
+RNG_MODULES["RngConstructorProof"].add("PolyfishRandom.guarded_negation")
 RNG_MODULES["RngState"] = set()
 RNG_MODULES["RngSeedZero"] = {"PolyfishRandom.seed_zero_sample"}
 RNG_IMPORTS = {

@@ -27,7 +27,7 @@ impl DotNetRandom {
         let subtraction = if seed == i32::MIN {
             i32::MAX
         } else if seed < 0 {
-            -seed
+            0i32.wrapping_sub(seed)
         } else {
             seed
         };

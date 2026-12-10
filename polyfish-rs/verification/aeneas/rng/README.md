@@ -12,10 +12,24 @@ The axiom audit allows only `propext`, `Classical.choice` and `Quot.sound`. Appl
 
 ## Reproduce
 
-The [Aeneas workflow](../../../../.github/workflows/aeneas-geometry.yml) runs both gates using the [same pinned toolchain](../geometry/README.md). After setting up the tools and environment as described there, use a fresh output directory.
+The [Aeneas workflow](../../../../.github/workflows/aeneas-geometry.yml) runs the development and release RNG gates with the [pinned toolchain](../geometry/README.md). After setting up those tools, use a fresh output directory for each gate.
 
 ```sh
 python3 "$REPO/polyfish-rs/verification/aeneas/rng/verify.py" --repo "$REPO" \
   --out "$TOOLS/rng-evidence" --aeneas "$TOOLS/aeneas" \
+  --lean "$TOOLS/lean/bin/lean" --mathlib "$TOOLS/mathlib"
+```
+
+## Release capture
+
+The [release gate](verify_release.py) captures the same two production methods using Cargo `--lib --locked --release --target x86_64-unknown-linux-gnu` with default features on a native Linux x86-64 runner. It checks the captured source bytes, target and compiler runtime check settings before compiling the whole Aeneas translation. Lean proves the arithmetic contracts for checked and wrapping operations separately, then checks the same constructor, sampler and sequence proofs against the release capture. The guarded seed negation uses `0i32.wrapping_sub(seed)` so the pinned translator can handle both profiles. The minimum seed still takes its dedicated branch, and the proof checks equality between the old checked negation and wrapping subtraction for every other seed.
+
+The release mutation compiles the negative correction only when debug assertions are enabled. The unmodified sampler proof must fail on the translated release mutant, and the seed-zero theorem must show its negative first draw. The release evidence contains the LLBC files, generated Lean, source and capture digests, axiom audits, and a fresh completion receipt.
+
+The scope is the two integer RNG methods captured from the pinned Cargo release configuration. Applying these checks to compiled Rust relies on Charon/Aeneas and its Rust arithmetic and array models. The deployed binary, floating-point ranges and map generation have separate verification requirements.
+
+```sh
+python3 "$REPO/polyfish-rs/verification/aeneas/rng/verify_release.py" --repo "$REPO" \
+  --out "$TOOLS/rng-release-evidence" --aeneas "$TOOLS/aeneas" \
   --lean "$TOOLS/lean/bin/lean" --mathlib "$TOOLS/mathlib"
 ```
