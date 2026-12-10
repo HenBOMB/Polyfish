@@ -1,0 +1,62 @@
+name: Aeneas geometry proof
+
+on:
+  workflow_dispatch:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  geometry:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+
+      - name: Verify the production geometry regression
+        shell: bash
+        run: |
+          python3 -c 'import platform; assert platform.machine() == "x86_64"'
+          tools="$RUNNER_TEMP/aeneas-geometry-tools"
+          gate="$GITHUB_WORKSPACE/polyfish-rs/verification/aeneas/geometry"
+          mkdir -p "$tools/aeneas" "$tools/lean"
+          export RUSTUP_HOME="$tools/rustup"
+          export CARGO_HOME="$tools/cargo"
+          rustup toolchain install nightly-2026-11-25 --profile minimal \
+            --component rustc-dev --component rust-src --no-self-update
+
+          aeneas_archive="$tools/aeneas-linux-x86_64.tar.gz"
+          curl --fail --silent --show-error --location --retry 3 --output "$aeneas_archive" \
+            https://github.com/AeneasVerif/aeneas/releases/download/nightly-2026.12.09-0a8562f/aeneas-linux-x86_64.tar.gz
+          printf '%s  %s\n' f12b4bab3fbc08a1f021432a8dd00a819aaf9e7f533d47b087e0d83f6e55a829 "$aeneas_archive" | sha256sum -c
+          tar -xf "$aeneas_archive" -C "$tools/aeneas"
+          rm "$aeneas_archive"
+
+          lean_archive="$tools/lean-4.36.0-linux.tar.zst"
+          curl --fail --silent --show-error --location --retry 3 --output "$lean_archive" \
+            https://github.com/leanprover/lean4/releases/download/v4.36.0/lean-4.36.0-linux.tar.zst
+          printf '%s  %s\n' 2b7ab1ed8b92d2e6abfaf41344823b510064dbc9c0260cac73eb496ab2dea6eb "$lean_archive" | sha256sum -c
+          tar -xf "$lean_archive" -C "$tools/lean" --strip-components 1
+          rm "$lean_archive"
+
+          git clone --depth 1 --branch v4.36.0 https://github.com/leanprover-community/mathlib4.git "$tools/mathlib"
+          python3 "$gate/cache-deps.py" --aeneas "$tools/aeneas" \
+            --lean-bin "$tools/lean/bin" --mathlib "$tools/mathlib"
+          python3 "$gate/verify.py" --repo "$GITHUB_WORKSPACE" \
+            --out "$RUNNER_TEMP/aeneas-geometry-evidence" --aeneas "$tools/aeneas" \
+            --lean "$tools/lean/bin/lean" --mathlib "$tools/mathlib"
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: aeneas-geometry-evidence
+          path: |
+            ${{ runner.temp }}/aeneas-geometry-evidence/provenance.txt
+            ${{ runner.temp }}/aeneas-geometry-evidence/baseline/*.lean
+            ${{ runner.temp }}/aeneas-geometry-evidence/baseline/*.log
+            ${{ runner.temp }}/aeneas-geometry-evidence/mutation/*.lean
+            ${{ runner.temp }}/aeneas-geometry-evidence/mutation/*.log
+            ${{ runner.temp }}/aeneas-geometry-tools/aeneas-import-cache.log
+          if-no-files-found: ignore

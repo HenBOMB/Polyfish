@@ -1,0 +1,153 @@
+#!/usr/bin/env python3
+import argparse
+import hashlib
+import os
+import re
+import subprocess
+import tempfile
+from pathlib import Path
+
+
+AENEAS_VERSION = 'aeneas nightly-2026.12.09-0a8562f'
+CHARON_VERSION = '0.1.338 (3f69bd9f4c823f77943875ae377a43b7e2c3117a)'
+LEAN_VERSION = '4.36.0'
+LEAN_COMMIT = '611c117bfaf7b7ae1cfcf246ce6fba31e8f509e9'
+RUST_NIGHTLY = 'nightly-2026-11-25'
+RUST_COMMIT = '739adecd444342128b4ef32cbbd8352856cb1651'
+MATHLIB_COMMIT = 'fc4f59e577feb1a4956671bc04ac18aaaf8cd842'
+SOURCE = Path('polyfish-rs/src/functions.rs')
+TARGET = 'crate::functions::get_square_indices'
+ALLOWED_AXIOMS = {'propext', 'Classical.choice', 'Quot.sound'}
+
+
+def run(command, cwd, env=None, log=None):
+    if log is None:
+        return subprocess.check_output(command, cwd=cwd, env=env, text=True).strip()
+    with log.open('w') as stream:
+        process = subprocess.run(command, cwd=cwd, env=env, stdout=stream, stderr=subprocess.STDOUT)
+    return process.returncode, log.read_text()
+
+
+def require(condition, message):
+    if not condition:
+        raise SystemExit(message)
+
+
+def check_axioms(output):
+    match = re.search(r'depends on axioms: \[(.*?)\]', output)
+    if match is None:
+        require('does not depend on any axioms' in output, 'Missing axiom audit')
+    else:
+        unexpected = set(match.group(1).split(', ')) - ALLOWED_AXIOMS
+        require(not unexpected, f'Unexpected proof assumptions: {sorted(unexpected)}')
+
+
+def capture(crate, dest, env, args):
+    dest.mkdir()
+    llbc = dest / 'Geometry.llbc'
+    manifest_options = ['--lib', '--locked']
+    if args.offline:
+        manifest_options.append('--offline')
+    rc, _ = run([args.aeneas / 'charon', 'cargo', '--preset=aeneas', '--sysroot', 'default',
+                 '--start-from', TARGET, '--dest-file', llbc, '--', *manifest_options],
+                crate, env, dest / 'charon.log')
+    require(rc == 0 and llbc.is_file(), f'Production capture failed: {dest / "charon.log"}')
+    rc, _ = run([args.aeneas / 'aeneas', '-backend', 'lean', '-dest', dest, '-no-progress-bar',
+                 '-print-error-emitters', '-filter-trait-methods', llbc], dest, env, dest / 'aeneas.log')
+    require(rc == 0, f'Aeneas translation failed: {dest / "aeneas.log"}')
+    generated = (dest / 'Geometry.lean').read_text()
+    require(not re.search(r'^\s*(axiom|opaque)\s|\b(sorry|admit)\b', generated, re.M),
+            f'Generated translation contains an assumption: {dest / "Geometry.lean"}')
+    require('polyfish::functions::get_square_indices' in generated and 'src/functions.rs' in generated,
+            'Translation did not identify the production function')
+    return dest
+
+
+def compile_model(dest, args):
+    backend = args.aeneas / 'backends/lean/.lake/build/lib/lean'
+    mathlib = args.mathlib / '.lake/build/lib/lean'
+    dependencies = sorted((args.mathlib / '.lake/packages').glob('*/.lake/build/lib/lean'))
+    lean_env = dict(os.environ, LEAN_PATH=os.pathsep.join(map(str, [dest, backend, mathlib, *dependencies])))
+    rc, _ = run([args.lean, '-o', 'Geometry.olean', 'Geometry.lean'], dest, lean_env, dest / 'lean.log')
+    require(rc == 0, f'Generated model failed to check: {dest / "lean.log"}')
+    return lean_env
+
+
+def check_proof(dest, filename, proof, env, args, expected_failure=False):
+    (dest / filename).write_text(proof)
+    log = dest / f'{Path(filename).stem}.log'
+    rc, output = run([args.lean, filename], dest, env, log)
+    if expected_failure:
+        require(rc == 1 and 'unsolved goals' in output,
+                f'Mutation must fail the original theorem: {log}')
+    else:
+        require(rc == 0, f'Lean theorem failed: {log}')
+        check_axioms(output)
+    print(f'{dest.name} {filename}: Lean exit {rc}', flush=True)
+
+
+def mutate(repo, commit, mutated, source_bytes, out):
+    archive = out / 'mutation.tar'
+    subprocess.run(['git', 'archive', '--output', archive, commit,
+                    'polyfish-rs/Cargo.toml', 'polyfish-rs/Cargo.lock', 'polyfish-rs/src',
+                    'polyfish-rs/examples', 'polyfish-rs/tests'], cwd=repo, check=True)
+    mutated.mkdir()
+    subprocess.run(['tar', '-xf', archive, '-C', mutated], cwd=out, check=True)
+    archive.unlink()
+    source = mutated / SOURCE
+    require(source.read_bytes() == source_bytes, 'Commit and working geometry source differ')
+    boundary = b'if x >= 0 && x < size && y >= 0 && y < size {'
+    require(source_bytes.count(boundary) == 1, 'Expected one geometry boundary condition to mutate')
+    source.write_bytes(source_bytes.replace(boundary, b'if x >= 0 && x < size - 1 && y >= 0 && y < size {'))
+
+
+def main():
+    parser = argparse.ArgumentParser(description='Check Polyfish production Rust geometry in Lean')
+    for arg in ('repo', 'out', 'aeneas', 'lean', 'mathlib'):
+        parser.add_argument(f'--{arg}', required=True, type=lambda s: Path(s).resolve())
+    parser.add_argument('--offline', action='store_true')
+    args = parser.parse_args()
+    args.out.mkdir(parents=True, exist_ok=False)
+    repo = args.repo
+    source_bytes = (repo / SOURCE).read_bytes()
+    commit = run(['git', 'rev-parse', 'HEAD'], repo)
+    rust_env = dict(os.environ, RUSTUP_TOOLCHAIN=RUST_NIGHTLY)
+    rust_version = run(['rustc', '--version', '--verbose'], args.out, rust_env)
+    require(f'commit-hash: {RUST_COMMIT}' in rust_version.splitlines(), f'Expected Rust {RUST_COMMIT}')
+    versions = {
+        'Rust': rust_version.splitlines()[0],
+        'Aeneas': run([args.aeneas / 'aeneas', '-version'], args.out),
+        'Charon': run([args.aeneas / 'charon', 'version'], args.out),
+        'Lean': run([args.lean, '--version'], args.out),
+        'Mathlib': run(['git', 'rev-parse', 'HEAD'], args.mathlib),
+    }
+    require(versions['Aeneas'] == AENEAS_VERSION, f'Expected {AENEAS_VERSION}')
+    require(versions['Charon'] == CHARON_VERSION, f'Expected Charon {CHARON_VERSION}')
+    require(f'version {LEAN_VERSION},' in versions['Lean'] and LEAN_COMMIT in versions['Lean'],
+            f'Expected Lean {LEAN_VERSION} at {LEAN_COMMIT}')
+    require(versions['Mathlib'] == MATHLIB_COMMIT, f'Expected Mathlib {MATHLIB_COMMIT}')
+    (args.out / 'provenance.txt').write_text(
+        f'Git commit: {commit}\nProduction source: {repo / SOURCE}\n'
+        f'Production source SHA-256: {hashlib.sha256(source_bytes).hexdigest()}\n' +
+        ''.join(f'{name}: {version}\n' for name, version in versions.items()))
+    proof = Path(__file__).with_name('GeometryGate.lean').read_text()
+    mutant_proof = proof.replace('[9#i32, 10#i32, 20#i32, 21#i32]', '[9#i32, 20#i32]')
+    require(proof != mutant_proof, 'Mutant witness expectation missing')
+
+    with tempfile.TemporaryDirectory(prefix='cargo-target-', dir=args.out) as target_dir:
+        env = dict(rust_env, CARGO_TARGET_DIR=target_dir)
+        baseline = capture(repo / 'polyfish-rs', args.out / 'baseline', env, args)
+        baseline_env = compile_model(baseline, args)
+        check_proof(baseline, 'GeometryGate.lean', proof, baseline_env, args)
+
+        mutated = args.out / 'mutation-source'
+        mutate(repo, commit, mutated, source_bytes, args.out)
+        mutant = capture(mutated / 'polyfish-rs', args.out / 'mutation', env, args)
+        mutant_env = compile_model(mutant, args)
+        check_proof(mutant, 'GeometryGate.lean', proof, mutant_env, args, expected_failure=True)
+        check_proof(mutant, 'MutantResult.lean', mutant_proof, mutant_env, args)
+    require((repo / SOURCE).read_bytes() == source_bytes, 'Production source was modified during verification')
+
+
+if __name__ == '__main__':
+    main()
