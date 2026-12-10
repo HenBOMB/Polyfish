@@ -16,6 +16,9 @@ from mapgen_outer_village_binding import (
     OUTER_VILLAGE_CLAIM, OUTER_VILLAGE_INVOCATION, RELEASE_VILLAGE_INVOCATION,
     check_outer_village_binding, production_phase_is_bound,
 )
+from mapgen_quadrant_filter_binding import (
+    QUADRANT_FILTER_CLAIM, QUADRANT_FILTER_INVOCATION, check_quadrant_filter_binding,
+)
 from mapgen_range_binding import (
     NEXT_FLOAT_INVOCATION, RANGE_INVOCATION, RELEASE_RANGE_CLAIM, RELEASE_RANGE_INVOCATION, check_range_binding,
 )
@@ -41,11 +44,6 @@ CAPITAL_GATE = GEOMETRY / "verify_capital.py"
 CAPITAL_RELEASE_GATE = GEOMETRY / "verify_capital_release.py"
 CAPITAL_WRITES_GATE = GEOMETRY / "verify_capital_writes_release.py"
 QUADRANT_FILTER_GATE = GEOMETRY / "verify_quadrant_filter_release.py"
-QUADRANT_FILTER_INVOCATION = (
-    'python3 "$gate/verify_quadrant_filter_release.py" --repo "$GITHUB_WORKSPACE" '
-    '--out "$RUNNER_TEMP/aeneas-quadrant-filter-release-evidence" --aeneas "$tools/aeneas" '
-    '--lean "$tools/lean/bin/lean" --mathlib "$tools/mathlib"'
-)
 CAPITAL_BINDING = GEOMETRY / "CapitalBinding.lean"
 CAPITAL_NAMESPACE = "CapitalBinding"
 CAPITAL_THEOREM = f"{CAPITAL_NAMESPACE}.classifier_returns"
@@ -120,6 +118,7 @@ CLAIM_TEXT = {
     ),
     CAPITAL_RELEASE_GATE: CAPITAL_RELEASE_CLAIM,
     CAPITAL_WRITES_GATE: CAPITAL_WRITES_CLAIM,
+    QUADRANT_FILTER_GATE: QUADRANT_FILTER_CLAIM,
     ANNEAL / "tile-rotation/request.json": (
         "For a square board of width 1 through 30, rotating any valid row-major tile index by 180 "
         "degrees returns a valid index whose row and column are reversed. A second rotation returns "
@@ -952,6 +951,9 @@ def check_claims(requests: dict[Path, Request]) -> None:
             elif links[-2:] == [("Aeneas gate", CAPITAL_WRITES_GATE), ("CI workflow", GEOMETRY_WORKFLOW)]:
                 path = CAPITAL_WRITES_GATE
                 check_capital_writes_binding(links, REPO, path, GEOMETRY_WORKFLOW, check_lean_audits)
+            elif links[-2:] == [("Aeneas gate", QUADRANT_FILTER_GATE), ("CI workflow", GEOMETRY_WORKFLOW)]:
+                path = QUADRANT_FILTER_GATE
+                check_quadrant_filter_binding(links, REPO, path, GEOMETRY_WORKFLOW, check_lean_audits)
             elif any(links[-2:] == [("Aeneas gate", gate), ("CI workflow", GEOMETRY_WORKFLOW)]
                      for gate in (RANGE_GATE, RANGE_RELEASE_GATE)):
                 path = links[-2][1]
