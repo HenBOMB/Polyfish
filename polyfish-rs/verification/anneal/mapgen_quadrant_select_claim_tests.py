@@ -19,6 +19,7 @@ COMPLETION = Path('polyfish-rs/verification/anneal/mapgen_aeneas_completion.py')
 
 class QuadrantSelectClaimTests:
     def test_quadrant_selector_requires_exact_scope(self):
+        claim = '[`QuadrantSelectRng.select_seeded`]('
         for old, new in (
             ('terminates for two players and widths 11, 14, 16, 18, 20, and 30.',
              'terminates for any number of players and any width.'),
@@ -32,7 +33,7 @@ class QuadrantSelectClaimTests:
              'Every generated game state has two distinct capitals.'),
         ):
             with self.subTest(old=old):
-                self.assert_rejected(SHEET, old, new, 'reviewed wording')
+                self.assert_rejected(SHEET, old, new, 'reviewed wording', claim=claim)
         self.assert_rejected(
             SHEET, 'two-player quadrant selection, Drylands duel capital initialization,',
             'Drylands duel capital initialization,', 'Aeneas compilation scope',

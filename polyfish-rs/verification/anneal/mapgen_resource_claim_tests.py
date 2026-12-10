@@ -12,6 +12,7 @@ WORKFLOW_COMPLETION = Path('polyfish-rs/verification/anneal/mapgen_aeneas_comple
 
 class ResourceClaimTests:
     def test_rejects_broader_settlement_schedule_claims(self):
+        claim = '[`EarlyResourceSchedule.phase_carry`]('
         for old, new in (
             ('In the pinned Cargo release configuration on `x86_64-unknown-linux-gnu` with\n'
              '  default features, the captured `settlement_centers::collect`',
@@ -32,7 +33,7 @@ class ResourceClaimTests:
              'supports allocation failure. The proof covers the generator and final board.'),
         ):
             with self.subTest(old=old):
-                self.assert_rejected(SHEET, old, new, 'reviewed wording')
+                self.assert_rejected(SHEET, old, new, 'reviewed wording', claim=claim)
         self.assert_rejected(SHEET, 'settlement visit scheduling, early resource preservation,',
                              'early resource preservation,', 'Aeneas compilation scope')
 
@@ -59,6 +60,7 @@ class ResourceClaimTests:
                 self.assert_rejected(path, old, new, diagnostic)
 
     def test_rejects_broader_village_preservation_claims(self):
+        claim = '[`VillagePreservation.run`]('
         build_scope = ('In the pinned Cargo development and release configurations on x86-64 Linux,\n'
                        '  with default features, `VillagePreservation.run`')
         for old, new in (
@@ -89,7 +91,7 @@ class ResourceClaimTests:
              'generator dispatch. The final board always preserves each village.'),
         ):
             with self.subTest(old=old):
-                self.assert_rejected(SHEET, old, new, 'reviewed wording')
+                self.assert_rejected(SHEET, old, new, 'reviewed wording', claim=claim)
         self.assert_rejected(SHEET, 'combined village preservation,\nsettlement visit scheduling,',
                              'settlement visit scheduling,', 'Aeneas compilation scope')
 
@@ -121,6 +123,7 @@ class ResourceClaimTests:
                 self.assert_rejected(path, old, new, diagnostic)
 
     def test_rejects_broader_early_resource_claims(self):
+        claim = '[`EarlyResourceCarry.run`]('
         for old, new in (
             ('In the pinned Cargo development and release configurations on\n'
              '  `x86_64-unknown-linux-gnu` with default features,\n'
@@ -152,11 +155,12 @@ class ResourceClaimTests:
              'proof obligations end with the verified generator dispatch.'),
         ):
             with self.subTest(old=old):
-                self.assert_rejected(SHEET, old, new, 'reviewed wording')
+                self.assert_rejected(SHEET, old, new, 'reviewed wording', claim=claim)
         self.assert_rejected(SHEET, 'early resource preservation,\nlate village preservation,',
                              'late village preservation,', 'Aeneas compilation scope')
 
     def test_rejects_unbound_early_resource_evidence(self):
+        claim = '[`EarlyResourceCarry.run`]('
         for path, old, new, diagnostic in (
             (SHEET, '`EarlyResourceCarry.phase_carry`', '`EarlyResourceCarry.carry`',
              'early resource claim must link its captured writers'),
@@ -177,9 +181,10 @@ class ResourceClaimTests:
              'if False:', 'Reviewed village loop capture, translation or audit changed'),
         ):
             with self.subTest(path=path, old=old):
-                self.assert_rejected(path, old, new, diagnostic)
+                self.assert_rejected(path, old, new, diagnostic, claim=claim)
 
     def test_rejects_broader_late_writer_claims(self):
+        claim = '[`AsymmetricTail.run`]('
         for old, new in (
             ('In the pinned Cargo development and release configurations on\n'
              '  `x86_64-unknown-linux-gnu` with default features,\n'
@@ -201,13 +206,14 @@ class ResourceClaimTests:
              'through earlier resource passes. Every final village lookup is verified.'),
         ):
             with self.subTest(old=old):
-                self.assert_rejected(SHEET, old, new, 'reviewed wording')
+                self.assert_rejected(SHEET, old, new, 'reviewed wording', claim=claim)
         self.assert_rejected(
             SHEET, 'late village preservation, two-player quadrant selection,',
             'two-player quadrant selection,', 'Aeneas compilation scope',
         )
 
     def test_rejects_unbound_late_writer_evidence(self):
+        claim = '[`AsymmetricTail.run`]('
         proof = GEOMETRY / 'AsymmetricTailProof.lean'
         for path, old, new, diagnostic in (
             (SHEET, '`AsymmetricTail.late_writers_preserve_selected`', '`AsymmetricTail.late_writers_preserve_protected`',
@@ -228,7 +234,7 @@ class ResourceClaimTests:
              'Reviewed village loop capture, translation or audit changed'),
         ):
             with self.subTest(path=path, old=old):
-                self.assert_rejected(path, old, new, diagnostic)
+                self.assert_rejected(path, old, new, diagnostic, claim=claim)
 
     def test_rejects_broader_starfish_claims(self):
         for old, new in (
@@ -270,6 +276,7 @@ class ResourceClaimTests:
                 self.assert_rejected(path, old, new, diagnostic)
 
     def test_rejects_broader_primary_trim_claims(self):
+        claim = '[`PrimaryTrim.trim_seeded_preserves_selected`]('
         for old, new in (
             ("In the gate's checked Cargo development configuration on x86-64 Linux,\n"
              "  `trim_resources::trim_primary`", "In every Cargo build, `trim_resources::trim_primary`"),
@@ -288,7 +295,7 @@ class ResourceClaimTests:
              'callback. All final villages are preserved.\n  [`trim_resources::trim_primary`]'),
         ):
             with self.subTest(old=old):
-                self.assert_rejected(SHEET, old, new, 'reviewed wording')
+                self.assert_rejected(SHEET, old, new, 'reviewed wording', claim=claim)
 
     def test_rejects_unbound_primary_trim_evidence(self):
         for path, old, new, diagnostic in (
@@ -312,6 +319,7 @@ class ResourceClaimTests:
                 self.assert_rejected(path, old, new, diagnostic)
 
     def test_rejects_broader_starting_resource_claims(self):
+        claim = '[`StartingResources.place_preserves_tagged`]('
         for old, new in (
             ("In the gate's checked Cargo development configuration on x86-64 Linux,\n"
              "  `starting_resources::place_drylands_from_square`",
@@ -328,9 +336,10 @@ class ResourceClaimTests:
              'village tags on entry. The generator always preserves all villages on the final board.'),
         ):
             with self.subTest(old=old):
-                self.assert_rejected(SHEET, old, new, 'reviewed wording')
+                self.assert_rejected(SHEET, old, new, 'reviewed wording', claim=claim)
 
     def test_rejects_unbound_starting_resource_evidence(self):
+        claim = '[`StartingResources.place_preserves_tagged`]('
         for path, old, new, diagnostic in (
             (SHEET, '`StartingResources.radius_one_seeded`', '`StartingResources.place_preserves_tagged`',
              'starting resource claim must link the captured collector'),
@@ -349,7 +358,7 @@ class ResourceClaimTests:
              'if False:', 'Reviewed village loop capture, translation or audit changed'),
         ):
             with self.subTest(path=path, old=old):
-                self.assert_rejected(path, old, new, diagnostic)
+                self.assert_rejected(path, old, new, diagnostic, claim=claim)
 
     def test_rejects_broader_lighthouse_write_claims(self):
         for old, new in (
@@ -386,6 +395,7 @@ class ResourceClaimTests:
                 self.assert_rejected(path, old, new, diagnostic)
 
     def test_rejects_broader_fairness_claims(self):
+        claim = '[`CapitalFairness.preserves_selected_villages`]('
         for old, new in (
             ("In the gate's checked Cargo development configuration on x86-64 Linux,\n"
              "  `fairness::inject`", "In the Cargo release configuration, `fairness::inject`"),
@@ -402,9 +412,10 @@ class ResourceClaimTests:
              'the contents of all village indices on the final board.'),
         ):
             with self.subTest(old=old):
-                self.assert_rejected(SHEET, old, new, 'reviewed wording')
+                self.assert_rejected(SHEET, old, new, 'reviewed wording', claim=claim)
 
     def test_rejects_unbound_fairness_evidence(self):
+        claim = '[`CapitalFairness.preserves_selected_villages`]('
         for path, old, new, diagnostic in (
             (SHEET, '`CapitalFairness.inject_seeded`', '`CapitalFairness.inject_preserves_outside`',
              'The fairness claim must link the captured writer'),
@@ -425,7 +436,7 @@ class ResourceClaimTests:
              'if False:', 'Reviewed village loop capture, translation or audit changed'),
         ):
             with self.subTest(path=path, old=old):
-                self.assert_rejected(path, old, new, diagnostic)
+                self.assert_rejected(path, old, new, diagnostic, claim=claim)
 
     def test_rejects_broader_resource_claims(self):
         for old, new in (
@@ -437,7 +448,8 @@ class ResourceClaimTests:
             ("must be an in-bounds\n  row-major index", "may be any signed index"),
             ("and these input markers, the resource loops' target-to-write relations,\n"
              "  and preservation on the final board.", "and these input markers. Every final village is preserved."),
-            ('completes on a row-major tile slice of length\n  `width²`', 'completes on any tile slice'),
+            ('`resources::visit_unoccupied` completes on a row-major tile slice of length `width²`',
+             '`resources::visit_unoccupied` completes on any tile slice'),
             ("In the gate's checked Cargo development configuration on x86-64 Linux,\n"
              "  `resources::visit_unoccupied`", "In every deployment, `resources::visit_unoccupied`"),
             ('For every terrain and valid\n  chooser state, the callback must successfully return',
@@ -457,9 +469,12 @@ class ResourceClaimTests:
         )
 
     def test_rejects_unbound_resource_evidence(self):
+        self.assert_rejected(
+            SHEET, '`CapitalResourceSquares.excludes_selected_villages`',
+            '`CapitalResourceSquares.excludes_capitals`', 'must link the captured entries',
+            claim='the list returned by the captured `get_square_indices`',
+        )
         for path, old, new, diagnostic in (
-            (SHEET, '`CapitalResourceSquares.excludes_selected_villages`',
-             '`CapitalResourceSquares.excludes_capitals`', 'must link the captured entries'),
             (SOURCE / 'functions.rs', 'for y in (cy - radius)..=(cy + radius)',
              'for y in (cy - radius)..=(cy + radius + 1)', 'reviewed production square helper'),
             (RESOURCE_SQUARE_PROOF, '(hindex : center.val = (capital.val : Int))',
