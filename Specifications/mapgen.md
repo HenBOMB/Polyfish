@@ -1329,7 +1329,8 @@ from the shared capital ranges directly.
   state, and every in-bounds center, the supplied visit must equal the model that prepares the
   center and uses the historical `FnMut` reference to visit radii one and two with the checked chooser.
   This equality includes both the updated tile slice and the updated RNG. The conditional theorem
-  takes the equality as an input. Under that premise and a supplied initial board
+  takes the equality as an input for an arbitrary supplied visit. The separate bridge theorem
+  establishes it for the concrete writer. Under that premise and a supplied initial board
   of length `width²` with representable tags and valid RNG, the loop completes, preserves its
   tile slice length, all non-tag fields and the full contents of each tile tagged on entry, leaves
   valid RNG, and adds only tags from `{fruit, crop, spores, game, metal, fish}`. The modeled fold with the
@@ -1368,6 +1369,55 @@ from the shared capital ranges directly.
   [Settlement resource capture validator and renderer](../polyfish-rs/verification/aeneas/geometry/render_settlement_resource_loop.py) ·
   [Pinned Lean and capture tools](../.github/actions/setup-aeneas/action.yml) ·
   [Release settlement resource loop Aeneas gate](../polyfish-rs/verification/aeneas/geometry/verify_village_release.py) ·
+  [CI workflow](../.github/workflows/aeneas-geometry.yml)
+
+- In the pinned Cargo release configuration on `x86_64-unknown-linux-gnu` with default features,
+  a second capture of `settlement_resources::visit_all` includes the concrete `visit_center`
+  and `resources::visit_settlement_with_roll`. The concrete chooser holds immutable tribe and
+  primary-tag context and passes RNG and count as separate mutable arguments to
+  `resource_chooser::choose`. The two-radius writer passes the RNG and count from radius one to
+  radius two. Its captured result agrees with the historical `FnMut` reference model, including
+  the tile slice, RNG and local count. The captured center visit starts with the preparation
+  result on the current board and agrees with the reference center model in its returned board
+  and RNG. These equalities include modeled failures. The captured outer loop equals the prior
+  parameterized loop instantiated with this concrete visit. The center equality supplies the
+  callback correspondence premise of the earlier carry theorem for this concrete instance.
+  For width 1 through 30, the tile count must be `width²`, and the input tile and settlement
+  status slices must each have that length. The initial resource RNG must be valid, and each
+  present input tile tag must have UTF-8 byte length at most `usize::MAX`. Under these premises
+  and successful allocation, the concrete loop completes and visits each strictly positive
+  status index once in row-major order. It threads the current tile slice and RNG through
+  those visits. It preserves the tile slice length, all non-tag fields and the full contents
+  of each tile tagged on entry, leaves a valid RNG, and adds only tags from
+  `{fruit, crop, spores, game, metal, fish}`. The gate recaptures a reset of the count between
+  the two radii and requires the exact settlement theorem to reject it.
+  The binding trusts the pinned compiler, Charon, Aeneas, and the renderer that retains the
+  translated concrete visit, radius writers, chooser dispatch and outer loop and links their calls to the
+  checked preparation, square geometry, collector and chooser models with shared board and RNG
+  types. The vector and string models assume successful allocation of the center vector, site
+  vectors and owned tags. The binding also trusts standard-library UTF-8 byte equality, view and copy
+  semantics, including `alloc/src/str.rs` and `core/src/str/converts.rs`. The probability, cap,
+  binary32 roll and same-attempt `next_float` models rely on the local LLBC float translation,
+  checksum-pinned binary32 and binary64 models, and standard-library `f32::from_bits` semantics.
+  The reviewed `generate_map` source binds the call arguments and the route through the
+  explicit-state writer. Runtime reachability with the actual board, status slice and resource
+  RNG, composition with starting-resource, fairness and trim work, later writes, and the
+  returned `GameState` remain separate proof obligations.
+  [`settlement_resources::visit_all`](../polyfish-rs/src/mapgen/settlement_resources.rs) ·
+  [Concrete `settlement_resources::visit_center`](../polyfish-rs/src/mapgen/settlement_resources.rs) ·
+  [`resources::visit_settlement_with_roll`](../polyfish-rs/src/mapgen/resources.rs) ·
+  [Reference `resources::visit_settlement`](../polyfish-rs/src/mapgen/resources.rs) ·
+  [`resource_chooser::choose`](../polyfish-rs/src/mapgen/resource_chooser.rs) ·
+  [Reviewed explicit-state dispatch](../polyfish-rs/src/mapgen.rs) ·
+  [Settlement resource source guard](../polyfish-rs/verification/anneal/mapgen_resource_chooser_source.py) ·
+  [Parameterized order and carry proofs](../polyfish-rs/verification/aeneas/geometry/SettlementResourceLoopProof.lean) ·
+  [`SettlementResourceBridge.visit_settlement_exact`](../polyfish-rs/verification/aeneas/geometry/SettlementResourceBridgeProof.lean) ·
+  [`SettlementResourceBridge.visit_center_exact`](../polyfish-rs/verification/aeneas/geometry/SettlementResourceBridgeProof.lean) ·
+  [`SettlementResourceBridge.visit_all_exact`](../polyfish-rs/verification/aeneas/geometry/SettlementResourceBridgeProof.lean) ·
+  [`SettlementResourceBridge.visit_all_carry`](../polyfish-rs/verification/aeneas/geometry/SettlementResourceBridgeProof.lean) ·
+  [Concrete capture validator and renderer](../polyfish-rs/verification/aeneas/geometry/render_settlement_resource_bridge.py) ·
+  [Pinned Lean and capture tools](../.github/actions/setup-aeneas/action.yml) ·
+  [Release concrete settlement resource Aeneas gate](../polyfish-rs/verification/aeneas/geometry/verify_village_release.py) ·
   [CI workflow](../.github/workflows/aeneas-geometry.yml)
 
 - In the pinned Cargo development and release captures on `x86_64-unknown-linux-gnu` with
@@ -1422,6 +1472,7 @@ fairness, trimming, and ruin tile field frames,
 captured resource chooser wiring, dense tile storage,
 captured late-feature sequencing,
 settlement resource loop ordering and modeled carry,
+concrete settlement resource bridge and carry,
 modeled structure lookup, capital sampling, structure tag classification, quadrant candidate scoring,
 Drylands settlement handoff, combined village preservation,
 settlement visit scheduling, early resource preservation,

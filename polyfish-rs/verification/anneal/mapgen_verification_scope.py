@@ -12,6 +12,7 @@ AENEAS_SCOPE = (
     "captured resource chooser wiring, dense tile storage, "
     "captured late-feature sequencing, "
     "settlement resource loop ordering and modeled carry, "
+    "concrete settlement resource bridge and carry, "
     "modeled structure lookup, capital sampling, "
     "structure tag classification, quadrant candidate scoring, Drylands settlement handoff, "
     "combined village preservation, "
