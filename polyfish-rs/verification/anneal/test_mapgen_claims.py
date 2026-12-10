@@ -23,6 +23,9 @@ CAPITAL = Path('polyfish-rs/verification/aeneas/geometry/CapitalContract.lean')
 PLACEMENT = Path('polyfish-rs/verification/aeneas/geometry/PlacementProof.lean')
 PRUNING = PLACEMENT.with_name('VillagePruningProof.lean')
 PRUNING_GATE = PLACEMENT.with_name('verify_village_pruning.py')
+OUTER_VILLAGE_GATE = PLACEMENT.with_name('verify_village_placement.py')
+COLLECTION = PLACEMENT.with_name('InitialCandidatesProof.lean')
+OUTER_VILLAGE = PLACEMENT.with_name('OuterVillageRng.lean')
 RANGE = Path('polyfish-rs/verification/aeneas/range_sampling')
 MAPGEN = Path('polyfish-rs/src/mapgen.rs')
 RNG_STEP = '      - name: Verify the production RNG bounds\n'
@@ -255,6 +258,49 @@ class ClaimsTest(unittest.TestCase):
         self.assert_rejected(
             SHEET, "gate's checked Cargo development configuration", 'production release configuration',
             'reviewed wording',
+        )
+
+    def test_rejects_broader_village_loop_claims(self):
+        for old, new in (
+            ('and an eligibility callback that returns the\n  specified Boolean on each index, the candidate scan',
+             'the candidate scan'),
+            ('and whose calls succeed and extend those histories by the selected\n  index', 'for every final board'),
+            ("gate's checked Cargo development configuration on x86-64 Linux", 'deployed release configuration'),
+        ):
+            with self.subTest(old=old):
+                self.assert_rejected(SHEET, old, new, 'reviewed wording')
+
+    def test_rejects_village_loop_contract_and_audit_changes(self):
+        for path, old, new, diagnostic in (
+            (COLLECTION, 'keepInst.call keep i = .ok (eligible i.val)', 'keepInst.call keep i = .ok false',
+             'Village loop contract changed'),
+            (OUTER_VILLAGE, '(hlen : candidates.length ≤ 900)', '(hlen : candidates.length ≤ 899)',
+             'Village loop contract changed'),
+            (OUTER_VILLAGE, '(hmarkInit : marks [] mark)', '(hmarkInit : marks [0#i32] mark)',
+             'Village loop contract changed'),
+            (OUTER_VILLAGE, 'finishes (chosen ++ [selected]) r.2', 'finishes chosen r.2',
+             'Village loop contract changed'),
+            (OUTER_VILLAGE, 'call_mut := nextIndex', 'call_mut := fun rng len => ok (len, rng)',
+             'Village loop contract changed'),
+            (OUTER_VILLAGE, '#print axioms place_with_seeded_draws', '',
+             'Every village loop theorem must have exactly one Lean axiom audit'),
+        ):
+            with self.subTest(path=path, old=old):
+                self.assert_rejected(path, old, new, diagnostic)
+
+    def test_rejects_unbound_village_loop_source_or_evidence(self):
+        self.assert_rejected(
+            MAPGEN, 'map[idx as usize].above = Some("village".to_string());\n            },',
+            'map[idx as usize].above = None;\n            },', 'production scan and placement call sites',
+        )
+        self.assert_rejected(
+            OUTER_VILLAGE_GATE, "compile_proof(args, baseline, baseline_env, 'OuterVillageRng', DRAW_THEOREMS)",
+            'pass', 'Reviewed village loop capture, translation or audit changed',
+        )
+        self.assert_rejected(
+            WORKFLOW, '--range "$RUNNER_TEMP/aeneas-range-model-evidence"',
+            '--range "$RUNNER_TEMP/aeneas-range-model-evidence/mutation"',
+            'geometry/verify_village_placement.py in an unconditional bash step',
         )
 
     def test_rejects_range_contract_scope_or_audit_changes(self):

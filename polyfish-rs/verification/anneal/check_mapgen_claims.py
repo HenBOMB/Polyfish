@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Optional
 
+from mapgen_outer_village_binding import OUTER_VILLAGE_CLAIM, OUTER_VILLAGE_INVOCATION, check_outer_village_binding
 from mapgen_range_binding import RANGE_AUDITS, RANGE_CONTRACTS, check_range_pipeline
 from mapgen_verification_scope import check_aeneas_development_profile, check_anneal_compilation, check_scope_text
 
@@ -113,6 +114,7 @@ CLAIM_TEXT = {
         "calls whose selections come from their current lists, the selected tiles are pairwise "
         "spaced by that threshold, and the selection count plus the remaining count is at most the initial count."
     ),
+    OUTER_VILLAGE_GATE: OUTER_VILLAGE_CLAIM,
     GEOMETRY_GATE: (
         "For every signed 32-bit board size from 1 to 30, radius from 0 to 30, and center index from "
         "0 to `size² − 1`, the square-neighborhood helper returns exactly the in-bounds cells whose "
@@ -898,7 +900,7 @@ def check_claims(requests: dict[Path, Request]) -> None:
         GEOMETRY_WORKFLOW,
         (GEOMETRY_GATE, CAPITAL_GATE, PLACEMENT_GATE, PRUNING_GATE, RNG_GATE, RANGE_GATE, OUTER_VILLAGE_GATE),
     )
-    check_workflow_gate(OUTER_VILLAGE_GATE)
+    check_workflow_gate(OUTER_VILLAGE_GATE, OUTER_VILLAGE_INVOCATION)
     mapgen_requests = {
         path: request
         for path, request in requests.items()
@@ -917,6 +919,9 @@ def check_claims(requests: dict[Path, Request]) -> None:
                 path = check_placement_claim(links)
             elif links[-2:] == [("Aeneas gate", PRUNING_GATE), ("CI workflow", GEOMETRY_WORKFLOW)]:
                 path = check_pruning_claim(links)
+            elif links[-2:] == [("Aeneas gate", OUTER_VILLAGE_GATE), ("CI workflow", GEOMETRY_WORKFLOW)]:
+                path = OUTER_VILLAGE_GATE
+                check_outer_village_binding(links, REPO, path, GEOMETRY_WORKFLOW, lean_source, check_lean_audits)
             elif links[-2:] == [("Aeneas gate", RANGE_GATE), ("CI workflow", GEOMETRY_WORKFLOW)]:
                 path = check_range_claim(links)
             elif links and links[-1][1] == GEOMETRY_WORKFLOW:
