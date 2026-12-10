@@ -1,7 +1,7 @@
-import VillagePruning
+import VillagePruningProof
 
 open Aeneas Aeneas.Std Result
-open polyfish.mapgen
+open polyfish.mapgen VillageArithmetic
 
 namespace StartingResources
 
@@ -48,9 +48,12 @@ theorem remove_preserves_order (sites : Slice I32) (pick remaining : Usize)
   apply WP.spec_bind (Slice.index_usize_spec sites pick (by omega))
   intro selected hselected
   have hcap : sites.length ≤ Usize.max := by simp
-  apply WP.spec_bind (Usize.add_spec (x := pick) (y := 1#usize) (by
+  have hpickInc : pick.val + (1#usize).val ≤ Usize.max := by
     change pick.val + 1 ≤ Usize.max
-    omega))
+    omega
+  first
+  | refine WP.spec_bind (bump_wp false hpickInc) ?_
+  | refine WP.spec_bind (bump_wp true hpickInc) ?_
   intro source hsource
   have hinitial : source.val = pick.val + 1 := by scalar_tac
   let inv (state : Slice I32 × Usize) : Prop :=
@@ -71,15 +74,20 @@ theorem remove_preserves_order (sites : Slice I32) (pick remaining : Usize)
       by_cases hmore : cursor.val < remaining.val
       · have ht : cursor < remaining := by simpa [UScalar.lt_equiv] using hmore
         simp only [ht, ite_true]
-        apply WP.spec_bind (Usize.sub_spec (x := cursor) (y := 1#usize) (by scalar_tac))
+        first
+        | refine WP.spec_bind (usize_sub_wp false (x := cursor) (y := 1#usize) (by scalar_tac)) ?_
+        | refine WP.spec_bind (usize_sub_wp true (x := cursor) (y := 1#usize) (by scalar_tac)) ?_
         intro previous hp
         have hprev : previous.val = cursor.val - 1 := by scalar_tac
         have hprevAdd : previous.val + 1 = cursor.val := by omega
         apply WP.spec_bind (swap_slots current previous cursor (by omega) (by omega))
         intro next ⟨hnextLength, hnextPositions⟩
-        apply WP.spec_bind (Usize.add_spec (x := cursor) (y := 1#usize) (by
+        have hcursorInc : cursor.val + (1#usize).val ≤ Usize.max := by
           change cursor.val + 1 ≤ Usize.max
-          omega))
+          omega
+        first
+        | refine WP.spec_bind (bump_wp false hcursorInc) ?_
+        | refine WP.spec_bind (bump_wp true hcursorInc) ?_
         intro cursor' hc
         have hnext : cursor'.val = cursor.val + 1 := by scalar_tac
         have hlo : pick.val < cursor'.val := by omega

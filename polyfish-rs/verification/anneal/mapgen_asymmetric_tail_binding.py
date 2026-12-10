@@ -37,7 +37,7 @@ REVIEWED_WRITERS = {
 }
 REVIEWED_PREREQUISITES = {
     "BoardVillagePlacementProof.lean": "ea83a963ae78422a18563bc44f14bf3fdc6ddbe3e9f9016214168c4ad1e85f6a",
-    "VillagePruningProof.lean": "7a4057f203e48ef057761cbf1898158468af2b5e4f3124e021284b43fd9fef15",
+    "VillagePruningProof.lean": "89bcda82bec4120f8196c0874c07f370eac2a6b339804f00455396a159774c97",
     "VillageEligibilityProof.lean": "219c5ccd48e7f2051a41357242b0d7a54f7653eb7b614ac132185a9a7e3e5f4d",
     "VillageWritesProof.lean": "2868095b4e5345fc706292a60877719563ef0a0346d3e5cba2ef044b2a5d6fc9",
     "RuinTargetProof.lean": "0734847930852e7106c60803320a9488428a4cf346465ea01129db6b32346e74",

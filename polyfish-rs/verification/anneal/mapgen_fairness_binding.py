@@ -22,7 +22,7 @@ REVIEWED_FAIRNESS_SOURCE = "8fa55fe6814fd5eea6667890f1996e29a28be4cb497b3e298770
 FAIRNESS_AUDITS = {
     FAIRNESS_PROOF: (
         "CapitalFairness", "inject_preserves_outside",
-        "8a24638daba08c28004a2e7250ee962546ac8b2a3584643756c042e02986a19a",
+        "c533a7a8094bcf96f20562e24ebbb3abbcdf9d2cfb168cdad3af753d2a0bcc52",
     ),
     "OuterVillageRng.lean": (
         "OuterVillage", "nextIndex_valid",

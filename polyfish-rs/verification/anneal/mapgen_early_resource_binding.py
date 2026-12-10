@@ -35,13 +35,13 @@ REVIEWED_WRITERS = {
 }
 REVIEWED_DRAW_SOURCE = "ad67841da498d63cff103a7c5e369b95d3cc9184394b745d5d4f8194b3cc9df1"
 REVIEWED_DEPENDENCIES = {
-    "ResourceVisitProof.lean": "2d8459193e6828b9f6c1b51e0635445a08bdd0859d0e7240e3512af870ca7e2c",
+    "ResourceVisitProof.lean": "fea7b2005d8711dc4a3744f97da9b2ad91edb32523ce6725a22eaeb0b56f4352",
     "StartingResourceRng.lean": "d6fd95f32182fe472ff3991a8aaacba836cf83d412187551f37475c0dfae1cf5",
     "CapitalFairnessRng.lean": "0bfeeaabe5abef2e1d3a50acb974a910b488e7c77ee72b2a5682fb149c8a4f9f",
-    "PrimaryTrimSquare.lean": "4b88b36159e3eb97e8d150af7cf5965d447543237e9f66a16aca6709b4cbafe4",
+    "PrimaryTrimSquare.lean": "255d015534d2d913705955a430f6558f17aa3c327a1234fa133fab6bd77b1fe8",
     "OuterVillageRng.lean": "bf8aa8522c108dfa295414e32705128f6fcdd36a43c3e426b2d4cb220b846479",
     "BoardVillagePlacementProof.lean": "ea83a963ae78422a18563bc44f14bf3fdc6ddbe3e9f9016214168c4ad1e85f6a",
-    "GeometryUniversal.lean": "a3e538c3de7b157f00e2063ac5c4952310fcedbd049dbe31940da7d6dc2aa5f3",
+    "GeometryUniversal.lean": "441da2412bf851349082b2dcf43b08fcd411d839f3e02689e5588cd8c700ce6e",
 }
 AUDITED_PROOFS = {
     "SettlementResourceProof.lean": (

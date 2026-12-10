@@ -15,11 +15,17 @@ from pathlib import Path
 from verify import check_proof, check_toolchain, compile_model, mutate, record_completion, require, run
 from verify_capital_release import RELEASE_CHECKS, TARGET as RELEASE_TARGET, require_dependencies
 from verify_village_placement import (
-    COLLECTOR, CORNERS, CORNER_THEOREMS, DEPENDENCIES, DRAW_THEOREMS, ELIGIBILITY, GENERATOR,
-    LIGHTHOUSE_WRITE_TARGET, LIGHTHOUSE_WRITE_THEOREMS, MODEL, PLACE_THEOREMS, PROOFS, PRUNING_THEOREMS,
-    RNG_SOURCE, RUINS, RUIN_PASS_THEOREMS, RUIN_TARGET, RUIN_THEOREMS, SEEDED_THEOREMS, SOURCE,
-    STARFISH, STARFISH_TARGET, STARFISH_THEOREMS, TAIL_THEOREMS, TARGET, audit_capture,
-    compile_board_rules, compile_proof, render_index, render_range,
+    COLLECTOR, CORNERS, CORNER_THEOREMS, DEPENDENCIES, DRAW_THEOREMS, EARLY_RESOURCE_THEOREMS,
+    ELIGIBILITY, FAIRNESS, FAIRNESS_PHASE_THEOREMS, FAIRNESS_RNG_THEOREMS, FAIRNESS_TARGET,
+    FAIRNESS_THEOREMS, GENERATOR, LIGHTHOUSE_WRITE_TARGET, LIGHTHOUSE_WRITE_THEOREMS, MODEL,
+    PLACE_THEOREMS, PROOFS, PRUNING_THEOREMS, RESOURCES, RESOURCE_SQUARE_THEOREMS, RESOURCE_VISIT_TARGET,
+    RESOURCE_VISIT_THEOREMS, RNG_SOURCE, RUINS, RUIN_PASS_THEOREMS, RUIN_TARGET, RUIN_THEOREMS,
+    SEEDED_THEOREMS, SETTLEMENT_RESOURCE_TARGET, SETTLEMENT_RESOURCE_THEOREMS, SOURCE, SQUARE_SOURCE,
+    SQUARE_TARGET, STARFISH, STARFISH_TARGET, STARFISH_THEOREMS, STARTING_RESOURCES,
+    STARTING_RESOURCE_ORDER_THEOREMS, STARTING_RESOURCE_RNG_THEOREMS, STARTING_RESOURCE_SQUARE_THEOREMS,
+    STARTING_RESOURCE_TARGET, STARTING_RESOURCE_WRITE_THEOREMS, TAIL_THEOREMS, TARGET, TRIM_PHASE_THEOREMS,
+    TRIM_RESOURCES, TRIM_RESOURCE_TARGET, TRIM_SQUARE_THEOREMS, TRIM_WRITE_THEOREMS, UNIVERSAL_THEOREMS,
+    audit_capture, compile_board_rules, compile_proof, compile_square_alias, render_index, render_range,
 )
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
@@ -28,6 +34,14 @@ from anneal.mapgen_outer_village_binding import production_phase_is_bound  # noq
 
 BOARD_SOURCES = (SOURCE, COLLECTOR, ELIGIBILITY, GENERATOR, *DEPENDENCIES)
 TAIL_TARGETS = {RUIN_TARGET: RUINS, STARFISH_TARGET: STARFISH, LIGHTHOUSE_WRITE_TARGET: CORNERS}
+RESOURCE_TARGETS = {
+    SQUARE_TARGET: SQUARE_SOURCE,
+    RESOURCE_VISIT_TARGET: RESOURCES,
+    SETTLEMENT_RESOURCE_TARGET: RESOURCES,
+    FAIRNESS_TARGET: FAIRNESS,
+    STARTING_RESOURCE_TARGET: STARTING_RESOURCES,
+    TRIM_RESOURCE_TARGET: TRIM_RESOURCES,
+}
 TAIL_PROOFS = (
     ('LighthouseCornersProof', CORNER_THEOREMS),
     ('LighthouseWritesProof', LIGHTHOUSE_WRITE_THEOREMS),
@@ -35,6 +49,23 @@ TAIL_PROOFS = (
     ('RuinPassProof', RUIN_PASS_THEOREMS),
     ('StarfishProof', STARFISH_THEOREMS),
     ('AsymmetricTailProof', TAIL_THEOREMS),
+)
+RESOURCE_PROOFS = (
+    ('GeometryUniversal', UNIVERSAL_THEOREMS),
+    ('CapitalResourceSquaresProof', RESOURCE_SQUARE_THEOREMS),
+    ('ResourceVisitProof', RESOURCE_VISIT_THEOREMS),
+    ('SettlementResourceProof', SETTLEMENT_RESOURCE_THEOREMS),
+    ('CapitalFairnessProof', FAIRNESS_THEOREMS),
+    ('CapitalFairnessPhase', FAIRNESS_PHASE_THEOREMS),
+    ('CapitalFairnessRng', FAIRNESS_RNG_THEOREMS),
+    ('StartingResourceOrder', STARTING_RESOURCE_ORDER_THEOREMS),
+    ('StartingResourceProof', STARTING_RESOURCE_WRITE_THEOREMS),
+    ('StartingResourceSquareProof', STARTING_RESOURCE_SQUARE_THEOREMS),
+    ('StartingResourceRng', STARTING_RESOURCE_RNG_THEOREMS),
+    ('PrimaryTrimProof', TRIM_WRITE_THEOREMS),
+    ('PrimaryTrimSquare', TRIM_SQUARE_THEOREMS),
+    ('PrimaryTrimPhase', TRIM_PHASE_THEOREMS),
+    ('EarlyResourceCarry', EARLY_RESOURCE_THEOREMS),
 )
 PLACEMENT = SOURCE.with_name('placement.rs')
 
@@ -53,9 +84,13 @@ def capture(args, crate, dest, env, model, entry, *, additional_targets=()):
     return llbc
 
 
-def capture_board(args, repo, dest, env, source_bytes, dependencies, *, tail=False):
+def capture_board(args, repo, dest, env, source_bytes, dependencies, *, tail=False, resources=False):
     crate = repo / 'polyfish-rs'
-    roots = {TARGET: SOURCE, **TAIL_TARGETS} if tail else {TARGET: SOURCE}
+    roots = {TARGET: SOURCE}
+    if tail:
+        roots.update(TAIL_TARGETS)
+    if resources:
+        roots.update(RESOURCE_TARGETS)
     llbc = capture(args, crate, dest, env, MODEL, TARGET, additional_targets=tuple(roots)[1:])
     data = json.loads(llbc.read_bytes())
     model = data['translated']
@@ -68,7 +103,7 @@ def capture_board(args, repo, dest, env, source_bytes, dependencies, *, tail=Fal
     require(model['runtime_checks'] == RELEASE_CHECKS, f'Unexpected release runtime checks: {llbc}')
     files = {f['id']: f for f in model['files'] if f and 'Local' in f['name']}
     contents = {(crate / f['name']['Local']).resolve(): f.get('contents') for f in files.values()}
-    sources = (*BOARD_SOURCES, *TAIL_TARGETS.values()) if tail else BOARD_SOURCES
+    sources = tuple(dict.fromkeys((*BOARD_SOURCES, *roots.values())))
     for path in sources:
         resolved = (repo / path).resolve()
         require(contents.get(resolved) == source_bytes[path].decode('utf-8'), f'Captured source mismatch: {path}')
@@ -152,6 +187,23 @@ def check_tail_mutation(args, commit, source_bytes, env, dependencies, scratch):
                 expected_errors=("'change' tactic failed", 'is_some tile.above'))
 
 
+def check_square_mutation(args, commit, source_bytes, env, dependencies, scratch):
+    mutated = scratch / 'resource-square-source'
+    mutate(args.repo, commit, mutated, source_bytes[SQUARE_SOURCE], args.out, source_path=SQUARE_SOURCE,
+           boundary=b'for y in (cy - radius)..=(cy + radius)',
+           replacement=b'for y in (cy - radius)..=(cy + radius + 1)')
+    sources = tuple(dict.fromkeys((*BOARD_SOURCES, *RESOURCE_TARGETS.values())))
+    changed = {path: (mutated / path).read_bytes() for path in sources}
+    require(all(changed[path] == source_bytes[path] for path in sources if path != SQUARE_SOURCE),
+            'Commit and working resource sources differ')
+    dest = args.out / 'resource-square-mutation'
+    lean_env = capture_board(args, mutated, dest, env, changed, dependencies, resources=True)
+    compile_square_alias(args, dest, lean_env)
+    filename = 'GeometryUniversal.lean'
+    check_proof(dest, filename, (PROOFS / filename).read_text(), lean_env, args,
+                expected_errors=('Type mismatch', 'wrapping_add 1#i32'))
+
+
 def main():
     parser = argparse.ArgumentParser(description='Check the production post-terrain village phase in Cargo release')
     for name in ('repo', 'out', 'aeneas', 'lean', 'mathlib', 'rng', 'range'):
@@ -167,7 +219,8 @@ def main():
     args.out.mkdir(parents=True, exist_ok=False)
     commit = run(['git', 'rev-parse', 'HEAD'], args.repo)
     dependencies = require_dependencies(args, commit)
-    source_bytes = {p: (args.repo / p).read_bytes() for p in (*BOARD_SOURCES, *TAIL_TARGETS.values(), RNG_SOURCE)}
+    source_paths = dict.fromkeys((*BOARD_SOURCES, *TAIL_TARGETS.values(), *RESOURCE_TARGETS.values(), RNG_SOURCE))
+    source_bytes = {p: (args.repo / p).read_bytes() for p in source_paths}
     require(production_phase_is_bound(source_bytes[GENERATOR].decode(), source_bytes[SOURCE].decode()),
             'Missing the production village placement call or captured collection transition')
     rust_env, versions = check_toolchain(args)
@@ -183,7 +236,7 @@ def main():
         index = args.out / 'index'
         capture_index(args, index, env)
         baseline = args.out / 'baseline'
-        lean_env = capture_board(args, args.repo, baseline, env, source_bytes, dependencies, tail=True)
+        lean_env = capture_board(args, args.repo, baseline, env, source_bytes, dependencies, tail=True, resources=True)
         compile_board_rules(args, baseline, lean_env)
         shutil.copyfile(index / 'NextIndexSlice.lean', baseline / 'NextIndexSlice.lean')
         compile_proof(args, baseline, lean_env, 'NextIndexSlice', ())
@@ -192,8 +245,12 @@ def main():
         compile_proof(args, baseline, lean_env, 'BoardVillagePlacementRng', SEEDED_THEOREMS)
         for module, theorems in TAIL_PROOFS:
             compile_proof(args, baseline, lean_env, module, theorems)
+        compile_square_alias(args, baseline, lean_env)
+        for module, theorems in RESOURCE_PROOFS:
+            compile_proof(args, baseline, lean_env, module, theorems)
         check_mutations(args, commit, source_bytes, env, dependencies, scratch)
         check_tail_mutation(args, commit, source_bytes, env, dependencies, scratch)
+        check_square_mutation(args, commit, source_bytes, env, dependencies, scratch)
     require(all((args.repo / path).read_bytes() == data for path, data in source_bytes.items()),
             'Production village source changed during verification')
     record_completion(args.out, commit)

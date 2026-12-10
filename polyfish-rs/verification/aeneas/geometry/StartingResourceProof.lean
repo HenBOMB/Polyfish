@@ -1,7 +1,7 @@
 import StartingResourceOrder
 
 open Aeneas Aeneas.Std Result
-open polyfish.mapgen
+open polyfish.mapgen VillageArithmetic
 
 namespace StartingResources
 
@@ -84,7 +84,9 @@ theorem place_preserves_tagged {Draw Tag : Type}
           apply List.mem_iff_getElem?.mpr
           exact ⟨pick.val, by rw [List.getElem?_take_of_lt hpick, List.getElem?_eq_getElem hpickBound, hindex]⟩
         obtain ⟨hpos, hupp, hempty⟩ := hCandidates index hmem
-        apply WP.spec_bind (Usize.sub_spec (x := remaining) (y := 1#usize) (by scalar_tac))
+        first
+        | refine WP.spec_bind (usize_sub_wp false (x := remaining) (y := 1#usize) (by scalar_tac)) ?_
+        | refine WP.spec_bind (usize_sub_wp true (x := remaining) (y := 1#usize) (by scalar_tac)) ?_
         intro nextRemaining hnextRemaining
         have hremain : nextRemaining.val = remaining.val - 1 := by scalar_tac
         have hnextBound : nextRemaining.val ≤ shifted.length := by omega
@@ -92,13 +94,16 @@ theorem place_preserves_tagged {Draw Tag : Type}
           have hcap : map.length ≤ UScalar.max .Usize := by simp [UScalar.max_USize_eq]
           change index.val.toNat < map.length at hupp
           omega
-        change (do
+        let advance (wrap : Bool) := do
           let position ← lift (IScalar.hcast .Usize index)
           let (tile, back) ← current.index_mut_usize position
           let tag ← makeTag.call tagState ()
-          let nextPlaced ← placed + 1#i32
+          let nextPlaced ← addBy wrap placed 1#i32
           ok (ControlFlow.cont (β := Slice GenTile × Slice I32 × Draw)
-            (back (writeTile terrain tag tile), shifted, nextDraw, nextRemaining, nextPlaced))) ⦃ _ ⦄
+            (back (writeTile terrain tag tile), shifted, nextDraw, nextRemaining, nextPlaced))
+        first
+        | change advance false ⦃ _ ⦄
+        | change advance true ⦃ _ ⦄
         apply WP.spec_bind (IScalar.hcast_inBounds_spec .Usize index ⟨hpos, hcast⟩)
         intro position hposition
         have hpositionVal : position.val = Position index := by unfold Position; scalar_tac
@@ -110,7 +115,9 @@ theorem place_preserves_tagged {Draw Tag : Type}
         apply WP.spec_bind hTag
         intro tag _
         have hplacedLt : placed.val < needed.val := by simpa [IScalar.lt_equiv] using hmore
-        apply WP.spec_bind (I32.add_spec (x := placed) (y := 1#i32) (by scalar_tac) (by scalar_tac))
+        first
+        | refine WP.spec_bind (add_wp false (x := placed) (y := 1#i32) (by scalar_tac) (by scalar_tac)) ?_
+        | refine WP.spec_bind (add_wp true (x := placed) (y := 1#i32) (by scalar_tac) (by scalar_tac)) ?_
         intro nextPlaced hnextPlaced
         have hplacedVal : nextPlaced.val = placed.val + 1 := by scalar_tac
         apply (WP.spec_ok _).mpr
