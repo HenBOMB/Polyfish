@@ -11,6 +11,51 @@ WORKFLOW_COMPLETION = Path('polyfish-rs/verification/anneal/mapgen_aeneas_comple
 
 
 class ResourceClaimTests:
+    def test_rejects_broader_early_resource_claims(self):
+        for old, new in (
+            ("In the gate's checked Cargo development configuration on x86-64 Linux,\n"
+             "  `EarlyResourceCarry.run`", "In every Cargo build, `EarlyResourceCarry.run`"),
+            ('of starting resource, settlement visit, fairness, and primary trim jobs in\n  that order.',
+             'of fairness, settlement visit, starting resource, and primary trim jobs in that order.'),
+            ('The supplied visit centers must equal the row-major\n'
+             '  list of positions with positive status in that placement output.',
+             'The supplied visit centers may be any list of board indices.'),
+            ('Preparing the chooser must succeed and retain the incoming\n'
+             '  RNG for every current tile slice of that length, in-bounds center, and valid\n  RNG state.',
+             'Preparing the chooser may fail or change the incoming RNG.'),
+            ('For every valid chooser state, both inner flags and every terrain,\n'
+             '  the chooser must successfully return an optional string tag and leave a valid\n  RNG state.',
+             'An inner visit may leave an invalid RNG state.'),
+            ('center must have status 2 in the placement input settlement slice.',
+             'center may have any positive status in the placement output settlement slice.'),
+            ('fairness score must be at most `i32::MAX - 4`, and its maximum score must be\n  below `i32::MAX`.',
+             'fairness score and maximum score may be any signed 32-bit integers.'),
+            ("proof obligations cover the generator's actual dispatch, jobs and callback\n"
+             "  implementations, and this composition under the Cargo release configuration.",
+             'proof obligations remain after this verified generator path in every Cargo release build.'),
+        ):
+            with self.subTest(old=old):
+                self.assert_rejected(SHEET, old, new, 'reviewed wording')
+
+    def test_rejects_unbound_early_resource_evidence(self):
+        for path, old, new, diagnostic in (
+            (SHEET, '`EarlyResourceCarry.phase_carry`', '`EarlyResourceCarry.carry`',
+             'early resource claim must link its captured writers'),
+            (SOURCE / 'mapgen/resources.rs', 'visit_unoccupied(map, center, 1, width, choose);',
+             'visit_unoccupied(map, center, 2, width, choose);', 'Reviewed early resource production source changed'),
+            (GEOMETRY / 'EarlyResourceCarry.lean', 'prep => rngOf prep = state', 'prep => True',
+             'Reviewed early resource proof changed'),
+            (GEOMETRY / 'SettlementResourceProof.lean', '#print axioms visit_settlement_exact', '',
+             'Every early resource theorem must have exactly one Lean axiom audit'),
+            (OUTER_VILLAGE_GATE,
+             "compile_proof(args, baseline, baseline_env, 'EarlyResourceCarry', EARLY_RESOURCE_THEOREMS)",
+             'pass', 'Reviewed village loop capture, translation or audit changed'),
+            (OUTER_VILLAGE_GATE, "if name == 'settlement-visit-order-mutation':",
+             'if False:', 'Reviewed village loop capture, translation or audit changed'),
+        ):
+            with self.subTest(path=path, old=old):
+                self.assert_rejected(path, old, new, diagnostic)
+
     def test_rejects_broader_late_writer_claims(self):
         for old, new in (
             ('In the pinned Cargo development and release configurations on\n'

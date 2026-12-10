@@ -553,6 +553,48 @@ from the shared capital ranges directly.
   [CI workflow](../.github/workflows/aeneas-geometry.yml)
 
 - In the gate's checked Cargo development configuration on x86-64 Linux,
+  `EarlyResourceCarry.run` is a Lean sequence that runs supplied ordered lists
+  of starting resource, settlement visit, fairness, and primary trim jobs in
+  that order. The width must be 1 through 30, and the placement input tile and
+  settlement slices must each have length `width²`. The sequence starts with
+  the output tiles of a checked `BoardVillagePlacement.phaseResult` at that
+  width and tile count. The supplied visit centers must equal the row-major
+  list of positions with positive status in that placement output. Each
+  captured settlement visit runs radius one followed by radius two with the
+  same chooser state. Preparing the chooser must succeed and retain the incoming
+  RNG for every current tile slice of that length, in-bounds center, and valid
+  RNG state. For every valid chooser state, both inner flags and every terrain,
+  the chooser must successfully return an optional string tag and leave a valid
+  RNG state. The initial resource RNG must be valid. The sequence uses the
+  checked development `next_index` for the supplied starting resource, fairness,
+  and trim jobs. Each job center must be in bounds. Every fairness and trim
+  center must have status 2 in the placement input settlement slice. Each
+  fairness score must be at most `i32::MAX - 4`, and its maximum score must be
+  below `i32::MAX`. The starting resource and fairness tag callbacks must
+  successfully return strings for the supplied states, and each trim matcher
+  must succeed for every optional tag. The sequence completes, retains the tile
+  slice length and a valid RNG state, and preserves the full placement output
+  tile at each position whose settlement status changed from 0 to 1. Separate
+  proof obligations cover the generator's actual dispatch, jobs and callback
+  implementations, and this composition under the Cargo release configuration.
+  [`EarlyResourceCarry.run`](../polyfish-rs/verification/aeneas/geometry/EarlyResourceCarry.lean) ·
+  [`starting_resources::place_drylands_from_square`](../polyfish-rs/src/mapgen/starting_resources.rs) ·
+  [`resources::visit_settlement`](../polyfish-rs/src/mapgen/resources.rs) ·
+  [`fairness::inject`](../polyfish-rs/src/mapgen/fairness.rs) ·
+  [`trim_resources::trim_primary`](../polyfish-rs/src/mapgen/trim_resources.rs) ·
+  [`get_square_indices`](../polyfish-rs/src/functions.rs) ·
+  [`DotNetRandom::next_index`](../polyfish-rs/src/dotnet_rng.rs) ·
+  [`BoardVillagePlacement.phaseResult`](../polyfish-rs/verification/aeneas/geometry/BoardVillagePlacementProof.lean) ·
+  [`StartingResources.radius_one_seeded`](../polyfish-rs/verification/aeneas/geometry/StartingResourceRng.lean) ·
+  [`CapitalFairness.inject_seeded`](../polyfish-rs/verification/aeneas/geometry/CapitalFairnessRng.lean) ·
+  [`PrimaryTrim.trim_preserves`](../polyfish-rs/verification/aeneas/geometry/PrimaryTrimSquare.lean) ·
+  [`SettlementResource.visit_settlement_exact`](../polyfish-rs/verification/aeneas/geometry/SettlementResourceProof.lean) ·
+  [`SettlementResource.visit_settlement_preserves`](../polyfish-rs/verification/aeneas/geometry/SettlementResourceProof.lean) ·
+  [`EarlyResourceCarry.phase_carry`](../polyfish-rs/verification/aeneas/geometry/EarlyResourceCarry.lean) ·
+  [Village placement Aeneas gate](../polyfish-rs/verification/aeneas/geometry/verify_village_placement.py) ·
+  [CI workflow](../.github/workflows/aeneas-geometry.yml)
+
+- In the gate's checked Cargo development configuration on x86-64 Linux,
   `starfish::place` completes on a tile slice of length `tile_count` for any
   signed 32-bit requested starfish count under the following premises. The
   initial draw state must be valid. A draw at `tile_count` must succeed from
