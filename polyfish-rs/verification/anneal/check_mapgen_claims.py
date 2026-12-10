@@ -16,6 +16,10 @@ GEOMETRY = ANNEAL.parent / "aeneas/geometry"
 GEOMETRY_WORKFLOW = REPO / ".github/workflows/aeneas-geometry.yml"
 GEOMETRY_NAMESPACE = "PolyfishGeometry"
 GEOMETRY_THEOREM = f"{GEOMETRY_NAMESPACE}.square_indices_correct"
+CAPITAL_GATE = GEOMETRY / "verify_capital.py"
+CAPITAL_BINDING = GEOMETRY / "CapitalBinding.lean"
+CAPITAL_NAMESPACE = "CapitalBinding"
+CAPITAL_THEOREM = f"{CAPITAL_NAMESPACE}.classifier_returns"
 LEAN_STANDARD_AXIOMS = {"propext", "Classical.choice", "Quot.sound"}
 LINK = r"\[([^\[\]\n]+)\]\(([^()\s]+)\)"
 BULLET = r"^(?:[-+*]|\d+[.)]) +"
@@ -198,6 +202,34 @@ def geometry_contract(gate: Path, proof: Path) -> tuple[Path, str, set[str]]:
     return source, entry, theorems
 
 
+def check_lean_audits(proof: Path, namespace_name: str, theorems: set[str], kind: str) -> None:
+    proof_text = lean_source(proof)
+    namespace = re.search(
+        rf"^namespace {re.escape(namespace_name)}\n(.*?)^end {re.escape(namespace_name)}$",
+        proof_text, re.MULTILINE | re.DOTALL,
+    )
+    declarations = (
+        re.findall(r"^theorem (\w+)\b", namespace.group(1), re.MULTILINE) if namespace else []
+    )
+    if sorted(f"{namespace_name}.{name}" for name in declarations) != sorted(theorems):
+        raise ValueError(f"Audited {kind} theorems must match the public Lean declarations")
+    audits = re.findall(r"^#print axioms ([\w.]+)[ \t]*$", proof_text, re.MULTILINE)
+    if sorted(audits) != sorted(theorems):
+        raise ValueError(f"Every {kind} theorem must have exactly one Lean axiom audit")
+
+
+def check_workflow_gate(gate: Path) -> None:
+    workflow = GEOMETRY_WORKFLOW.read_text(encoding="utf-8")
+    gate_dir = gate.parent.relative_to(REPO).as_posix()
+    required_workflow = (
+        r'^  pull_request:[ \t]*$',
+        rf'^\s*gate="\$GITHUB_WORKSPACE/{re.escape(gate_dir)}"[ \t]*$',
+        rf'^\s*python3 "\$gate/{re.escape(gate.name)}"(?:[ \t]|$)',
+    )
+    if not all(re.search(pattern, workflow, re.MULTILINE) for pattern in required_workflow):
+        raise ValueError("The Aeneas geometry workflow must run the linked gate on pull requests")
+
+
 def check_geometry_claim(links: list[tuple[str, Path]]) -> Path:
     if len(links) < 4:
         raise ValueError("Expected links to the Rust entry, Lean theorems, Aeneas gate and CI workflow")
@@ -218,30 +250,74 @@ def check_geometry_claim(links: list[tuple[str, Path]]) -> Path:
     ):
         raise ValueError("Geometry claim must link the primary theorem and every audited corollary")
 
-    proof_text = lean_source(proof)
-    namespace = re.search(
-        rf"^namespace {GEOMETRY_NAMESPACE}\n(.*?)^end {GEOMETRY_NAMESPACE}$",
-        proof_text, re.MULTILINE | re.DOTALL,
-    )
-    declarations = (
-        re.findall(r"^theorem (\w+)\b", namespace.group(1), re.MULTILINE) if namespace else []
-    )
-    if sorted(f"{GEOMETRY_NAMESPACE}.{name}" for name in declarations) != sorted(theorems):
-        raise ValueError("Audited geometry theorems must match the public Lean declarations")
-    audits = re.findall(r"^#print axioms ([\w.]+)[ \t]*$", proof_text, re.MULTILINE)
-    if sorted(audits) != sorted(theorems):
-        raise ValueError("Every geometry theorem must have exactly one Lean axiom audit")
-
-    workflow = GEOMETRY_WORKFLOW.read_text(encoding="utf-8")
-    gate_dir = gate.parent.relative_to(REPO).as_posix()
-    required_workflow = (
-        r'^  pull_request:[ \t]*$',
-        rf'^\s*gate="\$GITHUB_WORKSPACE/{re.escape(gate_dir)}"[ \t]*$',
-        r'^\s*python3 "\$gate/verify\.py"(?:[ \t]|$)',
-    )
-    if not all(re.search(pattern, workflow, re.MULTILINE) for pattern in required_workflow):
-        raise ValueError("The Aeneas geometry workflow must run the linked gate on pull requests")
+    check_lean_audits(proof, GEOMETRY_NAMESPACE, theorems, "geometry")
+    check_workflow_gate(gate)
     return GEOMETRY_WORKFLOW
+
+
+def capital_contract() -> tuple[Path, set[str]]:
+    try:
+        script = ast.parse(CAPITAL_GATE.read_text(encoding="utf-8"))
+        settings = python_assignments(script.body)
+        source_setting = settings["MAPGEN_SOURCE"]
+        if ast.unparse(source_setting.func) != "Path":
+            raise ValueError("Expected MAPGEN_SOURCE to be a literal Path in the capital gate")
+        source = repo_file(REPO / ast.literal_eval(source_setting.args[0]))
+        theorems = ast.literal_eval(settings["BINDING_THEOREMS"])
+        functions = {item.name: item for item in script.body if isinstance(item, ast.FunctionDef)}
+        main, prepare = functions["main"], functions["prepare"]
+        imports = {
+            alias.name for item in script.body if isinstance(item, ast.ImportFrom) and item.module == "verify"
+            for alias in item.names if alias.asname is None
+        }
+        if not {"capture", "check_proof", "compile_model"} <= imports:
+            raise ValueError("Capital gate must use the audited geometry capture and proof helpers")
+    except (AttributeError, IndexError, KeyError, SyntaxError, TypeError) as exc:
+        raise ValueError("Could not read the capital gate's Rust target and axiom audit") from exc
+
+    if source != MAPGEN.with_suffix(".rs") or not isinstance(theorems, set) or CAPITAL_THEOREM not in theorems:
+        raise ValueError("Capital gate must audit the classifier in src/mapgen.rs")
+    captures = python_calls(prepare, "capture")
+    capture_args = {arg.arg: ast.unparse(arg.value) for arg in captures[0].keywords} if len(captures) == 1 else {}
+    expected_capture = {
+        "target": "'crate::mapgen::capital_spawn_quadrant'",
+        "source_path": "MAPGEN_SOURCE",
+        "model": "'CapitalModel'",
+    }
+    if any(capture_args.get(key) != value for key, value in expected_capture.items()):
+        raise ValueError("Capital gate must capture capital_spawn_quadrant into CapitalModel")
+    compilations = python_calls(prepare, "compile_model")
+    if len(compilations) != 1 or [ast.unparse(arg) for arg in compilations[0].args] != ["dest", "args", "'CapitalModel'"]:
+        raise ValueError("Capital gate must compile the generated CapitalModel")
+    if not any([ast.unparse(arg) for arg in call.args] == ["repo / 'polyfish-rs'", "baseline", "env", "args"]
+               for call in python_calls(main, "prepare")):
+        raise ValueError("Capital gate must capture the working production crate for the baseline")
+    baseline_checks = [call for call in python_calls(main, "check_proof")
+                       if not call.keywords and [ast.unparse(arg) for arg in call.args] == [
+                           "baseline", "'CapitalBinding.lean'", "binding", "baseline_env", "args", "BINDING_THEOREMS",
+                       ]]
+    proof_input = python_assignments(main.body).get("binding")
+    if (len(baseline_checks) != 1 or proof_input is None
+            or ast.unparse(proof_input) != "(PROOFS / 'CapitalBinding.lean').read_text()"
+            or ast.unparse(settings.get("PROOFS", ast.Constant(None))) != "Path(__file__).parent"):
+        raise ValueError("Capital gate must check and audit the linked binding proof on the baseline")
+    return source, theorems
+
+
+def check_capital_claim(links: list[tuple[str, Path]]) -> Path:
+    (entry_label, source), *theorem_links = links[:-2]
+    gate_source, theorems = capital_contract()
+    if (source, entry_label) != (gate_source, "`capital_spawn_quadrant`"):
+        raise ValueError("Capital claim must link to the Rust entry named in its gate")
+    check_rust_entry(source, "capital_spawn_quadrant")
+    expected_links = [(f"`{name}`", CAPITAL_BINDING) for name in sorted(theorems)]
+    if sorted(theorem_links) != expected_links or theorem_links[0][0] != f"`{CAPITAL_THEOREM}`":
+        raise ValueError("Capital claim must link the primary theorem and every audited corollary")
+    if not re.search(r"^import CapitalModel$", lean_source(CAPITAL_BINDING), re.MULTILINE):
+        raise ValueError("Capital binding must import the generated model")
+    check_lean_audits(CAPITAL_BINDING, CAPITAL_NAMESPACE, theorems, "capital")
+    check_workflow_gate(CAPITAL_GATE)
+    return CAPITAL_GATE
 
 
 def check_claims(requests: dict[Path, Request]) -> None:
@@ -256,7 +332,9 @@ def check_claims(requests: dict[Path, Request]) -> None:
             links = [
                 (label, repo_file(SHEET.parent / path)) for label, path in re.findall(LINK, bullet)
             ]
-            if links and links[-1][1] == GEOMETRY_WORKFLOW:
+            if len(links) >= 3 and links[-2:] == [("Aeneas gate", CAPITAL_GATE), ("CI workflow", GEOMETRY_WORKFLOW)]:
+                path = check_capital_claim(links)
+            elif links and links[-1][1] == GEOMETRY_WORKFLOW:
                 path = check_geometry_claim(links)
             else:
                 path = check_anneal_claim(links, mapgen_requests)
@@ -272,6 +350,8 @@ def check_claims(requests: dict[Path, Request]) -> None:
         raise ValueError(f"Mapgen requests missing from the claim sheet: {', '.join(missing)}")
     if GEOMETRY_WORKFLOW not in documented:
         raise ValueError("Aeneas geometry verification is missing from the claim sheet")
+    if CAPITAL_GATE not in documented:
+        raise ValueError("Aeneas capital verification is missing from the claim sheet")
 
 
 def matrix_entry(path: Path) -> dict[str, str]:
