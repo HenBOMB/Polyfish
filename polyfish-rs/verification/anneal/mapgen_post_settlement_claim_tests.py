@@ -2,7 +2,7 @@ import re
 from pathlib import Path
 from unittest.mock import patch
 
-from check_mapgen_claims import LINK, check_lean_audits
+from check_mapgen_claims import LINK, PROOF_LEDGER as SHEET, check_lean_audits
 from mapgen_aeneas_completion import LANES
 from mapgen_claim_mutation_tests import verified_claim_span
 from mapgen_post_settlement_binding import (
@@ -12,7 +12,6 @@ from mapgen_post_settlement_binding import (
 from mapgen_release_village_binding import RELEASE_VILLAGE_EVIDENCE
 
 
-SHEET = Path('Specifications/mapgen.md')
 GEOMETRY = Path('polyfish-rs/verification/aeneas/geometry')
 RELEASE = GEOMETRY / 'verify_village_release.py'
 WORKFLOW = Path('.github/workflows/aeneas-geometry.yml')

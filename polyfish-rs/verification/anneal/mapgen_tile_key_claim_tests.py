@@ -1,7 +1,7 @@
 from pathlib import Path
 
+from check_mapgen_claims import PROOF_LEDGER as SHEET
 
-SHEET = Path('Specifications/mapgen.md')
 GEOMETRY = Path('polyfish-rs/verification/aeneas/geometry')
 COMPLETION = Path('polyfish-rs/verification/anneal/mapgen_aeneas_completion.py')
 CLAIM = '[Stored-key materialization release Aeneas gate]'

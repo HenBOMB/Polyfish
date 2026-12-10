@@ -1,9 +1,9 @@
 from pathlib import Path
 
+from check_mapgen_claims import PROOF_LEDGER as SHEET
 from mapgen_claim_mutation_tests import verified_claim_span
 
 
-SHEET = Path("Specifications/mapgen.md")
 STATES = Path("polyfish-rs/src/states")
 GEOMETRY = Path("polyfish-rs/verification/aeneas/geometry")
 COMPLETION = Path("polyfish-rs/verification/anneal/mapgen_aeneas_completion.py")

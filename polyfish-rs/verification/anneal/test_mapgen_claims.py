@@ -8,6 +8,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from check_mapgen_claims import PROOF_LEDGER as SHEET
 from mapgen_aeneas_completion_tests import AENEAS_OUTPUTS, WORKFLOW_COMPLETION, CompletionTests
 from mapgen_board_tiles_dense_claim_tests import BoardTilesDenseClaimTests
 from mapgen_claim_mutation_tests import ClaimMutationTests
@@ -20,6 +21,8 @@ from mapgen_quadrant_scores_claim_tests import QuadrantScoresClaimTests
 from mapgen_quadrant_select_claim_tests import QuadrantSelectClaimTests
 from mapgen_resource_claim_tests import ResourceClaimTests
 from mapgen_settlement_resource_loop_claim_tests import SettlementResourceLoopClaimTests
+from mapgen_specification import SPECIFICATION
+from mapgen_specification_tests import PublicSpecificationTests
 from mapgen_start_board_claim_tests import StartBoardClaimTests
 from mapgen_structure_materialization_claim_tests import StructureMaterializationClaimTests
 from mapgen_structure_tag_claim_tests import StructureTagClaimTests
@@ -32,7 +35,6 @@ CHECKER = Path('polyfish-rs/verification/anneal/check_mapgen_claims.py')
 COMPLETION = Path('polyfish-rs/verification/aeneas/geometry/verify_completion.py')
 WORKFLOW = Path('.github/workflows/aeneas-geometry.yml')
 SETUP = Path('.github/actions/setup-aeneas/action.yml')
-SHEET = Path('Specifications/mapgen.md')
 ROTATION = Path('polyfish-rs/verification/anneal/tile-rotation/Spec.lean')
 GEOMETRY = Path('polyfish-rs/verification/aeneas/geometry/GeometryUniversal.lean')
 CAPITAL = Path('polyfish-rs/verification/aeneas/geometry/CapitalContract.lean')
@@ -75,7 +77,7 @@ RNG_RELEASE_STEP = '      - name: Verify the production release RNG bounds\n'
 
 
 class ClaimsTest(CompletionTests, ClaimMutationTests, BoardTilesDenseClaimTests, LateFeaturesClaimTests,
-                 PostSettlementClaimTests, QuadrantFilterClaimTests,
+                 PostSettlementClaimTests, PublicSpecificationTests, QuadrantFilterClaimTests,
                  QuadrantScoresClaimTests, QuadrantSelectClaimTests, ResourceClaimTests,
                  SettlementHandoffSourceTests, SettlementResourceLoopClaimTests, StartBoardClaimTests,
                  StructureMaterializationClaimTests, StructureTagClaimTests,
@@ -95,7 +97,7 @@ class ClaimsTest(CompletionTests, ClaimMutationTests, BoardTilesDenseClaimTests,
         cls.repo = Path(workspace.name).resolve()
         for path in ('polyfish-rs/src', 'polyfish-rs/verification'):
             shutil.copytree(REPO / path, cls.repo / path)
-        for path in (SHEET, WORKFLOW, SETUP):
+        for path in (SPECIFICATION, SHEET, WORKFLOW, SETUP):
             (cls.repo / path).parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(REPO / path, cls.repo / path)
 

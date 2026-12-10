@@ -1,7 +1,9 @@
 # Map generation proof coverage
 
 This inventory identifies the work needed to connect verified stage properties
-to the final `GameState`. Only [mapgen.md](mapgen.md) lists verified claims.
+to the final `GameState`. See the [map generation specification](mapgen.md) for
+the top-level properties and the [proof ledger](mapgen-proof-ledger.md) for
+individual verified claims and their evidence.
 
 | Stage | Production entry or implementation | Proof work still needed |
 | --- | --- | --- |
