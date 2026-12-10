@@ -537,10 +537,33 @@ from the shared capital ranges directly.
   [Aeneas gate](../polyfish-rs/verification/aeneas/geometry/verify_structure_tag_release.py) ·
   [CI workflow](../.github/workflows/aeneas-geometry.yml)
 
+- In the pinned Cargo release capture of the production library for
+  `x86_64-unknown-linux-gnu` with default features, the score scan in
+  `quadrant_capitals::candidates` terminates for a square board of width 2
+  through 30, a 2×2 quadrant grid with span `floor(width / 2)`, and a supplied
+  capital slice whose indices satisfy `0 ≤ index < width²`. Starting with an
+  empty score vector, the scan records each unused quadrant ID from 0 through
+  3 exactly once, in ascending order, with a nonnegative score. An ID is unused
+  when its entry in the supplied 16-element Boolean array is false. If the scan
+  records any scores, its maximum is a recorded score at least as large as
+  every other recorded score. If at least one of the four IDs is unused, the
+  captured candidate helper terminates and returns a nonempty subsequence of the unused IDs in
+  ascending order. Exact score magnitudes, the outer selector's flag updates
+  and RNG draws, and generator execution remain separate proof obligations.
+  The result relies on the pinned compiler, Charon, Aeneas, and its integer,
+  array, slice, and vector models. The vector model assumes successful allocation.
+  [`quadrant_capitals::candidates`](../polyfish-rs/src/mapgen/quadrant_capitals.rs) ·
+  [`get_squared_euclidean_distance`](../polyfish-rs/src/functions.rs) ·
+  [`QuadrantScoreProof.distance_exact`](../polyfish-rs/verification/aeneas/geometry/QuadrantScoreProof.lean) ·
+  [`QuadrantScoreProof.score_scan`](../polyfish-rs/verification/aeneas/geometry/QuadrantScoreProof.lean) ·
+  [`QuadrantScoreProof.candidates_nonempty`](../polyfish-rs/verification/aeneas/geometry/QuadrantScoreProof.lean) ·
+  [Aeneas gate](../polyfish-rs/verification/aeneas/geometry/verify_quadrant_scores_release.py) ·
+  [CI workflow](../.github/workflows/aeneas-geometry.yml)
+
 ## Scope and verification
 
 The integer RNG, floating range, binary32 draw, board initialization,
-capital sampling, structure tag classification,
+capital sampling, structure tag classification, quadrant candidate scoring,
 quadrant score filtering, capital writes, and post-terrain village release claims apply to
 the pinned Cargo release configuration on x86-64 Linux. The other Aeneas
 claims apply to the pinned Cargo development configuration on x86-64 Linux.
