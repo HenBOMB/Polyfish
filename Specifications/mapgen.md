@@ -2,8 +2,10 @@
 
 This checklist tracks the important properties we want from map generation.
 **Verified** means the linked Lean proof establishes exactly the stated property,
-under its stated conditions. **TODO** means the property has not been proved for
-the production generator. Some TODOs also need a decision about the intended rule.
+under its stated conditions. **In progress** percentages are rough estimates of
+the verification work completed for each property; they are not measurements of
+map quality or proof that the final board satisfies it. **TODO** means no relevant
+verification has started. Estimates may change as rules and proof gaps become clear.
 
 The current proofs do **not** establish that the complete generator returns a
 correct board. The verified entries below are deliberately limited to individual
@@ -14,16 +16,18 @@ verification details.
 
 ## Settings and randomness
 
-1. **TODO — Supported settings.** Define the valid board sizes, player counts,
+1. **In progress (15%) — Supported settings.** Define the valid board sizes, player counts,
    tribes, map types, versions, and symmetry settings. Supported inputs complete
    without invalid indexing or arithmetic; unsupported inputs are handled as
-   specified.
-2. **TODO — Profile routing.** Each public entry point selects the intended
+   specified. Board initialization is partly verified; the public input domain
+   and full generator are not.
+2. **In progress (50%) — Profile routing.** Each public entry point selects the intended
    placement profile. Non-legacy profiles are used only for the settings they
-   support.
-3. **TODO — Reproducibility.** The same settings and seed produce the same
+   support. The profile compatibility decision is proved; public dispatch is not.
+3. **In progress (20%) — Reproducibility.** The same settings and seed produce the same
    complete board, with the intended handling of the stored `i64` seed and the
-   RNG's `i32` input.
+   RNG's `i32` input. Seed conversion and parts of the RNG are proved; complete
+   board determinism is not.
 
 ## Capitals and terrain
 
@@ -32,12 +36,14 @@ verification details.
    This does not prove where capitals are ultimately placed.
    [Lean specification](../polyfish-rs/verification/anneal/capital-quadrants/Spec.lean)
    · [proof](../polyfish-rs/verification/anneal/capital-quadrants/Proof.lean)
-5. **TODO — Capital placement.** Every player receives exactly one distinct,
+5. **In progress (35%) — Capital placement.** Every player receives exactly one distinct,
    in-bounds capital, on eligible terrain, with the intended region and
-   separation rules for the chosen settings.
-6. **TODO — Terrain and water.** Each map type generates terrain and water
+   separation rules for the chosen settings. The initial Drylands duel phase is
+   partly proved; other settings and final positions remain open.
+6. **In progress (5%) — Terrain and water.** Each map type generates terrain and water
    according to its defined rules. Define and verify any required connectivity,
-   coast, and island properties.
+   coast, and island properties. A Drylands handoff is partly proved; the
+   terrain and water algorithms remain largely unverified.
 7. **TODO — Biomes.** Biomes and terrain conversions follow the rules for the
    map type and tribes, including any version-specific behavior.
 
@@ -49,29 +55,36 @@ verification details.
    This proves the decision helper, not spacing on every generated board.
    [Lean specification](../polyfish-rs/verification/anneal/village-spacing/Spec.lean)
    · [proof](../polyfish-rs/verification/anneal/village-spacing/Proof.lean)
-9. **TODO — Final village spacing.** Define and prove the applicable capital
+9. **In progress (35%) — Final village spacing.** Define and prove the applicable capital
    clearance and village-to-village spacing on the returned board for each
-   profile and symmetry mode. A symmetric Tiny Legacy Drylands map at version
-   115, seed 1, has villages one tile apart, so a universal spacing claim is
-   currently false for Imperius versus Imperius.
-10. **TODO — Village eligibility and coverage.** For each applicable profile,
+   profile and symmetry mode. An intermediate placement phase is proved, but
+   its final-board connection is not. A symmetric Tiny Legacy Drylands map at
+   version 115, seed 1, has villages one tile apart, so a universal spacing claim
+   is currently false for Imperius versus Imperius.
+10. **In progress (55%) — Village eligibility and coverage.** For each applicable profile,
     villages appear only on permitted terrain and border rings, and placement
-    exhausts the eligible space according to that profile's rules.
-11. **TODO — Village survival.** Villages placed by the generator retain their
+    exhausts the eligible space according to that profile's rules. Coverage is
+    proved for an intermediate placement phase; other routes and the final board
+    remain open.
+11. **In progress (50%) — Village survival.** Villages placed by the generator retain their
     intended terrain and structure through later phases and in the returned
-    game state.
+    game state. Several later stages preserve selected tiles under stated
+    assumptions; their full connection to the returned state is unproved.
 
 ## Resources and features
 
-12. **TODO — Starting resources.** Each capital receives the intended starting
+12. **In progress (20%) — Starting resources.** Each capital receives the intended starting
     resources for its tribe and version, subject to the defined eligible tiles.
-13. **TODO — Resource placement and fairness.** Resources appear only on valid
+    A Drylands helper has a preservation proof; quotas and final outcomes remain open.
+13. **In progress (45%) — Resource placement and fairness.** Resources appear only on valid
     tiles, with the intended tribe, terrain, and version rules. Define and
     verify the intended fairness and trimming behavior, including what happens
-    when eligible space is insufficient.
-14. **TODO — Ruins, starfish, and lighthouses.** Features obey their terrain,
+    when eligible space is insufficient. Individual resource and fairness stages
+    are proved under assumptions; the final behavior is not.
+14. **In progress (40%) — Ruins, starfish, and lighthouses.** Features obey their terrain,
     spacing, version, and occupancy rules, including the intended behavior when
-    they encounter settlements or other features.
+    they encounter settlements or other features. Individual writer and ordering
+    properties are proved; final feature behavior remains open.
 
 ## Symmetry and returned state
 
@@ -80,13 +93,16 @@ verification details.
     restores the original index. This does not prove the generated map is
     symmetric. [Lean specification](../polyfish-rs/verification/anneal/tile-rotation/Spec.lean)
     · [proof](../polyfish-rs/verification/anneal/tile-rotation/Proof.lean)
-16. **TODO — Symmetric maps.** Define and prove which terrain, settlements,
+16. **In progress (10%) — Symmetric maps.** Define and prove which terrain, settlements,
     resources, features, and starting positions are mirrored, including any
-    permitted exceptions and post-mirroring changes.
-17. **TODO — Complete, consistent board.** The returned state has exactly the
+    permitted exceptions and post-mirroring changes. Rotation geometry is proved;
+    the complete mirroring pass is not.
+17. **In progress (15%) — Complete, consistent board.** The returned state has exactly the
     intended in-bounds tiles; tile, structure, resource, city, unit, player,
     and capital references agree and can be retrieved correctly through the
-    actual storage implementation.
+    actual storage implementation. Some storage and materialization helpers are
+    proved; real structure lookup and final-state consistency remain open.
 18. **TODO — Playable initialization.** Each player starts with the intended
     city, unit, ownership, technology, and other initial state for its tribe and
-    game version, with no unintended overlaps or dangling references.
+    game version, with no unintended overlaps or dangling references. No proof
+    yet covers the actual initialized entities.

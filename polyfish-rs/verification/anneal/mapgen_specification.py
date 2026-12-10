@@ -4,7 +4,7 @@ from pathlib import Path
 
 SPECIFICATION = Path("Specifications/mapgen.md")
 PROPERTY = r"^([0-9]+)[.)][ \t]+"
-STATUS = r"\*\*(Verified|TODO) — "
+STATUS = r"\*\*(Verified|In progress|TODO)(?: \(([^*)]*)\))? — "
 LEAN_LINK = r"(?:\]\(\s*|<|\]:\s*)[^\s)>]*\.lean(?=$|[\s)>#?])"
 VERIFIED = {
     "capital-quadrants": (
@@ -55,12 +55,18 @@ def check_public_specification(repo: Path) -> None:
             raise ValueError("Mapgen specification properties must be numbered consecutively from 1")
         status = re.fullmatch(STATUS + r"[^*]+\*\* .+", property_text)
         if not status or len(re.findall(STATUS, property_text)) != 1:
-            raise ValueError(f"Mapgen specification property {number} needs one explicit Verified or TODO status")
-        if status[1] == "Verified":
+            raise ValueError(f"Mapgen specification property {number} needs one explicit Verified, In progress, or TODO status")
+        label, percentage = status.groups()
+        if label == "In progress":
+            if not re.fullmatch(r"[1-9][0-9]?%", percentage or ""):
+                raise ValueError(f"Mapgen specification property {number} needs a progress percentage from 1% to 99%")
+        elif percentage is not None:
+            raise ValueError(f"Mapgen specification property {number} can only include a percentage with In progress")
+        if label == "Verified":
             if property_text not in reviewed:
                 raise ValueError(f"Mapgen specification property {number} needs unique reviewed wording and Lean links")
             reviewed.remove(property_text)
         elif re.search(LEAN_LINK, property_text, re.IGNORECASE):
-            raise ValueError(f"Mapgen specification property {number} is TODO and cannot include Lean proof links")
+            raise ValueError(f"Mapgen specification property {number} is {label} and cannot include Lean proof links")
     if reviewed:
         raise ValueError("Mapgen specification is missing a reviewed Verified property")
