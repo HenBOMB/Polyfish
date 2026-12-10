@@ -16,6 +16,9 @@ abbrev mulBy (wrap : Bool) (x y : I32) : Result I32 :=
 abbrev bump (wrap : Bool) (x : Usize) : Result Usize :=
   if wrap then ok (Usize.wrapping_add x 1#usize) else x + 1#usize
 
+abbrev usizeSubBy (wrap : Bool) (x y : Usize) : Result Usize :=
+  if wrap then ok (Usize.wrapping_sub x y) else x - y
+
 theorem sub_val {x y : I32}
     (lo : I32.min ≤ x.val - y.val) (hi : x.val - y.val ≤ I32.max) :
     (I32.wrapping_sub x y).val = x.val - y.val := by
@@ -64,6 +67,17 @@ theorem bump_wp (wrap : Bool) {x : Usize} (hi : x.val + (1#usize).val ≤ Usize.
   cases wrap
   · exact Usize.add_spec hi
   · simpa only [bump, ite_true, WP.spec_ok] using bump_val hi
+
+theorem usize_sub_wp (wrap : Bool) {x y : Usize} (h : y.val ≤ x.val) :
+    usizeSubBy wrap x y ⦃ r => r.val = x.val - y.val ⦄ := by
+  cases wrap
+  · exact WP.spec_mono (Usize.sub_spec h) fun _ hz => hz.1
+  · have hx := x.hSize
+    have hy := y.hSize
+    simp only [usizeSubBy, ite_true, WP.spec_ok, Usize.wrapping_sub_val_eq]
+    rw [show x.val + (UScalar.size .Usize - y.val) =
+      UScalar.size .Usize + (x.val - y.val) by omega, Nat.add_mod_left]
+    exact Nat.mod_eq_of_lt (by omega)
 
 end VillageArithmetic
 

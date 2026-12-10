@@ -1,7 +1,8 @@
 import GeometryUniversal
+import VillagePruningProof
 
 open Aeneas Aeneas.Std Result
-open polyfish.mapgen PolyfishGeometry
+open polyfish.mapgen PolyfishGeometry VillageArithmetic
 
 namespace ResourceVisit
 
@@ -105,17 +106,22 @@ theorem visit_preserves_frame {Choose : Type}
         rintro ⟨tag, next⟩ hnext
         cases tag <;> simpa [WP.spec_ok] using hnext
       | some present => simp [core.option.Option.is_none, WP.spec_ok, hv]
-    change (do
+    let advance (wrap : Bool) := do
       let (state', tag) ← chooseTag
-      let slot' ← slot + 1#usize
-      ok (ControlFlow.cont (β := Slice GenTile × Choose) (back { tile with above := tag }, state', slot'))) ⦃ _ ⦄
+      let slot' ← bump wrap slot
+      ok (ControlFlow.cont (β := Slice GenTile × Choose) (back { tile with above := tag }, state', slot'))
+    first
+    | change advance false ⦃ _ ⦄
+    | change advance true ⦃ _ ⦄
     apply WP.spec_bind hstep
     rintro ⟨next, tag⟩ ⟨hnext, htag⟩
     have hslot : slot.val + (1#usize).val ≤ Usize.max := by
       have hbound : sites.length ≤ Usize.max := sites.len_ineq
       change slot.val + 1 ≤ Usize.max
       omega
-    apply WP.spec_bind (Usize.add_spec (x := slot) (y := 1#usize) hslot)
+    first
+    | refine WP.spec_bind (bump_wp false hslot) ?_
+    | refine WP.spec_bind (bump_wp true hslot) ?_
     intro slot' hslot'
     have hslotEq : slot'.val = slot.val + 1 := by scalar_tac
     apply (WP.spec_ok _).mpr

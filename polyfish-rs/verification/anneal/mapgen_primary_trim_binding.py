@@ -24,17 +24,17 @@ PRIMARY_TRIM_PROOF = "PrimaryTrimPhase.lean"
 REVIEWED_TRIM_SOURCE = "405a3ff37d3a2898f714d246cca5d4e632d0034679682f000185932d12ac73b5"
 REVIEWED_DRAW_SOURCE = "ad67841da498d63cff103a7c5e369b95d3cc9184394b745d5d4f8194b3cc9df1"
 REVIEWED_DEPENDENCIES = {
-    "GeometryUniversal.lean": "a3e538c3de7b157f00e2063ac5c4952310fcedbd049dbe31940da7d6dc2aa5f3",
+    "GeometryUniversal.lean": "441da2412bf851349082b2dcf43b08fcd411d839f3e02689e5588cd8c700ce6e",
     "BoardVillagePlacementProof.lean": "ea83a963ae78422a18563bc44f14bf3fdc6ddbe3e9f9016214168c4ad1e85f6a",
 }
 PRIMARY_TRIM_AUDITS = {
     "PrimaryTrimProof.lean": (
         "PrimaryTrim", ("clear_preserves",),
-        "de590591e51fe588ac3b2bb937d09519aa2c04991d11ace53bd30ebf0b9ffe68",
+        "5cb1f5b3695883dd544be3e22cdb903801ebc524b6ee28c9909bd4f29dfb0469",
     ),
     "PrimaryTrimSquare.lean": (
         "PrimaryTrim", ("collect_sound", "trim_preserves"),
-        "4b88b36159e3eb97e8d150af7cf5965d447543237e9f66a16aca6709b4cbafe4",
+        "255d015534d2d913705955a430f6558f17aa3c327a1234fa133fab6bd77b1fe8",
     ),
     "CapitalResourceSquaresProof.lean": (
         "CapitalResourceSquares", ("excludes_selected_villages",),

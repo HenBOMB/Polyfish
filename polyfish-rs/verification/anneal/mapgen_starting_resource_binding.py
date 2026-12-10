@@ -22,19 +22,19 @@ STARTING_RESOURCE_CLAIM = (
 STARTING_RESOURCE_PROOF = "StartingResourceSquareProof.lean"
 REVIEWED_STARTING_RESOURCE_SOURCE = "86517b90c0be97ecacb8e27a45a45e1e4747996c5898f9c52755ea878c572647"
 REVIEWED_DRAW_SOURCE = "ad67841da498d63cff103a7c5e369b95d3cc9184394b745d5d4f8194b3cc9df1"
-REVIEWED_GEOMETRY_PROOF = "a3e538c3de7b157f00e2063ac5c4952310fcedbd049dbe31940da7d6dc2aa5f3"
+REVIEWED_GEOMETRY_PROOF = "441da2412bf851349082b2dcf43b08fcd411d839f3e02689e5588cd8c700ce6e"
 STARTING_RESOURCE_AUDITS = {
     "StartingResourceOrder.lean": (
         "StartingResources", ("remove_preserves_order",),
-        "3aff183c6ee30fb8c78906a5ba4a120d56f5156ffb8431263b4d8a539509c197",
+        "5f889428002498a007f08a879aeebf704d840857298f255c02acc637094165e8",
     ),
     "StartingResourceProof.lean": (
         "StartingResources", ("place_preserves_tagged",),
-        "d5037efa70ee4b55162267e03978bcc19d18a097347aed9e3fa761822516c608",
+        "deb7bf4590fb96baea124f2e255b1fd6202d7dac55484cdf7a2fd0449f624b14",
     ),
     STARTING_RESOURCE_PROOF: (
         "StartingResources", ("collect_preserves_membership", "square_preserves_tagged_and_capital"),
-        "aebfaac4c573cd0d31a493ffd9b7e441e9fc9eb324a8160d9e3c3b709234e50d",
+        "bc7da40cb0c065454a287d1c6b3935728b747dfe96c656cab9f56b1501166de0",
     ),
     "OuterVillageRng.lean": (
         "OuterVillage", ("nextIndex_valid",),

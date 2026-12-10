@@ -136,22 +136,55 @@ deriving Decidable
 private def cell (size y x : Int) : List Int :=
   if inMap size x ∧ inMap size y then [y * size + x] else []
 
-private def addCell (size y x : I32) (sites : Sites) : Result Sites := do
+private abbrev addBy (wrap : Bool) (x y : I32) : Result I32 :=
+  if wrap then Result.ok (I32.wrapping_add x y) else x + y
+
+private abbrev subBy (wrap : Bool) (x y : I32) : Result I32 :=
+  if wrap then Result.ok (I32.wrapping_sub x y) else x - y
+
+private abbrev mulBy (wrap : Bool) (x y : I32) : Result I32 :=
+  if wrap then Result.ok (I32.wrapping_mul x y) else x * y
+
+private theorem add_spec (wrap : Bool) {x y : I32}
+    (lo : I32.min ≤ x.val + y.val) (hi : x.val + y.val ≤ I32.max) :
+    addBy wrap x y ⦃ z => z.val = x.val + y.val ⦄ := by
+  cases wrap
+  · exact I32.add_spec lo hi
+  · simp only [addBy, ite_true, WP.spec_ok, I32.wrapping_add_val_eq]
+    apply Int.bmod_eq_of_le <;> scalar_tac
+
+private theorem sub_spec (wrap : Bool) {x y : I32}
+    (lo : I32.min ≤ x.val - y.val) (hi : x.val - y.val ≤ I32.max) :
+    subBy wrap x y ⦃ z => z.val = x.val - y.val ⦄ := by
+  cases wrap
+  · exact I32.sub_spec lo hi
+  · simp only [subBy, ite_true, WP.spec_ok, I32.wrapping_sub_val_eq]
+    apply Int.bmod_eq_of_le <;> scalar_tac
+
+private theorem mul_spec (wrap : Bool) {x y : I32}
+    (lo : I32.min ≤ x.val * y.val) (hi : x.val * y.val ≤ I32.max) :
+    mulBy wrap x y ⦃ z => z.val = x.val * y.val ⦄ := by
+  cases wrap
+  · exact I32.mul_spec lo hi
+  · simp only [mulBy, ite_true, WP.spec_ok, I32.wrapping_mul_val_eq]
+    apply Int.bmod_eq_of_le <;> scalar_tac
+
+private def addCell (wrap : Bool) (size y x : I32) (sites : Sites) : Result Sites := do
   if x ≥ 0#i32 then
     if x < size then
       if y ≥ 0#i32 then
         if y < size then
-          let i ← y * size
-          let j ← i + x
+          let i ← mulBy wrap y size
+          let j ← addBy wrap i x
           alloc.vec.Vec.push sites j
         else Result.ok sites
       else Result.ok sites
     else Result.ok sites
   else Result.ok sites
 
-private theorem addCell_spec (size y x : I32) (hs : 0 < size.val ∧ size.val ≤ 30)
+private theorem addCell_spec (wrap : Bool) (size y x : I32) (hs : 0 < size.val ∧ size.val ≤ 30)
     (sites : Sites) (hcap : sites.val.length + (cell size.val y.val x.val).length ≤ Usize.max) :
-    addCell size y x sites ⦃ sites' =>
+    addCell wrap size y x sites ⦃ sites' =>
       sites'.val.map IScalar.val = sites.val.map IScalar.val ++ cell size.val y.val x.val ⦄ := by
   by_cases hx : inMap size.val x.val
   · by_cases hy : inMap size.val y.val
@@ -162,7 +195,7 @@ private theorem addCell_spec (size y x : I32) (hs : 0 < size.val ∧ size.val �
         y.val * size.val ≤ 30 * size.val := Int.mul_le_mul_of_nonneg_right (by omega) (by omega)
         _ ≤ 900 := by omega
       have hnonneg : 0 ≤ y.val * size.val := Int.mul_nonneg hy.1 (by omega)
-      have hmul := I32.mul_spec (x := y) (y := size)
+      have hmul := mul_spec wrap (x := y) (y := size)
         (show I32.min ≤ y.val * size.val by rw [I32.min_eq]; omega)
         (show y.val * size.val ≤ I32.max by rw [I32.max_eq]; omega)
       simp only [cell, hx, hy, and_self, ite_true, List.length_cons, List.length_nil] at hcap
@@ -170,7 +203,7 @@ private theorem addCell_spec (size y x : I32) (hs : 0 < size.val ∧ size.val �
         show (0#i32 : I32).val = 0 by decide, hx.1, hx.2, hy.1, hy.2, ite_true]
       apply WP.spec_bind hmul
       intro i hi
-      have hadd := I32.add_spec (x := i) (y := x)
+      have hadd := add_spec wrap (x := i) (y := x)
         (show I32.min ≤ i.val + x.val by rw [I32.min_eq]; omega)
         (show i.val + x.val ≤ I32.max by rw [I32.max_eq]; omega)
       apply WP.spec_bind hadd
@@ -186,21 +219,39 @@ private theorem addCell_spec (size y x : I32) (hs : 0 < size.val ∧ size.val �
         show (0#i32 : I32).val = 0 by decide, h, WP.spec_ok]
 
 private theorem inner_eq_scan (size y : I32) :
-    (fun q : Range × Sites =>
+    ∃ wrap, (fun q : Range × Sites =>
       polyfish.functions.get_square_indices_loop0_loop0.body size y q.1 q.2) =
-      scanBody (addCell size y) := by
-  funext q
-  rcases q with ⟨r, sites⟩
-  unfold polyfish.functions.get_square_indices_loop0_loop0.body scanBody next
-  apply congrArg (Aeneas.Std.bind (_))
-  funext p
-  rcases p with ⟨o, r'⟩
-  cases o with
-  | none => rfl
-  | some x =>
-    by_cases h0x : x ≥ 0#i32 <;> by_cases hsx : x < size <;>
-    by_cases h0y : y ≥ 0#i32 <;> by_cases hsy : y < size <;>
-    simp [addCell, h0x, hsx, h0y, hsy, uncurry, bind_ok]
+      scanBody (addCell wrap size y) := by
+  suffices ∃ wrap, ∀ r sites, polyfish.functions.get_square_indices_loop0_loop0.body size y r sites =
+      scanBody (addCell wrap size y) (r, sites) by
+    obtain ⟨wrap, h⟩ := this
+    exact ⟨wrap, funext fun q => h q.1 q.2⟩
+  first
+  | refine ⟨false, ?_⟩
+    intro r sites
+    unfold polyfish.functions.get_square_indices_loop0_loop0.body scanBody next
+    apply congrArg (Aeneas.Std.bind (_))
+    funext p
+    rcases p with ⟨o, r'⟩
+    cases o with
+    | none => rfl
+    | some x =>
+      by_cases h0x : x ≥ 0#i32 <;> by_cases hsx : x < size <;>
+      by_cases h0y : y ≥ 0#i32 <;> by_cases hsy : y < size <;>
+      simp [addCell, addBy, mulBy, h0x, hsx, h0y, hsy, uncurry, bind_ok]
+    done
+  | refine ⟨true, ?_⟩
+    intro r sites
+    unfold polyfish.functions.get_square_indices_loop0_loop0.body scanBody next
+    apply congrArg (Aeneas.Std.bind (_))
+    funext p
+    rcases p with ⟨o, r'⟩
+    cases o with
+    | none => rfl
+    | some x =>
+      by_cases h0x : x ≥ 0#i32 <;> by_cases hsx : x < size <;>
+      by_cases h0y : y ≥ 0#i32 <;> by_cases hsy : y < size <;>
+      simp [addCell, addBy, mulBy, lift, h0x, hsx, h0y, hsy, uncurry, bind_ok]
 
 private theorem inner_spec (size y : I32) (hs : 0 < size.val ∧ size.val ≤ 30)
     (iter : Range) (sites : Sites)
@@ -208,34 +259,35 @@ private theorem inner_spec (size y : I32) (hs : 0 < size.val ∧ size.val ≤ 30
     polyfish.functions.get_square_indices_loop0_loop0 iter size sites y ⦃ result =>
       result.val.map IScalar.val = sites.val.map IScalar.val ++ suffix (cell size.val y.val) iter ⦄ := by
   unfold polyfish.functions.get_square_indices_loop0_loop0
+  obtain ⟨wrap, hshape⟩ := inner_eq_scan size y
   have hbody : (fun ((r, v) : Range × Sites) =>
-      polyfish.functions.get_square_indices_loop0_loop0.body size y r v) = scanBody (addCell size y) := by
+      polyfish.functions.get_square_indices_loop0_loop0.body size y r v) = scanBody (addCell wrap size y) := by
     funext p
     rcases p with ⟨r, v⟩
-    exact congrFun (inner_eq_scan size y) (r, v)
+    exact congrFun hshape (r, v)
   rw [hbody]
-  exact scan_spec (addCell size y) (cell size.val y.val)
-    (fun x v h => addCell_spec size y x hs v h) iter sites hcap
+  exact scan_spec (addCell wrap size y) (cell size.val y.val)
+    (fun x v h => addCell_spec wrap size y x hs v h) iter sites hcap
 
 private def row (cx radius size y : Int) : List Int :=
   (integerRange (cx - radius) (2 * radius + 1).toNat).flatMap (cell size y)
 
-private def addRow (radius size cx y : I32) (sites : Sites) : Result Sites := do
-  let left ← cx - radius
-  let right ← cx + radius
+private def addRow (wrap : Bool) (radius size cx y : I32) (sites : Sites) : Result Sites := do
+  let left ← subBy wrap cx radius
+  let right ← addBy wrap cx radius
   let iter ← core.ops.range.RangeInclusive.new left right
   polyfish.functions.get_square_indices_loop0_loop0 iter size sites y
 
-private theorem addRow_spec (radius size cx y : I32)
+private theorem addRow_spec (wrap : Bool) (radius size cx y : I32)
     (hs : 0 < size.val ∧ size.val ≤ 30)
     (hc : 0 ≤ cx.val ∧ cx.val < size.val) (hr : 0 ≤ radius.val ∧ radius.val ≤ 30)
     (sites : Sites) (hcap : sites.val.length +
       (row cx.val radius.val size.val y.val).length ≤ Usize.max) :
-    addRow radius size cx y sites ⦃ sites' =>
+    addRow wrap radius size cx y sites ⦃ sites' =>
       sites'.val.map IScalar.val = sites.val.map IScalar.val ++ row cx.val radius.val size.val y.val ⦄ := by
-  let hsub := I32.sub_spec (x := cx) (y := radius)
+  let hsub := sub_spec wrap (x := cx) (y := radius)
     (by rw [I32.min_eq]; omega) (by rw [I32.max_eq]; omega)
-  let hadd := I32.add_spec (x := cx) (y := radius)
+  let hadd := add_spec wrap (x := cx) (y := radius)
     (by rw [I32.min_eq]; omega) (by rw [I32.max_eq]; omega)
   unfold addRow
   apply WP.spec_bind hsub
@@ -250,16 +302,25 @@ private theorem addRow_spec (radius size cx y : I32)
   rwa [hrow] at hi
 
 private theorem outer_eq_scan (radius size cx : I32) :
-    (fun ((r, v) : Range × Sites) =>
+    ∃ wrap, (fun ((r, v) : Range × Sites) =>
       polyfish.functions.get_square_indices_loop0.body radius size cx r v) =
-      scanBody (addRow radius size cx) := by
-  funext q
-  rcases q with ⟨r, sites⟩
-  unfold polyfish.functions.get_square_indices_loop0.body scanBody next
-  apply congrArg (Aeneas.Std.bind (_))
-  funext p
-  rcases p with ⟨o, r'⟩
-  cases o <;> simp [uncurry, addRow, Std.bind_assoc]
+      scanBody (addRow wrap radius size cx) := by
+  first
+  | refine ⟨false, ?_⟩
+    funext ⟨r, sites⟩
+    unfold polyfish.functions.get_square_indices_loop0.body scanBody next
+    apply congrArg (Aeneas.Std.bind (_))
+    funext p
+    rcases p with ⟨o, r'⟩
+    cases o <;> simp [uncurry, addRow, addBy, subBy, Std.bind_assoc]
+    done
+  | refine ⟨true, ?_⟩
+    funext ⟨r, sites⟩
+    unfold polyfish.functions.get_square_indices_loop0.body scanBody next
+    apply congrArg (Aeneas.Std.bind (_))
+    funext p
+    rcases p with ⟨o, r'⟩
+    cases o <;> simp [uncurry, addRow, addBy, subBy, lift, Std.bind_assoc]
 
 private theorem outer_spec (radius size cx : I32)
     (hs : 0 < size.val ∧ size.val ≤ 30)
@@ -270,9 +331,10 @@ private theorem outer_spec (radius size cx : I32)
       result.val.map IScalar.val = sites.val.map IScalar.val ++
         suffix (row cx.val radius.val size.val) iter ⦄ := by
   unfold polyfish.functions.get_square_indices_loop0
-  rw [outer_eq_scan]
-  exact scan_spec (addRow radius size cx) (row cx.val radius.val size.val)
-    (fun y v h => addRow_spec radius size cx y hs hc hr v h) iter sites hcap
+  obtain ⟨wrap, hshape⟩ := outer_eq_scan radius size cx
+  rw [hshape]
+  exact scan_spec (addRow wrap radius size cx) (row cx.val radius.val size.val)
+    (fun y v h => addRow_spec wrap radius size cx y hs hc hr v h) iter sites hcap
 
 /-- The clipped square, with increasing rows and increasing columns within each row. -/
 def squareSites (idx radius size : Int) : List Int :=
@@ -330,27 +392,36 @@ theorem square_indices_correct (idx radius size : I32)
   have hcy' : 0 ≤ cy.val ∧ cy.val < size.val := by
     rw [hcy]
     exact ⟨Int.ediv_nonneg hi.1 (by omega), Int.ediv_lt_of_lt_mul hs.1 hi.2⟩
-  let hsub := I32.sub_spec (x := cy) (y := radius)
-    (by rw [I32.min_eq]; omega) (by rw [I32.max_eq]; omega)
-  let hadd := I32.add_spec (x := cy) (y := radius)
-    (by rw [I32.min_eq]; omega) (by rw [I32.max_eq]; omega)
-  apply WP.spec_bind hsub
-  intro ylo hlo
-  apply WP.spec_bind hadd
-  intro yhi hhi
-  simp only [core.ops.range.RangeInclusive.new, bind_ok]
-  have hrows : suffix (row cx.val radius.val size.val) ⟨ylo, yhi, false⟩ =
-      squareSites idx.val radius.val size.val := by
-    simp [suffix, remaining, hlo, hhi, hcx, hcy, squareSites, two_mul]
   have hcap : (squareSites idx.val radius.val size.val).length ≤ Usize.max := by
     have hrange : (2 * radius.val + 1).toNat ≤ 61 := by omega
     have hlen := (length_square_le idx.val radius.val size.val).trans (Nat.mul_le_mul hrange hrange)
     rcases Usize.bounds_eq with h | h
     · rw [h, U32.max_eq]; omega
     · rw [h, U64.max_eq]; omega
-  have h := outer_spec radius size cx hs hcx' hr ⟨ylo, yhi, false⟩ (alloc.vec.Vec.new I32)
-    (by simpa [hrows, alloc.vec.Vec.new] using hcap)
-  simpa [hrows, alloc.vec.Vec.new] using h
+  have scan (wrap : Bool) : (do
+      let ylo ← subBy wrap cy radius
+      let yhi ← addBy wrap cy radius
+      let iter ← core.ops.range.RangeInclusive.new ylo yhi
+      polyfish.functions.get_square_indices_loop0 iter radius size (alloc.vec.Vec.new I32) cx)
+      ⦃ sites => sites.val.map IScalar.val = squareSites idx.val radius.val size.val ⦄ := by
+    let hsub := sub_spec wrap (x := cy) (y := radius)
+      (by rw [I32.min_eq]; omega) (by rw [I32.max_eq]; omega)
+    let hadd := add_spec wrap (x := cy) (y := radius)
+      (by rw [I32.min_eq]; omega) (by rw [I32.max_eq]; omega)
+    refine WP.spec_bind hsub ?_
+    intro ylo hlo
+    refine WP.spec_bind hadd ?_
+    intro yhi hhi
+    simp only [core.ops.range.RangeInclusive.new, bind_ok]
+    have hrows : suffix (row cx.val radius.val size.val) ⟨ylo, yhi, false⟩ =
+        squareSites idx.val radius.val size.val := by
+      simp [suffix, remaining, hlo, hhi, hcx, hcy, squareSites, two_mul]
+    have h := outer_spec radius size cx hs hcx' hr ⟨ylo, yhi, false⟩ (alloc.vec.Vec.new I32)
+      (by simpa [hrows, alloc.vec.Vec.new] using hcap)
+    simpa [hrows, alloc.vec.Vec.new] using h
+  first
+  | exact scan false
+  | exact scan true
 
 /-- The modeled execution returns `Result.ok` with the exact ordered neighborhood. -/
 theorem square_indices_returns (idx radius size : I32)

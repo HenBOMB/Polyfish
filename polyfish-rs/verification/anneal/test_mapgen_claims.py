@@ -724,10 +724,14 @@ class ClaimsTest(CompletionTests, QuadrantFilterClaimTests, QuadrantScoresClaimT
             ('== source_bytes[path].decode(\'utf-8\')', 'is not None'),
             ('dependencies = require_dependencies(args, commit)', 'dependencies = []'),
             ('        check_mutations(args, commit, source_bytes, env, dependencies, scratch)\n', ''),
-            ('baseline, env, source_bytes, dependencies, tail=True)',
-             'baseline, env, source_bytes, dependencies, tail=False)'),
+            ('baseline, env, source_bytes, dependencies, tail=True, resources=True)',
+             'baseline, env, source_bytes, dependencies, tail=False, resources=True)'),
+            ('baseline, env, source_bytes, dependencies, tail=True, resources=True)',
+             'baseline, env, source_bytes, dependencies, tail=True, resources=False)'),
             ("('AsymmetricTailProof', TAIL_THEOREMS),", ''),
+            ("('EarlyResourceCarry', EARLY_RESOURCE_THEOREMS),", ''),
             ('        check_tail_mutation(args, commit, source_bytes, env, dependencies, scratch)\n', ''),
+            ('        check_square_mutation(args, commit, source_bytes, env, dependencies, scratch)\n', ''),
         ):
             with self.subTest(replacement=replacement):
                 self.assert_rejected(RELEASE_VILLAGE_GATE, original, replacement, 'Reviewed release village capture')
