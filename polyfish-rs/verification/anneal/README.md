@@ -58,9 +58,16 @@ count. It is two for up to four players, three for five through nine, and
 four for ten or more. Run it using the same command with request
 `polyfish-rs/verification/anneal/capital-quadrants/request.json`.
 
+The [start](capital-axis-start/request.json) and [end](capital-axis-end/request.json)
+requests check the scalar functions used to build the capital spawn interval.
+The claims cover every region for the six supported board widths and sides 2–4.
+Each interval is nonempty, leaves two tiles clear at each map edge, and ends
+at or before its neighbor begins. The end proof uses the starting coordinate
+specified by the start proof.
+
 The Drylands integration test checks that generated capitals occupy distinct
 spawn regions across the supported map sizes, player counts and fixed seeds.
-It exercises generation separately from the Lean proof of grid selection.
+The test exercises the generator's use of the verified scalar functions.
 The [community map-generation guide](https://wiki.polytopia.com/wiki/map-generation)
 describes choosing unused regions, while [official patch notes](https://store.steampowered.com/news/posts/?appids=874390&enddate=1626719103&feed=steam_community_announcements)
 describe a preference for more distant starts.

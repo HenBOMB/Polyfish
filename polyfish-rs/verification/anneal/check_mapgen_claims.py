@@ -57,14 +57,16 @@ def read_request(path: Path) -> Request:
             raise ValueError("Expected a Rust function name as the selected root")
 
         proof_root = path.parent / data["proof"]["source_root"]
-        proof_sources = data["proof"]["sources"]
-        files = []
-        for module, role in [("Spec", "specification"), ("Proof", "proof")]:
-            matching = [item for item in proof_sources if item["role"] == role]
-            if len(matching) != 1 or matching[0]["module"] != module:
-                raise ValueError(f"Expected one {module} module with role {role}")
-            files.append(repo_file(proof_root / matching[0]["path"]))
-        return Request(source, entry, *files)
+        proof_files = {}
+        for item in data["proof"]["sources"]:
+            module = item["module"]
+            expected_role = "specification" if module == "Spec" else "proof"
+            if module in proof_files or item["role"] != expected_role:
+                raise ValueError(f"Expected one {module} module with role {expected_role}")
+            proof_files[module] = repo_file(proof_root / item["path"])
+        if not {"Spec", "Proof"} <= proof_files.keys():
+            raise ValueError("Expected Spec and Proof modules")
+        return Request(source, entry, proof_files["Spec"], proof_files["Proof"])
     except (KeyError, TypeError, ValueError, OSError) as exc:
         raise ValueError(f"{path.relative_to(REPO)}: {exc}") from exc
 
