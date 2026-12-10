@@ -1,0 +1,186 @@
+#!/usr/bin/env python3
+import argparse
+import contextlib
+import hashlib
+import io
+import json
+import os
+import re
+import shutil
+import sys
+import tempfile
+from pathlib import Path
+
+from verify import capture, check_axioms, check_proof, check_toolchain, compile_model, mutate, require, run
+from verify_completion import MARKER, completion_record, record_completion
+
+
+PROOFS = Path(__file__).parent
+RANGE_PIPELINE = PROOFS.parent / 'range_sampling'
+sys.path.insert(0, str(RANGE_PIPELINE))
+from audit_range_llbc import audit_capture, named, tag
+from map_range_slice import main as render_range
+
+SOURCE = Path('polyfish-rs/src/mapgen/village_placement.rs')
+GENERATOR = Path('polyfish-rs/src/mapgen.rs')
+RNG_SOURCE = Path('polyfish-rs/src/dotnet_rng.rs')
+TARGET = 'crate::mapgen::village_placement'
+MODEL = 'VillagePlacement'
+PRUNING_THEOREMS = tuple(f'PolyfishVillagePruning.{name}' for name in (
+    'distance_spec', 'prune_exact', 'prune_shrinks', 'pruning_trace',
+))
+PLACE_THEOREMS = ('OuterVillage.place_terminates',)
+COLLECT_THEOREMS = ('OuterVillage.collect_exact', 'OuterVillage.collect_bounds')
+DRAW_THEOREMS = ('OuterVillage.nextIndex_valid', 'OuterVillage.place_with_seeded_draws')
+
+
+def render_index(raw, llbc, source):
+    module = json.loads(llbc.read_bytes())['translated']
+    functions = module['fun_decls']
+    method = named(functions, module['crate_name'], 'next_index')
+    rng_range = named(functions, module['crate_name'], 'next_range')
+    info = method['item_meta']['span']['Untagged']['data']
+    file = next(item for item in module['files'] if item and item['id'] == info['file_id'])
+    require(file['name'].get('Local') == str(source) and file['contents'].encode() == source.read_bytes(),
+            'Captured next_index must come from the production Rust source')
+    signature = method['signature']
+    require(not signature['is_unsafe'] and signature['abi'] == 'Rust' and not signature['is_variadic'],
+            'Expected a safe fixed-arity next_index method')
+    statements = method['body']['Structured']['body']['statements']
+    substantive = [item['kind'] for item in statements
+                   if not (isinstance(item['kind'], dict) and tag(item['kind'])[0] in ('StorageLive', 'StorageDead'))]
+    kinds = tuple(item if isinstance(item, str) else tag(item)[0] for item in substantive)
+    require(kinds == ('Assign', 'Assign', 'Assign', 'Call', 'Assign', 'Return'),
+            'Unexpected captured next_index control flow')
+    call = substantive[3]['Call']['call']
+    kind, func = tag(call['func'])
+    require(kind == 'Regular' and call['safety'] == 'Inherit' and func['kind'] == {'Fun': rng_range['def_id']},
+            'next_index must call the captured next_range method')
+    expected = (
+        r"(?:pub )?fn next_index<'_0>\(self: &'_0 mut DotNetRandom, len: usize\) -> usize\n"
+        r'\{\n(?:    let [^\n]+\n)+\n'
+        r'    _4 = &two-phase-mut \(\*self\)\n'
+        r'    _6 = copy len\n'
+        r'    _5 = cast<i32>\(move _6\)\n'
+        r"    _3 = next_range<'\d+>\(move _4, const 0i32, move _5\)\n"
+        r'    ↳⚡ unwind_continue\n'
+        r'    _0 = cast<usize>\(move _3\)\n'
+        r'    return\n\}'
+    )
+    require(len(re.findall(expected, raw)) == 1, 'Unsupported next_index LLBC body')
+    return '''-- Checked against the captured next_index LLBC before rendering.
+import CapturedFloatRange
+open Aeneas Aeneas.Std Result
+open polyfish.dotnet_rng
+
+namespace OuterVillage
+
+def nextIndex (rng : DotNetRandom) (len : Usize) : Result (Usize × DotNetRandom) := do
+  let (value, updated) ← CapturedFloatRange.nextRange rng 0#i32 (UScalar.hcast .I32 len)
+  ok (IScalar.hcast .Usize value, updated)
+
+end OuterVillage
+'''
+
+
+def capture_index(args, dest, env):
+    dest.mkdir()
+    source = args.repo / RNG_SOURCE
+    llbc = dest / 'NextIndex.llbc'
+    options = ['--lib', '--locked']
+    if args.offline:
+        options.append('--offline')
+    with tempfile.TemporaryDirectory(prefix='index-capture-', dir=args.out) as temp:
+        crate = Path(temp)
+        shutil.copytree(RANGE_PIPELINE / 'probe', crate, dirs_exist_ok=True)
+        (crate / 'src/lib.rs').write_text(f'#[path = {json.dumps(str(source), ensure_ascii=False)}]\npub mod dotnet_rng;\n')
+        rc, _ = run([args.aeneas / 'charon', 'cargo', '--preset=aeneas', '--sysroot', 'default',
+                      '--start-from', 'crate::dotnet_rng::DotNetRandom::next_index', '--dest-file', llbc,
+                      '--', *options], crate, dict(env, CARGO_TARGET_DIR=str(crate / 'target')), dest / 'charon.log')
+        require(rc == 0 and llbc.is_file(), f'Production next_index capture failed: {dest / "charon.log"}')
+    audit_capture(llbc, source)
+    rc, raw = run([args.aeneas / 'charon', 'pretty-print', '--hide-storage-statements', llbc],
+                  dest, log=dest / 'NextIndex.llbc.txt')
+    require(rc == 0, 'Could not read the captured next_index instructions')
+    float_proof = args.range / 'float-proof'
+    re_rendered = io.StringIO()
+    with contextlib.redirect_stdout(re_rendered):
+        render_range(raw, (float_proof / 'rng.llbc.txt').read_text())
+    require(re_rendered.getvalue() == (float_proof / 'CapturedFloatRange.lean').read_text(),
+            'next_index range dependency differs from the checked binary64 model')
+    (dest / 'NextIndexSlice.lean').write_text(render_index(raw, llbc, source))
+
+
+def compile_proof(args, dest, env, module, audits):
+    filename = f'{module}.lean'
+    if not (dest / filename).exists():
+        shutil.copyfile(PROOFS / filename, dest / filename)
+    log = dest / f'{module}.log'
+    rc, output = run([args.lean, '-o', f'{module}.olean', filename], dest, env, log)
+    require(rc == 0, f'Lean theorem failed: {log}')
+    check_axioms(output, audits)
+
+
+def prepare(args, repo, dest, env, extra):
+    capture(repo / 'polyfish-rs', dest, env, args, model=MODEL, target=TARGET, source_path=SOURCE)
+    metadata = json.loads((dest / f'{MODEL}.llbc').read_bytes())['translated']
+    require(metadata['runtime_checks'] == {'ub_checks': True, 'overflow_checks': True, 'contract_checks': False},
+            'Expected the checked Cargo development capture')
+    lean_env = compile_model(dest, args, MODEL)
+    lean_env['LEAN_PATH'] += os.pathsep + os.pathsep.join(map(str, extra))
+    return lean_env
+
+
+def main():
+    parser = argparse.ArgumentParser(description='Check the production village collection and placement loops')
+    for name in ('repo', 'out', 'aeneas', 'lean', 'mathlib', 'pruning', 'rng', 'range'):
+        parser.add_argument(f'--{name}', required=True, type=lambda s: Path(s).resolve())
+    parser.add_argument('--offline', action='store_true')
+    args = parser.parse_args()
+    args.out.mkdir(parents=True, exist_ok=False)
+    commit = run(['git', 'rev-parse', 'HEAD'], args.repo)
+    for directory in (args.pruning, args.rng, args.range):
+        require(json.loads((directory / MARKER).read_text()) == completion_record(commit),
+                f'Expected current-run proof prerequisites at {directory}')
+    source_bytes = {path: (args.repo / path).read_bytes() for path in (SOURCE, GENERATOR, RNG_SOURCE)}
+    for text in (
+        b'let candidates = village_placement::collect(tile_count, |i| {',
+        b'village_placement::place(\n            candidates,\n            &mut |len| rng.next_index(len),',
+        b'profile.prune_village_candidates(&mut candidates, idx, size);',
+    ):
+        require(source_bytes[GENERATOR].count(text) == 1, 'Missing the production village placement call')
+    rust_env, versions = check_toolchain(args)
+    env = dict(rust_env, CARGO_PROFILE_DEV_DEBUG='0', CARGO_PROFILE_DEV_INCREMENTAL='false')
+    (args.out / 'provenance.txt').write_text(
+        f'Git commit: {commit}\nBuild: pinned Cargo development configuration\n'
+        + ''.join(f'Production source SHA-256: {path} {hashlib.sha256(data).hexdigest()}\n'
+                  for path, data in source_bytes.items())
+        + ''.join(f'{name}: {version}\n' for name, version in versions.items()))
+    index = args.out / 'index'
+    capture_index(args, index, env)
+    with tempfile.TemporaryDirectory(prefix='cargo-target-', dir=args.out) as target:
+        env['CARGO_TARGET_DIR'] = target
+        baseline = args.out / 'baseline'
+        dependencies = (args.pruning / 'baseline', args.rng / 'baseline', args.range, args.range / 'float-proof')
+        baseline_env = prepare(args, args.repo, baseline, env, dependencies)
+        shutil.copyfile(index / 'NextIndexSlice.lean', baseline / 'NextIndexSlice.lean')
+        compile_proof(args, baseline, baseline_env, 'VillagePruningProof', PRUNING_THEOREMS)
+        compile_proof(args, baseline, baseline_env, 'NextIndexSlice', ())
+        compile_proof(args, baseline, baseline_env, 'OuterVillageProof', PLACE_THEOREMS)
+        compile_proof(args, baseline, baseline_env, 'InitialCandidatesProof', COLLECT_THEOREMS)
+        compile_proof(args, baseline, baseline_env, 'OuterVillageRng', DRAW_THEOREMS)
+
+        mutated = args.out / 'mutation-source'
+        mutate(args.repo, commit, mutated, source_bytes[SOURCE], args.out, source_path=SOURCE,
+               boundary=b'candidates[draw(candidates.len())]', replacement=b'candidates[draw(candidates.len()) + 1]')
+        mutation = args.out / 'mutation'
+        mutation_env = prepare(args, mutated, mutation, env, (baseline, *dependencies))
+        check_proof(mutation, 'OuterVillageProof.lean', (PROOFS / 'OuterVillageProof.lean').read_text(),
+                    mutation_env, args, expected_errors=("'change' tactic failed", '+ 1#usize'))
+    for path, data in source_bytes.items():
+        require((args.repo / path).read_bytes() == data, f'Production source changed during verification: {path}')
+    record_completion(args.out, commit)
+
+
+if __name__ == '__main__':
+    main()

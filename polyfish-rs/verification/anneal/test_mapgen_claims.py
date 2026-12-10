@@ -13,7 +13,7 @@ CHECKER = Path('polyfish-rs/verification/anneal/check_mapgen_claims.py')
 COMPLETION = Path('polyfish-rs/verification/aeneas/geometry/verify_completion.py')
 AENEAS_OUTPUTS = (
     'aeneas-geometry-evidence', 'aeneas-capital-evidence', 'aeneas-placement-evidence', 'aeneas-rng-evidence',
-    'aeneas-village-pruning-evidence', 'aeneas-range-model-evidence',
+    'aeneas-village-pruning-evidence', 'aeneas-range-model-evidence', 'aeneas-village-placement-evidence',
 )
 WORKFLOW = Path('.github/workflows/aeneas-geometry.yml')
 SHEET = Path('Specifications/mapgen.md')
@@ -185,6 +185,7 @@ class ClaimsTest(unittest.TestCase):
             'verify_capital.py" --repo "$GITHUB_WORKSPACE"',
             'verify_placement.py" --repo "$GITHUB_WORKSPACE"',
             'verify_village_pruning.py" --repo "$GITHUB_WORKSPACE"',
+            'verify_village_placement.py" --repo "$GITHUB_WORKSPACE"',
             'verify.py" --repo "$GITHUB_WORKSPACE" \\\n'
             '            --out "$RUNNER_TEMP/aeneas-rng-evidence"',
             'verify_model.py" --repo "$GITHUB_WORKSPACE"',
@@ -195,7 +196,7 @@ class ClaimsTest(unittest.TestCase):
                 self.assert_rejected(WORKFLOW, call, '          exit 0\n' + call, 'with a later completion check')
 
     def test_requires_completion_check_for_each_gate(self):
-        outputs = ' '.join(AENEAS_OUTPUTS[:-2]) + ' \\\n            ' + ' '.join(AENEAS_OUTPUTS[-2:])
+        outputs = ' '.join(AENEAS_OUTPUTS[:-3]) + ' \\\n            ' + ' '.join(AENEAS_OUTPUTS[-3:])
         for name in AENEAS_OUTPUTS:
             with self.subTest(output=name):
                 self.assert_rejected(
@@ -215,6 +216,7 @@ class ClaimsTest(unittest.TestCase):
         for path in (
             'aeneas/geometry/verify.py', 'aeneas/geometry/verify_capital.py',
             'aeneas/geometry/verify_placement.py', 'aeneas/geometry/verify_village_pruning.py',
+            'aeneas/geometry/verify_village_placement.py',
             'aeneas/rng/verify.py',
         ):
             with self.subTest(gate=path):

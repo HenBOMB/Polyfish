@@ -102,3 +102,37 @@ candidate value with zero in a disposable copy. It checks the generated model
 as emitted and audits the distance, exact filter, strict decrease, and trace
 theorems. Run `verify_village_pruning.py` with the same toolchain flags and a
 separate output directory.
+
+## Post-terrain village collection and placement loops
+
+The [placement loop gate](verify_village_placement.py) captures the actual
+`village_placement::collect` and `village_placement::place` helpers in the
+pinned Cargo development configuration on x86-64 Linux. The helpers run in
+the generator's post-terrain placement pass. The local prototype used the
+same Rust helper source as a standalone checked Rust 2024 library.
+
+The [collection proof](InitialCandidatesProof.lean) assumes that the eligibility
+callback returns the specified Boolean for each index. With a tile count from
+0 through 900, the loop terminates with the exact row-major list of accepted
+indices, all in bounds and with length at most the tile count. The callback's
+land, terrain, edge, and existing settlement checks remain separate proof
+obligations. In particular its capital clearance check crosses the iterator
+`all` call and the board data that is supplied by earlier phases.
+
+The [placement proof](OuterVillageProof.lean) checks the loop's draw, index,
+mark, prune, and finish order. The [RNG composition](OuterVillageRng.lean)
+checks the captured `next_index` wrapper against the already verified binary64
+range model and uses the exact production pruning contract. With valid RNG
+state, a width from 1 through 30, at most 900 in-bounds initial candidates,
+and successful mark and finish callbacks that preserve their stated history
+relations, the loop finishes with an empty candidate list and valid RNG
+state. It selects only initial candidates, selects at most the initial count,
+and every pair of selected tiles has the profile's Chebyshev clearance.
+The contracts for the two board-writing callbacks and later map phases are
+separate. Release binaries require separate verification.
+
+The gate checks that every prerequisite completed for the same checkout and
+run attempt. It rejects the original proof when a disposable Rust mutation
+uses the sampled index plus one. The map generation test workflow exercises
+the original seed fixtures and compares the extracted scan and placement order
+with the previous Rust operations.

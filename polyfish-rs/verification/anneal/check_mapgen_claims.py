@@ -33,6 +33,7 @@ PLACEMENT_RULES = (
     ("village_terrain_allows", f"{PLACEMENT_NAMESPACE}.village_terrain_eligible"),
 )
 PRUNING_GATE = GEOMETRY / "verify_village_pruning.py"
+OUTER_VILLAGE_GATE = GEOMETRY / "verify_village_placement.py"
 PRUNING_PROOF = GEOMETRY / "VillagePruningProof.lean"
 PRUNING_NAMESPACE = "PolyfishVillagePruning"
 PRUNING_THEOREMS = tuple(
@@ -752,10 +753,14 @@ def check_pruning_claim(links: list[tuple[str, Path]]) -> Path:
     check_rust_entry(placement_source, "prune_village_candidates")
     generator = MAPGEN.with_suffix(".rs").read_text(encoding="utf-8")
     draw_and_prune = (
-        r"^        while !candidates\.is_empty\(\) \{\n"
-        r"            let idx = candidates\[rng\.next_index\(candidates\.len\(\)\)\];\n"
-        r"            village_map\[idx as usize\] = 1;\n(?:            //[^\n]*\n)*"
-        r"            profile\.prune_village_candidates\(&mut candidates, idx, size\);$"
+        r"^        village_placement::place\(\n"
+        r"            candidates,\n"
+        r"            &mut \|len\| rng\.next_index\(len\),\n"
+        r"            &mut \|idx\| village_map\[idx as usize\] = 1,\n"
+        r"            \|mut candidates, idx\| \{\n"
+        r"                profile\.prune_village_candidates\(&mut candidates, idx, size\);\n"
+        r"                candidates\n"
+        r"            \},$"
     )
     if len(re.findall(draw_and_prune, generator, re.MULTILINE)) != 1:
         raise ValueError("Expected the bound pruning method in the production village selection loop")
@@ -890,8 +895,10 @@ def check_proof_domains(requests: dict[Path, Request]) -> None:
 def check_claims(requests: dict[Path, Request]) -> None:
     check_scope_text(SHEET.read_text(encoding="utf-8"))
     check_aeneas_development_profile(
-        GEOMETRY_WORKFLOW, (GEOMETRY_GATE, CAPITAL_GATE, PLACEMENT_GATE, PRUNING_GATE, RNG_GATE, RANGE_GATE),
+        GEOMETRY_WORKFLOW,
+        (GEOMETRY_GATE, CAPITAL_GATE, PLACEMENT_GATE, PRUNING_GATE, RNG_GATE, RANGE_GATE, OUTER_VILLAGE_GATE),
     )
+    check_workflow_gate(OUTER_VILLAGE_GATE)
     mapgen_requests = {
         path: request
         for path, request in requests.items()
