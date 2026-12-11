@@ -12,7 +12,8 @@ correct board. The verified entries below are deliberately limited to individual
 decisions, not the final map. Their Anneal checks capture standalone functions
 from the production source on x86-64 Linux. See the
 [proof ledger](mapgen-proof-ledger.md) for supporting proofs, assumptions, and
-verification details.
+verification details. The [rules audit](../polyfish-rs/verification/mapgen-rules-audit.md)
+records the proposed input domain and unresolved rules for capital and resource generation.
 
 ## Settings and randomness
 

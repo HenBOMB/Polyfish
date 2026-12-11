@@ -1,0 +1,76 @@
+# Capital and resource generation: rules audit
+
+This is an inventory for the capital placement, starting-resource, and resource
+fairness proofs in [the checklist](../../Specifications/mapgen.md). It describes
+the current implementation, not a proof that every returned board obeys it.
+The proposed input domain and rules below require review before behavior changes.
+
+## Evidence and proposed input domain
+
+The community [map-generation reference](https://wiki.polytopia.com/wiki/map-generation)
+describes quadrant placement on Drylands, Lakes, Archipelago and Water World,
+six board sizes, and player limits of nine on Tiny and 16 on other sizes. The
+[official game listing](https://store.steampowered.com/app/874390/The_Battle_of_Polytopia/)
+describes games with up to 16 players. Community documentation is evidence,
+not a version-pinned formal specification; confirm discrepancies against game
+captures where possible.
+
+| Input | Current interface and proposed direction | Open decision |
+| --- | --- | --- |
+| Size | Six widths: 11, 14, 16, 18, 20, 30. | Retain all six. |
+| Map type | Drylands, Lakes, Continents, Pangea, Archipelago, Water World; the enum also contains `None`. | Support the six named types; decide whether `None` is a valid generator input. |
+| Players | The API accepts any length of tribe list. Proposed initial maximum: nine on Tiny and 16 otherwise; retain one-player generation for existing callers. | Confirm map-specific feasibility and rejection or fallback behavior. A numerical limit alone does not prove placement succeeds. |
+| Tribes | Ordered lists may repeat tribes. The enum also contains `None` and `Nature`. | Retain repeat tribes; decide which variants and version-specific tribes are playable. |
+| Version | The API accepts any `i32`; the named game versions are 105, 108, 114 and 115, and research matches use 115. | Decide supported versions and whether intervening or future values are valid. |
+| Symmetry | Requested symmetry is applied only when there are two requested tribes and two selected capitals. | Define what non-duel requests must do and verify final positions and resources separately. |
+| Seed | The API stores an `i64`; generation seeds its RNG by casting to `i32`. | Preserve and specify the conversion for every accepted seed. |
+| Placement profile | Legacy is accepted for every input. The three non-legacy profiles accept only asymmetric Drylands duels at the six widths. | Preserve existing routing; profile compatibility alone is not a supported-input guarantee. |
+
+The domain is a **proposal**, not current validation and not an assertion that
+all combinations within it work. Public `generate` and `generate_for_simulator`
+return a `GameState`; `generate_with_profile` only rejects an incompatible
+profile. Any new errors, input restrictions, or gameplay fixes need approval.
+See [`MapGenSettings` and entry points](../src/mapgen.rs),
+[`MapSize` and `MapType`](../src/types.rs), and
+[`MapgenProfile::supports`](../src/mapgen/placement.rs).
+
+## Current production routes
+
+| Concern | Current behavior | Required evidence or decision |
+| --- | --- | --- |
+| Initial capitals | Drylands, Lakes, Archipelago, and Water World select unused regions; the grid has 4, 9, or 16 regions depending on player count. The selector stops when it exhausts them. | Prove selection and actual capital count for the approved domain; assess region scoring against game captures. |
+| Other maps | Continents and Pangea select capitals from generated land and villages; selection can stop when candidates run out. `None` takes a fallback path. | Establish feasible counts and final placement for each supported route, including shortages. |
+| Water and symmetry | Asymmetric two-player maps among the five named water types use shaped-water handling. Symmetric duels mirror later and may relocate or restamp capitals. | Prove final positions under each route, not only the initial regions. |
+| Starting resources | Imperius gets a fruit target of 2; Bardur and Elyrion game 2; Zebasi crop 1; Kickoo and Aquarion fish 2; Cymanti spores 2. Other tribes have no forced quota in this pass. Existing radius-one resources count toward the target. | Confirm tribe and version rules against game evidence; prove the target or the exact shortage behavior, and survival on the returned board. |
+| Starting candidates | Empty eligible neighbors are selected until the deficit or candidates are exhausted. On shaped water, the water/land class is preserved; otherwise fish placement prefers water and can use other eligible terrain. | Verify candidate eligibility and insufficiency for each route. |
+| Ordinary resources | Settlement-centered passes use terrain and tribe-dependent choices and rolls over radius-one and radius-two squares. Empty inner tiles can be considered again in the second pass. | Prove the actual call order, eligibility and roll semantics; verify the intended tribe and terrain rules independently. |
+| Fairness and trimming | The implementation snapshots radius-two capital scores, attempts to add fallback resources when a score is more than 4 below the maximum, then trims primary resources around each capital. | Specify and verify this best-effort policy, its shortages and overlaps. It does not by itself guarantee equal final scores. |
+| Final writes | Later features and symmetry can change tiles; version 114 and later places corner lighthouses. Resources and structures are then materialized in the returned state. | Prove the approved claims survive those operations and are retrievable from actual production storage. |
+
+Production references: [initial board](../src/mapgen/start_board.rs),
+[capital selector](../src/mapgen/quadrant_capitals.rs),
+[generator and starting resources](../src/mapgen.rs),
+[resource chooser](../src/mapgen/resource_chooser.rs), and
+[fairness and trimming order](../src/mapgen/post_settlement.rs).
+
+## Known gaps to resolve
+
+- More than 16 requested players exhausts the quadrant selector. A Tiny Pangea
+  request for 10 players also exceeds the nine sites possible when the 7×7
+  interior is partitioned into nine blocks of side at most 3 and settlements
+  must be at least Chebyshev distance 3 apart. Both are outside the proposed
+  size-based maximum; they demonstrate why the API needs an explicit policy.
+- Whether the proposed maximum is feasible for **every** seed and map type is
+  not established. Tiny Pangea with nine Imperius players, seed 0, version 115,
+  and symmetry off produces seven capitals in the current implementation. This
+  is within the community reference's player limit. The focused reproductions
+  are in [`mapgen_capital_shortfall.rs`](../tests/mapgen_capital_shortfall.rs).
+  Do not silently exclude a difficult supported combination.
+- Existing Lean results include a Drylands duel's initial capital selection and
+  conditional resource-stage results; they do not establish these three claims
+  on the production generator's returned board. See the
+  [proof ledger](../../Specifications/mapgen-proof-ledger.md) and
+  [production `IndexMap` investigation](https://github.com/HenBOMB/Polyfish/issues/233).
+- For behavior that conflicts with the approved rules, present the concrete
+  counterexample and a proposed fix or input restriction for approval before
+  changing gameplay or the public API.
