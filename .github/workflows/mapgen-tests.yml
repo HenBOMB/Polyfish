@@ -25,7 +25,7 @@ jobs:
           persist-credentials: false
 
       - name: Test seeded board generation
-        run: cargo test --locked --test drylands_placement --test capital_quadrants --test mapgen_capital_shortfall
+        run: cargo test --locked --test drylands_placement --test capital_quadrants --test mapgen_capital_shortfall --test tiny_continents
 
       - name: Check quadrant selector RNG and capital parity
         run: 'cargo test --locked --lib mapgen::quadrant_capitals::tests::'

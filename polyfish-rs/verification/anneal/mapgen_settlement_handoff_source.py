@@ -5,8 +5,8 @@ MODULE_END = b"\nfn tribe_to_climate("
 CALLER_START = b"\nfn generate_map(settings: MapGenSettings, profile: MapgenProfile) -> GameState {\n"
 CALLER_END = b"\n    // Tiny Island Villages (Pangea/Continents/WaterWorld)\n"
 REVIEWED_MODULES = "aee31856efee9bba30657196ee499ccf3adeeddbbf32c34688791be330851b0e"
-REVIEWED_CALLER = "f3111811dbe18f4586cae9e7610011afa613700d560fe8bb5e8acde2affe3e0f"
-REVIEWED_WRAPPER = "1d840713d8ccb95e05533f1a708db825993ad5e2772080d0cf7f420a83555acb"
+REVIEWED_CALLER = "9be1c75c07ec8d846f5653ca475e418377481f4b51452827dd0c792e5ccc8e3f"
+REVIEWED_WRAPPER = "59ae77ac2cc3560489a4603ec538d8c908046ea9b65e7b811b5b3a5adccb5fc8"
 
 
 def check_settlement_handoff_source(generator: bytes, wrapper: bytes) -> None:

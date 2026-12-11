@@ -9,6 +9,14 @@ GATE = Path("polyfish-rs/verification/aeneas/geometry/verify_village_release.py"
 
 
 class SettlementHandoffSourceTests:
+    def test_settlement_handoff_rejects_extending_tiny_continents_override_to_drylands(self):
+        self.assert_rejected(
+            GENERATOR,
+            '&& settings.map_type == MapType::Continents\n        && settings.tribes.len() == 2',
+            '&& settings.map_type == MapType::Drylands\n        && settings.tribes.len() == 2',
+            'Reviewed Drylands settlement handoff caller prefix changed',
+        )
+
     def test_settlement_handoff_rejects_writes_before_wrapping_and_wrapper_rebinding(self):
         constructor = "    let mut village_map = settlement_handoff::SettlementHandoff::new("
         write_before = (

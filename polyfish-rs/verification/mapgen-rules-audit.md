@@ -42,7 +42,7 @@ See [`MapGenSettings` and entry points](../src/mapgen.rs),
 | --- | --- | --- |
 | Initial capitals | Drylands, Lakes, Archipelago, and Water World select unused regions; the grid has 4, 9, or 16 regions depending on player count. The selector stops when it exhausts them. | Prove selection and actual capital count for the approved domain; assess region scoring against game captures. |
 | Other maps | Continents and Pangea select capitals from generated land and villages; selection can stop when candidates run out. `None` takes a fallback path. | Establish feasible counts and final placement for each supported route, including shortages. |
-| Water and symmetry | Asymmetric two-player maps among the five named water types use shaped-water handling. Symmetric duels mirror later and may relocate or restamp capitals. | Prove final positions under each route, not only the initial regions. |
+| Water and symmetry | Asymmetric two-player maps among the five named water types use shaped-water handling. Tiny Continents duels also use it when symmetric. Symmetric duels mirror later and may relocate or restamp capitals. | Prove final positions under each route, not only the initial regions. |
 | Starting resources | Imperius gets a fruit target of 2; Bardur and Elyrion game 2; Zebasi crop 1; Kickoo and Aquarion fish 2; Cymanti spores 2. Other tribes have no forced quota in this pass. Existing radius-one resources count toward the target. | Confirm tribe and version rules against game evidence; prove the target or the exact shortage behavior, and survival on the returned board. |
 | Starting candidates | Empty eligible neighbors are selected until the deficit or candidates are exhausted. On shaped water, the water/land class is preserved; otherwise fish placement prefers water and can use other eligible terrain. | Verify candidate eligibility and insufficiency for each route. |
 | Ordinary resources | Settlement-centered passes use terrain and tribe-dependent choices and rolls over radius-one and radius-two squares. Empty inner tiles can be considered again in the second pass. | Prove the actual call order, eligibility and roll semantics; verify the intended tribe and terrain rules independently. |
@@ -65,8 +65,13 @@ Production references: [initial board](../src/mapgen/start_board.rs),
   are in [`mapgen_capital_shortfall.rs`](../tests/mapgen_capital_shortfall.rs).
   A further fix needs approval; do not silently exclude a supported combination.
 - Tiny Continents, version 115, seed 248, with Imperius and Bardur and symmetry
-  requested produces only one capital. The requested symmetry is skipped when
-  initial placement does not produce two capitals. This also affects a 1v1 route.
+  requested previously produced only one capital. Tiny Continents duels now use
+  a two-continent layout, with a capital and two neutral villages on each landmass.
+  This change is tested on generated boards; a production-bound proof remains open.
+- In symmetric Tiny Continents at version 115 and seed 8, Imperius in seat 1
+  and Kickoo in seat 2 leave Kickoo with no owned starting fish. The late mirror
+  copies seat 1's resources, so mixed-tribe starting-resource guarantees remain
+  open even when the landmass and capital layout is valid.
 - For larger maps, more than 16 requested players exhausts the quadrant selector.
   Whether any proposed maximum is feasible for every seed and map type remains open.
 - Existing Lean results include a Drylands duel's initial capital selection and

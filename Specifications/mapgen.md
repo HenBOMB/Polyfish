@@ -28,7 +28,7 @@ records the proposed input domain and unresolved rules for capital and resource 
 | # | Specification | Status | Details and evidence |
 | --- | --- | --- | --- |
 | 4 | Capital region count decision | Verified | The region-count helper returns 2 regions per axis for 0–4 players, 3 for 5–9, and 4 for 10 or more. This does not prove where capitals are ultimately placed. [Lean specification](../polyfish-rs/verification/anneal/capital-quadrants/Spec.lean) · [proof](../polyfish-rs/verification/anneal/capital-quadrants/Proof.lean) |
-| 5 | Capital placement | In progress (35%) | Every player receives exactly one distinct, in-bounds capital, on eligible terrain, with the intended region and separation rules for the chosen settings. The initial Drylands duel phase is partly proved; other settings and final positions remain open. |
+| 5 | Capital placement | In progress (35%) | Every player receives exactly one distinct, in-bounds capital, on eligible terrain, with the intended region and separation rules for the chosen settings. Tiny Continents duels place each capital on a separate landmass with two neutral villages. That behavior is tested, while the initial Drylands duel phase is partly proved; other settings and final positions remain open. |
 | 6 | Terrain and water | In progress (5%) | Each map type generates terrain and water according to its defined rules. Define and verify any required connectivity, coast, and island properties. A Drylands handoff is partly proved; the terrain and water algorithms remain largely unverified. |
 | 7 | Biomes | TODO | Biomes and terrain conversions follow the rules for the map type and tribes, including any version-specific behavior. |
 
