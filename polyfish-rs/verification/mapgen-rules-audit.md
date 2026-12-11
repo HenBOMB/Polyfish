@@ -74,3 +74,21 @@ Production references: [initial board](../src/mapgen/start_board.rs),
 - For behavior that conflicts with the approved rules, present the concrete
   counterexample and a proposed fix or input restriction for approval before
   changing gameplay or the public API.
+
+## Production-storage proof boundary
+
+On the current production source, Charon 0.1.338 captured
+`functions::get_structure_at` and its `indexmap` dependencies on
+`aarch64-apple-darwin` using Rust nightly 2026-11-25 and a locked release build.
+Aeneas nightly 2026.12.09-0a8562f failed to translate that capture: it reported
+an unendable abstraction in the getter's `and_then` closure and an inconsistent
+`PtrMetadata` projection at `indexmap` 2.13.0 `src/map.rs:890`. It emitted only
+partial Lean, so this is not a proof of production lookup. The getter also
+flattens absent entries and entries containing `None`; a full storage proof
+must account for that distinction where the specification requires it.
+
+This is a native macOS result, not a demonstrated failure of the pinned x86-64
+Linux capture. A fresh Linux reproduction or an approved alternative that
+proves the real storage implementation is needed before composing the final
+board claims. The prior research and library obligations are preserved in
+[issue #233](https://github.com/HenBOMB/Polyfish/issues/233).
