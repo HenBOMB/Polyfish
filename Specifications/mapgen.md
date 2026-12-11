@@ -19,7 +19,7 @@ records the proposed input domain and unresolved rules for capital and resource 
 
 | # | Specification | Status | Details and evidence |
 | --- | --- | --- | --- |
-| 1 | Supported settings | In progress (15%) | Define the valid board sizes, player counts, tribes, map types, versions, and symmetry settings. Supported inputs complete without invalid indexing or arithmetic; unsupported inputs are handled as specified. Board initialization is partly verified; the public input domain and full generator are not. The handling of empty tribe lists and excessive player counts still needs an explicit input-domain decision. |
+| 1 | Supported settings | In progress (15%) | Define the valid board sizes, player counts, tribes, map types, versions, and symmetry settings. Tiny maps reject more than six players. Supported inputs complete without invalid indexing or arithmetic; unsupported inputs are handled as specified. Board initialization is partly verified; the public input domain and full generator are not. The handling of empty tribe lists and excessive player counts on larger maps still needs an explicit input-domain decision. |
 | 2 | Profile routing | In progress (50%) | Each public entry point selects the intended placement profile. Non-legacy profiles are used only for the settings they support. The profile compatibility decision is proved; public dispatch is not. |
 | 3 | Reproducibility | In progress (20%) | The same settings and seed produce the same complete board, with the intended handling of the stored `i64` seed and the RNG's `i32` input. Seed conversion and parts of the RNG are proved; complete board determinism is not. |
 
