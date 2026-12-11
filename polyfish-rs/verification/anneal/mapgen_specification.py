@@ -3,7 +3,7 @@ from pathlib import Path
 
 
 SPECIFICATION = Path("Specifications/mapgen.md")
-PROPERTY = r"^([0-9]+)[.)][ \t]+"
+PROPERTY = r"^\|\s*([0-9]+)\s*\|"
 STATUS = r"\*\*(Verified|In progress|TODO)(?: \(([^*)]*)\))? — "
 LEAN_LINK = r"(?:\]\(\s*|<|\]:\s*)[^\s)>]*\.lean(?=$|[\s)>#?])"
 VERIFIED = {
@@ -28,17 +28,26 @@ VERIFIED = {
 
 def read_properties(text: str) -> list[tuple[str, str]]:
     preamble, *sections = re.split(r"^##[ \t]+[^\n]+$", text, flags=re.MULTILINE)
-    if re.search(PROPERTY, preamble, re.MULTILINE) or re.search(STATUS, preamble):
+    if (re.search(PROPERTY, preamble, re.MULTILINE)
+            or re.search(r"^[0-9]+[.)][ \t]+", preamble, re.MULTILINE)
+            or re.search(STATUS, preamble)):
         raise ValueError("Mapgen specification properties must appear under section headings")
     properties = []
     for section in sections:
-        prefix, *entries = re.split(PROPERTY, section, flags=re.MULTILINE)
-        if prefix.strip() or not entries:
-            raise ValueError("Mapgen specification sections must contain numbered properties")
-        for number, body in zip(entries[::2], entries[1::2]):
-            if any(line.strip() and not line[0].isspace() for line in body.splitlines()[1:]):
-                raise ValueError(f"Mapgen specification property {number} has an unindented continuation")
-            properties.append((number, " ".join(body.split())))
+        lines = section.strip("\r\n").splitlines()
+        if len(lines) < 3 or lines[:2] != [
+            "| # | Specification | Status | Details and evidence |",
+            "| --- | --- | --- | --- |",
+        ]:
+            raise ValueError("Mapgen specification sections must contain a property table")
+        for line in lines[2:]:
+            if r"\|" in line:
+                raise ValueError("Mapgen specification tables must contain numbered property rows")
+            match = re.fullmatch(r"\|\s*([0-9]+)\s*\|\s*([^|]+?)\s*\|\s*([^|]+?)\s*\|\s*([^|]+?)\s*\|", line)
+            if not match or not all(part.strip() for part in match.groups()):
+                raise ValueError("Mapgen specification tables must contain numbered property rows")
+            number, name, status, detail = match.groups()
+            properties.append((number, " ".join(f"**{status} — {name}.** {detail}".split())))
     if not 1 <= len(properties) <= 20:
         raise ValueError("Mapgen specification must contain 1 to 20 numbered properties")
     return properties
