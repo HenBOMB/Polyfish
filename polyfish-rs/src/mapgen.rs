@@ -37,6 +37,7 @@ mod settlement_resources;
 mod starfish;
 mod start_board;
 mod starting_resources;
+mod starting_fruit;
 mod structure_tag;
 mod symmetry;
 mod trim_resources;
@@ -1171,6 +1172,15 @@ fn generate_map(settings: MapGenSettings, profile: MapgenProfile) -> GameState {
             starting_resources::repair_symmetric_continents(&mut map, &capital_cells, &settings.tribes, size);
         }
     }
+
+    starting_fruit::repair_duel(
+        &mut map,
+        &capital_cells,
+        &settings.tribes,
+        size,
+        settings.map_type,
+        symmetric,
+    );
 
     // Conversion to GameState
     let mut game_state = GameState::default();
