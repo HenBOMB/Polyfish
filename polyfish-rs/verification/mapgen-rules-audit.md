@@ -55,7 +55,7 @@ See [`MapGenSettings` and entry points](../src/mapgen.rs),
 | Other maps | Continents and Pangea select capitals from generated land and villages; selection can stop when candidates run out. `None` takes a fallback path. | Establish feasible counts and final placement for each supported route, including shortages. |
 | Water and symmetry | Asymmetric two-player maps among the five named water types use shaped-water handling. Continents duels also use it when symmetric. Symmetric duels mirror later and may relocate or restamp capitals. | Prove final positions under each route, not only the initial regions. |
 | Starting resources | Imperius gets a fruit target of 2; Bardur and Elyrion game 2; Zebasi crop 1; Kickoo and Aquarion fish 2; Cymanti spores 2. Other tribes have no forced quota in this pass. Existing radius-one resources count toward the target. | Confirm tribe and version rules against game evidence; prove the target or the exact shortage behavior, and survival on the returned board. |
-| Starting candidates | Empty eligible neighbors are selected until the deficit or candidates are exhausted. On shaped water, the water/land class is preserved; otherwise fish placement prefers water and can use other eligible terrain. | Verify candidate eligibility and insufficiency for each route. |
+| Starting candidates | Empty eligible neighbors are selected until the deficit or candidates are exhausted. On shaped water, the water/land class is preserved. On unshaped non-Drylands maps, fish placement prefers water; Drylands draws among all eligible candidates. | Verify candidate eligibility and insufficiency for each route. |
 | Ordinary resources | Settlement-centered passes use terrain and tribe-dependent choices and rolls over radius-one and radius-two squares. Empty inner tiles can be considered again in the second pass. | Prove the actual call order, eligibility and roll semantics; verify the intended tribe and terrain rules independently. |
 | Fairness and trimming | The implementation snapshots radius-two capital scores, attempts to add fallback resources when a score is more than 4 below the maximum, then trims primary resources around each capital. | Specify and verify this best-effort policy, its shortages and overlaps. It does not by itself guarantee equal final scores. |
 | Final writes | Later features and symmetry can change tiles; version 114 and later places corner lighthouses. Resources and structures are then materialized in the returned state. | Prove the approved claims survive those operations and are retrievable from actual production storage. |
@@ -89,6 +89,9 @@ Production references: [initial board](../src/mapgen/start_board.rs),
   Continents, version 115, seed 5, with Imperius and Bardur has fewer than two
   land-connected neutral villages on one capital's landmass. This is recorded
   by the Continents integration test and requires separate work.
+- Asymmetric Small Continents, version 115, seed 32, Imperius versus Oumaji,
+  can return only one owned fruit next to the Imperius capital. Starting-resource
+  quotas on this route still need a fix and production-bound proof.
 - In symmetric Tiny Continents at version 115 and seed 8, Imperius in seat 1
   and Kickoo in seat 2 previously left Kickoo with no owned starting fish. The
   post-mirror repair now restores the existing seven tribe-specific quota rules

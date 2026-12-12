@@ -233,6 +233,33 @@ fn asymmetric_small_continents_can_have_fewer_than_two_villages() {
     );
 }
 
+#[test]
+fn asymmetric_small_continents_can_miss_starting_fruit() {
+    // Characterize the existing quota shortfall until that route is addressed.
+    let state = generate(MapGenSettings {
+        size: MapSize::Small,
+        map_type: MapType::Continents,
+        tribes: vec![TribeType::Imperius, TribeType::Oumaji],
+        seed: 32,
+        version: 115,
+        symmetric: false,
+    });
+    let capital = check_capital(&state, 1, "Small seed 32, asymmetric");
+    let fruit = get_adjacent_indices(&state, capital, 1)
+        .into_iter()
+        .filter(|idx| {
+            state.tiles[idx].owner == 1
+                && state.tiles[idx].terrain_type == TerrainType::Field
+                && state
+                    .resources
+                    .get(idx)
+                    .and_then(Option::as_ref)
+                    .is_some_and(|resource| resource.resource_type == ResourceType::Fruit)
+        })
+        .count();
+    assert_eq!(fruit, 1, "expected the known starting-fruit shortfall");
+}
+
 fn check_capital(state: &GameState, player: i32, case: &str) -> i32 {
     let seat = &state.tribes[&player];
     assert_eq!(seat.cities.len(), 1, "player {player} city: {case}");
