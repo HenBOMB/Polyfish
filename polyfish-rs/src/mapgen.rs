@@ -308,7 +308,7 @@ fn validate_player_count(settings: &MapGenSettings) -> Result<(), &'static str> 
     Ok(())
 }
 
-fn generate_map(settings: MapGenSettings, profile: MapgenProfile) -> GameState {
+fn generate_map(settings: MapGenSettings, profile: MapgenProfile) -> Option<GameState> {
     // Use .NET sampling methods directly. The internal sample only has 31 bits.
     let mut rng = DotNetRandom::new(start_board::rng_seed(settings.seed));
 
@@ -551,11 +551,16 @@ fn generate_map(settings: MapGenSettings, profile: MapgenProfile) -> GameState {
                 settings.map_type,
                 size,
                 &noise,
-                village_map.water_statuses().expect("shaped-water settlements"),
+                village_map.water_statuses()?,
                 &mut capital_cells,
                 settings.symmetric,
                 &mut rng,
             );
+            if matches!(settings.map_type, MapType::Continents | MapType::Pangea)
+                && capital_cells.len() != settings.tribes.len()
+            {
+                return None;
+            }
             for (&cap, &tribe) in capital_cells.iter().zip(&settings.tribes) {
                 map[cap as usize].orig_tribe_affinity = Some(tribe);
                 if matches!(tribe, TribeType::Kickoo | TribeType::Aquarion) {
@@ -1190,7 +1195,18 @@ fn generate_map(settings: MapGenSettings, profile: MapgenProfile) -> GameState {
         size,
     );
 
-    // Conversion to GameState
+    Some(finish_map(&settings, profile, map, capital_cells, symmetric))
+}
+
+fn finish_map(
+    settings: &MapGenSettings,
+    profile: MapgenProfile,
+    map: Vec<GenTile>,
+    capital_cells: Vec<i32>,
+    symmetric: bool,
+) -> GameState {
+    let size = settings.size.get_size();
+    let tile_count = size * size;
     let mut game_state = GameState::default();
     game_state.resources = crate::states::BoardResources::for_board(tile_count as usize);
     game_state.settings.size = size;

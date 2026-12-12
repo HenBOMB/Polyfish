@@ -2,7 +2,13 @@ use super::{MapGenSettings, MapgenProfile, generate_map};
 use crate::functions::{adjacent_indices, get_chebyshev_distance};
 use crate::{GameState, ResourceType, TerrainType, TribeType};
 
-fn draft(settings: &MapGenSettings, profile: MapgenProfile) -> GameState {
+mod canonical;
+mod reserve;
+
+fn draft(settings: &MapGenSettings, profile: MapgenProfile) -> Option<GameState> {
+    if settings.tribes.is_empty() {
+        return None;
+    }
     generate_map(settings.clone(), profile)
 }
 
@@ -104,124 +110,37 @@ fn all_seats(tribes: &[TribeType], state: &GameState) -> bool {
     true
 }
 
-fn fallback(settings: &MapGenSettings, mut state: GameState) -> GameState {
-    use super::{capital_resources::reserved_start, final_structure_frame, structure_tag};
-    use crate::states::ResourceState;
-    let width = settings.size.get_size();
-    let last = width * width - 1;
-    let duel = settings.tribes.len() == 2;
-    let mirrored = settings.symmetric && duel;
-    let mut caps = Vec::with_capacity(settings.tribes.len());
-    for seat in 0..settings.tribes.len() {
-        let pid = seat as i32 + 1;
-        let Some(player) = state.tribes.get(&pid) else {
-            break;
-        };
-        let cap = player.starting_tile_coords.idx;
-        if !state.tiles.get(&cap).is_some_and(|t| t.capital_of == pid)
-            || cap % width < 1
-            || cap % width >= width - 1
-            || cap / width < 1
-            || cap / width >= width - 1
-            || caps
-                .iter()
-                .any(|&other| get_chebyshev_distance(cap, other, width) < 3)
-        {
-            break;
-        }
-        caps.push(cap);
-    }
-    let relocate = caps.len() != settings.tribes.len() || (mirrored && caps[0] + caps[1] != last);
-    if relocate {
-        caps = (0..settings.tribes.len())
-            .map(|seat| {
-                if duel && seat == 1 {
-                    last - reserved_start(width, 0).0
-                } else {
-                    reserved_start(width, seat as i32).0
-                }
-            })
-            .collect();
-    }
-    let mut index = 0;
-    while index <= last {
-        let tile = &mut state.tiles[&index];
-        if relocate && tile.capital_of != 0 {
-            state.structures.shift_remove(&index);
-        }
-        tile.capital_of = 0;
-        tile.owner = 0;
-        tile.ruling_city_coords = None;
-        tile._unit_owner_id = None;
-        index += 1;
-    }
-    for (seat, &tribe) in settings.tribes.iter().enumerate() {
-        let pid = seat as i32 + 1;
-        let player = state.tribes.entry(pid).or_default();
-        player.id = pid;
-        player.tribe_type = tribe;
-        player.cities.clear();
-        player.units.clear();
-    }
-    for (seat, &cap) in caps.iter().enumerate() {
-        state.tiles[&cap].terrain_type = TerrainType::Field;
-        state
-            .structures
-            .insert(cap, structure_tag::from_tag("capital"));
-        state.resources.shift_remove(&cap);
-        let tribe = settings.tribes[seat];
-        let (tag, terrain, minimum) = super::starting_resources::requirement(tribe);
-        let resource_type = match tag {
-            "fruit" => ResourceType::Fruit,
-            "game" => ResourceType::Game,
-            "fish" => ResourceType::Fish,
-            "crop" => ResourceType::Crop,
-            "spores" => ResourceType::Spores,
-            _ => continue,
-        };
-        // Different axes keep the mirrored pair clear of the other player's quota.
-        let step = if mirrored && seat == 1 { width } else { 1 };
-        for index in [cap - step, cap + step].into_iter().take(minimum as usize) {
-            state.structures.shift_remove(&index);
-            state.tiles[&index].terrain_type = terrain;
-            if terrain == TerrainType::Water {
-                state.tiles[&index].climate = TribeType::Nature;
-            }
-            state
-                .resources
-                .insert(index, Some(ResourceState { resource_type }));
-            if mirrored {
-                let opposite = last - index;
-                state.structures.shift_remove(&opposite);
-                if state.tiles[&opposite].terrain_type != terrain {
-                    state.resources.shift_remove(&opposite);
-                    state.tiles[&opposite].terrain_type = terrain;
-                    if terrain == TerrainType::Water {
-                        state.tiles[&opposite].climate = TribeType::Nature;
-                    }
-                }
-            }
+fn fallback(
+    settings: &MapGenSettings,
+    profile: MapgenProfile,
+    starts: Vec<reserve::Start>,
+) -> GameState {
+    canonical::construct(settings, profile, starts)
+}
+
+fn select(
+    settings: &MapGenSettings,
+    profile: MapgenProfile,
+    starts: Vec<reserve::Start>,
+    candidate: Option<GameState>,
+) -> GameState {
+    if let Some(board) = candidate {
+        if valid(settings, &board) {
+            return board;
         }
     }
-    final_structure_frame::populate_starting_board(
-        &mut state.tiles,
-        &mut state.tribes,
-        &settings.tribes,
-        &caps,
-        width,
-    );
-    state
+    let board = fallback(settings, profile, starts);
+    assert!(valid(settings, &board));
+    board
 }
 
 pub(super) fn generate(settings: &MapGenSettings, profile: MapgenProfile) -> GameState {
-    let state = draft(settings, profile);
-    if valid(settings, &state) {
-        return state;
-    }
-    let repaired = fallback(settings, state);
-    assert!(valid(settings, &repaired));
-    repaired
+    let starts = reserve::build(settings.size.get_size(), &settings.tribes);
+    select(settings, profile, starts, draft(settings, profile))
 }
+
+#[cfg(test)]
+mod construction_tests;
 
 #[cfg(test)]
 mod tests {
@@ -236,7 +155,7 @@ mod tests {
             seed: 32,
             ..Default::default()
         };
-        let mut board = draft(&cfg, MapgenProfile::Legacy);
+        let mut board = draft(&cfg, MapgenProfile::Legacy).unwrap();
         let cap = board.tribes[&1].starting_tile_coords.idx;
         let (a, b) = locate(&board, 1, TribeType::Imperius, cap);
         assert!(valid(&cfg, &board));
@@ -260,7 +179,12 @@ mod tests {
                 _ => bad.tribes[&1].tribe_type = TribeType::Kickoo,
             }
             assert!(!valid(&cfg, &bad), "damage {damage}");
-            let fixed = fallback(&cfg, bad);
+            let fixed = select(
+                &cfg,
+                MapgenProfile::Legacy,
+                reserve::build(cfg.size.get_size(), &cfg.tribes),
+                Some(bad),
+            );
             assert!(valid(&cfg, &fixed), "damage {damage}");
         }
     }
@@ -282,13 +206,18 @@ mod tests {
                     seed: 80,
                     ..Default::default()
                 };
-                let mut board = draft(&cfg, MapgenProfile::Legacy);
+                let mut board = draft(&cfg, MapgenProfile::Legacy).unwrap();
                 board.resources.clear();
                 for tile in board.tiles.values_mut() {
                     tile.capital_of = 0;
                 }
                 assert!(!valid(&cfg, &board));
-                let fixed = fallback(&cfg, board);
+                let fixed = select(
+                    &cfg,
+                    MapgenProfile::Legacy,
+                    reserve::build(cfg.size.get_size(), &cfg.tribes),
+                    Some(board),
+                );
                 assert!(valid(&cfg, &fixed), "{n} {first:?}");
                 for id in 1..=n as i32 {
                     let player = &fixed.tribes[&id];

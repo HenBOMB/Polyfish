@@ -359,18 +359,29 @@ private theorem checked {cfg : MapGenSettings} {p : placement.MapgenProfile} {s 
     (count : cfg.tribes.val.length ≤ 6)
     (h : quota.generate cfg p = ok s) : Quotas cfg s := by
   unfold quota.generate at h
+  obtain ⟨_, _, h⟩ := unpack h
+  obtain ⟨starts, _, h⟩ := unpack h
   obtain ⟨candidate, _, h⟩ := unpack h
-  obtain ⟨accepted, hv, h⟩ := unpack h
-  cases accepted
-  · simp only [Bool.false_eq_true, ite_false] at h
+  have recovered (h : (do
+      let board ← fallback cfg p starts
+      let b ← valid cfg board
+      massert b
+      ok board) = ok s) : Quotas cfg s := by
     obtain ⟨fixed, _, h⟩ := unpack h
     obtain ⟨again, hv', h⟩ := unpack h
     cases again
     · simp [massert] at h
     · simp [massert] at h
       exact h ▸ valid_sound count hv'
-  · simp at h
-    exact h ▸ valid_sound count hv
+  cases candidate with
+  | none => exact recovered h
+  | some candidate =>
+    simp only [quota.select] at h
+    obtain ⟨accepted, hv, h⟩ := unpack h
+    cases accepted
+    · exact recovered h
+    · simp at h
+      exact h ▸ valid_sound count hv
 
 theorem generate_returns_quotas (cfg : MapGenSettings) (s : GameState)
     (count : cfg.tribes.val.length ≤ 6) (h : mapgen.generate cfg = ok s) : Quotas cfg s := by

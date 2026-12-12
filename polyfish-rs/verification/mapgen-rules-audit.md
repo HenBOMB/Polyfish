@@ -176,14 +176,33 @@ are on distinct, owned, non-capital tiles at Chebyshev distance one. Tile and
 resource lookups use the same in-bounds index. The Lean table specifies fruit,
 crop and spores on fields, game on forest and fish on water.
 
+[StartPlan.lean](aeneas/geometry/StartPlan.lean) proves the production
+[reservation loop](../src/mapgen/quota/reserve.rs) always finishes under
+the release model's allocation assumptions. For any roster of up to six
+tribes, including repeats, it reserves one capital per seat and the specified
+terrain, resource and count. Both possible resource sites are distinct,
+in bounds and exclusive to that capital's neighborhood. Duels use opposite
+corners with horizontal sites at one end and diagonals at the other, so a
+rotated resource cannot overwrite the other seat's reservation.
+
+The `dispatch` theorem checks the actual call order. Reservations precede
+the seeded draft. A valid draft is returned unchanged. A missing or rejected
+draft routes the same plan to [fresh construction](../src/mapgen/quota/canonical.rs).
+This path uses no random draws and reuses the normal board conversion. It
+has simplified terrain and villages and omits ordinary resource rolls, ruins
+and fairness passes. Forced recovery tests cover all six sizes and roster
+lengths, all four Drylands profiles and both symmetry modes for Continents
+duels. These tests check examples of the resulting geography.
+
 The [release check](aeneas/geometry/verify_quota.py) captures all three public
 functions, [validation](../src/mapgen/quota.rs), both storage getters and
-distance arithmetic. It also weakens Imperius to one fruit in a disposable
-Rust copy and requires the same Lean proof to fail. The compiler, Charon,
+distance arithmetic. In a disposable Rust copy, it reduces both the reservation
+and the acceptance threshold for Imperius to one fruit. The unchanged Lean
+specifications must fail in both `start_exact` and `seat_sound`. The compiler, Charon,
 Aeneas and the Lean library models are trusted as in the dense release gate.
 The gate qualifies the shadowed Coords type in the generated Lean.
 
-The draft, proposed locations, fallback and player-count precheck are
+The draft, resource search, fresh board construction and player-count precheck are
 uninterpreted functions. The proof assumes no correctness or success law
 for them. It rechecks every witness on the actual state passed to the caller.
 Unused state types, formatting and sparse library calls are also abstract.
@@ -193,17 +212,15 @@ starting index must agree with the capital. The proof uses the result of
 `IndexMap::get` without assuming any law about insertion or hashing. It does
 not prove the library implementation or correspondence with serialization.
 
-This is partial correctness. Generation may fail before validation. If the
-first board fails validation, the generator rebuilds starts without RNG and
-checks again. A failed second check panics. We have no proof that this branch
-is unreachable or that upstream generation terminates for every supported
-request. Recovery can replace local terrain, structures and starting positions.
-The proof does not establish island separation or symmetry during recovery.
+The guarantee is partial. The seeded draft may fail before returning a
+candidate or reporting a missing site. The fresh board must pass the same
+validation before return. Its assertion has no proof of unreachability yet.
 
-Capturing the recovery implementation itself, with sparse promotion excluded,
-still fails in the pinned Aeneas translation of `UnitState::default`. Even if
-unit setup were isolated, the generated declarations for `IndexMap::entry`,
-`get_mut` and `get` do not relate writes to later reads. The public return
-proof can check the observed result, but proving recovery always passes
-requires that relationship or a different representation for generated players.
-The failed recovery capture is excluded from proof evidence.
+Direct capture of the fresh constructor fails in Aeneas at sparse resource
+promotion, the floating-point health in `UnitState::default` and the lighthouse
+closure. In a disposable experiment, excluding sparse promotion and rewriting
+the float initialization and closure let Aeneas emit Lean. That file still
+failed to compile at the float type and materialization callbacks. It also
+declared `IndexMap::insert`, `get_mut` and `get` independently. Proving that
+the constructed players survive lookup needs a verified storage path or a
+correspondence proof. The experiment contributes no proof assumptions.

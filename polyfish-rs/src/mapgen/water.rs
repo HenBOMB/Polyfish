@@ -312,12 +312,9 @@ fn choose_capital(
     if candidates.is_empty() {
         candidates.extend(region.iter().copied().filter(|&idx| eligible(idx)));
     }
-    let best = candidates
-        .iter()
-        .copied()
-        .map(score)
-        .max()
-        .expect("landmass has capital sites");
+    let Some(best) = candidates.iter().copied().map(score).max() else {
+        return;
+    };
     candidates.retain(|&idx| score(idx) == best);
     let idx = candidates[rng.next_index(candidates.len())];
     settlements[idx as usize] = 2;
