@@ -109,6 +109,32 @@ fn tiny_continents_multiplayer_gives_inland_kickoo_two_fish() {
 }
 
 #[test]
+fn tiny_continents_multiplayer_gives_last_imperius_a_capital_and_two_fruit() {
+    let state = generate(MapGenSettings {
+        size: MapSize::Tiny,
+        map_type: MapType::Continents,
+        tribes: vec![
+            TribeType::Oumaji,
+            TribeType::Oumaji,
+            TribeType::Oumaji,
+            TribeType::Oumaji,
+            TribeType::Imperius,
+        ],
+        seed: 0,
+        version: 115,
+        symmetric: false,
+    });
+    for player in 1..=5 {
+        let seat = &state.tribes[&player];
+        assert_eq!(seat.cities.len(), 1, "player {player}");
+        let tile = &state.tiles[&seat.starting_tile_coords.idx];
+        assert_eq!(tile.capital_of, player);
+        assert_eq!(tile.owner, player);
+    }
+    assert!(count_owned(&state, 5, ResourceType::Fruit, TerrainType::Field) >= 2);
+}
+
+#[test]
 fn duels_meet_all_seven_minimums() {
     for map_type in [
         MapType::Drylands,

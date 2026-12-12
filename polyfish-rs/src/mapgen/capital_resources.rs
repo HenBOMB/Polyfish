@@ -9,6 +9,8 @@ pub(super) fn fill_missing_capitals(
     width: i32,
 ) {
     for &tribe in tribes.iter().skip(capitals.len()) {
+        // A crowded multiplayer map may have no remaining eligible land site.
+        let allow_water = tribes.len() > 2;
         let candidate = map
             .iter()
             .filter(|tile| {
@@ -17,7 +19,7 @@ pub(super) fn fill_missing_capitals(
                     && x < width - 1
                     && y > 0
                     && y < width - 1
-                    && !water(tile)
+                    && (!water(tile) || allow_water)
                     && (replaceable(tile.above.as_deref())
                         || tile.above.as_deref() == Some("village"))
                     && capitals
@@ -37,6 +39,7 @@ pub(super) fn fill_missing_capitals(
                     })
                     .count();
                 (
+                    !water(tile),
                     available >= 2,
                     tile.above.as_deref() == Some("village"),
                     distance,

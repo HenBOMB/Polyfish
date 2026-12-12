@@ -74,9 +74,10 @@ Production references: [initial board](../src/mapgen/start_board.rs),
   four capitals, and Tiny Continents with three Imperius players at seed 2
   produced two. A final pass fills the missing capitals in both cases.
   [Capital regressions](../tests/mapgen_capital_shortfall.rs) check these boards.
-  The fallback still runs out of suitable sites on Tiny asymmetric Continents,
-  version 115, seed 0, with four Oumaji followed by Imperius. Only four capitals
-  are returned, so the requested Imperius player has no starting fruit.
+  Tiny asymmetric Continents, version 115, seed 0, with four Oumaji followed by
+  Imperius previously ran out of land sites. The multiplayer fallback now also
+  considers water sites when needed. The regression checks all five capitals
+  and the last player's two owned fruit.
 - Tiny Continents, version 115, seed 248, with Imperius and Bardur and symmetry
   requested previously produced only one capital. Tiny Continents duels now use
   a two-continent layout, with a capital and two neutral villages on each landmass.
@@ -103,8 +104,10 @@ Production references: [initial board](../src/mapgen/start_board.rs),
   post-mirror repair now restores the existing seven tribe-specific quota rules
   for symmetric Continents duels. This is tested, not formally proved; requirements
   for the other tribes and other map routes still need evidence and verification.
-- For larger maps, more than 16 requested players exhausts the quadrant selector.
-  Whether any proposed maximum is feasible for every seed and map type remains open.
+- The larger-map API currently accepts more players than can fit on the board.
+  A 197-player Small Drylands game at seed 0 and version 115 returned 16
+  capitals and 196 tiles. No placement can give all 197 distinct capitals.
+  A supported larger-map limit is required for a universal quota claim.
 - Existing Lean results include a Drylands duel's initial capital selection and
   conditional resource-stage results; they do not establish these three claims
   on the production generator's returned board. See the
