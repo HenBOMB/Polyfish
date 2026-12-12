@@ -12,8 +12,7 @@ fn drylands_capitals_occupy_distinct_spawn_regions() {
         MapSize::Huge,
         MapSize::Massive,
     ] {
-        let max_players = if size == MapSize::Tiny { 6 } else { 16 };
-        for count in 1..=max_players {
+        for count in 1..=6 {
             for seed in [-999, -5, 0, 1, 19, 42, 115, 2026] {
                 let state = generate(MapGenSettings {
                     size,

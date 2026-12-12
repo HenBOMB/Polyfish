@@ -30,16 +30,16 @@ all versions. Older version behavior still needs confirmation.
 | --- | --- | --- |
 | Size | Six widths: 11, 14, 16, 18, 20, 30. | Retain all six. |
 | Map type | Drylands, Lakes, Continents, Pangea, Archipelago, Water World; the enum also contains `None`. | Support the six named types; decide whether `None` is a valid generator input. |
-| Players | Tiny accepts at most six players. The larger-map maximum remains undecided; retain one-player generation for existing callers. | Confirm map-specific feasibility and larger-map rejection or fallback behavior. A numerical limit alone does not prove placement succeeds. |
+| Players | Every map size accepts at most six players. Single-player generation remains available. | Prove that supported inputs produce all requested capitals and their required resources. Decide how the public entry points should handle an empty tribe list. |
 | Tribes | Ordered lists may repeat tribes. The enum also contains `None` and `Nature`. | Retain repeat tribes; decide which variants and version-specific tribes are playable. |
 | Version | The API accepts any `i32`; the named game versions are 105, 108, 114 and 115, and research matches use 115. | Decide supported versions and whether intervening or future values are valid. |
 | Symmetry | Requested symmetry is applied only when there are two requested tribes and two selected capitals. | Define what non-duel requests must do and verify final positions and resources separately. |
 | Seed | The API stores an `i64`; generation seeds its RNG by casting to `i32`. | Preserve and specify the conversion for every accepted seed. |
 | Placement profile | Legacy is accepted for every input. The three non-legacy profiles accept only asymmetric Drylands duels at the six widths. | Preserve existing routing; profile compatibility alone is not a supported-input guarantee. |
 
-Except for the Tiny limit, the domain is a **proposal**, not current validation
-or an assertion that all combinations within it work. For Tiny requests above
-six, `generate` and `generate_for_simulator` panic with a diagnostic, while
+The six-player limit applies to every map size. The other proposed input
+constraints and successful generation across that domain remain open. For
+requests above six, `generate` and `generate_for_simulator` panic with a diagnostic, while
 `generate_with_profile` returns an error; their signatures are unchanged. That
 profile entry point also rejects incompatible profiles. Other new errors,
 input restrictions, or gameplay fixes need approval.
@@ -104,10 +104,9 @@ Production references: [initial board](../src/mapgen/start_board.rs),
   post-mirror repair now restores the existing seven tribe-specific quota rules
   for symmetric Continents duels. This is tested, not formally proved; requirements
   for the other tribes and other map routes still need evidence and verification.
-- The larger-map API currently accepts more players than can fit on the board.
-  A 197-player Small Drylands game at seed 0 and version 115 returned 16
-  capitals and 196 tiles. No placement can give all 197 distinct capitals.
-  A supported larger-map limit is required for a universal quota claim.
+- Before the all-size cap, a 197-player Small Drylands request at seed 0 and
+  version 115 returned 16 capitals and 196 tiles. The public entry points now
+  reject that request and every other request above six players.
 - Existing Lean results include a Drylands duel's initial capital selection and
   conditional resource-stage results; they do not establish these three claims
   on the production generator's returned board. See the

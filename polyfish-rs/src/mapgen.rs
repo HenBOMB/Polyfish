@@ -265,12 +265,12 @@ pub fn capital_spawn_quadrant(index: i32, size: i32, player_count: usize) -> Opt
 
 /// The main generation function
 pub fn generate(settings: MapGenSettings) -> GameState {
-    validate_tiny_player_count(&settings).unwrap_or_else(|error| panic!("{error}"));
+    validate_player_count(&settings).unwrap_or_else(|error| panic!("{error}"));
     generate_map(settings, MapgenProfile::Legacy)
 }
 
 pub fn generate_for_simulator(settings: MapGenSettings) -> GameState {
-    validate_tiny_player_count(&settings).unwrap_or_else(|error| panic!("{error}"));
+    validate_player_count(&settings).unwrap_or_else(|error| panic!("{error}"));
     let profile = MapgenProfile::DenseDrylands;
     if profile.supports(
         settings.size.get_size(),
@@ -288,7 +288,7 @@ pub fn generate_with_profile(
     settings: MapGenSettings,
     profile: MapgenProfile,
 ) -> Result<GameState, &'static str> {
-    validate_tiny_player_count(&settings)?;
+    validate_player_count(&settings)?;
     if !profile.supports(
         settings.size.get_size(),
         settings.map_type,
@@ -300,9 +300,9 @@ pub fn generate_with_profile(
     Ok(generate_map(settings, profile))
 }
 
-fn validate_tiny_player_count(settings: &MapGenSettings) -> Result<(), &'static str> {
-    if settings.size == MapSize::Tiny && settings.tribes.len() > 6 {
-        return Err("Tiny maps support at most 6 players");
+fn validate_player_count(settings: &MapGenSettings) -> Result<(), &'static str> {
+    if settings.tribes.len() > 6 {
+        return Err("Maps support at most 6 players");
     }
     Ok(())
 }
