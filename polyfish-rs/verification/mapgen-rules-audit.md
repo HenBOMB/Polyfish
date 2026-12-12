@@ -93,6 +93,9 @@ Production references: [initial board](../src/mapgen/start_board.rs),
   previously returned only one owned fruit next to the Imperius capital. A duel
   repair covers this reproduction, but final-board quotas remain unproved,
   including in games with more than two players.
+- Symmetric Tiny Drylands, version 115, seed 0, returns no owned game for Bardur
+  versus Oumaji and no owned fish for Kickoo versus Oumaji. Both fail the
+  returned-board minimum, even in a duel.
 - In symmetric Tiny Continents at version 115 and seed 8, Imperius in seat 1
   and Kickoo in seat 2 previously left Kickoo with no owned starting fish. The
   post-mirror repair now restores the existing seven tribe-specific quota rules

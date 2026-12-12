@@ -6,7 +6,7 @@ from mapgen_specification import SPECIFICATION, read_properties
 class PublicSpecificationTests:
     def test_starting_resources_cannot_be_marked_verified_without_a_proof(self):
         content = (self.repo / SPECIFICATION).read_text(encoding='utf-8')
-        row = re.search(r'^\| 12 \| Starting resources \| In progress \([0-9]+%\) \|.*$', content, re.M)
+        row = re.search(r'^\| 12 \| Guaranteed capital resources \| In progress \([0-9]+%\) \|.*$', content, re.M)
         self.assertIsNotNone(row)
         self.assert_rejected(SPECIFICATION, row.group(), re.sub(r'In progress \([0-9]+%\)', 'Verified', row.group()),
                              'unique reviewed wording and Lean links')

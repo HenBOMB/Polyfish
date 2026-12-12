@@ -79,18 +79,22 @@ fn larger_maps_still_accept_seven_players() {
 }
 
 #[test]
-fn tiny_player_limit_does_not_yet_guarantee_all_capitals() {
-    // Characterize the existing shortfalls until an approved fix replaces this test.
-    for (map_type, players, seed, expected) in
-        [(MapType::Pangea, 6, 5, 4), (MapType::Continents, 3, 2, 2)]
-    {
-        let mut input = settings(MapSize::Tiny, map_type, players, false);
-        input.seed = seed;
-        let state = generate(input);
-        let actual: usize = state.tribes.values().map(|tribe| tribe.cities.len()).sum();
-        assert_eq!(
-            actual, expected,
-            "{map_type:?}, {players} players, seed {seed}"
-        );
-    }
+fn tiny_pangea_gives_every_player_a_capital() {
+    assert_capital_count(MapType::Pangea, 6, 5);
+}
+
+#[test]
+fn tiny_continents_gives_every_player_a_capital() {
+    assert_capital_count(MapType::Continents, 3, 2);
+}
+
+fn assert_capital_count(map_type: MapType, players: usize, seed: i64) {
+    let mut input = settings(MapSize::Tiny, map_type, players, false);
+    input.seed = seed;
+    let state = generate(input);
+    let actual: usize = state.tribes.values().map(|tribe| tribe.cities.len()).sum();
+    assert_eq!(
+        actual, players,
+        "{map_type:?}, {players} players, seed {seed}"
+    );
 }
