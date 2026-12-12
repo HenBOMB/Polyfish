@@ -54,7 +54,7 @@ See [`MapGenSettings` and entry points](../src/mapgen.rs),
 | Initial capitals | Drylands, Lakes, Archipelago, and Water World select unused regions; the grid has 4, 9, or 16 regions depending on player count. The selector stops when it exhausts them. | Prove selection and actual capital count for the approved domain; assess region scoring against game captures. |
 | Other maps | Continents and Pangea select capitals from generated land and villages; selection can stop when candidates run out. `None` takes a fallback path. | Establish feasible counts and final placement for each supported route, including shortages. |
 | Water and symmetry | Asymmetric two-player maps among the five named water types use shaped-water handling. Continents duels also use it when symmetric. Symmetric duels mirror later and may relocate or restamp capitals. | Prove final positions under each route, not only the initial regions. |
-| Starting resources | Imperius gets a fruit target of 2; Bardur and Elyrion game 2; Zebasi crop 1; Kickoo and Aquarion fish 2; Cymanti spores 2. Other tribes have no forced quota in this pass. Final placement counts owned radius-one tiles and attempts to repair shortages after mirroring. | Prove that candidates suffice for every supported input and that the returned board has each required resource. |
+| Starting resources | Imperius gets a fruit target of 2; Bardur and Elyrion game 2; Zebasi crop 1; Kickoo and Aquarion fish 2; Cymanti spores 2. Other tribes have no forced quota in this pass. Final placement counts owned radius-one tiles and attempts to repair shortages after mirroring. | Prove that the generator and repair always return successfully. The final quota checks are proved for successful returns below. |
 | Starting candidates | Empty eligible neighbors are selected until the deficit or candidates are exhausted. On shaped water, the water/land class is preserved. On unshaped non-Drylands maps, fish placement prefers water; Drylands draws among all eligible candidates. | Verify candidate eligibility and insufficiency for each route. |
 | Ordinary resources | Settlement-centered passes use terrain and tribe-dependent choices and rolls over radius-one and radius-two squares. Empty inner tiles can be considered again in the second pass. | Prove the actual call order, eligibility and roll semantics; verify the intended tribe and terrain rules independently. |
 | Fairness and trimming | The implementation snapshots radius-two capital scores, attempts to add fallback resources when a score is more than 4 below the maximum, then trims primary resources around each capital. | Specify and verify this best-effort policy, its shortages and overlaps. It does not by itself guarantee equal final scores. |
@@ -149,8 +149,7 @@ from the full generator.
 
 The same tools captured `water::tiny_continents`, but Aeneas could not complete
 its translation of the iterator and borrowed closure, floating-point priority,
-and RNG operations. Neither the separate-landmass property nor starting-resource
-requirements have a production-to-returned-board proof.
+and RNG operations. That capture did not establish the separate-landmass property or the resource guarantee.
 
 The full generator and production getter captures above ran on macOS.
 The focused Linux result confirms a blocker in the real dependency. A proof
@@ -164,5 +163,47 @@ captures the actual constructor, insert and lookup. The
 [Lean proof](aeneas/geometry/BoardResourcesDenseProof.lean) checks empty slots
 at construction, the effect of an in-bounds insert on slots and order, and
 public readback. The opaque sparse fallback is outside the proved paths.
-Player ownership, materialization from generator tags, and the final-board
-quota guarantee remain open.
+The public return check below reads ownership and resource values after materialization.
+
+## Returned-board quotas
+
+[QuotaProof.lean](aeneas/geometry/QuotaProof.lean) proves `generate_returns_quotas`,
+`simulator_returns_quotas` and `profile_returns_quotas` for every input with at
+most six requested tribes and any seed. Given a successful public return, the
+width matches the request. For each input seat, the returned tile lookup gives
+a capital marked and owned by that seat's one-based ID. The required resources
+are on distinct, owned, non-capital tiles at Chebyshev distance one. Tile and
+resource lookups use the same in-bounds index. The Lean table specifies fruit,
+crop and spores on fields, game on forest and fish on water.
+
+The [release check](aeneas/geometry/verify_quota.py) captures all three public
+functions, [validation](../src/mapgen/quota.rs), both storage getters and
+distance arithmetic. It also weakens Imperius to one fruit in a disposable
+Rust copy and requires the same Lean proof to fail. The compiler, Charon,
+Aeneas and the Lean library models are trusted as in the dense release gate.
+The gate qualifies the shadowed Coords type in the generated Lean.
+
+The draft, proposed locations, fallback and player-count precheck are
+uninterpreted functions. The proof assumes no correctness or success law
+for them. It rechecks every witness on the actual state passed to the caller.
+Unused state types, formatting and sparse library calls are also abstract.
+The same player lookup used in Rust must return the requested ID and tribe,
+with exactly one city owned by that player. Its index and the recorded
+starting index must agree with the capital. The proof uses the result of
+`IndexMap::get` without assuming any law about insertion or hashing. It does
+not prove the library implementation or correspondence with serialization.
+
+This is partial correctness. Generation may fail before validation. If the
+first board fails validation, the generator rebuilds starts without RNG and
+checks again. A failed second check panics. We have no proof that this branch
+is unreachable or that upstream generation terminates for every supported
+request. Recovery can replace local terrain, structures and starting positions.
+The proof does not establish island separation or symmetry during recovery.
+
+Capturing the recovery implementation itself, with sparse promotion excluded,
+still fails in the pinned Aeneas translation of `UnitState::default`. Even if
+unit setup were isolated, the generated declarations for `IndexMap::entry`,
+`get_mut` and `get` do not relate writes to later reads. The public return
+proof can check the observed result, but proving recovery always passes
+requires that relationship or a different representation for generated players.
+The failed recovery capture is excluded from proof evidence.

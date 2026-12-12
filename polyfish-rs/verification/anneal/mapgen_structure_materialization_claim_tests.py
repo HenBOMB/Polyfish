@@ -161,7 +161,7 @@ class StructureMaterializationClaimTests:
             (Path('polyfish-rs/src/mapgen.rs'), 'GameState {\n        structures,\n        ..game_state',
              'GameState {\n        structures: Default::default(),\n        ..game_state',
              'Reviewed generator materialization source changed'),
-            (FRAME_SOURCE, 'tile.capital_of = pid;', 'tile.capital_of = 0;',
+            (FRAME_SOURCE, 'tile.capital_of = (seat + 1) as PlayerId;', 'tile.capital_of = 0;',
              'Reviewed final structure-frame source changed'),
             (FRAME_PROOF, '#print axioms preserve_success', '',
              'Every final structure frame theorem must have exactly one Lean axiom audit'),

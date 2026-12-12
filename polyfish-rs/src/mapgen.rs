@@ -24,6 +24,7 @@ mod final_structure_frame;
 mod placement;
 mod post_settlement;
 mod quadrant_capitals;
+mod quota;
 mod quadrants;
 mod resource_chooser;
 mod resource_preparation;
@@ -266,7 +267,7 @@ pub fn capital_spawn_quadrant(index: i32, size: i32, player_count: usize) -> Opt
 /// The main generation function
 pub fn generate(settings: MapGenSettings) -> GameState {
     validate_player_count(&settings).unwrap_or_else(|error| panic!("{error}"));
-    generate_map(settings, MapgenProfile::Legacy)
+    quota::generate(&settings, MapgenProfile::Legacy)
 }
 
 pub fn generate_for_simulator(settings: MapGenSettings) -> GameState {
@@ -278,7 +279,7 @@ pub fn generate_for_simulator(settings: MapGenSettings) -> GameState {
         settings.tribes.len(),
         settings.symmetric,
     ) {
-        generate_map(settings, profile)
+        quota::generate(&settings, profile)
     } else {
         generate(settings)
     }
@@ -297,7 +298,7 @@ pub fn generate_with_profile(
     ) {
         return Err("Village placement profiles require asymmetric Drylands 1v1");
     }
-    Ok(generate_map(settings, profile))
+    Ok(quota::generate(&settings, profile))
 }
 
 fn validate_player_count(settings: &MapGenSettings) -> Result<(), &'static str> {

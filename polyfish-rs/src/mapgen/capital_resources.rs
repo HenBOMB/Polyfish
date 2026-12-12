@@ -123,7 +123,7 @@ fn owned_count(map: &[GenTile], sites: &[usize], requirement: Requirement) -> us
 }
 
 // Each start and its two resource tiles fit inside one disjoint 3x3 square.
-fn reserved_start(width: i32, seat: i32) -> (i32, i32, i32) {
+pub(super) fn reserved_start(width: i32, seat: i32) -> (i32, i32, i32) {
     let x = 2 + 3 * (seat % 3);
     let y = 2 + 3 * (seat / 3);
     let capital = y * width + x;

@@ -415,6 +415,17 @@ jobs:
             --out "$RUNNER_TEMP/aeneas-board-resources-dense-evidence" --aeneas "$tools/aeneas" \
             --lean "$tools/lean/bin/lean" --mathlib "$tools/mathlib"
 
+      - name: Prove quotas on successful public map returns and reject the one-fruit mutation
+        shell: bash
+        run: |
+          tools="$RUNNER_TEMP/aeneas-geometry-tools"
+          gate="$GITHUB_WORKSPACE/polyfish-rs/verification/aeneas/geometry"
+          export RUSTUP_HOME="$tools/rustup"
+          export CARGO_HOME="$tools/cargo"
+          python3 "$gate/verify_quota.py" --repo "$GITHUB_WORKSPACE" \
+            --out "$RUNNER_TEMP/aeneas-quota-evidence" --aeneas "$tools/aeneas" \
+            --lean "$tools/lean/bin/lean" --mathlib "$tools/mathlib"
+
       - name: Verify production release capital initialization writes
         shell: bash
         run: |
@@ -581,6 +592,8 @@ jobs:
             ${{ runner.temp }}/aeneas-board-tiles-dense-release-evidence/*/*.llbc
             ${{ runner.temp }}/aeneas-board-tiles-dense-release-evidence/*/*.lean
             ${{ runner.temp }}/aeneas-board-tiles-dense-release-evidence/*/*.log
+            ${{ runner.temp }}/aeneas-quota-evidence/*/*.log
+            ${{ runner.temp }}/aeneas-quota-evidence/quota.json
           if-no-files-found: ignore
 
       - name: Export verified completion records

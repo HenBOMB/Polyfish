@@ -174,7 +174,7 @@ class FinalStructureFrameBindingTest(unittest.TestCase):
             (generator, b'GameState {\n        structures,\n        ..game_state',
              b'GameState {\n        structures: Default::default(),\n        ..game_state',
              materialization.audit_generator_source, 'Reviewed generator materialization source changed'),
-            (frame, b'tile.capital_of = pid;', b'tile.capital_of = 0;',
+            (frame, b'tile.capital_of = (seat + 1) as PlayerId;', b'tile.capital_of = 0;',
              materialization.audit_frame_source, 'Reviewed final structure-field frame source changed'),
         ):
             with self.subTest(before=before):
