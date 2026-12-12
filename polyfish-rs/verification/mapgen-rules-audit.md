@@ -90,8 +90,9 @@ Production references: [initial board](../src/mapgen/start_board.rs),
   land-connected neutral villages on one capital's landmass. This is recorded
   by the Continents integration test and requires separate work.
 - Asymmetric Small Continents, version 115, seed 32, Imperius versus Oumaji,
-  can return only one owned fruit next to the Imperius capital. Starting-resource
-  quotas on this route still need a fix and production-bound proof.
+  previously returned only one owned fruit next to the Imperius capital. A duel
+  repair covers this reproduction, but final-board quotas remain unproved,
+  including in games with more than two players.
 - In symmetric Tiny Continents at version 115 and seed 8, Imperius in seat 1
   and Kickoo in seat 2 previously left Kickoo with no owned starting fish. The
   post-mirror repair now restores the existing seven tribe-specific quota rules
