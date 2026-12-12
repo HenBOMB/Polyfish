@@ -36,7 +36,7 @@ impl SettlementHandoff {
         self.shape_water
     }
 
-    pub(super) fn enable_tiny_continents_duel(&mut self) {
+    pub(super) fn enable_continents_duel(&mut self) {
         self.shape_water = true;
     }
 

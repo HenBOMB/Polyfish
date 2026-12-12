@@ -17,6 +17,9 @@ pub(super) fn layout(
     if kind == MapType::Continents && size == 11 {
         return tiny_continents(noise, settlements, capitals, symmetric, rng);
     }
+    if kind == MapType::Continents && symmetric {
+        return symmetric_continents(size, noise, settlements, capitals, rng);
+    }
     let mut land = vec![false; noise.len()];
     let center = (size / 2) * (size + 1);
     let mut island_water = vec![false; noise.len()];
@@ -135,14 +138,74 @@ fn tiny_continents(
     for x in [2, 5, 8] {
         for y in [2, 8] {
             let tile = index(x, y);
-            let is_capital = (y == 2 && x == first_capital)
-                || (y == 8 && x == SIZE - 1 - first_capital);
+            let is_capital =
+                (y == 2 && x == first_capital) || (y == 8 && x == SIZE - 1 - first_capital);
             settlements[tile as usize] = if is_capital { 2 } else { 1 };
         }
     }
     let first = index(first_capital, 2);
     let second = index(SIZE - 1 - first_capital, 8);
     capitals.extend([first.min(second), first.max(second)]);
+    land
+}
+
+fn symmetric_continents(
+    size: i32,
+    noise: &[f32],
+    settlements: &mut [i32],
+    capitals: &mut Vec<i32>,
+    rng: &mut DotNetRandom,
+) -> Vec<bool> {
+    let half = size / 2;
+    let mut land = vec![false; noise.len()];
+    let mut offshore = vec![false; noise.len()];
+    // Even-width symmetric boards require offshore islands in pairs.
+    let pair_count = match size {
+        14 => 0,
+        16 | 18 => 1,
+        20 => 2,
+        30 => 4,
+        _ => unreachable!("unsupported board width"),
+    };
+    let mut island_sites = vec![size * 6 + 1, size * 6 + size - 2];
+    if size == 30 {
+        island_sites.extend([size * 9 + 1, size * 9 + size - 2]);
+    }
+    for _ in 0..pair_count {
+        let island = island_sites.swap_remove(rng.next_index(island_sites.len()));
+        for site in [island, size * size - 1 - island] {
+            land[site as usize] = true;
+            settlements[site as usize] = 1;
+            for near in get_square(site, 1, size) {
+                offshore[near as usize] = true;
+            }
+        }
+    }
+
+    let capital_x = if rng.next_index(2) == 0 { 2 } else { size - 3 };
+    let mut seeds: Vec<_> = (0..size).map(|x| 2 * size + x).collect();
+    let protected_water = [size + capital_x - 1, size + capital_x + 1];
+    seeds.extend([3 * size + capital_x - 1, 3 * size + capital_x + 1]);
+    grow(&mut land, &seeds, noise.len() / 4, noise, size, |tile| {
+        let (_, y) = get_coords(tile, size);
+        y < half - 1 && !offshore[tile as usize] && !protected_water.contains(&tile)
+    });
+
+    for x in [2, 5, size - 6, size - 3] {
+        let site = 2 * size + x;
+        settlements[site as usize] = if x == capital_x { 2 } else { 1 };
+    }
+    add_settlements(settlements, size, noise.len(), rng, |tile| {
+        let (_, y) = get_coords(tile, size);
+        y < half - 1 && land[tile as usize]
+    });
+    for tile in 0..land.len() / 2 {
+        let opposite = land.len() - 1 - tile;
+        land[opposite] = land[tile];
+        settlements[opposite] = settlements[tile];
+    }
+    let capital = 2 * size + capital_x;
+    capitals.extend([capital, size * size - 1 - capital]);
     land
 }
 

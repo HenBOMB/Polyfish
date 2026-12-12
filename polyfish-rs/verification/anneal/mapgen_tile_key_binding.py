@@ -53,7 +53,7 @@ TILE_KEY_SOURCES = (
     ("`village_writes::place_post_terrain`", "village_writes.rs", "2af858fdcf2e31a0d9135d704ecb931574d4a595575faadf3f70b7f88a6e1559"),
     ("`resources::visit_settlement`", "resources.rs", "7ed92488edc96fb41b332f7e699e745ca59d2d64d4f7c40abd16f109fac4b4b0"),
     ("`starting_resources::place_drylands_from_square`", "starting_resources.rs",
-     "3ccb85c770aec0cafc5ece7efd29ca51a24c3f2ede75678719c570627c8bfe51"),
+     "a55454b7fd151178e02e0ec304d5718a5d4f087fb771f540581d6ab5a5b9abe5"),
     ("`starfish::place`", "starfish.rs", "c66aa54ca2e8731c092df55ede670738c12dd095973b755113d7ee6d75d1d2dc"),
     ("`lighthouses::place`", "lighthouses.rs", "5d88ea2d563a5864ac683d46663828fb935a46e570f043d4188adc8f8ee07bc4"),
     ("`materialize::visit_materialization`", "materialize.rs", "95faa37d173bc9acf3ab18cdd8e61801e86ad30b3f8f03587b109e20a5ca1169"),

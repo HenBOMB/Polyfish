@@ -16,6 +16,16 @@ not a version-pinned formal specification; confirm discrepancies against game
 captures where possible. The game's [2025 balance notes](https://store.steampowered.com/news/posts/?appgroupname=The+Battle+of+Polytopia&appids=874390&enddate=1757622397&feed=steam_community_announcements)
 explicitly state Aquarion's two-fish starting guarantee.
 
+The [tribe strategy reference](https://wiki.polytopia.com/wiki/strategiestribes)
+supports the Imperius, Bardur, Kickoo, Zebasi, and Elyrion requirements, and
+the [Cymanti reference](https://wiki.polytopia.com/wiki/cymanti) states a
+two-spore guarantee. No reliable version-specific minimum was found for Ai-Mo,
+Hoodrick, Luxidoor, Oumaji, Polaris, Quetzali, Vengir, Xin-xi, or Yădakk. This
+is not proof that the game has no such guarantees; Polyfish currently defines
+no forced quota for them. In particular, the official Aquarion source dates
+from the Forgotten update, while Polyfish currently applies its fish target to
+all versions. Older version behavior still needs confirmation.
+
 | Input | Current interface and proposed direction | Open decision |
 | --- | --- | --- |
 | Size | Six widths: 11, 14, 16, 18, 20, 30. | Retain all six. |
@@ -43,7 +53,7 @@ See [`MapGenSettings` and entry points](../src/mapgen.rs),
 | --- | --- | --- |
 | Initial capitals | Drylands, Lakes, Archipelago, and Water World select unused regions; the grid has 4, 9, or 16 regions depending on player count. The selector stops when it exhausts them. | Prove selection and actual capital count for the approved domain; assess region scoring against game captures. |
 | Other maps | Continents and Pangea select capitals from generated land and villages; selection can stop when candidates run out. `None` takes a fallback path. | Establish feasible counts and final placement for each supported route, including shortages. |
-| Water and symmetry | Asymmetric two-player maps among the five named water types use shaped-water handling. Tiny Continents duels also use it when symmetric. Symmetric duels mirror later and may relocate or restamp capitals. | Prove final positions under each route, not only the initial regions. |
+| Water and symmetry | Asymmetric two-player maps among the five named water types use shaped-water handling. Continents duels also use it when symmetric. Symmetric duels mirror later and may relocate or restamp capitals. | Prove final positions under each route, not only the initial regions. |
 | Starting resources | Imperius gets a fruit target of 2; Bardur and Elyrion game 2; Zebasi crop 1; Kickoo and Aquarion fish 2; Cymanti spores 2. Other tribes have no forced quota in this pass. Existing radius-one resources count toward the target. | Confirm tribe and version rules against game evidence; prove the target or the exact shortage behavior, and survival on the returned board. |
 | Starting candidates | Empty eligible neighbors are selected until the deficit or candidates are exhausted. On shaped water, the water/land class is preserved; otherwise fish placement prefers water and can use other eligible terrain. | Verify candidate eligibility and insufficiency for each route. |
 | Ordinary resources | Settlement-centered passes use terrain and tribe-dependent choices and rolls over radius-one and radius-two squares. Empty inner tiles can be considered again in the second pass. | Prove the actual call order, eligibility and roll semantics; verify the intended tribe and terrain rules independently. |
@@ -69,14 +79,20 @@ Production references: [initial board](../src/mapgen/start_board.rs),
   requested previously produced only one capital. Tiny Continents duels now use
   a two-continent layout, with a capital and two neutral villages on each landmass.
   This change is tested on generated boards; a production-bound proof remains open.
-- The separate-landmass property does not hold for all Continents settings.
-  For example, Small Continents with Imperius and Bardur, version 115, seed 0,
-  and symmetry requested puts both capitals on the same connected landmass.
-  The existing larger-map route needs a separately approved behavior change.
+- Small Continents with Imperius and Bardur, version 115, seed 0 and symmetry
+  requested previously placed both capitals on the same landmass. The 1v1
+  symmetric layout now mirrors separated mainland and offshore island pairs.
+  Odd offshore-island counts are rounded down to preserve rotational symmetry;
+  asymmetric maps retain their existing counts. These results are tested, not
+  formally proved.
+- The all-size change does not repair asymmetric village shortages: Small
+  Continents, version 115, seed 5, with Imperius and Bardur has fewer than two
+  land-connected neutral villages on one capital's landmass. This is recorded
+  by the Continents integration test and requires separate work.
 - In symmetric Tiny Continents at version 115 and seed 8, Imperius in seat 1
   and Kickoo in seat 2 previously left Kickoo with no owned starting fish. The
   post-mirror repair now restores the existing seven tribe-specific quota rules
-  for Tiny Continents duels. This is tested, not formally proved; requirements
+  for symmetric Continents duels. This is tested, not formally proved; requirements
   for the other tribes and other map routes still need evidence and verification.
 - For larger maps, more than 16 requested players exhausts the quadrant selector.
   Whether any proposed maximum is feasible for every seed and map type remains open.

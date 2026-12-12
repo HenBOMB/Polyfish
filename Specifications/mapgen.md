@@ -28,7 +28,7 @@ records the proposed input domain and unresolved rules for capital and resource 
 | # | Specification | Status | Details and evidence |
 | --- | --- | --- | --- |
 | 4 | Capital region count decision | Verified | The region-count helper returns 2 regions per axis for 0–4 players, 3 for 5–9, and 4 for 10 or more. This does not prove where capitals are ultimately placed. [Lean specification](../polyfish-rs/verification/anneal/capital-quadrants/Spec.lean) · [proof](../polyfish-rs/verification/anneal/capital-quadrants/Proof.lean) |
-| 5 | Capital placement | In progress (35%) | Every player receives exactly one distinct, in-bounds capital, on eligible terrain, with the intended region and separation rules for the chosen settings. Tiny Continents duels place each capital on a separate landmass with two neutral villages in tested cases. Larger symmetric Continents maps can place both capitals on the same landmass; the initial Drylands duel phase is partly proved, but final positions remain open. |
+| 5 | Capital placement | In progress (35%) | Every player receives exactly one distinct, in-bounds capital, on eligible terrain, with the intended region and separation rules for the chosen settings. Continents duels place capitals on separate landmasses in tested cases; Tiny duels also have two neutral villages on each. The initial Drylands duel phase is partly proved, but final positions remain open. |
 | 6 | Terrain and water | In progress (5%) | Each map type generates terrain and water according to its defined rules. Define and verify any required connectivity, coast, and island properties. A Drylands handoff is partly proved; the terrain and water algorithms remain largely unverified. |
 | 7 | Biomes | TODO | Biomes and terrain conversions follow the rules for the map type and tribes, including any version-specific behavior. |
 
@@ -45,7 +45,7 @@ records the proposed input domain and unresolved rules for capital and resource 
 
 | # | Specification | Status | Details and evidence |
 | --- | --- | --- | --- |
-| 12 | Starting resources | In progress (20%) | Each capital receives the intended starting resources for its tribe and version, subject to the defined eligible tiles. The generator's seven existing quota rules are tested on Tiny Continents duels, including mixed tribes. A Drylands helper has a preservation proof; complete tribe requirements and final outcomes remain open. |
+| 12 | Starting resources | In progress (20%) | Each capital receives the intended starting resources for its tribe and version, subject to the defined eligible tiles. The generator's seven existing quota rules are tested on Continents duels, including mixed tribes. A Drylands helper has a preservation proof; complete tribe requirements and final outcomes remain open. |
 | 13 | Resource placement and fairness | In progress (45%) | Resources appear only on valid tiles, with the intended tribe, terrain, and version rules. Define and verify the intended fairness and trimming behavior, including what happens when eligible space is insufficient. Individual resource and fairness stages are proved under assumptions; the final behavior is not. |
 | 14 | Ruins, starfish, and lighthouses | In progress (40%) | Features obey their terrain, spacing, version, and occupancy rules, including the intended behavior when they encounter settlements or other features. Individual writer and ordering properties are proved; final feature behavior remains open, including version-dependent corner lighthouses and candidate-limited placement. |
 

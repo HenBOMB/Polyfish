@@ -52,8 +52,116 @@ fn symmetric_tiny_continents_duels_have_two_mirrored_starts() {
 }
 
 #[test]
-fn asymmetric_continents_duel_capitals_are_on_separate_landmasses() {
-    let mut failures = Vec::new();
+fn continents_duel_capitals_are_on_separate_landmasses() {
+    let sizes = [
+        (MapSize::Tiny, 0, 0),
+        (MapSize::Small, 1, 0),
+        (MapSize::Normal, 2, 2),
+        (MapSize::Large, 3, 2),
+        (MapSize::Huge, 4, 4),
+        (MapSize::Massive, 9, 8),
+    ];
+    let pairings = [
+        [TribeType::Imperius, TribeType::Bardur],
+        [TribeType::Kickoo, TribeType::Aquarion],
+        [TribeType::Kickoo, TribeType::Imperius],
+        [TribeType::Imperius, TribeType::Kickoo],
+    ];
+    for (size, asymmetric_islands, symmetric_islands) in sizes {
+        for symmetric in [false, true] {
+            for tribes in pairings {
+                for seed in (0..64).chain([-999, 82, 248, 2026, i64::MIN, i64::MAX]) {
+                    let state = generate(MapGenSettings {
+                        size,
+                        map_type: MapType::Continents,
+                        tribes: tribes.to_vec(),
+                        seed,
+                        version: 115,
+                        symmetric,
+                    });
+                    let case = format!("{size:?}, {tribes:?}, seed {seed}, symmetric {symmetric}");
+                    assert_eq!(
+                        state.settings.symmetric,
+                        symmetric.then_some(true),
+                        "{case}"
+                    );
+                    let capitals = [
+                        check_capital(&state, 1, &case),
+                        check_capital(&state, 2, &case),
+                    ];
+                    assert_ne!(capitals[0], capitals[1], "duplicate capitals: {case}");
+                    let components = land_components(&state);
+                    assert!(
+                        components.iter().all(|component| {
+                            !component.contains(&capitals[0]) || !component.contains(&capitals[1])
+                        }),
+                        "capitals share a landmass: {case}"
+                    );
+                    if symmetric || size == MapSize::Tiny {
+                        for (seat, capital) in capitals.iter().enumerate() {
+                            let continent = components
+                                .iter()
+                                .find(|component| component.contains(capital))
+                                .unwrap_or_else(|| panic!("missing capital landmass: {case}"));
+                            let villages = continent
+                                .iter()
+                                .filter(|&&idx| is_neutral_village(&state, idx))
+                                .count();
+                            assert!(
+                                villages >= 2,
+                                "player {} has {villages} land-connected villages: {case}",
+                                seat + 1
+                            );
+                        }
+                    }
+                    assert!(
+                        state.tiles.values().any(|tile| tile.is_water_terrain()),
+                        "no water: {case}"
+                    );
+                    let islands = components
+                        .iter()
+                        .filter(|component| {
+                            component.len() == 1
+                                && get_structure_type_at(&state, component[0])
+                                    == Some(StructureType::Village)
+                        })
+                        .count();
+                    assert_eq!(
+                        islands,
+                        if symmetric {
+                            symmetric_islands
+                        } else {
+                            asymmetric_islands
+                        },
+                        "offshore islands: {case}"
+                    );
+                    if symmetric {
+                        assert_eq!(capitals[0] + capitals[1], state.tile_count() - 1, "{case}");
+                        for (idx, tile) in state.tiles.iter() {
+                            let opposite = state.tile_count() - 1 - idx;
+                            assert_eq!(
+                                tile.terrain_type, state.tiles[&opposite].terrain_type,
+                                "terrain mirror at {idx}: {case}"
+                            );
+                            assert_eq!(
+                                is_neutral_village(&state, *idx),
+                                is_neutral_village(&state, opposite),
+                                "village mirror at {idx}: {case}"
+                            );
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn continents_duel_separation_covers_all_playable_tribes() {
+    use TribeType::{
+        AiMo, Aquarion, Bardur, Cymanti, Elyrion, Hoodrick, Imperius, Kickoo, Luxidoor, Oumaji,
+        Polaris, Quetzali, Vengir, XinXi, Yadakk, Zebasi,
+    };
     for size in [
         MapSize::Tiny,
         MapSize::Small,
@@ -62,59 +170,90 @@ fn asymmetric_continents_duel_capitals_are_on_separate_landmasses() {
         MapSize::Huge,
         MapSize::Massive,
     ] {
-        for seed in [0, 1, 8, 42, 248] {
-            let state = generate(MapGenSettings {
-                size,
-                map_type: MapType::Continents,
-                tribes: vec![TribeType::Imperius, TribeType::Bardur],
-                seed,
-                version: 115,
-                symmetric: false,
-            });
-            let case = format!("{size:?}, seed {seed}, symmetric false");
-            let capitals = [
-                check_capital(&state, 1, &case),
-                check_capital(&state, 2, &case),
-            ];
-            if land_components(&state).iter().any(|component| {
-                component.contains(&capitals[0]) && component.contains(&capitals[1])
-            }) {
-                failures.push(case);
+        for tribe in [
+            AiMo, Aquarion, Bardur, Cymanti, Elyrion, Hoodrick, Imperius, Kickoo, Luxidoor, Oumaji,
+            Polaris, Quetzali, Vengir, XinXi, Yadakk, Zebasi,
+        ] {
+            for tribes in [[tribe, Imperius], [Imperius, tribe]] {
+                for symmetric in [false, true] {
+                    for seed in [0, 248] {
+                        let case =
+                            format!("{size:?}, {tribes:?}, seed {seed}, symmetric {symmetric}");
+                        let state = generate(MapGenSettings {
+                            size,
+                            map_type: MapType::Continents,
+                            tribes: tribes.to_vec(),
+                            seed,
+                            version: 115,
+                            symmetric,
+                        });
+                        let capitals = [
+                            check_capital(&state, 1, &case),
+                            check_capital(&state, 2, &case),
+                        ];
+                        assert_ne!(capitals[0], capitals[1], "duplicate capitals: {case}");
+                        assert!(
+                            land_components(&state).iter().all(|component| {
+                                !component.contains(&capitals[0])
+                                    || !component.contains(&capitals[1])
+                            }),
+                            "capitals share a landmass: {case}"
+                        );
+                    }
+                }
             }
         }
     }
-    assert!(
-        failures.is_empty(),
-        "capitals share a landmass: {failures:?}"
-    );
 }
 
 #[test]
-fn symmetric_small_continents_can_place_capitals_on_the_same_landmass() {
-    // Characterize the remaining larger-map bug until its fix is approved.
+fn asymmetric_small_continents_can_have_fewer_than_two_villages() {
+    // Characterize the existing village shortfall until that route is addressed.
     let state = generate(MapGenSettings {
         size: MapSize::Small,
         map_type: MapType::Continents,
         tribes: vec![TribeType::Imperius, TribeType::Bardur],
-        seed: 0,
+        seed: 5,
         version: 115,
-        symmetric: true,
+        symmetric: false,
     });
-    let capitals = [
-        check_capital(&state, 1, "Small seed 0"),
-        check_capital(&state, 2, "Small seed 0"),
-    ];
+    let capital = check_capital(&state, 1, "Small seed 5, asymmetric");
+    let components = land_components(&state);
+    let continent = components
+        .iter()
+        .find(|component| component.contains(&capital))
+        .expect("capital landmass");
+    let villages = continent
+        .iter()
+        .filter(|&&idx| is_neutral_village(&state, idx))
+        .count();
     assert!(
-        land_components(&state)
-            .iter()
-            .any(|component| component.contains(&capitals[0]) && component.contains(&capitals[1]))
+        villages < 2,
+        "expected the known village shortfall, found {villages}"
     );
 }
 
 fn check_capital(state: &GameState, player: i32, case: &str) -> i32 {
     let seat = &state.tribes[&player];
     assert_eq!(seat.cities.len(), 1, "player {player} city: {case}");
+    assert_eq!(seat.units.len(), 1, "player {player} units: {case}");
     let index = seat.starting_tile_coords.idx;
+    assert_eq!(
+        seat.cities[0].idx, index,
+        "player {player} city index: {case}"
+    );
+    assert_eq!(
+        seat.cities[0].owner, player,
+        "player {player} city owner: {case}"
+    );
+    assert_eq!(
+        seat.units[0].coords.idx, index,
+        "player {player} unit index: {case}"
+    );
+    assert_eq!(
+        seat.units[0].owner, player,
+        "player {player} unit owner: {case}"
+    );
     assert_eq!(
         state.tiles[&index].capital_of, player,
         "capital marker: {case}"
@@ -123,6 +262,7 @@ fn check_capital(state: &GameState, player: i32, case: &str) -> i32 {
         !state.tiles[&index].is_water_terrain(),
         "capital underwater: {case}"
     );
+    assert_eq!(state.tiles[&index].owner, player, "capital owner: {case}");
     index
 }
 
@@ -191,6 +331,64 @@ fn symmetric_tiny_continents_meets_both_tribes_starting_requirements() {
                         right_minimum,
                         &case,
                     );
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn symmetric_larger_continents_meets_both_tribes_starting_requirements() {
+    for size in [
+        MapSize::Small,
+        MapSize::Normal,
+        MapSize::Large,
+        MapSize::Huge,
+        MapSize::Massive,
+    ] {
+        for &(left, left_resource, left_terrain, left_minimum) in &STARTING_REQUIREMENTS {
+            for &(right, right_resource, right_terrain, right_minimum) in &STARTING_REQUIREMENTS {
+                for version in [113, 114, 115] {
+                    for seed in [-999, 0, 8, 42, 248] {
+                        let case = format!(
+                            "{size:?}, {left:?}/{right:?}, seed {seed}, version {version}, symmetric true"
+                        );
+                        let state = generate(MapGenSettings {
+                            size,
+                            map_type: MapType::Continents,
+                            tribes: vec![left, right],
+                            seed,
+                            version,
+                            symmetric: true,
+                        });
+                        let capitals = [
+                            check_capital(&state, 1, &case),
+                            check_capital(&state, 2, &case),
+                        ];
+                        assert!(
+                            land_components(&state).iter().all(|component| {
+                                !component.contains(&capitals[0])
+                                    || !component.contains(&capitals[1])
+                            }),
+                            "capitals share a landmass: {case}"
+                        );
+                        assert_starting_resource(
+                            &state,
+                            1,
+                            left_resource,
+                            left_terrain,
+                            left_minimum,
+                            &case,
+                        );
+                        assert_starting_resource(
+                            &state,
+                            2,
+                            right_resource,
+                            right_terrain,
+                            right_minimum,
+                            &case,
+                        );
+                    }
                 }
             }
         }

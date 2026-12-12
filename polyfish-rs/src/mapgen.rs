@@ -333,11 +333,10 @@ fn generate_map(settings: MapGenSettings, profile: MapgenProfile) -> GameState {
         village_map,
     );
     let shape_water = village_map.shapes_water();
-    let shape_water = if settings.size == MapSize::Tiny
-        && settings.map_type == MapType::Continents
+    let shape_water = if settings.map_type == MapType::Continents
         && settings.tribes.len() == 2
     {
-        village_map.enable_tiny_continents_duel();
+        village_map.enable_continents_duel();
         true
     } else {
         shape_water
@@ -1168,8 +1167,8 @@ fn generate_map(settings: MapGenSettings, profile: MapgenProfile) -> GameState {
         map[cap1 as usize].terrain_type = TerrainType::Field;
         is_land[cap1 as usize] = true;
 
-        if settings.size == MapSize::Tiny && settings.map_type == MapType::Continents {
-            starting_resources::repair_tiny_symmetric(&mut map, &capital_cells, &settings.tribes, size);
+        if settings.map_type == MapType::Continents {
+            starting_resources::repair_symmetric_continents(&mut map, &capital_cells, &settings.tribes, size);
         }
     }
 
