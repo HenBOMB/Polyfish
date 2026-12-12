@@ -3,7 +3,7 @@
 This is an inventory for the capital placement, starting-resource, and resource
 fairness proofs in [the checklist](../../Specifications/mapgen.md). It describes
 the current implementation, not a proof that every returned board obeys it.
-The proposed input domain and rules below require review before behavior changes.
+The remaining proposed input domain and rules require review before behavior changes.
 
 ## Evidence and proposed input domain
 
@@ -19,17 +19,19 @@ captures where possible.
 | --- | --- | --- |
 | Size | Six widths: 11, 14, 16, 18, 20, 30. | Retain all six. |
 | Map type | Drylands, Lakes, Continents, Pangea, Archipelago, Water World; the enum also contains `None`. | Support the six named types; decide whether `None` is a valid generator input. |
-| Players | The API accepts any length of tribe list. Proposed initial maximum: nine on Tiny and 16 otherwise; retain one-player generation for existing callers. | Confirm map-specific feasibility and rejection or fallback behavior. A numerical limit alone does not prove placement succeeds. |
+| Players | Tiny accepts at most six players. The larger-map maximum remains undecided; retain one-player generation for existing callers. | Confirm map-specific feasibility and larger-map rejection or fallback behavior. A numerical limit alone does not prove placement succeeds. |
 | Tribes | Ordered lists may repeat tribes. The enum also contains `None` and `Nature`. | Retain repeat tribes; decide which variants and version-specific tribes are playable. |
 | Version | The API accepts any `i32`; the named game versions are 105, 108, 114 and 115, and research matches use 115. | Decide supported versions and whether intervening or future values are valid. |
 | Symmetry | Requested symmetry is applied only when there are two requested tribes and two selected capitals. | Define what non-duel requests must do and verify final positions and resources separately. |
 | Seed | The API stores an `i64`; generation seeds its RNG by casting to `i32`. | Preserve and specify the conversion for every accepted seed. |
 | Placement profile | Legacy is accepted for every input. The three non-legacy profiles accept only asymmetric Drylands duels at the six widths. | Preserve existing routing; profile compatibility alone is not a supported-input guarantee. |
 
-The domain is a **proposal**, not current validation and not an assertion that
-all combinations within it work. Public `generate` and `generate_for_simulator`
-return a `GameState`; `generate_with_profile` only rejects an incompatible
-profile. Any new errors, input restrictions, or gameplay fixes need approval.
+Except for the Tiny limit, the domain is a **proposal**, not current validation
+or an assertion that all combinations within it work. For Tiny requests above
+six, `generate` and `generate_for_simulator` panic with a diagnostic, while
+`generate_with_profile` returns an error; their signatures are unchanged. That
+profile entry point also rejects incompatible profiles. Other new errors,
+input restrictions, or gameplay fixes need approval.
 See [`MapGenSettings` and entry points](../src/mapgen.rs),
 [`MapSize` and `MapType`](../src/types.rs), and
 [`MapgenProfile::supports`](../src/mapgen/placement.rs).
@@ -55,17 +57,18 @@ Production references: [initial board](../src/mapgen/start_board.rs),
 
 ## Known gaps to resolve
 
-- More than 16 requested players exhausts the quadrant selector. A Tiny Pangea
-  request for 10 players also exceeds the nine sites possible when the 7×7
-  interior is partitioned into nine blocks of side at most 3 and settlements
-  must be at least Chebyshev distance 3 apart. Both are outside the proposed
-  size-based maximum; they demonstrate why the API needs an explicit policy.
-- Whether the proposed maximum is feasible for **every** seed and map type is
-  not established. Tiny Pangea with nine Imperius players, seed 0, version 115,
-  and symmetry off produces seven capitals in the current implementation. This
-  is within the community reference's player limit. The focused reproductions
+- Before the Tiny cap, Tiny Pangea with nine Imperius players, seed 0, version
+  115, and symmetry off produced seven capitals. Requests above six are now
+  rejected, but the cap does not guarantee capital placement: Tiny Pangea with
+  six Imperius players at seed 5 produces four capitals, and Tiny Continents
+  with three Imperius players at seed 2 produces two. The focused reproductions
   are in [`mapgen_capital_shortfall.rs`](../tests/mapgen_capital_shortfall.rs).
-  Do not silently exclude a difficult supported combination.
+  A further fix needs approval; do not silently exclude a supported combination.
+- Tiny Continents, version 115, seed 248, with Imperius and Bardur and symmetry
+  requested produces only one capital. The requested symmetry is skipped when
+  initial placement does not produce two capitals. This also affects a 1v1 route.
+- For larger maps, more than 16 requested players exhausts the quadrant selector.
+  Whether any proposed maximum is feasible for every seed and map type remains open.
 - Existing Lean results include a Drylands duel's initial capital selection and
   conditional resource-stage results; they do not establish these three claims
   on the production generator's returned board. See the
