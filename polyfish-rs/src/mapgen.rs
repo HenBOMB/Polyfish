@@ -1185,6 +1185,7 @@ fn generate_map(settings: MapGenSettings, profile: MapgenProfile) -> GameState {
 
     // Conversion to GameState
     let mut game_state = GameState::default();
+    game_state.resources = crate::states::BoardResources::for_board(tile_count as usize);
     game_state.settings.size = size;
     game_state.settings.map_type = settings.map_type;
     game_state.settings.mapgen_profile = profile;

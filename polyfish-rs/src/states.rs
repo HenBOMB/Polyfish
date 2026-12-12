@@ -7,8 +7,10 @@ use indexmap::IndexMap;
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 
+mod board_resources;
 mod board_tiles;
 mod tile_sets;
+pub use board_resources::BoardResources;
 pub use board_tiles::BoardTiles;
 pub use tile_sets::{TileEffects, TileExplorers};
 
@@ -616,7 +618,7 @@ pub struct GameState {
     #[serde(default)]
     pub structures: IndexMap<i32, Option<StructureState>>,
     #[serde(default)]
-    pub resources: IndexMap<i32, Option<ResourceState>>,
+    pub resources: BoardResources,
     pub tribes: IndexMap<PlayerId, TribeState>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub _prediction: Option<PredictionState>,
@@ -642,7 +644,7 @@ impl Default for GameState {
             settings: GameSettings::default(),
             tiles: BoardTiles::default(),
             structures: IndexMap::new(),
-            resources: IndexMap::new(),
+            resources: BoardResources::default(),
             tribes: IndexMap::new(),
             _prediction: None,
             _settlement_memory: None,
@@ -731,11 +733,11 @@ impl GameState {
         }
 
         // 2. Obscure Resources
-        for (idx, resource_opt) in self.resources.iter_mut() {
-            if !visible_tiles.contains(idx) {
+        self.resources.for_each_mut(|idx, resource_opt| {
+            if !visible_tiles.contains(&idx) {
                 *resource_opt = None;
             }
-        }
+        });
 
         // 3. Obscure Structures
         for (idx, structure_opt) in self.structures.iter_mut() {

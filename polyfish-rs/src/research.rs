@@ -249,7 +249,7 @@ pub fn observation(game: &Game, pov: PlayerId) -> Game {
     let hidden_resources: Vec<_> = state
         .resources
         .iter()
-        .filter_map(|(&idx, resource)| {
+        .filter_map(|(idx, resource)| {
             resource
                 .as_ref()
                 .filter(|r| {
