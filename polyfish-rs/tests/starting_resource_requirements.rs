@@ -110,28 +110,34 @@ fn tiny_continents_multiplayer_gives_inland_kickoo_two_fish() {
 
 #[test]
 fn tiny_continents_multiplayer_gives_last_imperius_a_capital_and_two_fruit() {
-    let state = generate(MapGenSettings {
-        size: MapSize::Tiny,
-        map_type: MapType::Continents,
-        tribes: vec![
-            TribeType::Oumaji,
-            TribeType::Oumaji,
-            TribeType::Oumaji,
-            TribeType::Oumaji,
-            TribeType::Imperius,
-        ],
-        seed: 0,
-        version: 115,
-        symmetric: false,
-    });
-    for player in 1..=5 {
-        let seat = &state.tribes[&player];
-        assert_eq!(seat.cities.len(), 1, "player {player}");
-        let tile = &state.tiles[&seat.starting_tile_coords.idx];
-        assert_eq!(tile.capital_of, player);
-        assert_eq!(tile.owner, player);
+    for (seed, players) in [(0, 5), (80, 6)] {
+        let mut tribes = vec![TribeType::Oumaji; players - 1];
+        tribes.push(TribeType::Imperius);
+        let state = generate(MapGenSettings {
+            size: MapSize::Tiny,
+            map_type: MapType::Continents,
+            tribes,
+            seed,
+            version: 115,
+            symmetric: false,
+        });
+        for player in 1..=players as i32 {
+            let seat = &state.tribes[&player];
+            assert_eq!(seat.cities.len(), 1, "seed {seed}, player {player}");
+            let tile = &state.tiles[&seat.starting_tile_coords.idx];
+            assert_eq!(tile.capital_of, player);
+            assert_eq!(tile.owner, player);
+        }
+        assert!(
+            count_owned(
+                &state,
+                players as i32,
+                ResourceType::Fruit,
+                TerrainType::Field
+            ) >= 2,
+            "seed {seed}"
+        );
     }
-    assert!(count_owned(&state, 5, ResourceType::Fruit, TerrainType::Field) >= 2);
 }
 
 #[test]

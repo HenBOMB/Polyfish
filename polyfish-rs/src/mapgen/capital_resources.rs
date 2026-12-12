@@ -122,6 +122,72 @@ fn owned_count(map: &[GenTile], sites: &[usize], requirement: Requirement) -> us
         .count()
 }
 
+// Each start and its two resource tiles fit inside one disjoint 3x3 square.
+fn reserved_start(width: i32, seat: i32) -> (i32, i32, i32) {
+    let x = 2 + 3 * (seat % 3);
+    let y = 2 + 3 * (seat / 3);
+    let capital = y * width + x;
+    (capital, capital - 1, capital + 1)
+}
+
+pub(super) fn ensure_multiplayer_starts(
+    map: &mut [GenTile],
+    capitals: &mut Vec<i32>,
+    tribes: &[TribeType],
+    width: i32,
+) {
+    if tribes.len() < 3 || has_starts(map, capitals, tribes, width) {
+        return;
+    }
+    for &index in capitals.iter() {
+        map[index as usize].above = None;
+    }
+    capitals.clear();
+    for (seat, &tribe) in tribes.iter().enumerate() {
+        let (capital, left, right) = reserved_start(width, seat as i32);
+        let tile = &mut map[capital as usize];
+        tile.terrain_type = TerrainType::Field;
+        tile.above = Some("capital".to_string());
+        tile.tribe_affinity = Some(tribe);
+        tile.orig_tribe_affinity = Some(tribe);
+        capitals.push(capital);
+        let (tag, terrain, minimum) = starting_resources::requirement(tribe);
+        for index in [left, right].into_iter().take(minimum as usize) {
+            let tile = &mut map[index as usize];
+            tile.terrain_type = terrain;
+            tile.above = Some(tag.to_string());
+        }
+    }
+}
+
+fn has_starts(map: &[GenTile], capitals: &[i32], tribes: &[TribeType], width: i32) -> bool {
+    capitals.len() == tribes.len()
+        && capitals.iter().enumerate().all(|(seat, &capital)| {
+            let later = &capitals[seat + 1..];
+            if water(&map[capital as usize])
+                || later
+                    .iter()
+                    .any(|&other| separation(capital, other, width) <= 1)
+            {
+                return false;
+            }
+            let quota = starting_resources::requirement(tribes[seat]);
+            quota.2 == 0
+                || get_square_indices(capital, 1, width)
+                    .into_iter()
+                    .filter(|&index| {
+                        index != capital
+                            && !capitals.contains(&index)
+                            && later
+                                .iter()
+                                .all(|&other| separation(index, other, width) > 1)
+                            && matches_requirement(&map[index as usize], quota)
+                    })
+                    .count()
+                    >= quota.2 as usize
+        })
+}
+
 pub(super) fn repair(
     map: &mut [GenTile],
     capitals: &[i32],

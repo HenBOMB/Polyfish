@@ -1182,6 +1182,12 @@ fn generate_map(settings: MapGenSettings, profile: MapgenProfile) -> GameState {
         settings.map_type,
         symmetric,
     );
+    capital_resources::ensure_multiplayer_starts(
+        &mut map,
+        &mut capital_cells,
+        &settings.tribes,
+        size,
+    );
 
     // Conversion to GameState
     let mut game_state = GameState::default();

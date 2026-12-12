@@ -28,8 +28,12 @@ impl BoardResources {
         if tile_count > usize::from(u16::MAX) + 1 {
             return Self::default();
         }
+        let mut slots = Vec::with_capacity(tile_count);
+        while slots.len() < tile_count {
+            slots.push(None);
+        }
         Self(Storage::Dense {
-            slots: vec![None; tile_count],
+            slots,
             order: Vec::new(),
         })
     }
@@ -63,13 +67,7 @@ impl BoardResources {
             }
             Storage::Dense { .. } => {}
         }
-        // Custom callers may use arbitrary signed keys.
-        let mut ordered: IndexMap<_, _> = self
-            .iter()
-            .map(|(idx, value)| (idx, value.clone()))
-            .collect();
-        ordered.insert(key, value);
-        self.0 = Storage::Sparse(ordered);
+        promote_to_sparse(self, key, value);
         None
     }
 
@@ -147,6 +145,15 @@ impl BoardResources {
             }
         }
     }
+}
+
+fn promote_to_sparse(board: &mut BoardResources, key: i32, value: Entry) {
+    let mut ordered: IndexMap<_, _> = board
+        .iter()
+        .map(|(idx, value)| (idx, value.clone()))
+        .collect();
+    ordered.insert(key, value);
+    board.0 = Storage::Sparse(ordered);
 }
 
 impl Default for BoardResources {

@@ -79,9 +79,13 @@ Production references: [initial board](../src/mapgen/start_board.rs),
   considers water sites when needed. The regression checks all five capitals
   and the last player's two owned fruit.
 - Tiny asymmetric Continents, version 115, seed 80, with five Oumaji followed by
-  Imperius still returns five capitals. Existing capitals block all interior
-  candidates at the required distance. The last player has no capital and no
-  owned starting fruit.
+  Imperius previously returned five capitals. Existing capitals blocked all
+  interior candidates at the required distance. The multiplayer fallback now
+  reserves disjoint starting squares when the ordinary repair cannot meet the
+  requirements. The regression checks six capitals and Imperius's two fruit.
+  The [release layout proof](aeneas/geometry/ReservedStartProof.lean) checks
+  that the production reservation gives each of up to six seats a distinct
+  capital and two in-bounds sites inside only its radius-one square.
 - Tiny Continents, version 115, seed 248, with Imperius and Bardur and symmetry
   requested previously produced only one capital. Tiny Continents duels now use
   a two-continent layout, with a capital and two neutral villages on each landmass.
@@ -154,11 +158,11 @@ of the production generator and storage implementation is still needed to
 compose the final-board claims. The prior research is preserved in
 [issue #233](https://github.com/HenBOMB/Polyfish/issues/233).
 
-The dense resource prototype stores generated-board entries in tile-indexed
-slots, with a separate insertion order list. The save format and sparse reads
-are preserved. The pinned macOS capture reached the production dense getter,
-and Lean checked zero-based lookup and read after write for the actual slot
-functions. The public lookup proof covers only the dense variant. Constructor
-translation still relies on an opaque standard-library clone, and the public
-insert contains a sparse conversion that does not translate. Player ownership
-and the final-board quota guarantee remain open.
+Generated boards store resource entries in tile-indexed slots and preserve
+insertion order. The [dense release gate](aeneas/geometry/verify_board_resources_dense.py)
+captures the actual constructor, insert and lookup. The
+[Lean proof](aeneas/geometry/BoardResourcesDenseProof.lean) checks empty slots
+at construction, the effect of an in-bounds insert on slots and order, and
+public readback. The opaque sparse fallback is outside the proved paths.
+Player ownership, materialization from generator tags, and the final-board
+quota guarantee remain open.
