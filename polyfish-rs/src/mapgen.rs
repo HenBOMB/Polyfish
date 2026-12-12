@@ -1027,16 +1027,7 @@ fn generate_map(settings: MapGenSettings, profile: MapgenProfile) -> GameState {
         let tribe = map[cap as usize]
             .tribe_affinity
             .unwrap_or(TribeType::Imperius);
-        let (resource, target_terrain, quantity): (&str, TerrainType, i32) = match tribe {
-            TribeType::Imperius => ("fruit", TerrainType::Field, 2),
-            TribeType::Bardur => ("game", TerrainType::Forest, 2),
-            TribeType::Zebasi => ("crop", TerrainType::Field, 1),
-            TribeType::Elyrion => ("game", TerrainType::Forest, 2),
-            TribeType::Kickoo => ("fish", TerrainType::Water, 2),
-            TribeType::Aquarion => ("fish", TerrainType::Water, 2),
-            TribeType::Cymanti => ("spores", TerrainType::Field, 2),
-            _ => ("", TerrainType::Field, 0),
-        };
+        let (resource, target_terrain, quantity) = starting_resources::requirement(tribe);
 
         if resource.is_empty() {
             continue;
@@ -1176,6 +1167,10 @@ fn generate_map(settings: MapGenSettings, profile: MapgenProfile) -> GameState {
         map[cap1 as usize].orig_tribe_affinity = Some(settings.tribes[1]);
         map[cap1 as usize].terrain_type = TerrainType::Field;
         is_land[cap1 as usize] = true;
+
+        if settings.size == MapSize::Tiny && settings.map_type == MapType::Continents {
+            starting_resources::repair_tiny_symmetric(&mut map, &capital_cells, &settings.tribes, size);
+        }
     }
 
     // Conversion to GameState

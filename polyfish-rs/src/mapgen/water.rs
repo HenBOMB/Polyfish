@@ -110,11 +110,21 @@ fn tiny_continents(
     let mut land = vec![false; noise.len()];
     let centers: &[i32] = if symmetric { &[2] } else { &[2, 8] };
     for &y in centers {
-        let seeds: Vec<_> = (0..SIZE).map(|x| index(x, y)).collect();
+        let mut seeds: Vec<_> = (0..SIZE).map(|x| index(x, y)).collect();
+        let mut protected_water = Vec::new();
+        if symmetric {
+            // Reserve paired land and water sites for different tribe requirements.
+            for x in [first_capital - 1, first_capital + 1] {
+                seeds.push(index(x, y + 1));
+                protected_water.push(index(x, y - 1));
+            }
+        }
         grow(&mut land, &seeds, noise.len() / 4, noise, SIZE, |tile| {
             let (x, y_coord) = get_coords(tile, SIZE);
             let axis = if rotate { x } else { y_coord };
-            (axis < SIZE / 2) == (y < SIZE / 2) && axis != SIZE / 2
+            (axis < SIZE / 2) == (y < SIZE / 2)
+                && axis != SIZE / 2
+                && !protected_water.contains(&tile)
         });
     }
     if symmetric {
