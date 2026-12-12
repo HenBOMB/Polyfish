@@ -50,7 +50,7 @@ LATE_FEATURE_GATES = (
      "development", "aeneas-village-placement-evidence"),
     (LATE_FEATURE_GATE, "verify_village_release.py", "release-rng", "aeneas-village-release-evidence"),
 )
-REVIEWED_SOURCE_CHECK = "438e49d497bfa6e77daa6effe8eac4aa8a2a14e3f9afe7c5eda764b5f682e1eb"
+REVIEWED_SOURCE_CHECK = "14766fdcb95e2c06a277fa8adcaad4c6b9dd55bf00ac20f50a6e297afb19942c"
 REVIEWED_DEV_CAPTURE = "3c469c0bbaad418415276763732718ef804a7284319c1529ec7aebdee23f53e5"
 
 

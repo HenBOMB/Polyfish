@@ -34,7 +34,7 @@ EARLY_RESOURCE_CLAIM = (
 )
 EARLY_RESOURCE_PROOF = "EarlyResourceCarry.lean"
 REVIEWED_WRITERS = {
-    "starting_resources.rs": "86517b90c0be97ecacb8e27a45a45e1e4747996c5898f9c52755ea878c572647",
+    "starting_resources.rs": "3ccb85c770aec0cafc5ece7efd29ca51a24c3f2ede75678719c570627c8bfe51",
     "resources.rs": "7ed92488edc96fb41b332f7e699e745ca59d2d64d4f7c40abd16f109fac4b4b0",
     "fairness.rs": "50064ed0a7ebe5530879aebac14d371e9c7558e4014fe0d8aae7b81ee25f1bab",
     "trim_resources.rs": "406b1a075a0fbab23aa9a3cc4a67da67bdfe5b13ef767470d6edc549ed5aea0a",

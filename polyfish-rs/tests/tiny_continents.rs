@@ -2,6 +2,41 @@ use polyfish::functions::{get_adjacent_indices, get_plus_sign_indices, get_struc
 use polyfish::mapgen::{MapGenSettings, generate};
 use polyfish::{GameState, MapSize, MapType, ResourceType, StructureType, TerrainType, TribeType};
 
+const STARTING_REQUIREMENTS: [(TribeType, ResourceType, TerrainType, usize); 7] = [
+    (
+        TribeType::Imperius,
+        ResourceType::Fruit,
+        TerrainType::Field,
+        2,
+    ),
+    (
+        TribeType::Bardur,
+        ResourceType::Game,
+        TerrainType::Forest,
+        2,
+    ),
+    (
+        TribeType::Elyrion,
+        ResourceType::Game,
+        TerrainType::Forest,
+        2,
+    ),
+    (TribeType::Zebasi, ResourceType::Crop, TerrainType::Field, 1),
+    (TribeType::Kickoo, ResourceType::Fish, TerrainType::Water, 2),
+    (
+        TribeType::Aquarion,
+        ResourceType::Fish,
+        TerrainType::Water,
+        2,
+    ),
+    (
+        TribeType::Cymanti,
+        ResourceType::Spores,
+        TerrainType::Field,
+        2,
+    ),
+];
+
 #[test]
 fn asymmetric_tiny_continents_duels_have_two_playable_starts() {
     for version in [113, 114, 115] {
@@ -17,30 +52,180 @@ fn symmetric_tiny_continents_duels_have_two_mirrored_starts() {
 }
 
 #[test]
-fn symmetric_mixed_tribes_can_lose_starting_fish() {
-    // Characterize the resource shortfall until the starting-resource fix lands.
+fn asymmetric_continents_duel_capitals_are_on_separate_landmasses() {
+    let mut failures = Vec::new();
+    for size in [
+        MapSize::Tiny,
+        MapSize::Small,
+        MapSize::Normal,
+        MapSize::Large,
+        MapSize::Huge,
+        MapSize::Massive,
+    ] {
+        for seed in [0, 1, 8, 42, 248] {
+            let state = generate(MapGenSettings {
+                size,
+                map_type: MapType::Continents,
+                tribes: vec![TribeType::Imperius, TribeType::Bardur],
+                seed,
+                version: 115,
+                symmetric: false,
+            });
+            let case = format!("{size:?}, seed {seed}, symmetric false");
+            let capitals = [
+                check_capital(&state, 1, &case),
+                check_capital(&state, 2, &case),
+            ];
+            if land_components(&state).iter().any(|component| {
+                component.contains(&capitals[0]) && component.contains(&capitals[1])
+            }) {
+                failures.push(case);
+            }
+        }
+    }
+    assert!(
+        failures.is_empty(),
+        "capitals share a landmass: {failures:?}"
+    );
+}
+
+#[test]
+fn symmetric_small_continents_can_place_capitals_on_the_same_landmass() {
+    // Characterize the remaining larger-map bug until its fix is approved.
     let state = generate(MapGenSettings {
-        size: MapSize::Tiny,
+        size: MapSize::Small,
         map_type: MapType::Continents,
-        tribes: vec![TribeType::Imperius, TribeType::Kickoo],
-        seed: 8,
+        tribes: vec![TribeType::Imperius, TribeType::Bardur],
+        seed: 0,
         version: 115,
         symmetric: true,
     });
-    let capital = state.tribes[&2].starting_tile_coords.idx;
-    let fish = get_adjacent_indices(&state, capital, 1)
+    let capitals = [
+        check_capital(&state, 1, "Small seed 0"),
+        check_capital(&state, 2, "Small seed 0"),
+    ];
+    assert!(
+        land_components(&state)
+            .iter()
+            .any(|component| component.contains(&capitals[0]) && component.contains(&capitals[1]))
+    );
+}
+
+fn check_capital(state: &GameState, player: i32, case: &str) -> i32 {
+    let seat = &state.tribes[&player];
+    assert_eq!(seat.cities.len(), 1, "player {player} city: {case}");
+    let index = seat.starting_tile_coords.idx;
+    assert_eq!(
+        state.tiles[&index].capital_of, player,
+        "capital marker: {case}"
+    );
+    assert!(
+        !state.tiles[&index].is_water_terrain(),
+        "capital underwater: {case}"
+    );
+    index
+}
+
+#[test]
+fn tiny_continents_capitals_have_their_starting_resources_in_both_seats() {
+    for &(tribe, resource, terrain, minimum) in &STARTING_REQUIREMENTS {
+        for seat in 0..2 {
+            let mut tribes = [TribeType::Oumaji; 2];
+            tribes[seat] = tribe;
+            for symmetric in [false, true] {
+                for version in [113, 114, 115] {
+                    for seed in [-999, 0, 8, 42, 248] {
+                        let state = generate(MapGenSettings {
+                            size: MapSize::Tiny,
+                            map_type: MapType::Continents,
+                            tribes: tribes.to_vec(),
+                            seed,
+                            version,
+                            symmetric,
+                        });
+                        let player = seat as i32 + 1;
+                        let case = format!(
+                            "{tribes:?}, seed {seed}, version {version}, symmetric {symmetric}"
+                        );
+                        assert_starting_resource(&state, player, resource, terrain, minimum, &case);
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn symmetric_tiny_continents_meets_both_tribes_starting_requirements() {
+    for &(left, left_resource, left_terrain, left_minimum) in &STARTING_REQUIREMENTS {
+        for &(right, right_resource, right_terrain, right_minimum) in &STARTING_REQUIREMENTS {
+            for version in [113, 114, 115] {
+                for seed in (0..128).chain([-999, 248, i64::MIN, i64::MAX]) {
+                    let case = format!(
+                        "{left:?}/{right:?}, seed {seed}, version {version}, symmetric true"
+                    );
+                    let state = std::panic::catch_unwind(|| {
+                        generate(MapGenSettings {
+                            size: MapSize::Tiny,
+                            map_type: MapType::Continents,
+                            tribes: vec![left, right],
+                            seed,
+                            version,
+                            symmetric: true,
+                        })
+                    })
+                    .unwrap_or_else(|error| panic!("generation panicked: {case}: {error:?}"));
+                    assert_starting_resource(
+                        &state,
+                        1,
+                        left_resource,
+                        left_terrain,
+                        left_minimum,
+                        &case,
+                    );
+                    assert_starting_resource(
+                        &state,
+                        2,
+                        right_resource,
+                        right_terrain,
+                        right_minimum,
+                        &case,
+                    );
+                }
+            }
+        }
+    }
+}
+
+fn assert_starting_resource(
+    state: &GameState,
+    player: i32,
+    resource: ResourceType,
+    terrain: TerrainType,
+    minimum: usize,
+    case: &str,
+) {
+    let capital = state.tribes[&player].starting_tile_coords.idx;
+    let found = get_adjacent_indices(state, capital, 1)
         .into_iter()
         .filter(|idx| {
-            state.tiles[idx].owner == 2
-                && state.tiles[idx].terrain_type == TerrainType::Water
+            state.tiles[idx].owner == player
+                && state.tiles[idx].terrain_type == terrain
                 && state
                     .resources
                     .get(idx)
                     .and_then(Option::as_ref)
-                    .is_some_and(|resource| resource.resource_type == ResourceType::Fish)
+                    .is_some_and(|item| item.resource_type == resource)
         })
         .count();
-    assert_eq!(fish, 0);
+    assert!(
+        found >= minimum,
+        "player {player}, {case}: expected {minimum} {resource:?}, found {found}"
+    );
+    assert!(
+        found <= 3,
+        "player {player}, {case}: expected at most 3 {resource:?}, found {found}"
+    );
 }
 
 fn check_duels(symmetric: bool, version: i32) {
@@ -66,15 +251,18 @@ fn check_duels(symmetric: bool, version: i32) {
     }
     for seed in seeds {
         for &tribes in &pairs {
-            let state = generate(MapGenSettings {
-                size: MapSize::Tiny,
-                map_type: MapType::Continents,
-                tribes: tribes.to_vec(),
-                seed,
-                version,
-                symmetric,
-            });
             let case = format!("seed {seed}, {tribes:?}, symmetric {symmetric}, version {version}");
+            let state = std::panic::catch_unwind(|| {
+                generate(MapGenSettings {
+                    size: MapSize::Tiny,
+                    map_type: MapType::Continents,
+                    tribes: tribes.to_vec(),
+                    seed,
+                    version,
+                    symmetric,
+                })
+            })
+            .unwrap_or_else(|error| panic!("generation panicked: {case}: {error:?}"));
             assert_eq!(state.settings.map_type, MapType::Continents, "{case}");
             assert_eq!(
                 state.settings.symmetric,

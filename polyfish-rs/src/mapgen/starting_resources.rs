@@ -1,5 +1,92 @@
-use super::GenTile;
-use crate::TerrainType;
+use super::{GenTile, PRIMARY_RESOURCE_CAP};
+use crate::{TerrainType, TribeType, functions::get_square_indices};
+
+pub(super) fn requirement(tribe: TribeType) -> (&'static str, TerrainType, i32) {
+    match tribe {
+        TribeType::Imperius => ("fruit", TerrainType::Field, 2),
+        TribeType::Bardur | TribeType::Elyrion => ("game", TerrainType::Forest, 2),
+        TribeType::Zebasi => ("crop", TerrainType::Field, 1),
+        TribeType::Kickoo | TribeType::Aquarion => ("fish", TerrainType::Water, 2),
+        TribeType::Cymanti => ("spores", TerrainType::Field, 2),
+        _ => ("", TerrainType::Field, 0),
+    }
+}
+
+fn resource_terrain(tag: &str) -> Option<TerrainType> {
+    match tag {
+        "fruit" | "crop" | "spores" => Some(TerrainType::Field),
+        "game" => Some(TerrainType::Forest),
+        "metal" => Some(TerrainType::Mountain),
+        "fish" => Some(TerrainType::Water),
+        _ => None,
+    }
+}
+
+pub(super) fn repair_tiny_symmetric(
+    map: &mut [GenTile],
+    capitals: &[i32],
+    tribes: &[TribeType],
+    width: i32,
+) {
+    let required = [requirement(tribes[0]), requirement(tribes[1])];
+    let mut reserved = [Vec::new(), Vec::new()];
+    let capital = capitals[0];
+    let land = [
+        [capital - 1, capital + 1],
+        [capital + width - 1, capital + width + 1],
+    ];
+    let water = [capital - width - 1, capital - width + 1];
+    for seat in 0..2 {
+        let (tag, terrain, quantity) = required[seat];
+        let indices = if terrain == TerrainType::Water {
+            water
+        } else if seat == 1
+            && required[0].2 > 0
+            && required[0].1 != TerrainType::Water
+            && required[0].1 != terrain
+        {
+            land[1]
+        } else {
+            land[0]
+        };
+        for &index in indices.iter().take(quantity as usize) {
+            let pair = [index as usize, (width * width - 1 - index) as usize];
+            for &site in &pair {
+                let tile = &mut map[site];
+                if tile.terrain_type != terrain {
+                    tile.terrain_type = terrain;
+                    if tile
+                        .above
+                        .as_deref()
+                        .is_some_and(|old| resource_terrain(old) != Some(terrain))
+                    {
+                        tile.above = None;
+                    }
+                }
+            }
+            map[pair[seat]].above = Some(tag.to_string());
+            reserved[seat].push(pair[seat]);
+        }
+    }
+    for seat in 0..2 {
+        let (tag, _, quantity) = required[seat];
+        if quantity == 0 {
+            continue;
+        }
+        let mut extras = PRIMARY_RESOURCE_CAP.saturating_sub(quantity as usize);
+        for index in get_square_indices(capitals[seat], 1, width) {
+            let index = index as usize;
+            if reserved[seat].contains(&index) || map[index].above.as_deref() != Some(tag) {
+                continue;
+            }
+            if extras == 0 {
+                map[index].above = None;
+            } else {
+                extras -= 1;
+            }
+        }
+    }
+}
 
 fn allows_terrain(terrain: TerrainType, target: TerrainType) -> bool {
     terrain == target

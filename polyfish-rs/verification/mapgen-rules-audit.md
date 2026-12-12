@@ -13,7 +13,8 @@ six board sizes, and player limits of nine on Tiny and 16 on other sizes. The
 [official game listing](https://store.steampowered.com/app/874390/The_Battle_of_Polytopia/)
 describes games with up to 16 players. Community documentation is evidence,
 not a version-pinned formal specification; confirm discrepancies against game
-captures where possible.
+captures where possible. The game's [2025 balance notes](https://store.steampowered.com/news/posts/?appgroupname=The+Battle+of+Polytopia&appids=874390&enddate=1757622397&feed=steam_community_announcements)
+explicitly state Aquarion's two-fish starting guarantee.
 
 | Input | Current interface and proposed direction | Open decision |
 | --- | --- | --- |
@@ -68,10 +69,15 @@ Production references: [initial board](../src/mapgen/start_board.rs),
   requested previously produced only one capital. Tiny Continents duels now use
   a two-continent layout, with a capital and two neutral villages on each landmass.
   This change is tested on generated boards; a production-bound proof remains open.
+- The separate-landmass property does not hold for all Continents settings.
+  For example, Small Continents with Imperius and Bardur, version 115, seed 0,
+  and symmetry requested puts both capitals on the same connected landmass.
+  The existing larger-map route needs a separately approved behavior change.
 - In symmetric Tiny Continents at version 115 and seed 8, Imperius in seat 1
-  and Kickoo in seat 2 leave Kickoo with no owned starting fish. The late mirror
-  copies seat 1's resources, so mixed-tribe starting-resource guarantees remain
-  open even when the landmass and capital layout is valid.
+  and Kickoo in seat 2 previously left Kickoo with no owned starting fish. The
+  post-mirror repair now restores the existing seven tribe-specific quota rules
+  for Tiny Continents duels. This is tested, not formally proved; requirements
+  for the other tribes and other map routes still need evidence and verification.
 - For larger maps, more than 16 requested players exhausts the quadrant selector.
   Whether any proposed maximum is feasible for every seed and map type remains open.
 - Existing Lean results include a Drylands duel's initial capital selection and
@@ -95,8 +101,13 @@ partial Lean, so this is not a proof of production lookup. The getter also
 flattens absent entries and entries containing `None`; a full storage proof
 must account for that distinction where the specification requires it.
 
-This is a native macOS result, not a demonstrated failure of the pinned x86-64
+The same tools captured `water::tiny_continents`, but Aeneas could not complete
+its translation of the iterator and borrowed closure, floating-point priority,
+and RNG operations. Neither the separate-landmass property nor starting-resource
+requirements have a production-to-returned-board proof.
+
+These are native macOS results, not demonstrated failures of the pinned x86-64
 Linux capture. A fresh Linux reproduction or an approved alternative that
-proves the real storage implementation is needed before composing the final
-board claims. The prior research and library obligations are preserved in
+proves the real generator and storage implementation is needed before composing
+the final board claims. The prior research and library obligations are preserved in
 [issue #233](https://github.com/HenBOMB/Polyfish/issues/233).

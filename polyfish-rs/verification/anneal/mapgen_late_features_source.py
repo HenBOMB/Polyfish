@@ -3,7 +3,7 @@ import hashlib
 
 START = b"    // Guaranteed Starting Resources\n"
 END = b"    // --- Symmetric Map Preset (CreateFromPreset / Competitive 1v1 Mirroring) ---\n"
-REVIEWED_DISPATCH = "5be676c9f6f37f3c5911b1f48bc4409172c0b3f4de8109191727b53732d81bcf"
+REVIEWED_DISPATCH = "f6bb6d0b22e75984802e1163f7fb77739563a40c4104e4f0596dbc95da50cc43"
 REVIEWED_CONTINUATION = "138aa0dc8ee684aa3234dfebbf26d8232e4ea08c3298bb08bebe467f547fe43d"
 REVIEWED_WRAPPER = "e263da652f82e962368c005bb00cef63987678e78b6006fa00b26f52dbff45d6"
 
