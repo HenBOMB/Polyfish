@@ -132,14 +132,18 @@ versions on macOS also completed in Charon. Aeneas stopped at the same
 `get_resource_at` (`Can't end abstraction 9 as it is set as non-endable`).
 Making visibility opaque for this focused capture isolated the resource lookup.
 It produced partial Lean and did not check the final-board property.
+The same pinned release toolchain on x86-64 Linux reproduced both errors in
+a focused `IndexMap<i32, Option<i32>>` lookup using `indexmap` 2.13.0 and
+`hashbrown` 0.16.1. That probe isolates the dependency and closure pattern
+from the full generator.
 
 The same tools captured `water::tiny_continents`, but Aeneas could not complete
 its translation of the iterator and borrowed closure, floating-point priority,
 and RNG operations. Neither the separate-landmass property nor starting-resource
 requirements have a production-to-returned-board proof.
 
-These are native macOS results, not demonstrated failures of the pinned x86-64
-Linux capture. A fresh Linux reproduction or an approved alternative that
-proves the real generator and storage implementation is needed before composing
-the final board claims. The prior research and library obligations are preserved in
+The full generator and production getter captures above ran on macOS.
+The focused Linux result confirms a blocker in the real dependency. A proof
+of the production generator and storage implementation is still needed to
+compose the final-board claims. The prior research is preserved in
 [issue #233](https://github.com/HenBOMB/Polyfish/issues/233).
