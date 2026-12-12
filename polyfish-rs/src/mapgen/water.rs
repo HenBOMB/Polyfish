@@ -11,8 +11,12 @@ pub(super) fn layout(
     noise: &[f32],
     settlements: &mut [i32],
     capitals: &mut Vec<i32>,
+    symmetric: bool,
     rng: &mut DotNetRandom,
 ) -> Vec<bool> {
+    if kind == MapType::Continents && size == 11 {
+        return tiny_continents(noise, settlements, capitals, symmetric, rng);
+    }
     let mut land = vec![false; noise.len()];
     let center = (size / 2) * (size + 1);
     let mut island_water = vec![false; noise.len()];
@@ -88,6 +92,47 @@ pub(super) fn layout(
         }
         _ => unreachable!("only water map types have a water layout"),
     }
+    land
+}
+
+fn tiny_continents(
+    noise: &[f32],
+    settlements: &mut [i32],
+    capitals: &mut Vec<i32>,
+    symmetric: bool,
+    rng: &mut DotNetRandom,
+) -> Vec<bool> {
+    const SIZE: i32 = 11;
+    // The symmetric pass mirrors the northern half, so keep that continent intact.
+    let rotate = rng.next_index(2) == 0 && !symmetric;
+    let first_capital = if rng.next_index(2) == 0 { 2 } else { 8 };
+    let index = |x, y| if rotate { x * SIZE + y } else { y * SIZE + x };
+    let mut land = vec![false; noise.len()];
+    let centers: &[i32] = if symmetric { &[2] } else { &[2, 8] };
+    for &y in centers {
+        let seeds: Vec<_> = (0..SIZE).map(|x| index(x, y)).collect();
+        grow(&mut land, &seeds, noise.len() / 4, noise, SIZE, |tile| {
+            let (x, y_coord) = get_coords(tile, SIZE);
+            let axis = if rotate { x } else { y_coord };
+            (axis < SIZE / 2) == (y < SIZE / 2) && axis != SIZE / 2
+        });
+    }
+    if symmetric {
+        for tile in 0..land.len() / 2 {
+            land[noise.len() - 1 - tile] = land[tile];
+        }
+    }
+    for x in [2, 5, 8] {
+        for y in [2, 8] {
+            let tile = index(x, y);
+            let is_capital = (y == 2 && x == first_capital)
+                || (y == 8 && x == SIZE - 1 - first_capital);
+            settlements[tile as usize] = if is_capital { 2 } else { 1 };
+        }
+    }
+    let first = index(first_capital, 2);
+    let second = index(SIZE - 1 - first_capital, 8);
+    capitals.extend([first.min(second), first.max(second)]);
     land
 }
 

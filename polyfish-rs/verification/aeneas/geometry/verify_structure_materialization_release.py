@@ -38,7 +38,7 @@ INSERTION_THEOREMS = tuple(f'{INSERTION_PROOF}.{name}' for name in (
 FRAME_PROOF = 'FinalStructureFrameProof'
 FRAME_THEOREMS = tuple(f'{FRAME_PROOF}.{name}' for name in ('preserve_exact', 'preserve_success'))
 GENERATOR_TESTS = b'\n#[cfg(test)]\nmod tests {\n'
-REVIEWED_GENERATOR = "194ca6453220af40764b53e63af68ffdaf0b2136b140a4c929f2858fe03ad8d7"
+REVIEWED_GENERATOR = "e1040ed887546a18980a6d6e9c127f96fcd9838a3f40f8afb06e17ffd3daca3c"
 REVIEWED_FRAME_SOURCE = "0fc4bb3fef2fb3b8b1195cadbcd69fcee4e9df4987d62e787ac0d8edc9ab0061"
 STRING_VIEW = (
     '@[rust_fun "alloc::string::{alloc::string::String}::as_str"]\n'

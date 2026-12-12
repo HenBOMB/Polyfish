@@ -333,6 +333,15 @@ fn generate_map(settings: MapGenSettings, profile: MapgenProfile) -> GameState {
         village_map,
     );
     let shape_water = village_map.shapes_water();
+    let shape_water = if settings.size == MapSize::Tiny
+        && settings.map_type == MapType::Continents
+        && settings.tribes.len() == 2
+    {
+        village_map.enable_tiny_continents_duel();
+        true
+    } else {
+        shape_water
+    };
     let mut fishing_capitals = Vec::new();
 
     // 2. Village Spawning (Pre-terrain / Suburbs)
@@ -543,6 +552,7 @@ fn generate_map(settings: MapGenSettings, profile: MapgenProfile) -> GameState {
                 &noise,
                 village_map.water_statuses().expect("shaped-water settlements"),
                 &mut capital_cells,
+                settings.symmetric,
                 &mut rng,
             );
             for (&cap, &tribe) in capital_cells.iter().zip(&settings.tribes) {

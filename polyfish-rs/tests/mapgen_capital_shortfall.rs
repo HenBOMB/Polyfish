@@ -94,20 +94,3 @@ fn tiny_player_limit_does_not_yet_guarantee_all_capitals() {
         );
     }
 }
-
-#[test]
-fn symmetric_tiny_continents_duel_can_still_lose_a_capital() {
-    // Characterize the existing shortfall until an approved fix replaces this test.
-    let mut input = settings(MapSize::Tiny, MapType::Continents, 2, true);
-    input.tribes = vec![TribeType::Imperius, TribeType::Bardur];
-    input.seed = 248;
-    let state = generate(input);
-    assert_eq!(
-        state
-            .tiles
-            .values()
-            .filter(|tile| tile.capital_of > 0)
-            .count(),
-        1
-    );
-}

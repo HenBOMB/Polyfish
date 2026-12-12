@@ -36,6 +36,10 @@ impl SettlementHandoff {
         self.shape_water
     }
 
+    pub(super) fn enable_tiny_continents_duel(&mut self) {
+        self.shape_water = true;
+    }
+
     pub(super) fn mark_before_placement(&mut self, index: usize, status: i32) {
         if self.map_type != MapType::Drylands {
             self.statuses[index] = status;
