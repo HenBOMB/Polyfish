@@ -37,7 +37,7 @@ mod settlement_resources;
 mod starfish;
 mod start_board;
 mod starting_resources;
-mod starting_fruit;
+mod capital_resources;
 mod structure_tag;
 mod symmetry;
 mod trim_resources;
@@ -1173,7 +1173,8 @@ fn generate_map(settings: MapGenSettings, profile: MapgenProfile) -> GameState {
         }
     }
 
-    starting_fruit::repair_duel(
+    capital_resources::fill_missing_capitals(&mut map, &mut capital_cells, &settings.tribes, size);
+    capital_resources::repair(
         &mut map,
         &capital_cells,
         &settings.tribes,

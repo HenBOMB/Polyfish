@@ -1,6 +1,62 @@
 use polyfish::functions::get_adjacent_indices;
 use polyfish::mapgen::{MapGenSettings, generate};
-use polyfish::{MapSize, MapType, ResourceType, TerrainType, TribeType};
+use polyfish::{GameState, MapSize, MapType, ResourceType, TerrainType, TribeType};
+
+const QUOTAS: [(TribeType, ResourceType, TerrainType, usize); 7] = [
+    (
+        TribeType::Imperius,
+        ResourceType::Fruit,
+        TerrainType::Field,
+        2,
+    ),
+    (
+        TribeType::Bardur,
+        ResourceType::Game,
+        TerrainType::Forest,
+        2,
+    ),
+    (
+        TribeType::Elyrion,
+        ResourceType::Game,
+        TerrainType::Forest,
+        2,
+    ),
+    (TribeType::Zebasi, ResourceType::Crop, TerrainType::Field, 1),
+    (TribeType::Kickoo, ResourceType::Fish, TerrainType::Water, 2),
+    (
+        TribeType::Aquarion,
+        ResourceType::Fish,
+        TerrainType::Water,
+        2,
+    ),
+    (
+        TribeType::Cymanti,
+        ResourceType::Spores,
+        TerrainType::Field,
+        2,
+    ),
+];
+
+fn count_owned(
+    state: &GameState,
+    player: i32,
+    resource: ResourceType,
+    terrain: TerrainType,
+) -> usize {
+    let capital = state.tribes[&player].starting_tile_coords.idx;
+    get_adjacent_indices(state, capital, 1)
+        .into_iter()
+        .filter(|index| {
+            state.tiles[index].owner == player
+                && state.tiles[index].terrain_type == terrain
+                && state
+                    .resources
+                    .get(index)
+                    .and_then(Option::as_ref)
+                    .is_some_and(|item| item.resource_type == resource)
+        })
+        .count()
+}
 
 fn assert_symmetric_drylands_minimum(
     tribe: TribeType,
@@ -15,19 +71,7 @@ fn assert_symmetric_drylands_minimum(
         version: 115,
         symmetric: true,
     });
-    let capital = state.tribes[&1].starting_tile_coords.idx;
-    let count = get_adjacent_indices(&state, capital, 1)
-        .into_iter()
-        .filter(|index| {
-            state.tiles[index].owner == 1
-                && state.tiles[index].terrain_type == terrain
-                && state
-                    .resources
-                    .get(index)
-                    .and_then(Option::as_ref)
-                    .is_some_and(|item| item.resource_type == resource)
-        })
-        .count();
+    let count = count_owned(&state, 1, resource, terrain);
     assert!(
         count >= 2,
         "{tribe:?} needs two starting {resource:?}, found {count}"
@@ -42,4 +86,77 @@ fn symmetric_drylands_gives_bardur_two_game() {
 #[test]
 fn symmetric_drylands_gives_kickoo_two_fish() {
     assert_symmetric_drylands_minimum(TribeType::Kickoo, ResourceType::Fish, TerrainType::Water);
+}
+
+#[test]
+fn tiny_continents_multiplayer_gives_inland_kickoo_two_fish() {
+    let state = generate(MapGenSettings {
+        size: MapSize::Tiny,
+        map_type: MapType::Continents,
+        tribes: vec![
+            TribeType::Oumaji,
+            TribeType::Oumaji,
+            TribeType::Oumaji,
+            TribeType::Oumaji,
+            TribeType::Kickoo,
+        ],
+        seed: 3,
+        version: 115,
+        symmetric: false,
+    });
+    assert_eq!(state.tribes[&5].cities.len(), 1);
+    assert!(count_owned(&state, 5, ResourceType::Fish, TerrainType::Water) >= 2);
+}
+
+#[test]
+fn duels_meet_all_seven_minimums() {
+    for map_type in [
+        MapType::Drylands,
+        MapType::Lakes,
+        MapType::Pangea,
+        MapType::Continents,
+        MapType::Archipelago,
+        MapType::WaterWorld,
+    ] {
+        for size in [
+            MapSize::Tiny,
+            MapSize::Small,
+            MapSize::Normal,
+            MapSize::Large,
+            MapSize::Huge,
+            MapSize::Massive,
+        ] {
+            for symmetric in [false, true] {
+                for (left, &(tribe, ..)) in QUOTAS.iter().enumerate() {
+                    let opponent = QUOTAS[(left + 3) % QUOTAS.len()].0;
+                    for seed in [0, 1, 2, 5, 32, 115] {
+                        let state = generate(MapGenSettings {
+                            size,
+                            map_type,
+                            tribes: vec![tribe, opponent],
+                            seed,
+                            version: 115,
+                            symmetric,
+                        });
+                        for (player, kind) in [(1, tribe), (2, opponent)] {
+                            let &(_, resource, terrain, minimum) =
+                                QUOTAS.iter().find(|quota| quota.0 == kind).unwrap();
+                            let player_state = &state.tribes[&player];
+                            let case = format!(
+                                "{map_type:?} {size:?}, {tribe:?}/{opponent:?}, seed {seed}, symmetric={symmetric}, player {player}"
+                            );
+                            assert_eq!(player_state.cities.len(), 1, "{case}");
+                            let capital = player_state.starting_tile_coords.idx;
+                            assert_eq!(state.tiles[&capital].capital_of, player, "{case}");
+                            let count = count_owned(&state, player, resource, terrain);
+                            assert!(
+                                count >= minimum,
+                                "{case}: expected {minimum} {resource:?}, found {count}"
+                            );
+                        }
+                    }
+                }
+            }
+        }
+    }
 }

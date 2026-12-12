@@ -54,7 +54,7 @@ See [`MapGenSettings` and entry points](../src/mapgen.rs),
 | Initial capitals | Drylands, Lakes, Archipelago, and Water World select unused regions; the grid has 4, 9, or 16 regions depending on player count. The selector stops when it exhausts them. | Prove selection and actual capital count for the approved domain; assess region scoring against game captures. |
 | Other maps | Continents and Pangea select capitals from generated land and villages; selection can stop when candidates run out. `None` takes a fallback path. | Establish feasible counts and final placement for each supported route, including shortages. |
 | Water and symmetry | Asymmetric two-player maps among the five named water types use shaped-water handling. Continents duels also use it when symmetric. Symmetric duels mirror later and may relocate or restamp capitals. | Prove final positions under each route, not only the initial regions. |
-| Starting resources | Imperius gets a fruit target of 2; Bardur and Elyrion game 2; Zebasi crop 1; Kickoo and Aquarion fish 2; Cymanti spores 2. Other tribes have no forced quota in this pass. Existing radius-one resources count toward the target. | Confirm tribe and version rules against game evidence; prove the target or the exact shortage behavior, and survival on the returned board. |
+| Starting resources | Imperius gets a fruit target of 2; Bardur and Elyrion game 2; Zebasi crop 1; Kickoo and Aquarion fish 2; Cymanti spores 2. Other tribes have no forced quota in this pass. Final placement counts owned radius-one tiles and attempts to repair shortages after mirroring. | Prove that candidates suffice for every supported input and that the returned board has each required resource. |
 | Starting candidates | Empty eligible neighbors are selected until the deficit or candidates are exhausted. On shaped water, the water/land class is preserved. On unshaped non-Drylands maps, fish placement prefers water; Drylands draws among all eligible candidates. | Verify candidate eligibility and insufficiency for each route. |
 | Ordinary resources | Settlement-centered passes use terrain and tribe-dependent choices and rolls over radius-one and radius-two squares. Empty inner tiles can be considered again in the second pass. | Prove the actual call order, eligibility and roll semantics; verify the intended tribe and terrain rules independently. |
 | Fairness and trimming | The implementation snapshots radius-two capital scores, attempts to add fallback resources when a score is more than 4 below the maximum, then trims primary resources around each capital. | Specify and verify this best-effort policy, its shortages and overlaps. It does not by itself guarantee equal final scores. |
@@ -70,11 +70,13 @@ Production references: [initial board](../src/mapgen/start_board.rs),
 
 - Before the Tiny cap, Tiny Pangea with nine Imperius players, seed 0, version
   115, and symmetry off produced seven capitals. Requests above six are now
-  rejected, but the cap does not guarantee capital placement: Tiny Pangea with
-  six Imperius players at seed 5 produces four capitals, and Tiny Continents
-  with three Imperius players at seed 2 produces two. The focused reproductions
-  are in [`mapgen_capital_shortfall.rs`](../tests/mapgen_capital_shortfall.rs).
-  A further fix needs approval; do not silently exclude a supported combination.
+  rejected. Tiny Pangea with six Imperius players at seed 5 previously produced
+  four capitals, and Tiny Continents with three Imperius players at seed 2
+  produced two. A final pass fills the missing capitals in both cases.
+  [Capital regressions](../tests/mapgen_capital_shortfall.rs) check these boards.
+  The fallback still runs out of suitable sites on Tiny asymmetric Continents,
+  version 115, seed 0, with four Oumaji followed by Imperius. Only four capitals
+  are returned, so the requested Imperius player has no starting fruit.
 - Tiny Continents, version 115, seed 248, with Imperius and Bardur and symmetry
   requested previously produced only one capital. Tiny Continents duels now use
   a two-continent layout, with a capital and two neutral villages on each landmass.
@@ -93,9 +95,9 @@ Production references: [initial board](../src/mapgen/start_board.rs),
   previously returned only one owned fruit next to the Imperius capital. A duel
   repair covers this reproduction, but final-board quotas remain unproved,
   including in games with more than two players.
-- Symmetric Tiny Drylands, version 115, seed 0, returns no owned game for Bardur
-  versus Oumaji and no owned fish for Kickoo versus Oumaji. Both fail the
-  returned-board minimum, even in a duel.
+- Symmetric Tiny Drylands, version 115, seed 0, previously returned no owned
+  game for Bardur versus Oumaji and no owned fish for Kickoo versus Oumaji.
+  The final placement pass repairs both regression cases.
 - In symmetric Tiny Continents at version 115 and seed 8, Imperius in seat 1
   and Kickoo in seat 2 previously left Kickoo with no owned starting fish. The
   post-mirror repair now restores the existing seven tribe-specific quota rules
@@ -123,6 +125,13 @@ an unendable abstraction in the getter's `and_then` closure and an inconsistent
 partial Lean, so this is not a proof of production lookup. The getter also
 flattens absent entries and entries containing `None`; a full storage proof
 must account for that distinction where the specification requires it.
+
+A separate release capture of the production resource getter with the same
+versions on macOS also completed in Charon. Aeneas stopped at the same
+`IndexMap` pointer metadata projection and at the borrowed closure in
+`get_resource_at` (`Can't end abstraction 9 as it is set as non-endable`).
+Making visibility opaque for this focused capture isolated the resource lookup.
+It produced partial Lean and did not check the final-board property.
 
 The same tools captured `water::tiny_continents`, but Aeneas could not complete
 its translation of the iterator and borrowed closure, floating-point priority,
