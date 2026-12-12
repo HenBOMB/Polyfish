@@ -30,7 +30,7 @@ def start_board_generator_is_bound(path):
         return False
     prefix = " ".join(re.sub(r"//[^\n]*", "", source).split())
     boundary = (
-        "fn generate_map(settings: MapGenSettings, profile: MapgenProfile) -> Option<GameState> { "
+        "fn generate_map(settings: MapGenSettings, profile: MapgenProfile) -> Option<players::Prepared> { "
         "let mut rng = DotNetRandom::new(start_board::rng_seed(settings.seed)); "
         "let start_board::InitialBoard { size, tile_count, mut map, mut is_land, mut capital_cells, "
         "village_map, } = start_board::initialize( settings.size, settings.map_type, &settings.tribes, "

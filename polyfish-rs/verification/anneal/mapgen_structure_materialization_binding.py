@@ -75,7 +75,7 @@ FINAL_STRUCTURE_FRAME_CLAIM = (
     "the callback and requires the unchanged proof to fail. "
     "The reviewed generator source moves the post-materialization structures field "
     "through the helper and uses the returned field in `GameState`. The concrete "
-    "callback passes only the mutable tile and tribe fields and the starting-board "
+    "callback passes only the mutable tiles and prepared seats and the starting-board "
     "inputs to `populate_starting_board`. This wiring is checked by source pins. "
     "Generator reachability, concrete callback success and effects, actual store "
     "contents, and final `IndexMap` lookup remain separate proof obligations."
@@ -101,14 +101,14 @@ INSERTION_THEOREMS = tuple(f"{INSERTION_NAMESPACE}.{name}" for name in (
 ))
 FRAME_NAMESPACE = "FinalStructureFrameProof"
 FRAME_THEOREMS = tuple(f"{FRAME_NAMESPACE}.{name}" for name in ("preserve_exact", "preserve_success"))
-REVIEWED_FRAME_SOURCE = "6457e7783047451e078acc2519f3e2592cb3963d6d7c1286222451186d97d2f3"
+REVIEWED_FRAME_SOURCE = "fa2a7f88bd655632b0349759c35a114987f7c684b45ae097521314001e719a40"
 REVIEWED_FRAME_PROOF = "c77868bdba08fd45538b9926a38bcaa2060e303a826b73326b3e114760140650"
 REVIEWED_INSERTION_PROOF = "00c15d07ed02768e2589183bda8c3ce022bd21cd9eff018f80b62517365d2a19"
 REVIEWED_LOOKUP = "810e0892a71631a68ff0afd82b2e9a5327f7a2b1a03d82725bd218839127b85c"
 REVIEWED_SOURCE = "95faa37d173bc9acf3ab18cdd8e61801e86ad30b3f8f03587b109e20a5ca1169"
 REVIEWED_PROOF = "6b19f522b934fcbeef21a6a7b7803146d0099800bc9d62b79c615f8163695995"
 REVIEWED_VIEW = "2d9f1fb5a509127f2a4899e042d61b9135f6ea72ec9b636a79c0def7e862b846"
-REVIEWED_GATE = "cce46ba1c7b304b1efc9b67d985f1ff30d3391453d8d6f94599100044b5e9ec1"
+REVIEWED_GATE = "ae72f950dc14b6d540c7db1a4ecc9ae2c427b03f6bd1e47c3bb0ab7853134c92"
 
 
 def check_structure_materialization_binding(links, repo, gate, workflow, check_lean_audits):

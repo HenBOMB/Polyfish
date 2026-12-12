@@ -1201,7 +1201,7 @@ from the shared capital ranges directly.
   the callback and requires the unchanged proof to fail.
   The reviewed generator source moves the post-materialization structures field
   through the helper and uses the returned field in `GameState`. The concrete
-  callback passes only the mutable tile and tribe fields and the starting-board
+  callback passes only the mutable tiles and prepared seats and the starting-board
   inputs to `populate_starting_board`. This wiring is checked by source pins.
   Generator reachability, concrete callback success and effects, actual store
   contents, and final `IndexMap` lookup remain separate proof obligations.

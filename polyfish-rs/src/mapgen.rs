@@ -24,6 +24,7 @@ mod final_structure_frame;
 mod placement;
 mod post_settlement;
 mod quadrant_capitals;
+mod players;
 mod quota;
 mod quadrants;
 mod resource_chooser;
@@ -308,7 +309,7 @@ fn validate_player_count(settings: &MapGenSettings) -> Result<(), &'static str> 
     Ok(())
 }
 
-fn generate_map(settings: MapGenSettings, profile: MapgenProfile) -> Option<GameState> {
+fn generate_map(settings: MapGenSettings, profile: MapgenProfile) -> Option<players::Prepared> {
     // Use .NET sampling methods directly. The internal sample only has 31 bits.
     let mut rng = DotNetRandom::new(start_board::rng_seed(settings.seed));
 
@@ -1204,7 +1205,7 @@ fn finish_map(
     map: Vec<GenTile>,
     capital_cells: Vec<i32>,
     symmetric: bool,
-) -> GameState {
+) -> players::Prepared {
     let size = settings.size.get_size();
     let tile_count = size * size;
     let mut game_state = GameState::default();
@@ -1220,11 +1221,9 @@ fn finish_map(
     game_state.settings._max_tribe_count = settings.tribes.len() as i32;
     game_state.settings.seed = settings.seed;
 
-    for (i, &tribe) in settings.tribes.iter().enumerate() {
-        let id = (i + 1) as i32;
+    let mut seats = Vec::with_capacity(capital_cells.len());
+    for (&tribe, &cap) in settings.tribes.iter().zip(&capital_cells) {
         let mut t_state = TribeState::default();
-        t_state.id = id;
-        t_state.tribe_type = tribe;
         // Initial starting stars
         t_state.stars = match tribe {
             TribeType::Luxidoor => 2,
@@ -1266,7 +1265,11 @@ fn finish_map(
             });
         }
         t_state.tech_vanilla = starting_tech;
-        game_state.tribes.insert(id, t_state);
+        seats.push(players::Seat {
+            player: t_state,
+            city: crate::states::CityState::default(),
+            capital: Coords::from_index(cap, size),
+        });
     }
 
     materialize::visit_materialization(
@@ -1354,16 +1357,17 @@ fn finish_map(
     let structures = final_structure_frame::preserve(game_state.structures, &mut || {
         final_structure_frame::populate_starting_board(
             &mut game_state.tiles,
-            &mut game_state.tribes,
+            &mut seats,
             &settings.tribes,
             &capital_cells,
             size,
         );
     });
-    GameState {
+    let board = GameState {
         structures,
         ..game_state
-    }
+    };
+    players::Prepared { board, seats }
 }
 
 #[cfg(test)]

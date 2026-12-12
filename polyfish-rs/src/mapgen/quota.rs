@@ -1,15 +1,22 @@
-use super::{MapGenSettings, MapgenProfile, generate_map};
+use super::{MapGenSettings, MapgenProfile, generate_map, players};
 use crate::functions::{adjacent_indices, get_chebyshev_distance};
 use crate::{GameState, ResourceType, TerrainType, TribeType};
 
 mod canonical;
 mod reserve;
 
-fn draft(settings: &MapGenSettings, profile: MapgenProfile) -> Option<GameState> {
+fn prepare_draft(settings: &MapGenSettings, profile: MapgenProfile) -> Option<players::Prepared> {
     if settings.tribes.is_empty() {
         return None;
     }
     generate_map(settings.clone(), profile)
+}
+
+fn draft(settings: &MapGenSettings, profile: MapgenProfile) -> Option<GameState> {
+    match prepare_draft(settings, profile) {
+        Some(prepared) => Some(players::publish(prepared, &settings.tribes)),
+        None => None,
+    }
 }
 
 fn locate(state: &GameState, pid: i32, tribe: TribeType, cap: i32) -> (i32, i32) {
@@ -115,7 +122,8 @@ fn fallback(
     profile: MapgenProfile,
     starts: Vec<reserve::Start>,
 ) -> GameState {
-    canonical::construct(settings, profile, starts)
+    let prepared = canonical::construct(settings, profile, starts);
+    players::publish(prepared, &settings.tribes)
 }
 
 fn select(

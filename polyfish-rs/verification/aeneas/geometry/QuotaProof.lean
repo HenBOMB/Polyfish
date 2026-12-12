@@ -120,10 +120,7 @@ def Site (s : GameState) (pid : I32) (t : TribeType) (cap i : I32) : Prop :=
   on_board s.settings.size i ∧ distance cap.val i.val s.settings.size.val = 1 ∧ Eligible s pid t i
 
 def Recorded (s : GameState) (pid : I32) (t : TribeType) (cap : I32) : Prop :=
-  ∃ record city, indexmap.map.IndexMap.get
-    std.hash.random.RandomState.Insts.CoreHashBuildHasherDefaultHasher
-    I32.Insts.CoreHashHash (equivalent.Equivalent.Blanket core.cmp.EqI32
-      (core.borrow.Borrow.Blanket I32)) s.tribes pid = ok (some record) ∧
+  ∃ record city, board_tribes.BoardTribes.get s.tribes pid = ok (some record) ∧
     record.id = pid ∧ record.tribe_type = t ∧ record.starting_tile_coords.idx = cap ∧
     record.cities.val = [city] ∧ city.idx = cap ∧ city.owner = pid
 

@@ -9,9 +9,11 @@ use std::collections::HashSet;
 
 mod board_resources;
 mod board_tiles;
+mod board_tribes;
 mod tile_sets;
 pub use board_resources::BoardResources;
 pub use board_tiles::BoardTiles;
+pub use board_tribes::BoardTribes;
 pub use tile_sets::{TileEffects, TileExplorers};
 
 /// Helper module for deserializing booleans that may come as integers (0/1)
@@ -619,7 +621,7 @@ pub struct GameState {
     pub structures: IndexMap<i32, Option<StructureState>>,
     #[serde(default)]
     pub resources: BoardResources,
-    pub tribes: IndexMap<PlayerId, TribeState>,
+    pub tribes: BoardTribes,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub _prediction: Option<PredictionState>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -645,7 +647,7 @@ impl Default for GameState {
             tiles: BoardTiles::default(),
             structures: IndexMap::new(),
             resources: BoardResources::default(),
-            tribes: IndexMap::new(),
+            tribes: BoardTribes::default(),
             _prediction: None,
             _settlement_memory: None,
             _settlement_view: None,
