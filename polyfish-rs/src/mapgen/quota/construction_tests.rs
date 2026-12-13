@@ -168,6 +168,32 @@ fn continents_fresh_duels_keep_separate_playable_homes() {
 }
 
 #[test]
+fn symmetric_recovery_mirrors_matching_resource_quotas() {
+    use TribeType::*;
+    for size in MapSize::iter() {
+        for tribe in [Imperius, Bardur, Elyrion, Kickoo, Aquarion, Cymanti, Zebasi] {
+            let cfg = MapGenSettings {
+                size,
+                symmetric: true,
+                tribes: vec![tribe, tribe],
+                map_type: MapType::Drylands,
+                ..Default::default()
+            };
+            let board = fresh(&cfg, MapgenProfile::Legacy);
+            check_start(&board, 1, tribe);
+            check_start(&board, 2, tribe);
+            let last = size.get_size().pow(2) - 1;
+            let resource = |k| {
+                board.resources.get(&k).and_then(Option::as_ref).map(|r| r.resource_type)
+            };
+            for k in 0..=last {
+                assert_eq!(resource(k), resource(last - k), "{size:?} {tribe:?} tile {k}");
+            }
+        }
+    }
+}
+
+#[test]
 fn fresh_drylands_preserves_profile() {
     for size in MapSize::iter() {
         for profile in [
