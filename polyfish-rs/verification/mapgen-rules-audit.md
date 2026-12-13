@@ -358,6 +358,9 @@ resource, balance and ruin loops and proves the reserved sites survive
 through the shared board and player constructors described above.
 
 The quota gate compiles the RNG lemmas against the same release capture.
+An independent [contract](aeneas/geometry/TinyContract.lean#L10) checks
+the inputs and returned starts. Restricting the theorem to one seed fails
+this check even when its name and axiom dependencies stay unchanged.
 Duplicating the first quota site in Rust must fail `Tiny.choose_total`.
 Replacing the shared territory owner write with zero must fail
 `TerritoryProof.claim_step`. These checks exercise the proof dependencies

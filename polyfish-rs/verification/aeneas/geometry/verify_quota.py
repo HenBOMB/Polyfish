@@ -66,7 +66,9 @@ TINY = {
     'TinyDistribution': {'resources_total', 'balance_total'},
     'TinyStart': {'reservation', 'layout_valid'},
     'TinyDuel': {'finish_total', 'tiny_duel_total'},
+    'TinyContract': {'returned_starts'},
 }
+TINY_BOARD = TINY['TinyDuel'] | TINY['TinyContract']
 
 
 def capture(args, crate, dest, env, *, tiny):
@@ -157,11 +159,11 @@ def audit(output, namespace, expected):
                 allowed = ALLOWED_AXIOMS
                 if namespace == 'Tiny' and name in {'paint_total', 'reservation', 'layout_valid'}:
                     allowed = allowed | {'alloc.collections.btree.set.BTreeSet'}
-                if namespace not in {'StartingUnit', 'Tiny'} or name in TINY['TinyDuel']:
+                if namespace not in {'StartingUnit', 'Tiny'} or name in TINY_BOARD:
                     allowed = allowed | PLAYER_TYPES
                 if name in {'resource_read', 'structure_read'}:
                     allowed = allowed | (TILE_DEPS - {'indexmap.map.IndexMap.get_mut'})
-                if name in {'assemble_total', 'from_cells'} | TINY['TinyDuel']:
+                if name in {'assemble_total', 'from_cells'} | TINY_BOARD:
                     allowed = allowed | TILE_DEPS
                 require(dep in allowed, f'Unexpected construction dependency for {name}: {dep}')
                 continue
