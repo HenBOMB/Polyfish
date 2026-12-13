@@ -35,6 +35,7 @@ private theorem geography_of_rows {p : Plan} {b : GameState} {cfg : MapGenSettin
     obtain ⟨plot, out, ground, _⟩ := (paint.2 k cell hk hit).readback
     have rule := output_total p hp f k hk
     rw [out, WP.spec_ok] at rule
+    refine ⟨?_, (paint.2 k cell hk hit).clear⟩
     rw [ground]
     exact rule.1 (chosen.kind.trans kind)
   apply continents_separated hp.wide (by rw [len]; exact ⟨two,chosen.count⟩) terrain

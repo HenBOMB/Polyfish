@@ -358,7 +358,7 @@ impl Plan {
                 coords: Coords::from_index(key, self.width),
                 terrain_type: plot.ground,
                 climate: match plot.ground {
-                    TerrainType::Water => TribeType::Nature,
+                    TerrainType::Water | TerrainType::Ocean => TribeType::Nature,
                     _ => super::tribe_to_climate(plot.climate),
                 },
                 ..TileState::default()

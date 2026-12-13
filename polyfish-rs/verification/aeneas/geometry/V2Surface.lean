@@ -137,13 +137,9 @@ private theorem settlement_done (kind : MapType) (w high middle : I32)
   obtain ⟨_, hOffshore⟩ := result_ok (sea_offshore_done w n sym x y)
   obtain ⟨_, hArch⟩ := result_ok (land_done .Archipelago w high middle n sym x y)
   obtain ⟨_, hWorld⟩ := result_ok (land_done .WaterWorld w high middle n sym x y)
-  have corner : water_shapes.corner_row w high sym y ⦃ _ => True ⦄ := by
-    unfold water_shapes.corner_row
-    normalize_mask
-  obtain ⟨_, hCorner⟩ := result_ok corner
   have eAW : MapType.Insts.CoreCmpPartialEqMapType.eq .Archipelago .WaterWorld = ok false := rfl
   have eWW : MapType.Insts.CoreCmpPartialEqMapType.eq .WaterWorld .WaterWorld = ok true := rfl
-  cases kind <;> simp only [water_shapes.settlement, hOffshore, hArch, hWorld, hCorner,
+  cases kind <;> simp only [water_shapes.settlement, hOffshore, hArch, hWorld,
     eAW, eWW, bind_ok, Bool.false_eq_true, eq_self, ite_true, ite_false]
   all_goals normalize_mask
 

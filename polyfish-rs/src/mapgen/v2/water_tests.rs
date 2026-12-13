@@ -69,6 +69,9 @@ fn inspect(s: &GameState, cfg: &MapGenSettings) {
             );
             assert_eq!(resource(k), resource(j), "{cfg:?} {k}");
         }
+        if t.is_water_terrain() {
+            assert_eq!(t.climate, TribeType::Nature, "{cfg:?} {k}");
+        }
         if t.terrain_type == TerrainType::Ocean {
             assert!(
                 get_plus_sign_indices(k, w)
@@ -110,7 +113,60 @@ fn inspect(s: &GameState, cfg: &MapGenSettings) {
             assert!(regions.insert(region), "{cfg:?} {k}");
         }
     }
+    let edge = (0..w * w).filter(|k| {
+        let (x, y) = (k % w, k / w);
+        x == 0 || x == w - 1 || y == 0 || y == w - 1
+    });
     let groups = islands(s);
+    match cfg.map_type {
+        MapType::Lakes => assert!(
+            edge.clone().all(|k| !s.tiles[&k].is_water_terrain()),
+            "{cfg:?}"
+        ),
+        MapType::Pangea => {
+            assert!(
+                edge.clone().all(|k| s.tiles[&k].is_water_terrain()),
+                "{cfg:?}"
+            );
+            let mainland = groups.iter().max_by_key(|g| g.len()).unwrap();
+            assert!(mainland.contains(&(w / 2 * (w + 1))), "{cfg:?}");
+            for seat in s.tribes.values() {
+                assert!(mainland.contains(&seat.starting_tile_coords.idx), "{cfg:?}");
+            }
+        }
+        MapType::Archipelago | MapType::WaterWorld => {
+            let mut open = vec![false; (w * w) as usize];
+            let mut frontier: Vec<_> = edge.collect();
+            while let Some(k) = frontier.pop() {
+                if !open[k as usize] && s.tiles[&k].is_water_terrain() {
+                    open[k as usize] = true;
+                    frontier.extend(get_adjacent_indices(s, k, 1));
+                }
+            }
+            for seat in s.tribes.values() {
+                let cap = seat.starting_tile_coords.idx;
+                assert!(
+                    get_adjacent_indices(s, cap, 1).into_iter().any(|k| {
+                        open[k as usize]
+                            && s.tiles[&k].owner == seat.id
+                            && s.tiles[&k].terrain_type == TerrainType::Water
+                    }),
+                    "{cfg:?} enclosed harbor at {cap}"
+                );
+            }
+        }
+        _ => {}
+    }
+    for &k in &settlements {
+        let (x, y) = (k % w, k / w);
+        if x.min(y).min(w - 1 - x).min(w - 1 - y) < 2 {
+            assert!(
+                matches!(cfg.map_type, MapType::Pangea | MapType::Continents)
+                    && groups.iter().any(|g| g.as_slice() == [k]),
+                "{cfg:?} unexpected first-ring settlement {k}"
+            );
+        }
+    }
     let count = |g: &Vec<i32>| g.iter().filter(|&&k| village(k)).count();
     let land = groups.iter().map(Vec::len).sum::<usize>() * 100 / s.tiles.len();
     let range = match cfg.map_type {
@@ -173,7 +229,8 @@ fn inspect(s: &GameState, cfg: &MapGenSettings) {
         assert_eq!(occupied.iter().sum::<usize>(), n);
         assert!(occupied[0].abs_diff(occupied[1]) <= 1, "{cfg:?}");
         if w == 11 {
-            assert_eq!(groups.len(), 2);
+            assert_eq!(groups.len(), if n == 6 { 3 } else { 2 });
+            assert!(settlements.len() > n, "{cfg:?} no expansion village");
         }
     }
 }

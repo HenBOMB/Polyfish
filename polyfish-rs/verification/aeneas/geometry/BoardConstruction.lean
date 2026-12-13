@@ -220,7 +220,7 @@ def Readback (cells : List Cell) (w : I32) (b : GameState) :=
     board_structures.BoardStructures.get b.structures k = ok (cell.building.map some) ∧
     board_resources.BoardResources.get b.resources k = ok (cell.item.map some) ∧
     ∃ tile, board_tiles.BoardTiles.get b.tiles k = ok (some tile) ∧
-      tile.terrain_type = cell.tile.terrain_type
+      tile.terrain_type = cell.tile.terrain_type ∧ tile.effects = cell.tile.effects
 
 private theorem as_caps (h : Valid cfg w cells caps)
     (a : Loaded cfg profile layout caps sym w p) (s : Seat) (mem : s ∈ p.seats.val) :
@@ -265,7 +265,7 @@ theorem assemble_total (h : Valid cfg w cells caps) (encoded : Encodes layout ce
       have := h.area
       omega
     have hit := List.getElem?_eq_getElem fit
-    obtain ⟨tile, read, coords, _, markers, outside⟩ :=
+    obtain ⟨tile, read, coords, _, _, markers, outside⟩ :=
       extras k (by rwa [a.width]) _ (at_cell encoded k _ hit)
     obtain ⟨cap, unit, owner, ruler⟩ := h.neutral _ (List.getElem_mem fit)
     refine ⟨tile, read, coords.symm ▸ h.positions _ _ inside hit, ?_, ?_⟩
@@ -282,10 +282,10 @@ theorem assemble_total (h : Valid cfg w cells caps) (encoded : Encodes layout ce
     have structures : b.structures = prep.board.structures := by rw [finished.1]
     have resources : b.resources = prep.board.resources := by rw [finished.1]
     rw [structures, resources, a.structures, a.resources]
-    obtain ⟨tile, read, _, terrain, _, _⟩ :=
+    obtain ⟨tile, read, _, terrain, fx, _, _⟩ :=
       extras k (by rwa [a.width]) _ (at_cell encoded k cell hit)
     exact ⟨structure_read encoded k cell (bounded h inside) hit,
-      resource_read encoded k cell (bounded h inside) hit, tile, read, terrain⟩
+      resource_read encoded k cell (bounded h inside) hit, tile, read, terrain, fx⟩
 
 private def emit (acc : Result board.Layout) (c : Cell) : Result board.Layout := do
   let layout ← acc

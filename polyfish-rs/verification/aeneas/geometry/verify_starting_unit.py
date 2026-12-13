@@ -75,7 +75,9 @@ def storage_bits(data, crate):
                 continue
             layout = section == 'type_decls' and pos[1] == 'layout' and pos[-1] in (
                 'SizeOf', 'AlignOf', 'GuaranteedAlignment', 'guarantee')
-            require(node is const['ty'] or layout, f'Unsupported use of health: {section} {pos}')
+            # Switch discriminants are interned constants, separate from type IDs.
+            discriminant = pos[-5:-2] == ('Switch', 'data', 'branches') and pos[-1] == 0
+            require(node is const['ty'] or layout or discriminant or pos[-1] == 'Const', f'Unsupported use of health: {section} {pos}')
     require(health.get('Value') == [type_id, {'Scalar': {'Float': 'F32'}}], 'Expected binary32 health')
     health['Value'][1]['Scalar'] = {'Integer': {'Unsigned': 'U32'}}
     const['kind'] = {'Integer': {'Unsigned': ['U32', str(bits)]}}

@@ -175,14 +175,6 @@ pub(super) fn land(
     }
 }
 
-fn corner_row(w: i32, high: i32, sym: bool, y: i32) -> bool {
-    if w == 11 && !sym {
-        y == 1 || y == high + 1
-    } else {
-        y == 2 || y == high
-    }
-}
-
 pub(super) fn settlement(
     kind: MapType,
     w: i32,
@@ -200,7 +192,7 @@ pub(super) fn settlement(
         MapType::Lakes => n <= 2 && (x == 2 || x == w - 3) && (y == 2 || y == w - 3),
         MapType::Archipelago if n >= 5 => x == middle && y == (high + 2) / 2,
         MapType::Archipelago | MapType::WaterWorld if n <= 4 => {
-            let corner = corner_row(w, high, sym, y);
+            let corner = (y == 2) | (y == high);
             let world = kind == MapType::WaterWorld;
             let extra = world & (n <= 2) & (w >= 18) & ((y == 5) | (y == w - 6));
             let outer = ((x == 2) | (x == high)) & (corner | extra);

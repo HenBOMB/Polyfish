@@ -105,7 +105,12 @@ impl Plan {
             return profile.village_edge_allows(key, self.width);
         }
         let pos = Coords::from_index(key, self.width);
-        if pos.x < 1 || pos.y < 1 || pos.x >= self.width - 1 || pos.y >= self.width - 1 {
+        let border = if seeded { 1 } else { 2 };
+        if pos.x < border
+            || pos.y < border
+            || pos.x >= self.width - border
+            || pos.y >= self.width - border
+        {
             return false;
         }
         if seeded {

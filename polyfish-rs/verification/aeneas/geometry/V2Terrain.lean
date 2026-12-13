@@ -463,15 +463,13 @@ private theorem eligible_total (p : Plan) (hp : Bounds p) (profile : placement.M
   · exact edges_total profile k p.width (width_pos p hp)
   · apply WP.spec_bind position
     intro pos _
+    refine WP.spec_bind (Pₘ := fun _ : I32 => True) ?_ ?_
+    · split <;> exact (WP.spec_ok _).mpr True.intro
+    intro border _
     simp only [lift, bind_ok]
-    split
-    · exact (WP.spec_ok _).mpr True.intro
-    split
-    · exact (WP.spec_ok _).mpr True.intro
-    split
-    · exact (WP.spec_ok _).mpr True.intro
-    split
-    · exact (WP.spec_ok _).mpr True.intro
+    iterate 4
+      split
+      · exact (WP.spec_ok _).mpr True.intro
     split
     · exact seeded_total p pos
     refine WP.spec_bind (Pₘ := fun _ : Bool => True) ?_ ?_

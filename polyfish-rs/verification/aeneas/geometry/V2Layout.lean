@@ -7,6 +7,7 @@ open polyfish polyfish.types polyfish.states polyfish.mapgen polyfish.mapgen.v2
 namespace V2
 
 structure Projection (p : v2.Plan) (f : Fields) (k : I32) (cell : LayoutWrites.Cell) : Prop where
+  clear : cell.tile.effects = 0#u8
   neutral : cell.tile.capital_of = 0#i32 ∧ cell.tile._unit_owner_id = none ∧
     cell.tile.owner = 0#i32 ∧ cell.tile.ruling_city_coords = none
   pos : BoardConstruction.Canonical p.width k cell.tile.coords
@@ -18,10 +19,12 @@ def Drawn (p : v2.Plan) (f : Fields) (cells : List LayoutWrites.Cell) :=
 
 private theorem default_tile :
     TileState.Insts.CoreDefaultDefault.default ⦃ t =>
-      t.capital_of = 0#i32 ∧ t._unit_owner_id = none ∧ t.owner = 0#i32 ∧ t.ruling_city_coords = none ⦄ := by
+      t.effects = 0#u8 ∧ (t.capital_of = 0#i32 ∧ t._unit_owner_id = none ∧ t.owner = 0#i32 ∧ t.ruling_city_coords = none) ⦄ := by
   simp only [TileState.Insts.CoreDefaultDefault.default,
     coords.Coords.Insts.CoreDefaultDefault.default, tile_sets.PlayerIdSet.Insts.CoreDefaultDefault.default,
-    tile_sets.TileEffects.Insts.CoreDefaultDefault.default, bind_ok, WP.spec_ok, and_self]
+    tile_sets.TileEffects.Insts.CoreDefaultDefault.default, core.default.DefaultU8.default,
+    bind_ok, WP.spec_ok, and_self, and_true]
+  rfl
 
 theorem contents_total (f : Feature) : v2.contents f ⦃ _ => True ⦄ := by
   cases f <;> simp only [v2.contents, StructureState.Insts.CoreDefaultDefault.default,
@@ -31,7 +34,7 @@ private theorem climate_total (plot : Plot) :
     (match plot.ground with
     | .None => tribe_to_climate plot.climate
     | .Water => ok .Nature
-    | .Ocean => tribe_to_climate plot.climate
+    | .Ocean => ok .Nature
     | .Field => tribe_to_climate plot.climate
     | .Mountain => tribe_to_climate plot.climate
     | .Forest => tribe_to_climate plot.climate
@@ -96,7 +99,7 @@ theorem paint_total (p : v2.Plan) (hp : Bounds p) (f : Fields) (l : board.Layout
       let cell : LayoutWrites.Cell :=
         ⟨{ blank with coords := xy, terrain_type := plot.ground, climate := climate }, building, item⟩
       have cell_proj : Projection p f index cell :=
-        ⟨hblank, hxy, ⟨plot, hit, rfl, hc⟩⟩
+        ⟨hblank.1, hblank.2, hxy, ⟨plot, hit, rfl, hc⟩⟩
       have small : cells.length < 900 := by omega
       apply WP.spec_bind (LayoutWrites.push_exact layout cells cell enc small)
       intro next hnext

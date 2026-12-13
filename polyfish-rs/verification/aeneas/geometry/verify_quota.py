@@ -84,7 +84,8 @@ def capture(args, crate, dest, env, *, v2):
     llbc = dest / 'Quota.llbc'
     roots = [word for name in ROOTS for word in ('--start-from', f'crate::mapgen::{name}')]
     if v2:
-        roots.extend(['--start-from', 'crate::mapgen::v2::generate'])
+        roots.extend(['--start-from', 'crate::mapgen::v2::generate',
+                      '--start-from', 'crate::states::TileState::is_water_terrain'])
     roots.extend(['--start-from', 'crate::states::board_tiles::indexed::empty',
                   '--start-from', 'crate::states::board_tiles::indexed::insert'])
     for target in ('mapgen::board::prepare', 'mapgen::board::Layout::new', 'mapgen::board::Layout::push',
@@ -109,6 +110,7 @@ def capture(args, crate, dest, env, *, v2):
         ('mapgen::v2::water_shapes', ('land', 'settlement'), 'src/mapgen/v2/water_shapes.rs'),
         ('mapgen::v2::terrain', ('biomes', 'villages', 'ruins'), 'src/mapgen/v2/terrain.rs'),
         ('mapgen::v2::distribution', ('resources', 'balance', 'inject', 'trim'), 'src/mapgen/v2/distribution.rs'),
+        ('states', ('is_water_terrain', 'is_flooded', 'is_algae', 'has_effect'), 'src/states.rs'),
         ('dotnet_rng', ('new', 'internal_sample'), 'src/dotnet_rng.rs'),
     ] if v2 else []
     for module, names, path in [*v2_sources,

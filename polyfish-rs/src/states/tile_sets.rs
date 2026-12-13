@@ -168,7 +168,7 @@ impl TileEffects {
     }
 
     fn bit(effect: TileEffect) -> u8 {
-        1 << effect as u8
+        1 << effect as u32
     }
 }
 

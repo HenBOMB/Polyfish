@@ -12,7 +12,7 @@ def bankDepth (w : I32) : Int := (w.val + 2) / 4
 def LandAt (b : GameState) (w : I32) (p : Point) : Prop :=
   (0 ≤ p.1 ∧ p.1 < w.val ∧ 0 ≤ p.2 ∧ p.2 < w.val) ∧
   ∃ k tile, k.val = index w.val p ∧ board_tiles.BoardTiles.get b.tiles k = ok (some tile) ∧
-    tile.terrain_type ≠ .Water ∧ tile.terrain_type ≠ .Ocean
+    tile.is_water_terrain = ok false
 
 def Adjacent (p q : Point) : Prop := p ≠ q ∧ radiusOne p q
 
@@ -33,16 +33,29 @@ def BankRule (w k : I32) (t : TerrainType) : Prop :=
     ((0 ≤ p.2 ∧ p.2 < h) ∨ (w.val - h ≤ p.2 ∧ p.2 < w.val)) → t ≠ .Water ∧ t ≠ .Ocean) ∧
   (p.2 = h ∨ p.2 = w.val - h - 1 → t = .Water ∨ t = .Ocean)
 
+private theorem empty_fx (e : types.TileEffect) : tile_sets.TileEffects.contains 0#u8 e = ok false := by
+  have zero (v : U8) : 0#u8 &&& v = 0#u8 := by
+    apply UScalar.eq_of_val_eq
+    simp
+  simp [tile_sets.TileEffects.contains, tile_sets.TileEffects.bit, lift, bind_ok, zero]
+
+private theorem dry_tile (tile : TileState) (empty : tile.effects = 0#u8) :
+    tile.is_water_terrain = ok false ↔
+    tile.terrain_type ≠ .Water ∧ tile.terrain_type ≠ .Ocean := by
+  cases h : tile.terrain_type <;>
+    simp [TileState.is_water_terrain, h, Aeneas.Std.uncurry, TileState.is_flooded,
+      TileState.has_effect, TileState.is_algae, empty, empty_fx]
+
 theorem continent_terrain_of_readback {b : GameState} {w : I32} {cells : List Cell}
     (hw : 11 ≤ w.val ∧ w.val ≤ 30) (area : (cells.length : Int) = w.val * w.val)
     (readback : BoardConstruction.Readback cells w b)
     (cellsRule : ∀ k cell, on_board w k → cells[k.val.toNat]? = some cell →
-      BankRule w k cell.tile.terrain_type) : ContinentTerrain b w := by
+      BankRule w k cell.tile.terrain_type ∧ cell.tile.effects = 0#u8) : ContinentTerrain b w := by
   have width : 0 ≤ w.val := by omega
   have square : w.val * w.val ≤ 900 := by nlinarith
   have atPoint (x y : Int) (hx : 0 ≤ x ∧ x < w.val) (hy : 0 ≤ y ∧ y < w.val) :
       ∃ k tile, k.val = index w.val (x, y) ∧ point w.val k.val = (x, y) ∧
-        board_tiles.BoardTiles.get b.tiles k = ok (some tile) ∧ BankRule w k tile.terrain_type := by
+        board_tiles.BoardTiles.get b.tiles k = ok (some tile) ∧ BankRule w k tile.terrain_type ∧ tile.effects = 0#u8 := by
     let j := index w.val (x, y)
     have nonneg : 0 ≤ j := Int.add_nonneg (Int.mul_nonneg hy.1 width) hx.1
     have below : j < w.val * w.val := by
@@ -58,27 +71,28 @@ theorem continent_terrain_of_readback {b : GameState} {w : I32} {cells : List Ce
     have on : on_board w k := by simp only [on_board, value]; omega
     have fit : k.val.toNat < cells.length := by omega
     have hit := List.getElem?_eq_getElem fit
-    obtain ⟨tile, found, terrain⟩ := (readback k _ on hit).2.2
-    refine ⟨k, tile, value, ?_, found, terrain.symm ▸ cellsRule k _ on hit⟩
+    obtain ⟨tile, found, terrain, effects⟩ := (readback k _ on hit).2.2
+    obtain ⟨rule, clear⟩ := cellsRule k _ on hit
+    refine ⟨k, tile, value, ?_, found, terrain.symm ▸ rule, effects.trans clear⟩
     rw [value]
     exact decode_index w.val (x, y) (by omega) hx
   constructor
   · intro x y left right band
     have hy : 0 ≤ y ∧ y < w.val := by unfold bankDepth at band; omega
-    obtain ⟨k, tile, value, coords, found, rule⟩ := atPoint x y ⟨by omega, by omega⟩ hy
+    obtain ⟨k, tile, value, coords, found, rule, empty⟩ := atPoint x y ⟨by omega, by omega⟩ hy
     rw [BankRule, coords] at rule
-    exact ⟨⟨by omega, by omega, hy.1, hy.2⟩, k, tile, value, found, rule.1 left right band⟩
+    exact ⟨⟨by omega, by omega, hy.1, hy.2⟩, k, tile, value, found, (dry_tile tile empty).mpr (rule.1 left right band)⟩
   · intro x xlo xhi
     have barrier (y : Int) (row : y = bankDepth w ∨ y = w.val - bankDepth w - 1) :
         ¬LandAt b w (x, y) := by
       have hy : 0 ≤ y ∧ y < w.val := by unfold bankDepth at row; omega
-      obtain ⟨k, tile, value, coords, found, rule⟩ := atPoint x y ⟨xlo, xhi⟩ hy
+      obtain ⟨k, tile, value, coords, found, rule, empty⟩ := atPoint x y ⟨xlo, xhi⟩ hy
       rw [BankRule, coords] at rule
       rintro ⟨_, j, other, hv, lookup, dry⟩
       have sameKey : j = k := IScalar.eq_of_val_eq (hv.trans value.symm)
       subst j
       have sameTile : other = tile := by simpa using lookup.symm.trans found
-      rw [sameTile] at dry
+      rw [sameTile, dry_tile tile empty] at dry
       exact (rule.2 row).elim dry.1 dry.2
     exact ⟨barrier _ (Or.inl rfl), barrier _ (Or.inr rfl)⟩
 

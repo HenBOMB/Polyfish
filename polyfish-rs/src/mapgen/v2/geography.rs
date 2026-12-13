@@ -25,6 +25,7 @@ impl Plan {
             MapType::Continents => {
                 let depth = (w + 2) / 4;
                 (x > 0 && x < w - 1 && (y < depth || y >= w - depth))
+                    || (w == 11 && self.homes.len() == 6 && x == 5 && y == 5)
                     || offshore(w, self.symmetric, x, y)
             }
             _ => water_shapes::land(
@@ -50,6 +51,7 @@ impl Plan {
                 let opposite = w - 3;
                 let mid = if y == 2 { w / 2 } else { w - 1 - w / 2 };
                 ((x == 2 || x == mid || x == opposite) && (y == 2 || y == opposite))
+                    || (w == 11 && self.homes.len() == 6 && x == 5 && y == 5)
                     || offshore(w, self.symmetric, x, y)
             }
             _ => {
