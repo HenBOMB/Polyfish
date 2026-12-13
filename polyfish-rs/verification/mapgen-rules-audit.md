@@ -1,11 +1,10 @@
 # Capital and resource generation: rules audit
 
-This is an inventory for the capital placement, starting-resource, and resource
-fairness proofs in [the checklist](../../Specifications/mapgen.md). It describes
-the current implementation, not a proof that every returned board obeys it.
-The remaining proposed input domain and rules require review before behavior changes.
+This audit tracks capital placement, starting resources and fairness for
+[the checklist](../../Specifications/mapgen.md). The V2 requirements below
+are release criteria. The current generator still has open proof obligations.
 
-## Evidence and proposed input domain
+## Evidence and input domain
 
 The community [map-generation reference](https://wiki.polytopia.com/wiki/map-generation)
 describes quadrant placement on Drylands, Lakes, Archipelago and Water World,
@@ -26,26 +25,57 @@ no forced quota for them. In particular, the official Aquarion source dates
 from the Forgotten update, while Polyfish currently applies its fish target to
 all versions. Older version behavior still needs confirmation.
 
-| Input | Current interface and proposed direction | Open decision |
+| Input | Current interface | V2 requirement |
 | --- | --- | --- |
 | Size | Six widths: 11, 14, 16, 18, 20, 30. | Retain all six. |
-| Map type | Drylands, Lakes, Continents, Pangea, Archipelago, Water World; the enum also contains `None`. | Support the six named types; decide whether `None` is a valid generator input. |
-| Players | Every map size accepts at most six players. Single-player generation remains available. | Prove that supported inputs produce all requested capitals and their required resources. Decide how the public entry points should handle an empty tribe list. |
-| Tribes | Ordered lists may repeat tribes. The enum also contains `None` and `Nature`. | Retain repeat tribes; decide which variants and version-specific tribes are playable. |
-| Version | The API accepts any `i32`; the named game versions are 105, 108, 114 and 115, and research matches use 115. | Decide supported versions and whether intervening or future values are valid. |
-| Symmetry | Requested symmetry is applied only when there are two requested tribes and two selected capitals. | Define what non-duel requests must do and verify final positions and resources separately. |
-| Seed | The API stores an `i64`; generation seeds its RNG by casting to `i32`. | Preserve and specify the conversion for every accepted seed. |
-| Placement profile | Legacy is accepted for every input. The three non-legacy profiles accept only asymmetric Drylands duels at the six widths. | Preserve existing routing; profile compatibility alone is not a supported-input guarantee. |
+| Map type | Drylands, Lakes, Continents, Pangea, Archipelago and Water World | Keep all six and accept `None` for compatibility. |
+| Players | Up to six on every size | Prove complete starts for one through six. Keep empty rosters as board-only requests. |
+| Tribes | Ordered lists may repeat tribes. | Cover all 16 playable tribes. Retain the `None` and `Nature` inputs separately. |
+| Version | Any `i32` | Preserve the value and version rules, including lighthouses from 114. |
+| Symmetry | Effective only in duels | Keep other roster sizes unaffected by the flag. Preserve each tribe's own quotas when mirroring. |
+| Seed | Stored as `i64`, currently cast to `i32` for the RNG | Identical settings and seed must reproduce a V2 board. Historical boards may change. |
+| Placement profile | Legacy works everywhere. The other profiles require asymmetric Drylands duels. | Preserve dispatch and rejection rules. |
 
-The six-player limit applies to every map size. The other proposed input
-constraints and successful generation across that domain remain open. For
-requests above six, `generate` and `generate_for_simulator` panic with a diagnostic, while
-`generate_with_profile` returns an error; their signatures are unchanged. That
+For requests above six, `generate` and `generate_for_simulator` panic with a
+diagnostic, while `generate_with_profile` returns an error. That
 profile entry point also rejects incompatible profiles. Other new errors,
 input restrictions, or gameplay fixes need approval.
 See [`MapGenSettings` and entry points](../src/mapgen.rs),
 [`MapSize` and `MapType`](../src/types.rs), and
 [`MapgenProfile::supports`](../src/mapgen/placement.rs).
+
+## V2 release criteria
+
+All public paths must finish with a complete board for every accepted seed.
+Reserve legal starts and separating water before filling terrain, villages,
+ordinary resources and features. Prove the available choices are nonempty,
+the RNG always selects in bounds and each later write preserves the rules.
+Retire V1 only when the proofs reach the returned state. Retries and a
+reduced fallback would leave the completion requirement open.
+
+- Each seat must own one distinct marked capital. Its tribe record, city,
+  coordinates and tile must agree. Count [required resources](../tests/starting_resource_requirements.rs)
+  on distinct, owned, noncapital tiles in the city's territory at Chebyshev
+  distance one, with the required terrain. Repeated tribes count separately.
+- Keep existing border and spacing rules. Increase land coverage on crowded
+  maps if needed. Allow fewer neutral villages when legal sites run out.
+- On Continents, count [connected land](../tests/tiny_continents.rs#L712-L731)
+  after every phase has finished. A diagonal connection joins two regions.
+  Duels must start on separate landmasses on all sizes. Keep exactly two
+  landmasses on Tiny duels and at least two neutral villages per home
+  landmass on Tiny or symmetric duels.
+- With three to six players on Continents, adapt the number of occupied
+  landmasses to available space. Require at least two. The largest and
+  smallest positive capital counts may differ by at most one.
+  Empty islands do not count. Six players can split 3+3 or 2+2+2. A 4+2
+  split fails.
+
+The [Tiny capacity tests](../tests/mapgen_v2_capacity.rs) construct layouts
+for five and six players on Continents and Water World. They exercise every
+assignment of two land or two fish sites to seats, plus mixed tribe cases.
+Changing a tile to connect continents diagonally or moving a capital to
+make a 4+2 split fails the topology check. These are feasibility fixtures.
+The public generator must still construct valid layouts itself.
 
 ## Current production routes
 
@@ -267,3 +297,30 @@ health inside preparation avoids changing the floating-point representation
 or assuming that unit construction succeeds. The next proof must establish
 the two preparation requirements, including termination of the seeded path
 before recovery can run.
+
+### V2 starting unit feasibility
+
+The real [starting unit constructor](../src/mapgen/final_structure_frame.rs)
+is now a separate capture target. [Lean](aeneas/geometry/StartingUnit.lean)
+proves that for any tribe, owner and capital coordinates, it returns a unit
+with the expected type, owner, current, previous and home coordinates and
+10 health **if and only if** the standard library returns an effects set.
+The constructor alone cannot establish that the entire board returns.
+
+The [check](aeneas/geometry/verify_starting_unit.py) uses the same pinned
+release toolchain and allocation model as the quota check. It trusts rustc,
+Charon, Aeneas and a narrow translation of the stored binary32 literal.
+Charon supplies the raw bits. The adapter encodes that field and literal as
+`u32` and rejects further uses. Lean compares them with its own binary32
+representation of 10. Changing the Rust literal to 9 must translate, compile
+and then fail the unchanged theorem. Adding a comparison of the health
+field with itself must fail at the adapter, before Aeneas translation.
+
+**Open dependency.** The generated HashSet constructor has an unknown result.
+Including `std::collections::hash::set` and `std::hash::random` in the pinned
+capture reaches thread-local random keys. Aeneas rejects the lifetime in
+`LocalKey::new` and a raw pointer read. Assuming success would hide this gap.
+Replacing the effects set with a bit mask in a disposable build removed
+that dependency for the constructor. Adopting it changes the public Rust
+field. Player and game defaults still construct other sets and maps.
+The unit loop and board conversion also need their own proofs.

@@ -426,6 +426,17 @@ jobs:
             --out "$RUNNER_TEMP/aeneas-quota-evidence" --aeneas "$tools/aeneas" \
             --lean "$tools/lean/bin/lean" --mathlib "$tools/mathlib"
 
+      - name: Check starting unit construction and its dependency on the effects set
+        shell: bash
+        run: |
+          tools="$RUNNER_TEMP/aeneas-geometry-tools"
+          gate="$GITHUB_WORKSPACE/polyfish-rs/verification/aeneas/geometry"
+          export RUSTUP_HOME="$tools/rustup"
+          export CARGO_HOME="$tools/cargo"
+          python3 "$gate/verify_starting_unit.py" --repo "$GITHUB_WORKSPACE" \
+            --out "$RUNNER_TEMP/aeneas-starting-unit-evidence" --aeneas "$tools/aeneas" \
+            --lean "$tools/lean/bin/lean" --mathlib "$tools/mathlib"
+
       - name: Verify production release capital initialization writes
         shell: bash
         run: |
@@ -602,6 +613,8 @@ jobs:
             ${{ runner.temp }}/aeneas-quota-evidence/completion.json
             ${{ runner.temp }}/aeneas-quota-evidence/*/*.log
             ${{ runner.temp }}/aeneas-quota-evidence/quota.json
+            ${{ runner.temp }}/aeneas-starting-unit-evidence/*/*.log
+            ${{ runner.temp }}/aeneas-starting-unit-evidence/starting-unit.json
           if-no-files-found: ignore
 
       - name: Export verified completion records
