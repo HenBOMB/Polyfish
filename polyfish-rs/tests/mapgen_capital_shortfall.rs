@@ -83,6 +83,21 @@ fn all_sizes_accept_six_players_on_every_map_type() {
 }
 
 #[test]
+fn symmetric_duel_with_a_shortfall_keeps_reflected_capitals() {
+    let mut input = settings(MapSize::Tiny, MapType::None, 2, true);
+    input.tribes = vec![TribeType::Oumaji; 2];
+    for seed in [7_943, 248, 0] {
+        input.seed = seed;
+        let state = generate(input.clone());
+        assert_eq!(state.settings.symmetric, Some(true), "seed {seed}");
+        let capital = |player| state.tribes[&player].starting_tile_coords.idx;
+        assert_eq!(capital(1) + capital(2), state.settings.tile_count - 1);
+        assert_eq!(state.tiles[&capital(1)].capital_of, 1);
+        assert_eq!(state.tiles[&capital(2)].capital_of, 2);
+    }
+}
+
+#[test]
 fn tiny_pangea_gives_every_player_a_capital() {
     assert_capital_count(MapType::Pangea, 6, 5);
 }
