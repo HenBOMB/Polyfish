@@ -118,8 +118,8 @@ impl Plan {
     fn allowance(&self, fields: &Fields, center: i32, kind: ResourceType) -> i32 {
         let mut left = super::super::PRIMARY_RESOURCE_CAP as i32;
         let mut key = 0;
-        while key < AREA {
-            if distance(center, key, WIDTH) == 1
+        while key < self.area {
+            if distance(center, key, self.width) == 1
                 && matches_resource(self.read(fields, key).feature, kind)
             {
                 left -= 1;
@@ -148,11 +148,11 @@ impl Plan {
             self.allowance(fields, center, kind)
         };
         let mut key = 0;
-        while key < AREA {
-            let mirror = LAST - key;
+        while key < self.area {
+            let mirror = self.last - key;
             let shared =
-                self.symmetric && key != mirror && distance(center, mirror, WIDTH) <= radius;
-            if (!shared || key < mirror) && distance(center, key, WIDTH) <= radius {
+                self.symmetric && key != mirror && distance(center, mirror, self.width) <= radius;
+            if (!shared || key < mirror) && distance(center, key, self.width) <= radius {
                 let plot = self.read(fields, key);
                 if matches!(plot.feature, Feature::Empty) {
                     let sample = rng.internal_sample() % 1000;
@@ -175,7 +175,7 @@ impl Plan {
 
     pub(super) fn resources(&self, fields: &mut Fields, rng: &mut DotNetRandom) {
         let mut center = 0;
-        while center < AREA {
+        while center < self.area {
             let plot = self.read(fields, center);
             if self.slot(center) == center && matches!(plot.feature, Feature::Village) {
                 self.scatter(fields, rng, center, plot.climate, 1);
@@ -188,8 +188,8 @@ impl Plan {
     fn score(&self, fields: &Fields, center: i32) -> i32 {
         let mut score = 0;
         let mut key = 0;
-        while key < AREA {
-            if distance(center, key, WIDTH) <= 2 {
+        while key < self.area {
+            if distance(center, key, self.width) <= 2 {
                 let plot = self.read(fields, key);
                 score += match plot.feature {
                     Feature::Resource(ResourceType::Metal) => 3,
@@ -208,9 +208,9 @@ impl Plan {
     fn inject(&self, fields: &mut Fields, home: &Home, mut gap: i32, order: Order) {
         let (resource, ground) = fallback(home.tribe);
         let mut step = 0;
-        while step < AREA && gap > 4 {
-            let key = order.at(step);
-            if distance(home.start.capital, key, WIDTH) <= 2 {
+        while step < self.area && gap > 4 {
+            let key = order.at(step, self.area);
+            if distance(home.start.capital, key, self.width) <= 2 {
                 let plot = self.read(fields, key);
                 if plot.ground == ground && matches!(plot.feature, Feature::Empty) {
                     fields[self.slot(key) as usize].feature = Feature::Resource(resource);
@@ -225,20 +225,22 @@ impl Plan {
         let kind = primary(home.tribe);
         let mut remaining = super::super::PRIMARY_RESOURCE_CAP;
         let mut key = 0;
-        while key < AREA {
-            if distance(home.start.capital, key, WIDTH) == 1 {
+        while key < self.area {
+            if distance(home.start.capital, key, self.width) == 1 {
                 if let Some(plot) = self.reserved(key) {
                     if matches_resource(plot.feature, kind) {
-                        remaining -= 1;
+                        if remaining > 0 {
+                            remaining -= 1;
+                        }
                     }
                 }
             }
             key += 1;
         }
         let mut step = 0;
-        while step < AREA {
-            let key = order.at(step);
-            if distance(home.start.capital, key, WIDTH) == 1 && self.reserved(key).is_none() {
+        while step < self.area {
+            let key = order.at(step, self.area);
+            if distance(home.start.capital, key, self.width) == 1 && self.reserved(key).is_none() {
                 let slot = self.slot(key) as usize;
                 if matches_resource(fields[slot].feature, kind) {
                     if remaining == 0 {
@@ -253,38 +255,52 @@ impl Plan {
     }
 
     pub(super) fn balance(&self, fields: &mut Fields, rng: &mut DotNetRandom) {
-        let a = self.score(fields, self.first.start.capital);
-        let b = self.score(fields, self.second.start.capital);
-        if a + 4 < b {
-            self.inject(fields, &self.first, b - a, Order::draw(rng));
-        } else if b + 4 < a {
-            self.inject(fields, &self.second, a - b, Order::draw(rng));
+        let mut target = 0;
+        let mut i = 0;
+        while i < self.homes.len() {
+            let score = self.score(fields, self.homes[i].start.capital);
+            if score > target {
+                target = score;
+            }
+            i += 1;
         }
-        self.trim(fields, &self.first, Order::draw(rng));
-        self.trim(fields, &self.second, Order::draw(rng));
+        i = 0;
+        while i < self.homes.len() {
+            let home = &self.homes[i];
+            let score = self.score(fields, home.start.capital);
+            if score + 4 < target {
+                self.inject(fields, home, target - score, Order::draw(rng, self));
+            }
+            i += 1;
+        }
+        i = 0;
+        while i < self.homes.len() {
+            self.trim(fields, &self.homes[i], Order::draw(rng, self));
+            i += 1;
+        }
     }
 }
 
 #[cfg(test)]
 #[test]
 fn balance_injects_until_within_four_and_preserves_reserved_fruit_when_trimming() {
-    let plan = Plan::choose(TribeType::Imperius, TribeType::Imperius, false, 115, 0);
+    let plan = Plan::duel(TribeType::Imperius, TribeType::Imperius, false, 115, 0);
     let mut fields = [Plot {
         ground: TerrainType::Field,
         climate: TribeType::Imperius,
         feature: Feature::Empty,
-    }; AREA as usize];
-    let a = plan.first.start.capital;
-    let b = plan.second.start.capital;
-    for key in 0..AREA {
-        if distance(b, key, WIDTH) == 2 {
+    }; 900];
+    let a = plan.homes[0].start.capital;
+    let b = plan.homes[1].start.capital;
+    for key in 0..121 {
+        if distance(b, key, 11) == 2 {
             fields[key as usize].feature = Feature::Resource(ResourceType::Crop);
         }
     }
     assert_eq!(plan.score(&fields, b) - plan.score(&fields, a), 32);
     plan.inject(
         &mut fields,
-        &plan.first,
+        &plan.homes[0],
         32,
         Order {
             offset: 0,
@@ -292,20 +308,20 @@ fn balance_injects_until_within_four_and_preserves_reserved_fruit_when_trimming(
         },
     );
     assert_eq!(plan.score(&fields, b) - plan.score(&fields, a), 4);
-    for key in 0..AREA {
-        if distance(a, key, WIDTH) == 1 && plan.reserved(key).is_none() {
+    for key in 0..121 {
+        if distance(a, key, 11) == 1 && plan.reserved(key).is_none() {
             fields[key as usize].feature = Feature::Resource(ResourceType::Fruit);
         }
     }
     plan.balance(&mut fields, &mut DotNetRandom::new(0));
     assert_eq!(
-        (0..AREA)
-            .filter(|&key| distance(a, key, WIDTH) == 1
+        (0..121)
+            .filter(|&key| distance(a, key, 11) == 1
                 && matches_resource(plan.read(&fields, key).feature, ResourceType::Fruit))
             .count(),
         3
     );
-    for key in [plan.first.start.first, plan.first.start.second] {
+    for key in [plan.homes[0].start.first, plan.homes[0].start.second] {
         assert!(matches_resource(
             plan.read(&fields, key).feature,
             ResourceType::Fruit
@@ -317,14 +333,14 @@ fn balance_injects_until_within_four_and_preserves_reserved_fruit_when_trimming(
 #[test]
 fn inner_scatter_respects_existing_and_new_primary_items_at_villages() {
     let tribe = TribeType::Imperius;
-    let plan = Plan::choose(tribe, tribe, false, 115, 1);
+    let plan = Plan::duel(tribe, tribe, false, 115, 1);
     for seed in 0..64 {
         for present in [0, 2, 3] {
             let mut fields = [Plot {
                 ground: TerrainType::Field,
                 climate: tribe,
                 feature: Feature::Empty,
-            }; 121];
+            }; 900];
             fields[94].feature = Feature::Village;
             for key in [82, 84, 95].into_iter().take(present) {
                 fields[key].feature = Feature::Resource(ResourceType::Fruit);
@@ -352,13 +368,13 @@ fn inner_scatter_respects_existing_and_new_primary_items_at_villages() {
 #[test]
 fn each_symmetric_slot_draws_once_per_neighborhood_pass() {
     let tribe = TribeType::Imperius;
-    let plan = Plan::choose(tribe, tribe, true, 115, 1);
+    let plan = Plan::duel(tribe, tribe, true, 115, 1);
     for (center, radius, draws) in [(60, 1, 4), (60, 2, 12), (58, 1, 8)] {
         let mut fields = [Plot {
             ground: TerrainType::Field,
             climate: tribe,
             feature: Feature::Empty,
-        }; 121];
+        }; 900];
         fields[center as usize].feature = Feature::Village;
         let mut actual = DotNetRandom::new(0);
         let mut expected = actual.clone();

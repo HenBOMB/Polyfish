@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Total Tiny V2 duels, start reservation and partial correctness of public map generation."""
+"""Total V2 Drylands generation, start reservation and partial correctness of public map generation."""
 import hashlib
 import json
 import re
@@ -57,27 +57,31 @@ std.collections.hash.set.HashSet
 """.split())
 PLANS = {'build_total', 'available', 'duel_mirror', 'dispatch'}
 THEOREMS = {'generate_returns_quotas', 'simulator_returns_quotas', 'profile_returns_quotas'}
-TINY = {
-    'TinyCore': {'area', 'lastKey', 'slot_total', 'reserved_total', 'read_total', 'draw_total',
-                 'at_total', 'index_lt', 'succ_key'},
-    'TinyPlan': {'choose_total'},
-    'TinyLayout': {'coords_total', 'paint_total'},
-    'TinyTerrain': {'biomes_total', 'villages_total', 'ruins_total'},
-    'TinyDistribution': {'resources_total', 'balance_total'},
-    'TinyStart': {'reservation', 'layout_valid'},
-    'TinyDuel': {'finish_total', 'tiny_duel_total'},
-    'TinyContract': {'returned_starts'},
+V2 = {
+    'V2Frame': {'frame_total', 'site_total'},
+    'V2Home': {'make_home'},
+    'V2Core': {'slot_total', 'reserved_total', 'read_total', 'draw_total',
+               'at_total', 'index_lt', 'succ_key'},
+    'V2Layout': {'coords_total', 'paint_total'},
+    'V2Starts': set(),
+    'V2Seats': {'build_seats'},
+    'V2Plan': {'choose_total'},
+    'V2Terrain': {'biomes_total', 'villages_total', 'ruins_total'},
+    'V2Distribution': {'resources_total', 'balance_total'},
+    'V2Valid': {'reservation', 'layout_valid'},
+    'V2Drylands': {'finish_total', 'drylands_total'},
+    'V2Contract': {'returned_starts', 'no_players'},
 }
-TINY_BOARD = TINY['TinyDuel'] | TINY['TinyContract']
+V2_BOARD = V2['V2Drylands'] | V2['V2Contract']
 
 
-def capture(args, crate, dest, env, *, tiny):
+def capture(args, crate, dest, env, *, v2):
     dest.mkdir()
     raw = dest / 'Production.llbc'
     llbc = dest / 'Quota.llbc'
     roots = [word for name in ROOTS for word in ('--start-from', f'crate::mapgen::{name}')]
-    if tiny:
-        roots.extend(['--start-from', 'crate::mapgen::v2::tiny_duel'])
+    if v2:
+        roots.extend(['--start-from', 'crate::mapgen::v2::drylands'])
     roots.extend(['--start-from', 'crate::states::board_tiles::indexed::empty',
                   '--start-from', 'crate::states::board_tiles::indexed::insert'])
     for target in ('mapgen::board::prepare', 'mapgen::board::Layout::new', 'mapgen::board::Layout::push',
@@ -96,13 +100,13 @@ def capture(args, crate, dest, env, *, tiny):
             and target['value']['target_pointer_size'] == 8
             and not any(model['runtime_checks'].values()), 'Expected a complete 64-bit release capture')
     files = {f['id']: f for f in model['files'] if f and 'Local' in f['name']}
-    tiny_sources = [
-        ('mapgen::v2', ('tiny_duel', 'choose', 'direct', 'read', 'finish'), 'src/mapgen/v2/mod.rs'),
+    v2_sources = [
+        ('mapgen::v2', ('drylands', 'choose', 'direct', 'read', 'finish'), 'src/mapgen/v2/mod.rs'),
         ('mapgen::v2::terrain', ('biomes', 'villages', 'ruins'), 'src/mapgen/v2/terrain.rs'),
         ('mapgen::v2::distribution', ('resources', 'balance', 'inject', 'trim'), 'src/mapgen/v2/distribution.rs'),
         ('dotnet_rng', ('new', 'internal_sample'), 'src/dotnet_rng.rs'),
-    ] if tiny else []
-    for module, names, path in [*tiny_sources,
+    ] if v2 else []
+    for module, names, path in [*v2_sources,
                                 ('mapgen', (*ROOTS, 'tribe_to_climate', 'validate_player_count'), 'src/mapgen.rs'),
                                 ('mapgen::board', ('prepare', 'seat', 'seats', 'push', 'new'), 'src/mapgen/board.rs'),
                                 ('states::board_structures', ('get', 'from_rows'), 'src/states/board_structures.rs'),
@@ -155,15 +159,15 @@ def audit(output, namespace, expected):
     for name, deps in audits:
         for dep in deps.split(','):
             dep = dep.strip().removeprefix('polyfish.')
-            if namespace in {'BoardConstruction', 'BoardSeats', 'LayoutWrites', 'StartingUnit', 'Tiny'}:
+            if namespace in {'BoardConstruction', 'BoardSeats', 'LayoutWrites', 'StartingUnit', 'V2'}:
                 allowed = ALLOWED_AXIOMS
-                if namespace == 'Tiny' and name in {'paint_total', 'reservation', 'layout_valid'}:
+                if namespace == 'V2' and name in {'paint_total', 'reservation', 'layout_valid'}:
                     allowed = allowed | {'alloc.collections.btree.set.BTreeSet'}
-                if namespace not in {'StartingUnit', 'Tiny'} or name in TINY_BOARD:
+                if namespace not in {'StartingUnit', 'V2'} or name in V2_BOARD:
                     allowed = allowed | PLAYER_TYPES
                 if name in {'resource_read', 'structure_read'}:
                     allowed = allowed | (TILE_DEPS - {'indexmap.map.IndexMap.get_mut'})
-                if name in {'assemble_total', 'from_cells'} | TINY_BOARD:
+                if name in {'assemble_total', 'from_cells'} | V2_BOARD:
                     allowed = allowed | TILE_DEPS
                 require(dep in allowed, f'Unexpected construction dependency for {name}: {dep}')
                 continue
@@ -304,7 +308,7 @@ def verify_finish(args, dest, env, mutant):
         audit(output, namespace, theorems)
 
 
-def verify_tiny(args, dest, env, duplicate):
+def verify_v2(args, dest, env, duplicate):
     # Recompile the RNG proofs over the generator's own release translation.
     root = Path(__file__).parent
     for module, names in (
@@ -312,7 +316,7 @@ def verify_tiny(args, dest, env, duplicate):
         ('RngSampleProof', ('internal_sample_bounds',)),
         ('RngConstructorProof', ('new_valid', 'seed_zero_inputs', 'guarded_negation')),
     ):
-        if duplicate and module == 'RngConstructorProof':
+        if duplicate:
             continue
         file = module + '.lean'
         proof = (root.parent / 'rng' / file).read_text()
@@ -322,29 +326,31 @@ def verify_tiny(args, dest, env, duplicate):
             proof = proof.replace('import Rng\n', 'import Quota\n', 1)
         (dest / file).write_text(proof)
         compile_proof(args, dest, env, module, [f'PolyfishRandom.{t}' for t in names])
-    for module, names in TINY.items():
+    if duplicate:
+        compile_proof(args, dest, env, 'ReservedLattice', ('ReservedLattice.reserved_start_layout',))
+    for module, names in V2.items():
         file = module + '.lean'
         proof = (root / file).read_text()
-        require(not re.search(r'\b(axiom|sorry|admit|native_decide|unsafe)\b', proof), 'Unexpected Tiny shortcut')
+        require(not re.search(r'\b(axiom|sorry|admit|native_decide|unsafe)\b', proof), 'Unexpected V2 shortcut')
         (dest / file).write_text(proof)
         log = dest / (module + '.log')
         rc, output = run([args.lean, '-o', module + '.olean', file], dest, env, log)
-        if duplicate and module == 'TinyPlan':
-            errors = [int(n) for n in re.findall(r'TinyPlan.lean:(\d+):\d+: error:', output)]
-            start = proof[:proof.index('theorem choose_total')].count('\n') + 1
-            end = proof[:proof.index('end Tiny')].count('\n') + 1
+        if duplicate and module == 'V2Home':
+            errors = [int(n) for n in re.findall(r'V2Home.lean:(\d+):\d+: error:', output)]
+            start = proof[:proof.index('theorem make_home')].count('\n') + 1
+            end = proof[:proof.index('end V2')].count('\n') + 1
             require(rc == 1 and errors and all(start <= n < end for n in errors)
-                    and 'decide' in output and 'false' in output,
-                    f'Expected duplicate starting sites to fail choose_total: {log}')
+                    and 'unsolved goals' in output,
+                    f'Expected duplicate starting sites to fail make_home: {log}')
             return
         require(rc == 0, f'{module} failed: {log}')
-        audit(output, 'Tiny', names)
+        audit(output, 'V2', names)
     require(not duplicate, 'Duplicate quota site escaped detection')
 
 
 def verify(args, crate, dest, env, mutant=None):
-    tiny = mutant in (None, 'search')
-    lean_env = capture(args, crate, dest, env, tiny=tiny)
+    v2 = mutant in (None, 'search')
+    lean_env = capture(args, crate, dest, env, v2=v2)
     if mutant == 'layout':
         return verify_finish(args, dest, lean_env, mutant)
     if mutant not in ('players', 'search'):
@@ -365,8 +371,8 @@ def verify(args, crate, dest, env, mutant=None):
     if mutant != 'search':
         verify_players(args, dest, lean_env, mutant == 'players')
     verify_finish(args, dest, lean_env, mutant)
-    if tiny:
-        verify_tiny(args, dest, lean_env, duplicate=mutant == 'search')
+    if v2:
+        verify_v2(args, dest, lean_env, duplicate=mutant == 'search')
 
 
 def main():
@@ -377,7 +383,7 @@ def main():
     crate = args.repo / 'polyfish-rs'
     verify(args, crate, args.out / 'production', env)
     print('All three public return proofs passed', flush=True)
-    print('Internal V2 Tiny Drylands duels proved total with owned starting quotas', flush=True)
+    print('Internal V2 Drylands maps proved total with owned starting quotas', flush=True)
     copy = args.out / 'one-fruit' / 'polyfish-rs'
     copy.mkdir(parents=True)
     for name in ('Cargo.toml', 'Cargo.lock'):
@@ -402,12 +408,12 @@ def main():
     require(text.count('return (first, index);') == 1, 'Missing search mutation point')
     source.write_text(text.replace('return (first, index);', 'return (first, first);'))
     # Two independent proofs on one capture. Plan.choose never calls the V1 quota search.
-    tiny = copy / 'src/mapgen/v2/mod.rs'
-    old = 'reserve::for_sites(left, left - 1, left + 1, a)'
-    require(tiny.read_text().count(old) == 1, 'Missing Tiny quota mutation point')
-    tiny.write_text(tiny.read_text().replace(old, 'reserve::for_sites(left, left - 1, left - 1, a)'))
+    v2 = copy / 'src/mapgen/v2/mod.rs'
+    old = 'reserve::for_sites(center, center - 1, center + 1, tribe)'
+    require(v2.read_text().count(old) == 1, 'Missing V2 quota mutation point')
+    v2.write_text(v2.read_text().replace(old, 'reserve::for_sites(center, center - 1, center - 1, tribe)'))
     verify(args, copy, args.out / 'search-mutation', env, mutant='search')
-    shutil.copyfile(crate / 'src/mapgen/v2/mod.rs', tiny)
+    shutil.copyfile(crate / 'src/mapgen/v2/mod.rs', v2)
     shutil.copyfile(crate / 'src/mapgen/quota.rs', source)
     board = copy / 'src/mapgen/board.rs'
     old = 'self.resources.push(Some(Some(item)));'
@@ -428,7 +434,7 @@ def main():
     receipt = {'versions': versions, 'public_returns': sorted(THEOREMS), 'one_fruit': 'proof_failed',
                'players': sorted({'publish_players'} | FINISH), 'territory': ['claimed'],
                'search': ['locate_complete'], 'duplicate_site': 'proof_failed',
-               'tiny_duel': sorted(set.union(*TINY.values())), 'duplicate_reservation': 'proof_failed',
+               'drylands': sorted(set.union(*V2.values())), 'duplicate_reservation': 'proof_failed',
                'reserved_board': sorted(READBACK), 'validation': sorted(VALIDATOR),
                'public_from_preparation': sorted(PREPARED),
                'layout': sorted(LAYOUT), 'seats': sorted(SEATS), 'board': sorted(BOARD),
@@ -441,7 +447,7 @@ def main():
     (args.out / 'quota.json').write_text(json.dumps(receipt, indent=2) + '\n')
     print('Valid layout construction passed and a missing resource write failed push_exact')
     print('Duplicate site rejected by locate_complete')
-    print('Duplicate V2 starting resource rejected by choose_total')
+    print('Duplicate V2 starting resource rejected by make_home')
     print('Player lookup, city owner and tile owner rejected by lookup_slot, roster_exact and claim_step')
     print('Imperius one-fruit mutations rejected by start_exact and seat_sound')
     record_completion(args.out, commit)

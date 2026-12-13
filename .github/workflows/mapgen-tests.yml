@@ -30,7 +30,7 @@ jobs:
       - name: Check public starting units and crowded Tiny layout capacity
         run: cargo test --locked --test mapgen_starting_units --test mapgen_v2_capacity
 
-      - name: Check constructive Tiny Drylands duels
+      - name: Check constructive Drylands generation
         run: cargo test --locked --lib mapgen::v2::
 
       - name: Check board storage and save and replay compatibility

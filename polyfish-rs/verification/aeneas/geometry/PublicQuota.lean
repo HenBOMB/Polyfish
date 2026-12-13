@@ -13,7 +13,7 @@ def allowed (profile : MapgenProfile) (kind : MapType) (count : Nat) (symmetric 
   | _, .Drylands => decide (count = 2) && !symmetric
   | _, _ => false
 
-private theorem routing (size : MapSize) (profile : MapgenProfile) (kind : MapType)
+theorem routing (size : MapSize) (profile : MapgenProfile) (kind : MapType)
     (count : Usize) (sym : Bool) :
     ∃ w, size.get_size = ok w ∧
       profile.supports w kind count sym = ok (allowed profile kind count.val sym) := by
