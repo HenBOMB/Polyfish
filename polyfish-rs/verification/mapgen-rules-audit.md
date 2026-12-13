@@ -311,7 +311,8 @@ Charon, Aeneas and a narrow translation of the stored binary32 literal.
 Charon supplies the raw bits. The adapter encodes that field and literal as
 `u32` and rejects further uses. Lean compares them with its own binary32
 representation of 10. Changing the Rust literal to 9 must translate, compile
-and then fail the unchanged theorem. This supplies no floating-point arithmetic.
+and then fail the unchanged theorem. Adding a comparison of the health
+field with itself must fail at the adapter, before Aeneas translation.
 
 **Open dependency.** The generated HashSet constructor has an unknown result.
 Including `std::collections::hash::set` and `std::hash::random` in the pinned

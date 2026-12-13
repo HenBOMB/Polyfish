@@ -51,8 +51,9 @@ def storage_bits(data, crate):
     unit, = [u for u in model['type_decls'] if u and u['item_meta']['name'] == name('states::UnitState')]
     fields = unit['kind']['Struct']
     index, = [i for i, f in enumerate(fields) if f['name'] == 'health']
-    type_id, scalar = fields[index]['ty']['Value']
-    require(scalar == {'Scalar': {'Float': 'F32'}}, 'Expected binary32 health')
+    health = fields[index]['ty']
+    # A comparison can move the first mention of f32 into trait metadata.
+    type_id = health['Value'][0] if 'Value' in health else health['Deduplicated']
     ctor, = [f for f in functions if '"F32"' in json.dumps(f['body'])]
     for func, path in [(root, FRAME), (ctor, STATES)]:
         span = func['item_meta']['span']['Untagged']['data']
@@ -79,14 +80,15 @@ def storage_bits(data, crate):
                 continue
             layout = section == 'type_decls' and pos[1] == 'layout' and pos[-1] in ('SizeOf', 'AlignOf')
             require(node is const['ty'] or layout, f'Unsupported use of health: {section} {pos}')
-    scalar['Scalar'] = {'Integer': {'Unsigned': 'U32'}}
+    require(health.get('Value') == [type_id, {'Scalar': {'Float': 'F32'}}], 'Expected binary32 health')
+    health['Value'][1]['Scalar'] = {'Integer': {'Unsigned': 'U32'}}
     const['kind'] = {'Integer': {'Unsigned': ['U32', str(bits)]}}
     for section in sections:
         require('"F32"' not in json.dumps(model[section]), 'Additional float use')
     return bits
 
 
-def check(args, env, crate, folder, mutation=False):
+def capture(args, env, crate, folder):
     folder.mkdir()
     raw = folder / 'StartingUnit.llbc'
     opts = ['--lib', '--release', '--locked'] + (['--offline'] if args.offline else [])
@@ -94,6 +96,11 @@ def check(args, env, crate, folder, mutation=False):
                  '--start-from', 'crate::' + ROOT, '--dest-file', raw, '--', *opts],
                 crate, env, folder / 'charon.log')
     require(rc == 0 and raw.is_file(), f'Capture failed in {folder}')
+    return raw
+
+
+def check(args, env, crate, folder, mutation=False):
+    raw = capture(args, env, crate, folder)
     data = json.loads(raw.read_bytes())
     bits = storage_bits(data, crate)
     adapted = folder / 'HealthBits.llbc'
@@ -127,6 +134,22 @@ def check(args, env, crate, folder, mutation=False):
             'adapted_sha256': hashlib.sha256(adapted.read_bytes()).hexdigest()}
 
 
+def reject_comparison(args, env, crate):
+    frame = crate / FRAME
+    text = frame.read_text()
+    site = 'unit.owner = owner;'
+    require(text.count(site) == 1, 'Missing comparison mutation site')
+    # NaN compares unequal to itself, but its stored bits always compare equal.
+    frame.write_text(text.replace(site, site + '\n    unit.moved = unit.health != unit.health;'))
+    raw = capture(args, env, crate, args.out / 'comparison')
+    try:
+        storage_bits(json.loads(raw.read_bytes()), crate)
+    except SystemExit as exc:
+        require(str(exc).startswith('Unsupported use of health: fun_decls '), str(exc))
+        return
+    raise SystemExit('Adapter accepted a floating-point comparison')
+
+
 def main():
     args = parse_gate_args('Verify the starting unit constructor boundary')
     env, versions = check_toolchain(args)
@@ -146,8 +169,11 @@ def main():
     control = check(args, env, copy, args.out / 'mutant', mutation=True)
     require(production['health_bits'] == '0x41200000' and control['health_bits'] == '0x41100000',
             'Wrong raw health values')
+    source.write_text(text)
+    reject_comparison(args, env, copy)
     receipt = {'versions': versions, 'production': production, 'control': control,
                'theorem': 'StartingUnit.starts_iff', 'nine_health': 'proof_failed',
+               'health_comparison': 'adapter_rejected',
                'open_dependency': 'HashSet<UnitEffect>::new normal return'}
     (args.out / 'starting-unit.json').write_text(json.dumps(receipt, indent=2) + '\n')
     print('Constructor equivalence passed, nine-health control failed as expected. HashSet return remains open.')
