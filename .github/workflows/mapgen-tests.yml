@@ -31,7 +31,7 @@ jobs:
         run: cargo test --locked --test mapgen_starting_units --test mapgen_v2_capacity
 
       - name: Check constructive Drylands generation
-        run: cargo test --locked --lib mapgen::v2::
+        run: 'cargo test --locked --lib mapgen::v2::'
 
       - name: Check board storage and save and replay compatibility
         run: |
