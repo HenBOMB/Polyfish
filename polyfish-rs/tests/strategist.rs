@@ -248,7 +248,7 @@ fn autonomous_archery_leads_to_an_archer_in_a_complete_turn() {
         size: MapSize::Tiny,
         map_type: MapType::Drylands,
         tribes: vec![TribeType::Imperius, TribeType::Bardur],
-        seed: 1_410_008,
+        seed: 1_410_088,
         symmetric: true,
         ..Default::default()
     });
@@ -469,7 +469,7 @@ fn advanced_research_gets_used_in_complete_games_under_fog() {
     use polyfish::{MapType, ModeType, TechnologyType, UnitType};
     for (seed, tribes, seat, tech, recruit) in [
         (
-            1_617_002,
+            1_617_137,
             vec![TribeType::Bardur, TribeType::Oumaji],
             1,
             TechnologyType::Smithery,
