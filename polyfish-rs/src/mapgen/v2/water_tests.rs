@@ -159,11 +159,16 @@ fn inspect(s: &GameState, cfg: &MapGenSettings) {
     }
     for &k in &settlements {
         let (x, y) = (k % w, k / w);
-        if x.min(y).min(w - 1 - x).min(w - 1 - y) < 2 {
+        let ring = x.min(y).min(w - 1 - x).min(w - 1 - y);
+        if ring < 2
+            || (ring == 3
+                && s.tiles[&k].capital_of == 0
+                && !matches!(cfg.map_type, MapType::Archipelago | MapType::WaterWorld))
+        {
             assert!(
                 matches!(cfg.map_type, MapType::Pangea | MapType::Continents)
                     && groups.iter().any(|g| g.as_slice() == [k]),
-                "{cfg:?} unexpected first-ring settlement {k}"
+                "{cfg:?} unexpected settlement {k} on ring {ring}"
             );
         }
     }
@@ -233,6 +238,32 @@ fn inspect(s: &GameState, cfg: &MapGenSettings) {
             assert!(settlements.len() > n, "{cfg:?} no expansion village");
         }
     }
+}
+
+#[test]
+fn tiny_pangea_keeps_villages_inside_prediction_support() {
+    let cfg = MapGenSettings {
+        size: MapSize::Tiny,
+        map_type: MapType::Pangea,
+        tribes: vec![TribeType::Imperius, TribeType::Bardur, TribeType::Oumaji],
+        ..Default::default()
+    };
+    let mut game = crate::game::Game {
+        state: generate(&cfg, MapgenProfile::Legacy).unwrap(),
+    };
+    game.post_load();
+    let belief = crate::settlement::MapBelief::observe(&game.state, 1);
+    let mut hidden = 0;
+    for (k, tile) in &game.state.tiles {
+        if tile.capital_of == 0
+            && !tile.explorers.contains(&1)
+            && get_structure_type_at(&game.state, *k) == Some(StructureType::Village)
+        {
+            assert!(belief.p_village(*k) > 0.0, "unexpected exclusion at {k}");
+            hidden += 1;
+        }
+    }
+    assert!(hidden > 0);
 }
 
 #[test]

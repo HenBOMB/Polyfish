@@ -101,22 +101,17 @@ impl Plan {
     }
 
     fn eligible(&self, profile: MapgenProfile, key: i32, seeded: bool) -> bool {
-        if matches!(self.kind, MapType::Drylands) {
+        if !seeded {
+            if matches!(self.kind, MapType::Archipelago | MapType::WaterWorld) {
+                return false;
+            }
             return profile.village_edge_allows(key, self.width);
         }
         let pos = Coords::from_index(key, self.width);
-        let border = if seeded { 1 } else { 2 };
-        if pos.x < border
-            || pos.y < border
-            || pos.x >= self.width - border
-            || pos.y >= self.width - border
-        {
+        if pos.x < 1 || pos.y < 1 || pos.x >= self.width - 1 || pos.y >= self.width - 1 {
             return false;
         }
-        if seeded {
-            return self.seeded_site(pos);
-        }
-        !matches!(self.kind, MapType::Archipelago | MapType::WaterWorld)
+        self.seeded_site(pos)
     }
 
     fn can_settle(&self, fields: &Fields, profile: MapgenProfile, key: i32, seeded: bool) -> bool {
