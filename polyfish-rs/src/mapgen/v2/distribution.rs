@@ -41,7 +41,21 @@ fn chance(kind: ResourceType, tribe: TribeType, inner: bool) -> i32 {
     base * tenths / 10
 }
 
-fn roll(ground: TerrainType, tribe: TribeType, inner: bool, sample: i32) -> Feature {
+fn threshold(kind: ResourceType, tribe: TribeType, inner: bool, blocked: ResourceType) -> i32 {
+    if kind == blocked {
+        0
+    } else {
+        chance(kind, tribe, inner)
+    }
+}
+
+fn roll(
+    ground: TerrainType,
+    tribe: TribeType,
+    inner: bool,
+    blocked: ResourceType,
+    sample: i32,
+) -> Feature {
     use ResourceType::{Crop, Fish, Fruit, Game, Metal, Spores};
     let kind = match ground {
         TerrainType::Field => {
@@ -50,10 +64,10 @@ fn roll(ground: TerrainType, tribe: TribeType, inner: bool, sample: i32) -> Feat
             } else {
                 Crop
             };
-            let fruit = chance(Fruit, tribe, inner);
+            let fruit = threshold(Fruit, tribe, inner, blocked);
             return if sample < fruit {
                 Feature::Resource(Fruit)
-            } else if sample < fruit + chance(farm, tribe, inner) {
+            } else if sample < fruit + threshold(farm, tribe, inner, blocked) {
                 Feature::Resource(farm)
             } else {
                 Feature::Empty
@@ -64,7 +78,7 @@ fn roll(ground: TerrainType, tribe: TribeType, inner: bool, sample: i32) -> Feat
         TerrainType::Water => Fish,
         _ => return Feature::Empty,
     };
-    if sample < chance(kind, tribe, inner) {
+    if sample < threshold(kind, tribe, inner, blocked) {
         Feature::Resource(kind)
     } else {
         Feature::Empty
@@ -101,6 +115,20 @@ fn fallback(tribe: TribeType) -> (ResourceType, TerrainType) {
 }
 
 impl Plan {
+    fn allowance(&self, fields: &Fields, center: i32, kind: ResourceType) -> i32 {
+        let mut left = super::super::PRIMARY_RESOURCE_CAP as i32;
+        let mut key = 0;
+        while key < AREA {
+            if distance(center, key, WIDTH) == 1
+                && matches_resource(self.read(fields, key).feature, kind)
+            {
+                left -= 1;
+            }
+            key += 1;
+        }
+        left
+    }
+
     fn scatter(
         &self,
         fields: &mut Fields,
@@ -109,14 +137,36 @@ impl Plan {
         tribe: TribeType,
         radius: i32,
     ) {
+        let kind = if radius == 1 {
+            primary(tribe)
+        } else {
+            ResourceType::None
+        };
+        let mut left = if kind == ResourceType::None {
+            0
+        } else {
+            self.allowance(fields, center, kind)
+        };
         let mut key = 0;
         while key < AREA {
-            if distance(center, key, WIDTH) <= radius {
+            let mirror = LAST - key;
+            let shared =
+                self.symmetric && key != mirror && distance(center, mirror, WIDTH) <= radius;
+            if (!shared || key < mirror) && distance(center, key, WIDTH) <= radius {
                 let plot = self.read(fields, key);
                 if matches!(plot.feature, Feature::Empty) {
                     let sample = rng.internal_sample() % 1000;
-                    fields[self.slot(key) as usize].feature =
-                        roll(plot.ground, tribe, radius == 1, sample);
+                    let cost = if shared { 2 } else { 1 };
+                    let blocked = if left < cost {
+                        kind
+                    } else {
+                        ResourceType::None
+                    };
+                    let feature = roll(plot.ground, tribe, radius == 1, blocked, sample);
+                    if matches_resource(feature, kind) {
+                        left -= cost;
+                    }
+                    fields[self.slot(key) as usize].feature = feature;
                 }
             }
             key += 1;
@@ -260,6 +310,66 @@ fn balance_injects_until_within_four_and_preserves_reserved_fruit_when_trimming(
             plan.read(&fields, key).feature,
             ResourceType::Fruit
         ));
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn inner_scatter_respects_existing_and_new_primary_items_at_villages() {
+    let tribe = TribeType::Imperius;
+    let plan = Plan::choose(tribe, tribe, false, 115, 1);
+    for seed in 0..64 {
+        for present in [0, 2, 3] {
+            let mut fields = [Plot {
+                ground: TerrainType::Field,
+                climate: tribe,
+                feature: Feature::Empty,
+            }; 121];
+            fields[94].feature = Feature::Village;
+            for key in [82, 84, 95].into_iter().take(present) {
+                fields[key].feature = Feature::Resource(ResourceType::Fruit);
+            }
+            plan.scatter(&mut fields, &mut DotNetRandom::new(seed), 94, tribe, 1);
+            let fruits = (0..121)
+                .filter(|&k| {
+                    distance(94, k, 11) == 1
+                        && matches_resource(fields[k as usize].feature, ResourceType::Fruit)
+                })
+                .count();
+            assert!(
+                (present..=3).contains(&fruits),
+                "seed {seed}, {present} existing, {fruits} final"
+            );
+        }
+    }
+    assert!(matches!(
+        roll(TerrainType::Field, tribe, true, ResourceType::Fruit, 100),
+        Feature::Resource(ResourceType::Crop)
+    ));
+}
+
+#[cfg(test)]
+#[test]
+fn each_symmetric_slot_draws_once_per_neighborhood_pass() {
+    let tribe = TribeType::Imperius;
+    let plan = Plan::choose(tribe, tribe, true, 115, 1);
+    for (center, radius, draws) in [(60, 1, 4), (60, 2, 12), (58, 1, 8)] {
+        let mut fields = [Plot {
+            ground: TerrainType::Field,
+            climate: tribe,
+            feature: Feature::Empty,
+        }; 121];
+        fields[center as usize].feature = Feature::Village;
+        let mut actual = DotNetRandom::new(0);
+        let mut expected = actual.clone();
+        for _ in 0..draws {
+            expected.internal_sample();
+        }
+        plan.scatter(&mut fields, &mut actual, center, tribe, radius);
+        assert_eq!(actual, expected, "center {center}, radius {radius}");
+        if radius == 1 {
+            assert!(plan.allowance(&fields, center, ResourceType::Fruit) >= 0);
+        }
     }
 }
 
