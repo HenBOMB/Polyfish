@@ -1,4 +1,5 @@
 use super::*;
+use crate::functions::adjacent_indices;
 use crate::{MapSize, MapType, StructureType, functions::get_structure_type_at};
 use strum::IntoEnumIterator;
 
@@ -19,6 +20,13 @@ fn check_start(board: &GameState, pid: i32, tribe: TribeType) {
     assert_eq!(player.units.len(), 1);
     assert_eq!(player.units[0].coords, cap);
     assert_eq!(board.tiles[&cap.idx].capital_of, pid);
+    let territory = &player.cities[0]._territory;
+    let mut expected = adjacent_indices(board.settings.size, cap.idx, 1)
+        .filter(|&i| matches_site(board, i, pid, tribe));
+    assert_eq!(
+        locate(board, pid, tribe, cap.idx, territory),
+        (expected.next().unwrap_or(-1), expected.next().unwrap_or(-1)),
+    );
     assert_eq!(
         get_structure_type_at(board, cap.idx),
         Some(StructureType::Village)

@@ -102,8 +102,8 @@ Production references: [initial board](../src/mapgen/start_board.rs),
   by the Continents integration test and requires separate work.
 - Asymmetric Small Continents, version 115, seed 32, Imperius versus Oumaji,
   previously returned only one owned fruit next to the Imperius capital. A duel
-  repair covers this reproduction, but final-board quotas remain unproved,
-  including in games with more than two players.
+  repair covers this reproduction. The successful-return proof below now checks
+  these minima for every player up to the six-player cap.
 - Symmetric Tiny Drylands, version 115, seed 0, previously returned no owned
   game for Bardur versus Oumaji and no owned fish for Kickoo versus Oumaji.
   The final placement pass repairs both regression cases.
@@ -197,32 +197,73 @@ lengths, all four Drylands profiles and both symmetry modes for Continents
 duels. These tests check examples of the resulting geography.
 
 The [release check](aeneas/geometry/verify_quota.py) captures all three public
-functions, [validation](../src/mapgen/quota.rs), both storage getters and
-distance arithmetic. In a disposable Rust copy, it reduces both the reservation
+functions, [validation](../src/mapgen/quota.rs), player, tile and resource
+lookups, and distance arithmetic. In a disposable Rust copy, it reduces both the reservation
 and the acceptance threshold for Imperius to one fruit. The unchanged Lean
 specifications must fail in both `start_exact` and `seat_sound`. The compiler, Charon,
 Aeneas and the Lean library models are trusted as in the dense release gate.
 The gate qualifies the shadowed Coords type in the generated Lean.
 
-The draft, resource search, fresh board construction and player-count precheck are
-uninterpreted functions. The proof assumes no correctness or success law
-for them. It rechecks every witness on the actual state passed to the caller.
-Unused state types, formatting and sparse library calls are also abstract.
-The same player lookup used in Rust must return the requested ID and tribe,
-with exactly one city owned by that player. Its index and the recorded
-starting index must agree with the capital. The proof uses the result of
-`IndexMap::get` without assuming any law about insertion or hashing. It does
-not prove the library implementation or correspondence with serialization.
+### Writing and reading back players
 
-The guarantee is partial. The seeded draft may fail before returning a
-candidate or reporting a missing site. The fresh board must pass the same
-validation before return. Its assertion has no proof of unreachability yet.
+[PlayerProof.lean](aeneas/geometry/PlayerProof.lean) proves that given one
+prepared seat per requested tribe, [publication](../src/mapgen/players.rs)
+always completes for up to six players. It replaces only the roster in
+`GameState`. Looking up each one-based ID in [BoardTribes](../src/states/board_tribes.rs)
+returns the requested tribe, its prepared starting coordinates and exactly
+one city owned by that ID at the same index. The prepared units and city
+territory survive unchanged. The proof allows repeated tribes and arbitrary
+prior contents of the player and city records.
 
-Direct capture of the fresh constructor fails in Aeneas at sparse resource
-promotion, the floating-point health in `UnitState::default` and the lighthouse
-closure. In a disposable experiment, excluding sparse promotion and rewriting
-the float initialization and closure let Aeneas emit Lean. That file still
-failed to compile at the float type and materialization callbacks. It also
-declared `IndexMap::insert`, `get_mut` and `get` independently. Proving that
-the constructed players survive lookup needs a verified storage path or a
-correspondence proof. The experiment contributes no proof assumptions.
+Both the seeded and recovery paths call this code before checking quotas.
+The gate captures both callers and rejects a missing player lookup and a
+write that assigns the capital city to player zero. The publication theorem
+uses no `IndexMap` operations. Unrelated fields such as diplomacy maps and
+unit payloads remain abstract types. Imported keys retain their insertion
+order and use a linear search if the direct position misses. Tests cover
+irregular keys and JSON compatibility.
+
+### From prepared tiles to the returned board
+
+[PublicQuota.lean](aeneas/geometry/PublicQuota.lean) proves normal return with
+the specified quotas for all three public entry points, **conditional on
+two preparation requirements**. It checks the player limit and routes
+Legacy and the three asymmetric Drylands duel profiles for all six sizes.
+For an explicitly requested profile the theorem requires that profile to
+be supported. No hypothesis says the validator passes.
+
+| Requirement | What still has to be proved about the Rust implementation |
+| --- | --- |
+| [Seeded draft](aeneas/geometry/ValidatorProof.lean) | Preparation finishes. It may report no draft. If it produces one, the tiles are in row-major order on a square of width 1–30, resource storage is dense, and each requested tribe has a prepared seat with an in-bounds capital. The draft may lack any or all of its resources. |
+| [Recovery board](aeneas/geometry/ReservedBoard.lean) | Fresh construction must produce a row-major board of the requested size, dense resource storage and one seat per reserved capital. The required sites must start with the requested terrain and resource and no capital marker. In a symmetric duel with matching quotas, the second seat uses the first seat’s reflected sites. |
+
+[TerritoryProof.lean](aeneas/geometry/TerritoryProof.lean) and
+[FinishProof.lean](aeneas/geometry/FinishProof.lean) prove termination of
+the actual ownership writes. Each player's city gets its radius-one square,
+clipped at the board edge. A tile in just one such square keeps that
+player's ownership through all later seats. The center becomes the capital.
+Terrain stays unchanged. Lean proves this exclusivity for both resource
+sites and the capital of each recovery seat using the reservation layout.
+
+[SearchProof.lean](aeneas/geometry/SearchProof.lean) shows that searching a
+city's territory finds two different matching sites whenever they exist.
+[ValidatorProof.lean](aeneas/geometry/ValidatorProof.lean) proves that the
+check terminates on finished dense boards and accepts exactly those meeting
+the quota specification. An invalid draft triggers recovery. With the
+preparation requirements above, the recovery assertion cannot fail.
+
+The release gate also changes the Rust tile owner to zero and separately
+returns the same site twice. The original ownership and search proofs must
+reject those changes. Sparse map operations are present as abstract
+declarations in the generated code. The new proofs select the indexed
+tile and dense resource branches and assume no sparse lookup laws.
+
+### Remaining boundary
+
+The full all-seed claim remains open. The release capture treats
+`prepare_draft` and `canonical::construct` as uninterpreted functions.
+Both still include board conversion and initial unit setup. Keeping unit
+health inside preparation avoids changing the floating-point representation
+or assuming that unit construction succeeds. The next proof must establish
+the two preparation requirements, including termination of the seeded path
+before recovery can run.

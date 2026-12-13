@@ -38,8 +38,8 @@ INSERTION_THEOREMS = tuple(f'{INSERTION_PROOF}.{name}' for name in (
 FRAME_PROOF = 'FinalStructureFrameProof'
 FRAME_THEOREMS = tuple(f'{FRAME_PROOF}.{name}' for name in ('preserve_exact', 'preserve_success'))
 GENERATOR_TESTS = b'\n#[cfg(test)]\nmod tests {\n'
-REVIEWED_GENERATOR = "832069ff47afde29708f707061472027c460823d5fceebbf1831e2f9e851bd15"
-REVIEWED_FRAME_SOURCE = "6457e7783047451e078acc2519f3e2592cb3963d6d7c1286222451186d97d2f3"
+REVIEWED_GENERATOR = "84d05ce747f443866f450d78e18acb3901f7672ecf6b668c06bf7a1630cca79d"
+REVIEWED_FRAME_SOURCE = "725e01e458c8ae408cafa931fc2349ed2b60a7f15afd530627d170eee8a53159"
 STRING_VIEW = (
     '@[rust_fun "alloc::string::{alloc::string::String}::as_str"]\n'
     'axiom alloc.string.String.as_str : String → Result Str'

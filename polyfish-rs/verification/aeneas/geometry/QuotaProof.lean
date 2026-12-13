@@ -120,10 +120,7 @@ def Site (s : GameState) (pid : I32) (t : TribeType) (cap i : I32) : Prop :=
   on_board s.settings.size i ∧ distance cap.val i.val s.settings.size.val = 1 ∧ Eligible s pid t i
 
 def Recorded (s : GameState) (pid : I32) (t : TribeType) (cap : I32) : Prop :=
-  ∃ record city, indexmap.map.IndexMap.get
-    std.hash.random.RandomState.Insts.CoreHashBuildHasherDefaultHasher
-    I32.Insts.CoreHashHash (equivalent.Equivalent.Blanket core.cmp.EqI32
-      (core.borrow.Borrow.Blanket I32)) s.tribes pid = ok (some record) ∧
+  ∃ record city, board_tribes.BoardTribes.get s.tribes pid = ok (some record) ∧
     record.id = pid ∧ record.tribe_type = t ∧ record.starting_tile_coords.idx = cap ∧
     record.cities.val = [city] ∧ city.idx = cap ∧ city.owner = pid
 
@@ -138,7 +135,7 @@ private theorem unpack {α β : Type} {a : Result α} {f : α → Result β} {v 
     (h : (a >>= f) = ok v) : ∃ x, a = ok x ∧ f x = ok v := by
   cases a using Result.cases <;> simp_all
 
-private theorem width_sq (w : I32) (hw : 0 < w.val ∧ w.val ≤ 30) :
+theorem width_sq (w : I32) (hw : 0 < w.val ∧ w.val ≤ 30) :
     (I32.wrapping_mul w w).val = w.val * w.val := by
   rw [I32.wrapping_mul_val_eq]
   have h : 0 ≤ w.val * w.val ∧ w.val * w.val ≤ 900 := by constructor <;> nlinarith
@@ -383,19 +380,21 @@ private theorem checked {cfg : MapGenSettings} {p : placement.MapgenProfile} {s 
     · simp at h
       exact h ▸ valid_sound count hv
 
+theorem count_ok (cfg : MapGenSettings) (count : cfg.tribes.val.length ≤ 6) :
+    validate_player_count cfg = ok (.Ok ()) := by
+  have safe : ¬ cfg.tribes.len > 6#usize := by
+    simp [GT.gt, UScalar.lt_equiv, count]
+  simp only [validate_player_count, safe, ite_false]
+
 theorem generate_returns_quotas (cfg : MapGenSettings) (s : GameState)
     (count : cfg.tribes.val.length ≤ 6) (h : mapgen.generate cfg = ok s) : Quotas cfg s := by
-  unfold mapgen.generate at h
-  obtain ⟨_, _, h⟩ := unpack h
-  obtain ⟨_, _, h⟩ := unpack h
+  simp only [mapgen.generate, count_ok cfg count, bind_ok] at h
   exact checked count h
 
 theorem simulator_returns_quotas (cfg : MapGenSettings) (s : GameState)
     (count : cfg.tribes.val.length ≤ 6)
     (h : generate_for_simulator cfg = ok s) : Quotas cfg s := by
-  unfold generate_for_simulator at h
-  obtain ⟨_, _, h⟩ := unpack h
-  obtain ⟨_, _, h⟩ := unpack h
+  simp only [generate_for_simulator, count_ok cfg count, bind_ok] at h
   obtain ⟨_, _, h⟩ := unpack h
   obtain ⟨_, _, h⟩ := unpack h
   split at h

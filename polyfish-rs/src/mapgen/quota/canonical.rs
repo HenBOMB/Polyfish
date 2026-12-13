@@ -1,5 +1,5 @@
 use super::super::{GenTile, finish_map, lighthouses};
-use super::{GameState, MapGenSettings, MapgenProfile, ResourceType, TerrainType, reserve::Start};
+use super::{MapGenSettings, MapgenProfile, ResourceType, TerrainType, players, reserve::Start};
 use crate::{MapType, functions::get_plus_sign_indices};
 
 fn reserve_tiles(map: &mut [GenTile], starts: &[Start], symmetric: bool) {
@@ -100,7 +100,7 @@ pub(super) fn construct(
     settings: &MapGenSettings,
     profile: MapgenProfile,
     starts: Vec<Start>,
-) -> GameState {
+) -> players::Prepared {
     let w = settings.size.get_size();
     let symmetric = settings.symmetric && starts.len() == 2;
     let mut map: Vec<_> = (0..w * w).map(GenTile::new).collect();
