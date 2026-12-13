@@ -67,7 +67,7 @@ theorem drylands_total (cfg : MapGenSettings) (profile : placement.MapgenProfile
   obtain ⟨⟨ground, r⟩, biomes, hr⟩ := returns (biomes_total plan hp next valid)
   obtain ⟨⟨villages, r⟩, settle, hr⟩ := returns (villages_total plan hp ground profile r hr)
   obtain ⟨⟨resources, r⟩, scatter, hr⟩ := returns (resources_total plan hp villages r hr)
-  obtain ⟨⟨adjusted, r⟩, balance, hr⟩ := returns (balance_total plan hp resources r hr)
+  obtain ⟨⟨adjusted, r⟩, balance, hr⟩ := returns (balance_total plan hp (chosen.homes.trans_le count) resources r hr)
   obtain ⟨⟨world, _⟩, ruins, _⟩ := returns (ruins_total plan hp adjusted r hr)
   obtain ⟨state, finish, post⟩ := returns (finish_total chosen sites world profile)
   refine ⟨state, ?_, post⟩

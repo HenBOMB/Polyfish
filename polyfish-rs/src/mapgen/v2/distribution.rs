@@ -256,9 +256,11 @@ impl Plan {
 
     pub(super) fn balance(&self, fields: &mut Fields, rng: &mut DotNetRandom) {
         let mut target = 0;
+        let mut scores = [0; 6];
         let mut i = 0;
         while i < self.homes.len() {
             let score = self.score(fields, self.homes[i].start.capital);
+            scores[i] = score;
             if score > target {
                 target = score;
             }
@@ -267,7 +269,7 @@ impl Plan {
         i = 0;
         while i < self.homes.len() {
             let home = &self.homes[i];
-            let score = self.score(fields, home.start.capital);
+            let score = scores[i];
             if score + 4 < target {
                 self.inject(fields, home, target - score, Order::draw(rng, self));
             }
@@ -278,6 +280,34 @@ impl Plan {
             self.trim(fields, &self.homes[i], Order::draw(rng, self));
             i += 1;
         }
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn overlapping_neighborhoods_use_the_original_scores() {
+    let cfg = MapGenSettings {
+        tribes: vec![TribeType::Imperius; 5],
+        ..Default::default()
+    };
+    for seed in 0..64 {
+        let mut rng = DotNetRandom::new(seed);
+        let p = Plan::choose(&cfg, 11, rng.internal_sample());
+        let mut fields = p.biomes(&mut rng);
+        p.villages(&mut fields, MapgenProfile::Legacy, &mut rng);
+        p.resources(&mut fields, &mut rng);
+        let scores: Vec<_> = p
+            .homes
+            .iter()
+            .map(|h| p.score(&fields, h.start.capital))
+            .collect();
+        let target = *scores.iter().max().unwrap();
+        let mut expected = rng.clone();
+        for _ in 0..p.homes.len() + scores.iter().filter(|&&s| s + 4 < target).count() {
+            Order::draw(&mut expected, &p);
+        }
+        p.balance(&mut fields, &mut rng);
+        assert_eq!(rng, expected, "seed {seed}, initial scores {scores:?}");
     }
 }
 

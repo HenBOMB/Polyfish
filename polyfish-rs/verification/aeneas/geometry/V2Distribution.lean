@@ -481,14 +481,21 @@ private theorem next_home_lt (p : Plan) (i : Usize) (h : i.val < p.homes.length)
   change p.homes.length - (i.val + 1) < p.homes.length - i.val
   omega
 
-private theorem balance_score_total (p : v2.Plan) (hp : Bounds p) (f : Fields) :
-    distribution.Plan.balance_loop0 p f 0#i32 0#usize ⦃ out =>
-      ∃ target, out = (p.width, p.area, p.last, p.homes, p.capitals, p.symmetric,
-        p.lights, target) ⦄ := by
+private abbrev Scores := Std.Array I32 6#usize
+
+private theorem score_index (p : Plan) (small : p.homes.length ≤ 6) (scores : Scores)
+    (i : Usize) (hi : i.val < p.homes.length) : i.val < scores.length := by
+  simpa only [Array.length_eq] using (show i.val < (6#usize).val from lt_of_lt_of_le hi small)
+
+private theorem balance_score_total (p : v2.Plan) (hp : Bounds p) (f : Fields)
+    (small : p.homes.length ≤ 6) :
+    distribution.Plan.balance_loop0 p f 0#i32 (Array.repeat 6#usize 0#i32) 0#usize ⦃ out =>
+      ∃ target scores, out = (p.width, p.area, p.last, p.homes, p.capitals, p.symmetric,
+        p.lights, target, scores) ⦄ := by
   unfold distribution.Plan.balance_loop0
-  refine loop.spec_decr_nat (fun z : I32 × Usize => p.homes.length - z.2.val)
+  refine loop.spec_decr_nat (fun z : I32 × Scores × Usize => p.homes.length - z.2.2.val)
     (fun _ => True) _ _ _ ?_ trivial
-  rintro ⟨target, i⟩ _
+  rintro ⟨target, scores, i⟩ _
   unfold distribution.Plan.balance_loop0.body
   by_cases hlt : i < p.homes.len
   · simp only [hlt, ite_true, alloc.vec.Vec.index_slice_index, lift, bind_ok]
@@ -497,16 +504,19 @@ private theorem balance_score_total (p : v2.Plan) (hp : Bounds p) (f : Fields) :
     intro home _
     apply WP.spec_bind (score_total p hp f home.start.capital)
     intro score _
+    apply WP.spec_bind (Array.update_spec scores i score (score_index p small scores i hi))
+    intro updated _
     apply WP.spec_bind (pure_ite (target < score) score target)
     intro _ _
     exact (WP.spec_ok _).2 ⟨trivial, next_home_lt p i hi⟩
   · simp only [hlt, ite_false, WP.spec_ok]
-    exact ⟨target, rfl⟩
+    exact ⟨target, scores, rfl⟩
 
 private theorem balance_inject_total (p : v2.Plan) (hp : Bounds p) (f : Fields)
-    (r : DotNetRandom) (target : I32) (h : PolyfishRandom.Valid r) :
+    (r : DotNetRandom) (target : I32) (scores : Scores) (small : p.homes.length ≤ 6)
+    (h : PolyfishRandom.Valid r) :
     distribution.Plan.balance_loop1 p.width p.area p.last p.homes p.capitals p.symmetric p.lights
-      f r target 0#usize ⦃ z => PolyfishRandom.Valid z.2 ⦄ := by
+      f r target scores 0#usize ⦃ z => PolyfishRandom.Valid z.2 ⦄ := by
   unfold distribution.Plan.balance_loop1
   refine loop.spec_decr_nat (fun z : Fields × DotNetRandom × Usize => p.homes.length - z.2.2.val)
     (fun z => PolyfishRandom.Valid z.2.1) _ _ _ ?_ h
@@ -517,7 +527,7 @@ private theorem balance_inject_total (p : v2.Plan) (hp : Bounds p) (f : Fields)
     have hi := home_index_bound p i hlt
     apply WP.spec_bind (alloc.vec.Vec.index_usize_spec p.homes i hi)
     intro home _
-    apply WP.spec_bind (score_total p hp fields home.start.capital)
+    apply WP.spec_bind (Array.index_usize_spec scores i (score_index p small scores i hi))
     intro score _
     refine WP.spec_bind (Pₘ := fun z : Fields × DotNetRandom => PolyfishRandom.Valid z.2) ?_ ?_
     · split
@@ -552,14 +562,14 @@ private theorem balance_trim_total (p : v2.Plan) (hp : Bounds p) (f : Fields)
     exact (WP.spec_ok _).2 ⟨hn, next_home_lt p i hi⟩
   · simpa only [hlt, ite_false, WP.spec_ok] using hr
 
-theorem balance_total (p : v2.Plan) (hp : Bounds p) (f : Fields) (r : DotNetRandom)
+theorem balance_total (p : v2.Plan) (hp : Bounds p) (small : p.homes.length ≤ 6) (f : Fields) (r : DotNetRandom)
     (h : PolyfishRandom.Valid r) :
     v2.distribution.Plan.balance p f r ⦃ z => PolyfishRandom.Valid z.2 ⦄ := by
   unfold distribution.Plan.balance
-  apply WP.spec_bind (balance_score_total p hp f)
+  apply WP.spec_bind (balance_score_total p hp f small)
   intro out hout
-  obtain ⟨target, rfl⟩ := hout
-  apply WP.spec_bind (balance_inject_total p hp f r target h)
+  obtain ⟨target, scores, rfl⟩ := hout
+  apply WP.spec_bind (balance_inject_total p hp f r target scores small h)
   rintro ⟨fields, rng⟩ hr
   exact balance_trim_total p hp fields rng hr
 

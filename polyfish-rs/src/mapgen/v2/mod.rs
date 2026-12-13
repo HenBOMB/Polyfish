@@ -267,7 +267,7 @@ fn contents(feature: Feature) -> (Option<StructureState>, Option<ResourceState>)
     )
 }
 
-// Both 1 and width - 1 are coprime to width squared.
+// These primes are coprime to every board area and spread short passes across rows.
 struct Order {
     offset: i32,
     stride: i32,
@@ -277,9 +277,9 @@ impl Order {
     fn draw(rng: &mut DotNetRandom, p: &Plan) -> Self {
         let offset = rng.internal_sample() % p.area;
         let stride = if rng.internal_sample() % 2 == 0 {
-            1
+            149
         } else {
-            p.width - 1
+            541
         };
         Self { offset, stride }
     }

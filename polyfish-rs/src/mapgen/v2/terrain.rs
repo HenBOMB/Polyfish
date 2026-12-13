@@ -24,6 +24,17 @@ fn biome(tribe: TribeType, roll: i32) -> TerrainType {
     }
 }
 
+fn ruin_budget(width: i32) -> i32 {
+    match width {
+        11 => 4,
+        14 => 5,
+        16 => 7,
+        18 => 9,
+        20 => 11,
+        _ => 23,
+    }
+}
+
 impl Plan {
     fn affinity(&self, key: i32, rng: &mut DotNetRandom) -> TribeType {
         let mut best = 100;
@@ -134,6 +145,10 @@ impl Plan {
         if self.slot(key) != key || !matches!(self.read(fields, key).feature, Feature::Empty) {
             return false;
         }
+        let mirror = self.last - key;
+        if self.symmetric && key != mirror && distance(key, mirror, self.width) <= 1 {
+            return false;
+        }
         let mut other = 0;
         while other < self.area {
             if distance(key, other, self.width) <= 1
@@ -153,7 +168,7 @@ impl Plan {
         // All water on Drylands is reserved for starting fish, so there are no starfish sites.
         let order = Order::draw(rng, self);
         let mut step = 0;
-        let mut remaining = self.area / 30;
+        let mut remaining = ruin_budget(self.width);
         if self.symmetric {
             remaining /= 2;
         }

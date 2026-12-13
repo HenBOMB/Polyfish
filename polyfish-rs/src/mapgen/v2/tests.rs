@@ -413,7 +413,7 @@ fn all_pass_orders_cover_every_tile_once() {
     for width in [11, 14, 16, 18, 20, 30] {
         let area = width * width;
         for offset in 0..area {
-            for stride in [1, width - 1] {
+            for stride in [149, 541] {
                 let order = Order { offset, stride };
                 let mut seen = vec![false; area as usize];
                 for step in 0..area {

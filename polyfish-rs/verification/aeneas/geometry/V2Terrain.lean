@@ -109,12 +109,12 @@ private theorem village_write_total (f : Fields) (i : Usize) (hi : i.val < (900#
   exact (WP.spec_ok _).mpr True.intro
 
 private theorem can_ruin_scan (p : Plan) (hp : Bounds p) (f : Fields) (k : I32) :
-    v2.terrain.Plan.can_ruin_loop p f k 0#i32 ⦃ _ => True ⦄ := by
-  unfold v2.terrain.Plan.can_ruin_loop
+    v2.terrain.Plan.can_ruin_loop0 p.width p.area p.last p.homes p.capitals p.symmetric p.lights f k 0#i32 ⦃ _ => True ⦄ := by
+  unfold v2.terrain.Plan.can_ruin_loop0
   refine loop.spec_decr_nat (fun (i : I32) => (p.area.val - i.val).toNat)
     (fun i => 0 ≤ i.val) _ _ _ ?_ scan_init
   intro i hi
-  simp only [v2.terrain.Plan.can_ruin_loop.body]
+  simp only [v2.terrain.Plan.can_ruin_loop0.body]
   by_cases hlt : i < p.area
   · simp only [hlt, ite_true]
     have hk := scan_key p i hi hlt
@@ -139,7 +139,17 @@ private theorem can_ruin_total (p : Plan) (hp : Bounds p) (f : Fields) (k : I32)
   · apply WP.spec_bind (read_total p hp f k hk)
     intro plot _
     cases plot.feature <;> simp only [bind_ok, Bool.false_eq_true, ite_false, ite_true, WP.spec_ok]
-    exact can_ruin_scan p hp f k
+    simp only [lift, bind_ok]
+    have scan := can_ruin_scan p hp f k
+    split
+    · split
+      · apply WP.spec_bind (cheby_total k (I32.wrapping_sub p.last k) p.width (width_pos p hp))
+        intro d _
+        split
+        · exact (WP.spec_ok _).mpr True.intro
+        · exact scan
+      · exact scan
+    · exact scan
 
 private theorem ruins_scan (p : Plan) (hp : Bounds p) (f : Fields) (o : Order) (ho : Good p o) (n : I32) :
     v2.terrain.Plan.ruins_loop p.width p.area p.last p.homes p.capitals p.symmetric p.lights
@@ -178,7 +188,10 @@ theorem ruins_total (p : Plan) (hp : Bounds p) (f : Fields) (r : DotNetRandom) (
   unfold v2.terrain.Plan.ruins
   apply WP.spec_bind (draw_total p hp r h)
   rintro ⟨o, next⟩ ⟨ho, hnext⟩
-  apply WP.spec_bind (div_total p.area 30#i32 (by decide))
+  have budget : v2.terrain.ruin_budget p.width ⦃ _ => True ⦄ := by
+    unfold v2.terrain.ruin_budget
+    split <;> simp [WP.spec_ok]
+  apply WP.spec_bind budget
   intro initial _
   refine WP.spec_bind (Pₘ := fun _ : I32 => True) ?_ ?_
   · split

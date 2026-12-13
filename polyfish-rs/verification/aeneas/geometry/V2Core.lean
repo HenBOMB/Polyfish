@@ -16,7 +16,7 @@ structure Bounds (p : Plan) : Prop where
 def Key (p : Plan) (k : I32) := 0 ≤ k.val ∧ k.val < p.area.val
 
 def Good (p : Plan) (o : Order) :=
-  0 ≤ o.offset.val ∧ o.offset.val < p.area.val ∧ 1 ≤ o.stride.val ∧ o.stride.val ≤ 30
+  0 ≤ o.offset.val ∧ o.offset.val < p.area.val ∧ 1 ≤ o.stride.val ∧ o.stride.val ≤ 541
 
 private theorem add_exact (a b : I32) (h : -2147483648 ≤ a.val + b.val ∧
     a.val + b.val < 2147483648) : (I32.wrapping_add a b).val = a.val + b.val := by
@@ -189,13 +189,8 @@ theorem draw_total (p : Plan) (hp : Bounds p) (r : DotNetRandom) (h : PolyfishRa
   rintro ⟨value, next⟩ ⟨hnonneg, _, hnext⟩
   apply WP.spec_bind (rem_bounds value 2#i32 hnonneg (by decide))
   intro stride _
-  have hsub : (I32.wrapping_sub p.width 1#i32).val = p.width.val - 1 := by
-    have h : (1#i32 : I32).val = 1 := rfl
-    simpa only [h] using sub_exact p.width 1#i32 (by rw [h]; omega)
-  split <;> simp only [lift, bind_ok, WP.spec_ok]
-  · exact ⟨⟨ho.1, ho.2, by change (1 : Int) ≤ 1; decide, by change (1 : Int) ≤ 30; decide⟩, hnext⟩
-  · exact ⟨⟨ho.1, ho.2, by simpa only [hsub] using (show 1 ≤ p.width.val - 1 by omega),
-      by simpa only [hsub] using (show p.width.val - 1 ≤ 30 by omega)⟩, hnext⟩
+  split <;> simp only [lift, bind_ok, WP.spec_ok] <;>
+    exact ⟨⟨ho.1, ho.2, by dsimp only; decide, by dsimp only; decide⟩, hnext⟩
 
 theorem at_total (p : Plan) (hp : Bounds p) (o : Order) (i : I32) (ho : Good p o) (hi : Key p i) :
     o.at i p.area ⦃ k => Key p k ⦄ := by
@@ -203,9 +198,9 @@ theorem at_total (p : Plan) (hp : Bounds p) (o : Order) (i : I32) (ho : Good p o
   obtain ⟨stepLo, stepHi⟩ := hi
   obtain ⟨areaLo, areaHi⟩ := hp.size
   have mulLo : 0 ≤ i.val * o.stride.val := by positivity
-  have mulHi : i.val * o.stride.val ≤ 27000 := by
+  have mulHi : i.val * o.stride.val ≤ 486900 := by
     calc
-      _ ≤ i.val * 30 := Int.mul_le_mul_of_nonneg_left strideHi stepLo
+      _ ≤ i.val * 541 := Int.mul_le_mul_of_nonneg_left strideHi stepLo
       _ ≤ _ := by omega
   have hm := mul_exact i o.stride (by omega)
   have ha := add_exact o.offset (I32.wrapping_mul i o.stride) (by omega)

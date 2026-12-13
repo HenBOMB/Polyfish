@@ -144,6 +144,61 @@ fn starts_have_distinct_owned_quotas_and_quadrants() {
 }
 
 #[test]
+fn limited_ruin_pass_reaches_the_interior() {
+    let input = cfg(
+        MapSize::Massive,
+        vec![TribeType::Imperius, TribeType::Bardur],
+        0,
+        true,
+    );
+    let state = drylands(&input, MapgenProfile::Legacy).unwrap();
+    let ruins: Vec<_> = (0..900)
+        .filter(|&i| structure(&state, i) == Some(StructureType::Ruin))
+        .collect();
+    assert!(ruins.iter().any(|&i| (300..600).contains(&i)), "{ruins:?}");
+}
+
+#[test]
+fn mirrored_ruins_do_not_touch() {
+    for (size, seed) in [(MapSize::Small, 50), (MapSize::Normal, 4)] {
+        let input = cfg(
+            size,
+            vec![TribeType::Imperius, TribeType::Bardur],
+            seed,
+            true,
+        );
+        let state = drylands(&input, MapgenProfile::Legacy).unwrap();
+        let w = size.get_size();
+        let ruins: Vec<_> = (0..w * w)
+            .filter(|&i| structure(&state, i) == Some(StructureType::Ruin))
+            .collect();
+        for (n, &r) in ruins.iter().enumerate() {
+            assert!(
+                ruins[..n].iter().all(|&s| distance(r, s, w) > 1),
+                "{ruins:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn ruin_budgets_by_size() {
+    for (size, budget) in SIZES.into_iter().zip([4, 5, 7, 9, 11, 23]) {
+        for symmetric in [false, true] {
+            let input = cfg(size, vec![TribeType::Imperius; 2], 42, symmetric);
+            let state = drylands(&input, MapgenProfile::Legacy).unwrap();
+            let count = (0..size.get_size().pow(2))
+                .filter(|&i| structure(&state, i) == Some(StructureType::Ruin))
+                .count();
+            assert!(count <= budget, "{size:?} {symmetric}: {count} > {budget}");
+            if !symmetric && size == MapSize::Massive {
+                assert_eq!(count, budget);
+            }
+        }
+    }
+}
+
+#[test]
 fn orientations_rotation_and_village_geometry() {
     use TribeType::*;
     for size in SIZES {
