@@ -5,6 +5,7 @@ import os
 import re
 from pathlib import Path
 
+from verify_completion import record_completion
 from verify import check_toolchain, compile_model, parse_gate_args, require, run
 from verify_village_placement import compile_proof
 
@@ -16,6 +17,7 @@ SOURCE = Path('src/mapgen/capital_resources.rs')
 
 def main():
     args = parse_gate_args('Check the production release fallback start geometry')
+    commit = run(['git', 'rev-parse', 'HEAD'], args.repo)
     crate = args.repo / 'polyfish-rs'
     source = (crate / SOURCE).read_bytes()
     rust_env, versions = check_toolchain(args)
@@ -58,6 +60,7 @@ def main():
         f'Capture target: {model["target_information"][0]["key"]}\n'
         + ''.join(f'{tool}: {version}\n' for tool, version in versions.items()))
     print('Verified the production reserved_start layout')
+    record_completion(args.out, commit)
 
 
 if __name__ == '__main__':

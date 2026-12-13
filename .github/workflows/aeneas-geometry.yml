@@ -501,7 +501,8 @@ jobs:
             aeneas-board-init-release-evidence aeneas-capital-writes-release-evidence \
             aeneas-quadrant-filter-release-evidence aeneas-quadrant-scores-release-evidence \
             aeneas-structure-tag-release-evidence aeneas-materialization-release-evidence \
-            aeneas-board-tiles-dense-release-evidence
+            aeneas-board-tiles-dense-release-evidence aeneas-reserved-start-evidence \
+            aeneas-board-resources-dense-evidence aeneas-quota-evidence
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
@@ -592,6 +593,13 @@ jobs:
             ${{ runner.temp }}/aeneas-board-tiles-dense-release-evidence/*/*.llbc
             ${{ runner.temp }}/aeneas-board-tiles-dense-release-evidence/*/*.lean
             ${{ runner.temp }}/aeneas-board-tiles-dense-release-evidence/*/*.log
+            ${{ runner.temp }}/aeneas-reserved-start-evidence/*.log
+            ${{ runner.temp }}/aeneas-reserved-start-evidence/provenance.txt
+            ${{ runner.temp }}/aeneas-reserved-start-evidence/completion.json
+            ${{ runner.temp }}/aeneas-board-resources-dense-evidence/*.log
+            ${{ runner.temp }}/aeneas-board-resources-dense-evidence/capture.json
+            ${{ runner.temp }}/aeneas-board-resources-dense-evidence/completion.json
+            ${{ runner.temp }}/aeneas-quota-evidence/completion.json
             ${{ runner.temp }}/aeneas-quota-evidence/*/*.log
             ${{ runner.temp }}/aeneas-quota-evidence/quota.json
           if-no-files-found: ignore
