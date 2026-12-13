@@ -65,20 +65,9 @@ Each interval is nonempty, leaves two tiles clear at each map edge, and ends
 at or before its neighbor begins. The end proof uses the starting coordinate
 specified by the start proof.
 
-The Drylands integration test checks that generated capitals occupy distinct
-spawn regions across the supported map sizes, player counts and fixed seeds.
-The test exercises the generator's use of the verified scalar functions.
-The [community map-generation guide](https://wiki.polytopia.com/wiki/map-generation)
-describes choosing unused regions, while [official patch notes](https://store.steampowered.com/news/posts/?appids=874390&enddate=1626719103&feed=steam_community_announcements)
-describe a preference for more distant starts.
-
-## Symmetric map rotation
-
-The [tile-rotation request](tile-rotation/request.json) checks the index
-calculation used for capital placement and terrain copying during 1v1
-symmetry. Given a valid row-major index and the square board's tile count,
-it returns the opposite cell on both axes. The proof covers widths 1–30,
-and establishes that rotating twice returns the starting cell.
+The V2 roster and water tests use the production classifier to check capital
+positions on generated boards. The standalone requests cover the scalar
+region-count and interval calculations.
 
 ## Try a regression
 
@@ -91,9 +80,5 @@ For village spacing, change `distance < required_spacing(...)` to
 `distance <= required_spacing(...)` in a disposable copy. The altered code
 blocks a DenseDrylands candidate exactly two tiles from an ordinary village.
 Verify against the same village-spacing specification and look for `proof_failed`.
-
-For tile rotation, change `tile_count - 1 - index` to `tile_count - index`
-in a disposable copy. The top-left cell would rotate to a position one past
-the end of the board. Verify against the same tile-rotation specification.
 
 [Anneal alpha guide](https://github.com/google/anneal/blob/anneal-v0.2.0-alpha.16/docs/alpha.md)

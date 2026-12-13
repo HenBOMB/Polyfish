@@ -1,4 +1,4 @@
-//! Constructive map generation. Public routing stays in V1 until cutover.
+//! Reserve starting sites and shorelines before filling mutable plots.
 
 use super::{MapGenSettings, MapgenProfile, board, players, quota::reserve, start_board};
 use crate::coords::Coords;

@@ -103,6 +103,14 @@ mod tests {
         )
     }
 
+    // The recorded walks and fog evidence belong to these saved V1 boards.
+    fn archived(json: &str) -> Game {
+        research::new_match_from_state(
+            serde_json::from_str(json).unwrap(),
+            MatchConfig::new(Opponent::Normal, 2),
+        )
+    }
+
     fn recorded_match(
         mut game: Game,
         commands: impl IntoIterator<Item = ReplayCommand>,
@@ -172,7 +180,7 @@ mod tests {
     #[test]
     fn replay_probabilities_match_direct_belief_after_rewind() {
         let mut playback = recorded_match(
-            new_match(0, Opponent::Normal),
+            archived(include_str!("../tests/fixtures/mapgen_v1/rewind.json")),
             walk(&[158, 145, 132, 119, 106, 93, 80, 67]),
         );
         let end = playback.total_commands();
@@ -297,7 +305,7 @@ mod tests {
 
     #[test]
     fn an_unseen_capital_does_not_force_an_empty_tile_to_be_a_village() {
-        let game = new_match(0, Opponent::Normal);
+        let game = archived(include_str!("../tests/fixtures/mapgen_v1/rewind.json"));
         let mut playback = recorded_match(game, walk(&[158, 145, 132, 119, 106, 93, 80, 67]));
         playback.seek(playback.total_commands()).unwrap();
 
@@ -310,12 +318,7 @@ mod tests {
 
     #[test]
     fn an_occupied_quadrant_cannot_hide_a_second_capital() {
-        let game = research::new_match(
-            MapSize::Normal,
-            [TribeType::Imperius, TribeType::Bardur],
-            9,
-            MatchConfig::new(Opponent::Normal, 2),
-        );
+        let game = archived(include_str!("../tests/fixtures/mapgen_v1/quadrant.json"));
         let mut playback = recorded_match(game, walk(&[43, 58, 73, 90, 107, 124]));
         playback.seek(playback.total_commands()).unwrap();
 
@@ -325,12 +328,7 @@ mod tests {
 
     #[test]
     fn a_partial_replay_keeps_resource_clues_with_a_known_origin() {
-        let game = research::new_match(
-            MapSize::Small,
-            [TribeType::XinXi, TribeType::Imperius],
-            3,
-            MatchConfig::new(Opponent::Normal, 2),
-        );
+        let game = archived(include_str!("../tests/fixtures/mapgen_v1/partial.json"));
         let mut full = recorded_match(game, [ReplayCommand::EndTurn, ReplayCommand::EndTurn]);
         full.seek(2).unwrap();
         let mut partial = recorded_match(full.game().clone(), []);
@@ -345,11 +343,11 @@ mod tests {
 
     #[test]
     fn resource_clues_survive_harvest_but_ignore_player_created_crops() {
-        for (seed, target, candidate, ability) in [
-            (0, 128, 100, Some(AbilityType::BurnForest)),
-            (1, 32, 33, None),
+        for (board, target, candidate, ability) in [
+            (include_str!("../tests/fixtures/mapgen_v1/rewind.json"), 128, 100, Some(AbilityType::BurnForest)),
+            (include_str!("../tests/fixtures/mapgen_v1/harvest.json"), 32, 33, None),
         ] {
-            let mut game = new_match(seed, Opponent::Normal);
+            let mut game = archived(board);
             let width = game.map_size();
             let capital = game.state.tribes[&1].cities[0].idx;
             game.state.tribes.get_mut(&1).unwrap().cities[0].border_size = 2;

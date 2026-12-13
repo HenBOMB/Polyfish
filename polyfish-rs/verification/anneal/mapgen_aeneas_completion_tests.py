@@ -10,22 +10,14 @@ WORKFLOW = Path('.github/workflows/aeneas-geometry.yml')
 WORKFLOW_COMPLETION = Path('polyfish-rs/verification/anneal/mapgen_aeneas_completion.py')
 DEVELOPMENT = (
     'aeneas-geometry-evidence', 'aeneas-capital-evidence', 'aeneas-placement-evidence',
-    'aeneas-rng-evidence', 'aeneas-village-pruning-evidence', 'aeneas-range-model-evidence',
-    'aeneas-village-placement-evidence', 'aeneas-village-eligibility-evidence',
+    'aeneas-rng-evidence',
 )
 RELEASE_RNG = (
-    'aeneas-rng-release-evidence', 'aeneas-range-release-evidence', 'aeneas-capital-release-evidence',
-    'aeneas-village-release-evidence', 'aeneas-next-float-release-evidence', 'aeneas-quadrant-select-release-evidence',
-    'aeneas-start-board-release-evidence',
+    'aeneas-rng-release-evidence',
 )
 RELEASE_INDEPENDENT = (
-    'aeneas-board-init-release-evidence', 'aeneas-capital-writes-release-evidence',
-    'aeneas-quadrant-filter-release-evidence', 'aeneas-quadrant-scores-release-evidence',
-    'aeneas-structure-tag-release-evidence', 'aeneas-materialization-release-evidence',
-    'aeneas-board-tiles-dense-release-evidence',
-    'aeneas-reserved-start-evidence',
-    'aeneas-board-resources-dense-evidence',
-    'aeneas-quota-evidence',
+    'aeneas-board-tiles-dense-release-evidence', 'aeneas-board-resources-dense-evidence',
+    'aeneas-quota-evidence', 'aeneas-starting-unit-evidence',
 )
 AENEAS_OUTPUTS = DEVELOPMENT + RELEASE_RNG + RELEASE_INDEPENDENT
 
@@ -74,14 +66,6 @@ class CompletionTests:
                 WORKFLOW, f'export {lane} --run-dir', 'export development --run-dir',
                 f'{lane} proof job must export its checked completion records',
             )
-
-    def test_requires_reviewed_job_receipt_validation(self):
-        self.assert_rejected(
-            WORKFLOW_COMPLETION,
-            "if os.environ.get(f'{prefix}_RESULT') != 'success':",
-            'if False:',
-            'requires current-attempt release completion evidence',
-        )
 
     def test_aggregate_requires_success_and_current_attempt_on_every_worker(self):
         with tempfile.TemporaryDirectory() as output_dir:
@@ -140,12 +124,12 @@ class CompletionTests:
             env['AENEAS_RELEASE_RESULT'] = 'success'
             run(['check'])
             stale_placement = json.loads(env['AENEAS_DEVELOPMENT_MARKERS'])
-            stale_placement['aeneas-village-placement-evidence']['run_attempt'] = '1'
+            stale_placement['aeneas-placement-evidence']['run_attempt'] = '1'
             for overrides, diagnostic in (
                 ({'GITHUB_RUN_ATTEMPT': '3'}, 'different checkout or run attempt'),
                 ({'GITHUB_RUN_ID': '43'}, 'different checkout or run attempt'),
                 ({'AENEAS_DEVELOPMENT_MARKERS': json.dumps(stale_placement)},
-                 'aeneas-village-placement-evidence is for a different checkout or run attempt'),
+                 'aeneas-placement-evidence is for a different checkout or run attempt'),
                 ({'AENEAS_RELEASE_MARKERS': env['AENEAS_RELEASE_RNG_MARKERS']}, 'unexpected completion records for release'),
                 ({'AENEAS_DEVELOPMENT_MARKERS': ''}, 'Missing completion records for development'),
                 ({'AENEAS_RELEASE_RESULT': 'cancelled'}, 'release proof job must succeed'),

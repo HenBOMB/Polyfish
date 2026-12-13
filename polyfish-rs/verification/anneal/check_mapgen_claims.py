@@ -8,78 +8,11 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Optional
 
-from mapgen_aeneas_completion import check_parallel_completion
-from mapgen_board_init_binding import BOARD_INIT_CLAIM, BOARD_INIT_INVOCATION, check_board_init_binding
+from mapgen_aeneas_completion import LANES, check_parallel_completion
 from mapgen_board_tiles_dense_binding import BOARD_TILES_DENSE_CLAIM, check_board_tiles_dense_binding
-from mapgen_capital_writes_binding import CAPITAL_WRITES_CLAIM, CAPITAL_WRITES_INVOCATION, check_capital_writes_binding
-from mapgen_late_features_source import check_late_feature_sources
-from mapgen_next_float_binding import NEXT_FLOAT_CLAIM, check_next_float_binding
-from mapgen_outer_village_binding import (
-    OUTER_VILLAGE_CLAIM, OUTER_VILLAGE_INVOCATION, RELEASE_VILLAGE_INVOCATION,
-    check_outer_village_binding, production_phase_is_bound,
-)
-from mapgen_quadrant_filter_binding import (
-    QUADRANT_FILTER_CLAIM, QUADRANT_FILTER_INVOCATION, check_quadrant_filter_binding,
-)
-from mapgen_quadrant_scores_binding import (
-    QUADRANT_SCORES_CLAIM, QUADRANT_SCORES_INVOCATION, check_quadrant_scores_binding,
-)
-from mapgen_quadrant_select_binding import (
-    QUADRANT_SELECT_CLAIM, QUADRANT_SELECT_INVOCATION, check_quadrant_select_binding,
-)
-from mapgen_range_binding import (
-    NEXT_FLOAT_INVOCATION, RANGE_INVOCATION, RELEASE_RANGE_CLAIM, RELEASE_RANGE_INVOCATION, check_range_binding,
-)
-from mapgen_release_capital_binding import CAPITAL_RELEASE_CLAIM, CAPITAL_RELEASE_INVOCATION, check_release_capital_binding
-from mapgen_release_rng import RELEASE_CLAIM, RELEASE_INVOCATION, check_release_rng_gate
-from mapgen_settlement_handoff_source import check_settlement_handoff_source
-from mapgen_release_village_binding import (
-    COVERAGE_CLAIM, COVERAGE_GATE, COVERAGE_PROOF, RELEASE_VILLAGE_CLAIM,
-    check_release_village_binding, check_village_coverage_binding,
-)
-from mapgen_resource_roll_binding import (
-    RESOURCE_ROLL_CLAIM, RESOURCE_ROLL_GATE, RESOURCE_ROLL_PROOF, check_resource_roll_binding,
-)
-from mapgen_resource_choice_binding import (
-    RESOURCE_CHOICE_CLAIM, RESOURCE_CHOICE_GATE, RESOURCE_CHOICE_PROOF, check_resource_choice_binding,
-)
-from mapgen_resource_chooser_binding import (
-    RESOURCE_CHOOSER_CLAIM, RESOURCE_CHOOSER_GATE, RESOURCE_CHOOSER_PROOF, check_resource_chooser_binding,
-)
-from mapgen_resource_square_binding import RESOURCE_CLAIMS, check_resource_binding
+from mapgen_release_rng import RELEASE_CLAIM, check_release_rng_gate
 from mapgen_specification import check_public_specification
-from mapgen_settlement_handoff_binding import (
-    SETTLEMENT_HANDOFF_CLAIM, SETTLEMENT_HANDOFF_GATE, SETTLEMENT_HANDOFF_PROOF, check_settlement_handoff_binding,
-)
-from mapgen_settlement_resource_loop_binding import (
-    BRIDGE_CLAIM, BRIDGE_GATE, BRIDGE_PROOF, check_settlement_resource_bridge_binding,
-    SETTLEMENT_RESOURCE_LOOP_CLAIM, SETTLEMENT_RESOURCE_LOOP_GATE, SETTLEMENT_RESOURCE_LOOP_PROOF,
-    check_settlement_resource_loop_binding,
-)
-from mapgen_post_settlement_binding import (
-    POST_SETTLEMENT_CLAIM, POST_SETTLEMENT_GATE, POST_SETTLEMENT_PROOF, check_post_settlement_binding,
-    PRESERVATION_CLAIM, PRESERVATION_GATE, PRESERVATION_PROOF, check_post_settlement_preservation_binding,
-)
-from mapgen_settlement_schedule_binding import (
-    SETTLEMENT_SCHEDULE_CLAIM, SETTLEMENT_SCHEDULE_GATE, SETTLEMENT_SCHEDULE_PROOF, check_settlement_schedule_binding,
-)
-from mapgen_start_board_claim import START_BOARD_CLAIM, START_BOARD_INVOCATION, check_start_board_binding
-from mapgen_structure_materialization_binding import (
-    FINAL_STRUCTURE_FRAME_CLAIM, FINAL_STRUCTURE_FRAME_GATE, FINAL_STRUCTURE_FRAME_PROOF,
-    check_final_structure_frame_binding,
-    STRUCTURE_INSERTION_CLAIM, STRUCTURE_INSERTION_GATE, STRUCTURE_INSERTION_PROOF, check_structure_insertion_binding,
-    check_structure_insertion_source,
-    STRUCTURE_MATERIALIZATION_CLAIM, STRUCTURE_MATERIALIZATION_INVOCATION, check_structure_materialization_binding,
-    STRUCTURE_LOOKUP_MODEL_CLAIM, check_structure_lookup_model_binding,
-)
-from mapgen_structure_tag_binding import STRUCTURE_TAG_CLAIM, STRUCTURE_TAG_INVOCATION, check_structure_tag_binding
-from mapgen_tile_field_binding import TILE_FIELD_CLAIM, TILE_FIELD_GATE, TILE_FIELD_PROOF, check_tile_field_binding
-from mapgen_late_features_binding import (
-    LATE_FEATURE_CLAIM, LATE_FEATURE_GATE, LATE_FEATURE_PROOF, check_late_features_binding,
-)
-from mapgen_tile_key_binding import TILE_KEY_CLAIM, TILE_KEY_GATE, TILE_KEY_PROOF, check_tile_key_binding
 from mapgen_verification_scope import check_aeneas_development_profile, check_anneal_compilation, check_scope_text
-from mapgen_village_eligibility_binding import ELIGIBILITY_CLAIM, ELIGIBILITY_INVOCATION, check_village_eligibility_binding
 
 
 ANNEAL = Path(__file__).resolve().parent
@@ -90,25 +23,10 @@ MAPGEN = REPO / "polyfish-rs/src/mapgen"
 GEOMETRY = ANNEAL.parent / "aeneas/geometry"
 GEOMETRY_WORKFLOW = REPO / ".github/workflows/aeneas-geometry.yml"
 GEOMETRY_GATE = GEOMETRY / "verify.py"
-BOARD_INIT_GATE = GEOMETRY / "verify_board_init_release.py"
 BOARD_TILES_DENSE_GATE = GEOMETRY / "verify_board_tiles_dense_release.py"
-BOARD_TILES_DENSE_INVOCATION = (
-    'python3 "$gate/verify_board_tiles_dense_release.py" --repo "$GITHUB_WORKSPACE" '
-    '--out "$RUNNER_TEMP/aeneas-board-tiles-dense-release-evidence" --aeneas "$tools/aeneas" '
-    '--lean "$tools/lean/bin/lean" --mathlib "$tools/mathlib"'
-)
 GEOMETRY_NAMESPACE = "PolyfishGeometry"
 GEOMETRY_THEOREM = f"{GEOMETRY_NAMESPACE}.square_indices_correct"
 CAPITAL_GATE = GEOMETRY / "verify_capital.py"
-CAPITAL_RELEASE_GATE = GEOMETRY / "verify_capital_release.py"
-CAPITAL_WRITES_GATE = GEOMETRY / "verify_capital_writes_release.py"
-QUADRANT_FILTER_GATE = GEOMETRY / "verify_quadrant_filter_release.py"
-QUADRANT_SCORES_GATE = GEOMETRY / "verify_quadrant_scores_release.py"
-QUADRANT_SELECT_GATE = GEOMETRY / "verify_quadrant_select_release.py"
-START_BOARD_GATE = GEOMETRY / "verify_start_board_release.py"
-STRUCTURE_TAG_GATE = GEOMETRY / "verify_structure_tag_release.py"
-STRUCTURE_MATERIALIZATION_GATE = GEOMETRY / "verify_structure_materialization_release.py"
-STRUCTURE_LOOKUP_MODEL = GEOMETRY / "StructureLookupModel.lean"
 CAPITAL_BINDING = GEOMETRY / "CapitalBinding.lean"
 CAPITAL_NAMESPACE = "CapitalBinding"
 CAPITAL_THEOREM = f"{CAPITAL_NAMESPACE}.classifier_returns"
@@ -119,22 +37,34 @@ PLACEMENT_RULES = (
     ("MapgenProfile::supports", f"{PLACEMENT_NAMESPACE}.profile_supports"),
     ("village_terrain_allows", f"{PLACEMENT_NAMESPACE}.village_terrain_eligible"),
 )
-PRUNING_GATE = GEOMETRY / "verify_village_pruning.py"
-OUTER_VILLAGE_GATE = GEOMETRY / "verify_village_placement.py"
-RELEASE_VILLAGE_GATE = GEOMETRY / "verify_village_release.py"
-ELIGIBILITY_GATE = GEOMETRY / "verify_village_eligibility.py"
-PRUNING_PROOF = GEOMETRY / "VillagePruningProof.lean"
-PRUNING_NAMESPACE = "PolyfishVillagePruning"
-PRUNING_THEOREMS = tuple(
-    f"{PRUNING_NAMESPACE}.{name}" for name in ("distance_spec", "prune_exact", "prune_shrinks", "pruning_trace")
-)
 RNG = ANNEAL.parent / "aeneas/rng"
 RNG_GATE = RNG / "verify.py"
 RNG_RELEASE_GATE = RNG / "verify_release.py"
-RANGE = ANNEAL.parent / "aeneas/range_sampling"
-RANGE_GATE = RANGE / "verify_model.py"
-RANGE_RELEASE_GATE = RANGE / "verify_release.py"
-NEXT_FLOAT_GATE = RANGE / "verify_next_float_release.py"
+QUOTA_GATE = GEOMETRY / "verify_quota.py"
+V2_PUBLIC_PROOF = GEOMETRY / "V2Public.lean"
+V2_THEOREMS = ("generate_verified", "simulator_verified", "profile_verified")
+V2_ENTRIES = ("generate", "generate_for_simulator", "generate_with_profile")
+
+ANNEAL_TARGETS = {
+    "request.json": ("functions/map_bounds.rs", "is_in_bounds"),
+    "capital-axis-start/request.json": ("mapgen/capital_geometry.rs", "capital_axis_start"),
+    "capital-axis-end/request.json": ("mapgen/capital_geometry.rs", "capital_axis_end"),
+    "capital-quadrants/request.json": ("mapgen/quadrants.rs", "quadrants_per_side"),
+    "village-spacing/request.json": ("mapgen/placement/village_spacing.rs", "blocks_village_at_distance"),
+}
+
+ACTIVE_GATES = {
+    GEOMETRY_GATE: ("development", "aeneas-geometry-evidence"),
+    CAPITAL_GATE: ("development", "aeneas-capital-evidence"),
+    PLACEMENT_GATE: ("development", "aeneas-placement-evidence"),
+    RNG_GATE: ("development", "aeneas-rng-evidence"),
+    RNG_RELEASE_GATE: ("release-rng", "aeneas-rng-release-evidence"),
+    BOARD_TILES_DENSE_GATE: ("release-independent", "aeneas-board-tiles-dense-release-evidence"),
+    GEOMETRY / "verify_board_resources_dense.py": ("release-independent", "aeneas-board-resources-dense-evidence"),
+    QUOTA_GATE: ("release-independent", "aeneas-quota-evidence"),
+    GEOMETRY / "verify_starting_unit.py": ("release-independent", "aeneas-starting-unit-evidence"),
+}
+
 RNG_METHODS = ("new", "internal_sample")
 RNG_PROOFS = (
     ("RngConstructorProof", "PolyfishRandom.new_valid"),
@@ -181,23 +111,6 @@ CLAIM_TEXT = {
         "coordinates inside a selected pair of windows, checked index arithmetic succeeds and the "
         "classifier recovers that quadrant."
     ),
-    CAPITAL_RELEASE_GATE: CAPITAL_RELEASE_CLAIM,
-    CAPITAL_WRITES_GATE: CAPITAL_WRITES_CLAIM,
-    QUADRANT_FILTER_GATE: QUADRANT_FILTER_CLAIM,
-    QUADRANT_SCORES_GATE: QUADRANT_SCORES_CLAIM,
-    QUADRANT_SELECT_GATE: QUADRANT_SELECT_CLAIM,
-    START_BOARD_GATE: START_BOARD_CLAIM,
-    STRUCTURE_TAG_GATE: STRUCTURE_TAG_CLAIM,
-    STRUCTURE_MATERIALIZATION_GATE: STRUCTURE_MATERIALIZATION_CLAIM,
-    STRUCTURE_LOOKUP_MODEL: STRUCTURE_LOOKUP_MODEL_CLAIM,
-    GEOMETRY / STRUCTURE_INSERTION_PROOF: STRUCTURE_INSERTION_CLAIM,
-    GEOMETRY / FINAL_STRUCTURE_FRAME_PROOF: FINAL_STRUCTURE_FRAME_CLAIM,
-    ANNEAL / "tile-rotation/request.json": (
-        "For a square board of width 1 through 30, rotating any valid row-major tile index by 180 "
-        "degrees returns a valid index whose row and column are reversed. A second rotation returns "
-        "the original index. Both calls terminate. The only fixed tile is the center of a board with "
-        "odd width."
-    ),
     ANNEAL / "village-spacing/request.json": (
         "For every signed 32-bit Chebyshev distance and both spacing and capital flags, a capital "
         "blocks a village below distance 3. An ordinary village blocks below 2 with relaxed spacing "
@@ -209,30 +122,6 @@ CLAIM_TEXT = {
         "30. The village terrain check accepts only Field and Forest. Both functions return a "
         "Boolean for every input in their Rust types."
     ),
-    PRUNING_GATE: (
-        "For every profile and in-bounds indices on a square board of width 1 through 30, "
-        "post-terrain village candidate pruning terminates and keeps exactly the candidates at or "
-        "beyond the profile's Chebyshev spacing threshold of 2 or 3, preserving their order and "
-        "multiplicity. Selecting a listed tile strictly reduces the candidate count. Across pruning "
-        "calls whose selections come from their current lists, the selected tiles are pairwise "
-        "spaced by that threshold, and the selection count plus the remaining count is at most the initial count."
-    ),
-    OUTER_VILLAGE_GATE: OUTER_VILLAGE_CLAIM,
-    **{GEOMETRY / proof: claim for proof, claim in RESOURCE_CLAIMS.items()},
-    RANGE / RESOURCE_ROLL_PROOF: RESOURCE_ROLL_CLAIM,
-    GEOMETRY / RESOURCE_CHOICE_PROOF: RESOURCE_CHOICE_CLAIM,
-    GEOMETRY / RESOURCE_CHOOSER_PROOF: RESOURCE_CHOOSER_CLAIM,
-    GEOMETRY / TILE_KEY_PROOF: TILE_KEY_CLAIM,
-    GEOMETRY / TILE_FIELD_PROOF: TILE_FIELD_CLAIM,
-    GEOMETRY / LATE_FEATURE_PROOF: LATE_FEATURE_CLAIM,
-    GEOMETRY / SETTLEMENT_SCHEDULE_PROOF: SETTLEMENT_SCHEDULE_CLAIM,
-    GEOMETRY / SETTLEMENT_RESOURCE_LOOP_PROOF: SETTLEMENT_RESOURCE_LOOP_CLAIM,
-    GEOMETRY / POST_SETTLEMENT_PROOF: POST_SETTLEMENT_CLAIM,
-    GEOMETRY / PRESERVATION_PROOF: PRESERVATION_CLAIM,
-    GEOMETRY / BRIDGE_PROOF: BRIDGE_CLAIM,
-    GEOMETRY / SETTLEMENT_HANDOFF_PROOF: SETTLEMENT_HANDOFF_CLAIM,
-    GEOMETRY / COVERAGE_PROOF: COVERAGE_CLAIM,
-    ELIGIBILITY_GATE: ELIGIBILITY_CLAIM,
     GEOMETRY_GATE: (
         "For every signed 32-bit board size from 1 to 30, radius from 0 to 30, and center index from "
         "0 to `size² − 1`, the square-neighborhood helper returns exactly the in-bounds cells whose "
@@ -245,22 +134,13 @@ CLAIM_TEXT = {
         "calls to `internal_sample` completes, yielding one integer in `[0, 2147483647)` per call."
     ),
     RNG_RELEASE_GATE: RELEASE_CLAIM,
-    RELEASE_VILLAGE_GATE: RELEASE_VILLAGE_CLAIM,
-    RANGE_RELEASE_GATE: RELEASE_RANGE_CLAIM,
-    NEXT_FLOAT_GATE: NEXT_FLOAT_CLAIM,
-    BOARD_INIT_GATE: BOARD_INIT_CLAIM,
     BOARD_TILES_DENSE_GATE: BOARD_TILES_DENSE_CLAIM,
-    RANGE_GATE: (
-        "In the gate's checked Cargo development configuration, for ordered signed 32-bit endpoints "
-        "`lo < hi` and a valid RNG state, `next_range` completes, "
-        "returns a value in `[lo, hi)`, and preserves the RNG invariant. When `hi ≤ lo`, it returns `lo` "
-        "and leaves the state unchanged. For widths 11, 14, 16, 18, 20, and 30, every `usize` player count, "
-        "and an already selected valid quadrant, two axis draws and checked flattening produce an index "
-        "whose replay classification recovers that quadrant. Both draws complete and leave a valid state "
-        "when starting from any valid RNG state, including `DotNetRandom::new(seed)` for every signed "
-        "32-bit seed. The source binding trusts the pinned compiler, Charon and its pretty printer, "
-        "Aeneas, and the local LLBC validator and translator. It relies on the compiler and Charon for "
-        "well-formed borrows and storage lifetimes."
+    QUOTA_GATE: (
+        "In the pinned Cargo release capture of the production library for "
+        "`x86_64-unknown-linux-gnu` with default features, public map generation terminates and returns a "
+        "board satisfying the V2 starting-capital and resource guarantees. The guarantees cover the "
+        "audited public production, simulator, and explicit-profile entry points under the input "
+        "conditions of the corresponding theorems."
     ),
 }
 
@@ -271,6 +151,7 @@ class Request:
     entry: str
     spec: Path
     proof: Path
+    auxiliary: frozenset[Path]
 
 
 def repo_file(path: Path) -> Path:
@@ -287,13 +168,10 @@ def read_request(path: Path) -> Request:
         if compilation["target"] != "x86_64-unknown-linux-gnu":
             raise ValueError("Expected the documented x86-64 Anneal compilation target")
         check_anneal_compilation(data)
-        source_root = path.parent / compilation["source_root"]
+        source_root = (path.parent / compilation["source_root"]).resolve()
         source = repo_file(source_root / compilation["crate_root"])
-        sources = {
-            repo_file(source_root / name) for name in compilation["source_files"]
-        }
-        if source not in sources:
-            raise ValueError("The compiled crate root must be listed in source_files")
+        if not source_root.is_relative_to(REPO) or not source.is_relative_to(source_root) or source.suffix != ".rs":
+            raise ValueError("The Rust crate root must be a source file within its source root")
 
         scope = data["scope"]
         roots = scope["roots"]
@@ -303,17 +181,24 @@ def read_request(path: Path) -> Request:
         if not re.fullmatch(r"[A-Za-z_]\w*", entry):
             raise ValueError("Expected a Rust function name as the selected root")
 
-        proof_root = path.parent / data["proof"]["source_root"]
+        proof_root = (path.parent / data["proof"]["source_root"]).resolve()
+        if not proof_root.is_relative_to(ANNEAL):
+            raise ValueError("The Lean proof root must be within verification/anneal")
         proof_files = {}
         for item in data["proof"]["sources"]:
             module = item["module"]
             expected_role = "specification" if module == "Spec" else "proof"
-            if module in proof_files or item["role"] != expected_role:
+            if (not re.fullmatch(r"[A-Za-z_]\w*", module)
+                    or module in proof_files or item["role"] != expected_role):
                 raise ValueError(f"Expected one {module} module with role {expected_role}")
-            proof_files[module] = repo_file(proof_root / item["path"])
+            file = repo_file(proof_root / item["path"])
+            if not file.is_relative_to(proof_root) or file.name != f"{module}.lean":
+                raise ValueError(f"Expected {module}.lean within the Lean proof root")
+            proof_files[module] = file
         if not {"Spec", "Proof"} <= proof_files.keys():
             raise ValueError("Expected Spec and Proof modules")
-        return Request(source, entry, proof_files["Spec"], proof_files["Proof"])
+        spec, proof = proof_files.pop("Spec"), proof_files.pop("Proof")
+        return Request(source, entry, spec, proof, frozenset(proof_files.values()))
     except (KeyError, TypeError, ValueError, OSError) as exc:
         raise ValueError(f"{path.relative_to(REPO)}: {exc}") from exc
 
@@ -487,7 +372,9 @@ def required_completion_outputs(step: str) -> set[str]:
     return set(matched[1].split()) if matched else set()
 
 
-def check_workflow_gate(gate: Path, expected_invocation: str | None = None, *, job_name: str | None = None) -> None:
+def check_workflow_gate(gate: Path) -> None:
+    lane, marker = ACTIVE_GATES[gate]
+    job_name = f"geometry-{lane}"
     workflow = GEOMETRY_WORKFLOW.read_text(encoding="utf-8")
     gate_dir = gate.parent.relative_to(REPO).as_posix()
     trigger = re.search(r"^on:[ \t]*\n((?:  .+\n)*)", workflow, re.MULTILINE)
@@ -506,9 +393,14 @@ def check_workflow_gate(gate: Path, expected_invocation: str | None = None, *, j
     job_blocks = re.split(r"^  ([\w-]+):[ \t]*$", jobs.group(1), flags=re.MULTILINE)[1:] if jobs else []
     invocation = rf'^          python3 "\$gate/{re.escape(gate.name)}" --repo "\$GITHUB_WORKSPACE"[ \t]'
     expected_gate = f'"$GITHUB_WORKSPACE/{gate_dir}"'
+    expected_invocation = (
+        f'python3 "$gate/{gate.name}" --repo "$GITHUB_WORKSPACE" '
+        f'--out "$RUNNER_TEMP/{marker}" --aeneas "$tools/aeneas" '
+        '--lean "$tools/lean/bin/lean" --mathlib "$tools/mathlib"'
+    )
     conditional = r"['\"]?(?:if|continue-on-error)['\"]?:"
     for name, job in zip(job_blocks[::2], job_blocks[1::2]):
-        if (job_name is not None and name != job_name) or re.search(rf"^    {conditional}", job, re.MULTILINE):
+        if name != job_name or re.search(rf"^    {conditional}", job, re.MULTILINE):
             continue
         steps = re.split(r"^      - ", job, flags=re.MULTILINE)[1:]
         for number, step in enumerate(steps):
@@ -522,10 +414,9 @@ def check_workflow_gate(gate: Path, expected_invocation: str | None = None, *, j
                     continue
                 if re.search(r"[|;&]", call[0]) or re.search(r"^[ \t]*(?:exit|return)(?:[ \t]|$)", prefix, re.MULTILINE):
                     continue
-                if expected_invocation is not None and " ".join(call[0].split()) != expected_invocation:
+                if " ".join(call[0].split()) != expected_invocation:
                     continue
-                output = re.search(r' --out "\$RUNNER_TEMP/([\w-]+)"(?:[ \t]|$)', call[0])
-                if output and any(output[1] in required_completion_outputs(later) for later in steps[number + 1:]):
+                if any(marker in required_completion_outputs(later) for later in steps[number + 1:]):
                     return
     raise ValueError(f"The Aeneas workflow must run {gate.relative_to(REPO)} in an unconditional bash step "
                      "with a later completion check")
@@ -552,7 +443,6 @@ def check_geometry_claim(links: list[tuple[str, Path]]) -> Path:
         raise ValueError("Geometry claim must link the primary theorem and every audited corollary")
 
     check_lean_audits(proof, GEOMETRY_NAMESPACE, theorems, "geometry")
-    check_workflow_gate(gate)
     return GEOMETRY_GATE
 
 
@@ -617,7 +507,6 @@ def check_capital_claim(links: list[tuple[str, Path]]) -> Path:
     if not re.search(r"^import CapitalModel$", lean_source(CAPITAL_BINDING), re.MULTILINE):
         raise ValueError("Capital binding must import the generated model")
     check_lean_audits(CAPITAL_BINDING, CAPITAL_NAMESPACE, theorems, "capital")
-    check_workflow_gate(CAPITAL_GATE)
     return CAPITAL_GATE
 
 
@@ -736,10 +625,7 @@ def check_rng_claim(links: list[tuple[str, Path]], gate: Path) -> Path:
         raise ValueError("The RNG sequence theorem must cover every i32 seed and finite draw count from the translated methods")
 
     if gate == RNG_RELEASE_GATE:
-        check_workflow_gate(gate, RELEASE_INVOCATION)
         check_release_rng_gate(gate, RNG_GATE)
-    else:
-        check_workflow_gate(gate)
     return gate
 
 
@@ -826,107 +712,7 @@ def check_placement_claim(links: list[tuple[str, Path]]) -> Path:
         for call in python_calls(main, "prepare")
     ):
         raise ValueError("The placement gate must check the linked proof against the production crate")
-    check_workflow_gate(PLACEMENT_GATE)
     return PLACEMENT_GATE
-
-
-def check_pruning_claim(links: list[tuple[str, Path]]) -> Path:
-    functions_source = REPO / "polyfish-rs/src/functions.rs"
-    placement_source = MAPGEN / "placement.rs"
-    expected_links = [
-        ("`get_chebyshev_distance`", functions_source),
-        (f"`{PRUNING_THEOREMS[0]}`", PRUNING_PROOF),
-        ("`MapgenProfile::prune_village_candidates`", placement_source),
-        *((f"`{name}`", PRUNING_PROOF) for name in PRUNING_THEOREMS[1:]),
-        ("Aeneas gate", PRUNING_GATE),
-        ("CI workflow", GEOMETRY_WORKFLOW),
-    ]
-    if links != expected_links:
-        raise ValueError("The pruning claim must link the production entries, theorem audits and CI gate")
-    check_rust_entry(functions_source, "get_chebyshev_distance")
-    check_rust_entry(placement_source, "prune_village_candidates")
-    generator = MAPGEN.with_suffix(".rs").read_text(encoding="utf-8")
-    writes = (MAPGEN / "village_writes.rs").read_text(encoding="utf-8")
-    prune = r"^        profile\.prune_village_candidates\(&mut candidates, selected, width\);$"
-    if not production_phase_is_bound(generator, writes) or len(re.findall(prune, writes, re.MULTILINE)) != 1:
-        raise ValueError("Expected the bound pruning method in the production village selection loop")
-
-    check_lean_audits(PRUNING_PROOF, PRUNING_NAMESPACE, set(PRUNING_THEOREMS), "pruning")
-    proof_text = lean_source(PRUNING_PROOF)
-    if re.findall(r"^import (\w+)$", proof_text, re.MULTILINE) != ["VillagePruning"]:
-        raise ValueError("The pruning proof must import the generated model")
-    contracts = (
-        "private abbrev prune := polyfish.mapgen.placement.MapgenProfile.prune_village_candidates",
-        "def distance (a b width : Int) : Int := max |a % width - b % width| |a / width - b / width|",
-        "def spacing : Profile → Int | .DrylandsSpacing | .DenseDrylands => 2 | .Legacy | .DrylandsEdge => 3",
-        "def on_board (width candidate : I32) : Prop := 0 ≤ candidate.val ∧ candidate.val < width.val * width.val",
-        "def stays (profile : Profile) (selected width candidate : I32) : Bool := "
-        "decide (spacing profile ≤ distance candidate.val selected.val width.val)",
-        "theorem distance_spec (a b width : I32) (hw : 0 < width.val ∧ width.val ≤ 30) "
-        "(ha : on_board width a) (hb : on_board width b) : polyfish.functions.get_chebyshev_distance a b width "
-        "⦃ r => r.val = distance a.val b.val width.val ⦄ := by",
-        "theorem prune_exact (profile : Profile) (candidates : Candidates) (selected width : I32) "
-        "(hw : 0 < width.val ∧ width.val ≤ 30) (hs : on_board width selected) "
-        "(hboard : ∀ a ∈ candidates.val, on_board width a) : prune profile candidates selected width "
-        "⦃ result => result.val = candidates.val.filter (stays profile selected width) ⦄ := by",
-        "theorem prune_shrinks (profile : Profile) (candidates : Candidates) (selected width : I32) "
-        "(hw : 0 < width.val ∧ width.val ≤ 30) (hselected : selected ∈ candidates.val) "
-        "(hboard : ∀ a ∈ candidates.val, on_board width a) : prune profile candidates selected width "
-        "⦃ result => result.length < candidates.length ⦄ := by",
-        "(member : a ∈ candidates.val) (pruning : prune profile candidates a width = .ok next) "
-        "(rest : PruningTrace profile width next later remaining) : "
-        "PruningTrace profile width candidates (a :: later) remaining",
-        "theorem pruning_trace (profile : Profile) (width : I32) "
-        "(hw : 0 < width.val ∧ width.val ≤ 30) {candidates remaining : Candidates} "
-        "{selections : List I32} (trace : PruningTrace profile width candidates selections remaining) "
-        "(hboard : ∀ a ∈ candidates.val, on_board width a) : selections ⊆ candidates.val ∧ "
-        "selections.length + remaining.length ≤ candidates.length ∧ "
-        "selections.Pairwise (fun a b => spacing profile ≤ distance b.val a.val width.val) := by",
-    )
-    normalized = " ".join(proof_text.split())
-    if any(contract not in normalized for contract in contracts):
-        raise ValueError("The pruning proof must retain the exact filter, strict decrease and trace contracts")
-
-    try:
-        script = ast.parse(PRUNING_GATE.read_text(encoding="utf-8"))
-        settings = python_assignments(script.body)
-        functions = {item.name: item for item in script.body if isinstance(item, ast.FunctionDef)}
-        prepare, main = functions["prepare"], functions["main"]
-        configured = {key: ast.literal_eval(settings[key]) for key in ("MODEL", "PROOF", "TARGET", "THEOREMS")}
-    except (KeyError, SyntaxError, TypeError, ValueError) as exc:
-        raise ValueError("Could not read the Aeneas pruning gate's capture and axiom checks") from exc
-    source = ast.unparse(settings.get("SOURCE", ast.Constant(None)))
-    if source != f"Path({placement_source.relative_to(REPO).as_posix()!r})" or configured != {
-        "MODEL": "VillagePruning",
-        "PROOF": PRUNING_PROOF.name,
-        "TARGET": "crate::mapgen::placement::MapgenProfile::prune_village_candidates",
-        "THEOREMS": set(PRUNING_THEOREMS),
-    }:
-        raise ValueError("The pruning gate must capture the production method and audit the linked theorems")
-    capture_calls = {ast.unparse(call) for call in python_calls(prepare, "capture")}
-    expected_capture = (
-        "capture(repo / 'polyfish-rs', dest, env, args, model=MODEL, target=TARGET, "
-        "source_path=SOURCE, generated_target=GENERATED_TARGET)"
-    )
-    imports = {
-        alias.name for item in script.body if isinstance(item, ast.ImportFrom) and item.module == "verify"
-        for alias in item.names if alias.asname is None
-    }
-    if capture_calls != {expected_capture} or not {"capture", "compile_model", "check_proof"} <= imports:
-        raise ValueError("The pruning gate must use the audited production capture and proof helpers")
-    if ast.unparse(prepare.body[-1]) != "return compile_model(dest, args, MODEL)":
-        raise ValueError("The pruning gate must compile the generated production model")
-    expected_nodes = (
-        "proof = Path(__file__).with_name(PROOF).read_text()",
-        "baseline = args.out / 'baseline'",
-        "baseline_env = prepare(args.repo, baseline, env, args)",
-        "check_proof(baseline, PROOF, proof, baseline_env, args, THEOREMS)",
-    )
-    nodes = {ast.unparse(node) for node in ast.walk(main) if isinstance(node, ast.stmt)}
-    if any(statement not in nodes for statement in expected_nodes):
-        raise ValueError("The pruning gate must check the linked proof against the production crate")
-    check_workflow_gate(PRUNING_GATE)
-    return PRUNING_GATE
 
 
 def check_proof_domains(requests: dict[Path, Request]) -> None:
@@ -937,15 +723,16 @@ def check_proof_domains(requests: dict[Path, Request]) -> None:
         "let entry := entryProgForBody program program.entryDefId"
     )
     scopes = {
+        requests[ANNEAL / "request.json"].spec: (
+            "∀ x y size : BitVec 128, truncateBits .i32 x = x → truncateBits .i32 y = y → "
+            "truncateBits .i32 size = size → ∃ accepted : Bool,",
+        ),
         requests[ANNEAL / "capital-quadrants/request.json"].spec: (
             "def playerCount (bits : BitVec 128) : ScalarVal := ⟨.isize, false, bits⟩",
             "∀ bits : BitVec 128, truncateBits .isize bits = bits → ∃ side : Int,",
         ),
         requests[ANNEAL / "capital-axis-start/request.json"].spec: (widths, sides, axis_domain),
         requests[ANNEAL / "capital-axis-end/request.json"].spec: (widths, sides, axis_domain),
-        requests[ANNEAL / "tile-rotation/request.json"].spec: (
-            "∀ width : Nat, 0 < width → width ≤ 30 → ∀ index : Nat, index < width * width → ∃ opposite : Nat,",
-        ),
         requests[ANNEAL / "village-spacing/request.json"].spec: (
             "∀ distance : BitVec 128, ∀ relaxed capital : Bool, "
             "truncateBits .i32 distance = distance → ∃ answer : Bool,",
@@ -978,6 +765,42 @@ def check_proof_domains(requests: dict[Path, Request]) -> None:
             raise ValueError(f"Formal input domain changed in {path.relative_to(REPO)}")
 
 
+def check_v2_public_claim(links: list[tuple[str, Path]]) -> Path:
+    source = MAPGEN.with_suffix(".rs")
+    theorems = {f"V2.{name}" for name in V2_THEOREMS}
+    expected = [
+        *((f"`{entry}`", source) for entry in V2_ENTRIES),
+        *((f"`V2.{name}`", V2_PUBLIC_PROOF) for name in V2_THEOREMS),
+        ("Aeneas gate", QUOTA_GATE),
+        ("CI workflow", GEOMETRY_WORKFLOW),
+    ]
+    if links != expected:
+        raise ValueError("The V2 claim must link each public entry, its theorem, and the release gate")
+    for entry in V2_ENTRIES:
+        check_rust_entry(source, entry)
+    if re.search(r"\b(?:axiom|sorry|admit|native_decide|unsafe)\b", lean_source(V2_PUBLIC_PROOF)):
+        raise ValueError("The public V2 proof must use audited Lean theorems without proof shortcuts")
+    check_lean_audits(V2_PUBLIC_PROOF, "V2", theorems, "public V2")
+    gate = ast.parse(QUOTA_GATE.read_text(encoding="utf-8"))
+    modules = ast.literal_eval(python_assignments(gate.body)["V2"])
+    if modules.get("V2Public") != set(V2_THEOREMS):
+        raise ValueError("The release quota gate must check the three public V2 theorems")
+    verification = next((node for node in gate.body
+                         if isinstance(node, ast.FunctionDef) and node.name == "verify_v2"), None)
+    loop = next((node for node in verification.body
+                 if isinstance(node, ast.For) and ast.unparse(node.iter) == "V2.items()"), None) if verification else None
+    statements = {ast.unparse(node) for node in loop.body} if loop else set()
+    if not {
+        "proof = (root / file).read_text()",
+        "(dest / file).write_text(proof)",
+        "rc, output = run([args.lean, '-o', module + '.olean', file], dest, env, log)",
+        "require(rc == 0, f'{module} failed: {log}')",
+        "audit(output, 'V2', names)",
+    } <= statements:
+        raise ValueError("The release quota gate must compile and audit its linked V2 proof modules")
+    return QUOTA_GATE
+
+
 def check_claims(requests: dict[Path, Request]) -> None:
     check_public_specification(REPO)
     check_scope_text(SHEET.read_text(encoding="utf-8"))
@@ -985,152 +808,40 @@ def check_claims(requests: dict[Path, Request]) -> None:
     check_aeneas_development_profile(
         GEOMETRY_WORKFLOW,
         REPO / ".github/actions/setup-aeneas/action.yml",
-        (GEOMETRY_GATE, CAPITAL_GATE, PLACEMENT_GATE, PRUNING_GATE, RNG_GATE, RANGE_GATE, OUTER_VILLAGE_GATE,
-         ELIGIBILITY_GATE),
+        (GEOMETRY_GATE, CAPITAL_GATE, PLACEMENT_GATE, RNG_GATE),
     )
-    check_workflow_gate(OUTER_VILLAGE_GATE, OUTER_VILLAGE_INVOCATION, job_name="geometry-development")
-    check_workflow_gate(RELEASE_VILLAGE_GATE, RELEASE_VILLAGE_INVOCATION, job_name="geometry-release-rng")
-    check_workflow_gate(NEXT_FLOAT_GATE, NEXT_FLOAT_INVOCATION, job_name="geometry-release-rng")
-    check_workflow_gate(BOARD_INIT_GATE, BOARD_INIT_INVOCATION, job_name="geometry-release-independent")
-    check_workflow_gate(BOARD_TILES_DENSE_GATE, BOARD_TILES_DENSE_INVOCATION, job_name="geometry-release-independent")
-    for gate in ("verify_reserved_start.py", "verify_board_resources_dense.py", "verify_quota.py"):
-        check_workflow_gate(GEOMETRY / gate, job_name="geometry-release-independent")
-    check_workflow_gate(CAPITAL_WRITES_GATE, CAPITAL_WRITES_INVOCATION, job_name="geometry-release-independent")
-    check_workflow_gate(QUADRANT_FILTER_GATE, QUADRANT_FILTER_INVOCATION, job_name="geometry-release-independent")
-    check_workflow_gate(QUADRANT_SCORES_GATE, QUADRANT_SCORES_INVOCATION, job_name="geometry-release-independent")
-    check_workflow_gate(QUADRANT_SELECT_GATE, QUADRANT_SELECT_INVOCATION, job_name="geometry-release-rng")
-    check_workflow_gate(START_BOARD_GATE, START_BOARD_INVOCATION, job_name="geometry-release-rng")
-    check_workflow_gate(STRUCTURE_TAG_GATE, STRUCTURE_TAG_INVOCATION, job_name="geometry-release-independent")
-    check_workflow_gate(STRUCTURE_MATERIALIZATION_GATE, STRUCTURE_MATERIALIZATION_INVOCATION,
-                        job_name="geometry-release-independent")
-    check_workflow_gate(ELIGIBILITY_GATE, ELIGIBILITY_INVOCATION)
-    mapgen_requests = {
-        path: request
-        for path, request in requests.items()
-        if request.source == MAPGEN.with_suffix(".rs") or request.source.is_relative_to(MAPGEN)
-    }
+    for gate in ACTIVE_GATES:
+        check_workflow_gate(gate)
+    for lane in ("development", "release-rng", "release-independent"):
+        markers = [name for job, name in ACTIVE_GATES.values() if job == lane]
+        if sorted(LANES[lane]) != sorted(markers):
+            raise ValueError(f"The {lane} lane must require current-attempt completion evidence for every retained gate")
+    if sorted(LANES["release"]) != sorted(name for lane, name in ACTIVE_GATES.values() if lane.startswith("release-")):
+        raise ValueError("The release aggregate must require completion evidence from both release lanes")
+
+    mapgen_requests = {path: request for path, request in requests.items()
+                       if request.source == MAPGEN.with_suffix(".rs") or request.source.is_relative_to(MAPGEN)}
     documented = set()
     for number, bullet in enumerate(claim_bullets(), start=1):
         try:
             matches = list(re.finditer(LINK, bullet))
             links = [(match[1], repo_file(SHEET.parent / match[2])) for match in matches]
-            if len(links) >= 3 and links[-2:] == [("Aeneas gate", CAPITAL_GATE), ("CI workflow", GEOMETRY_WORKFLOW)]:
-                path = check_capital_claim(links)
-            elif links[-2:] == [("Aeneas gate", CAPITAL_RELEASE_GATE), ("CI workflow", GEOMETRY_WORKFLOW)]:
-                path = CAPITAL_RELEASE_GATE
-                check_workflow_gate(path, CAPITAL_RELEASE_INVOCATION)
-                check_release_capital_binding(links, REPO, path, GEOMETRY_WORKFLOW,
-                                              check_rust_entry, lean_source, check_lean_audits)
-            elif any(links[-2:] == [("Aeneas gate", gate), ("CI workflow", GEOMETRY_WORKFLOW)]
-                     for gate in (RNG_GATE, RNG_RELEASE_GATE)):
-                path = check_rng_claim(links, links[-2][1])
-            elif links[-2:] == [("Aeneas gate", PLACEMENT_GATE), ("CI workflow", GEOMETRY_WORKFLOW)]:
-                path = check_placement_claim(links)
-            elif links[-2:] == [("Aeneas gate", PRUNING_GATE), ("CI workflow", GEOMETRY_WORKFLOW)]:
-                path = check_pruning_claim(links)
-            elif links[-2:] == [("Aeneas gate", OUTER_VILLAGE_GATE), ("CI workflow", GEOMETRY_WORKFLOW)]:
-                path = OUTER_VILLAGE_GATE
-                check_outer_village_binding(links, REPO, path, GEOMETRY_WORKFLOW, lean_source, check_lean_audits,
-                                            check_late_feature_sources)
-            elif links[-2:] == [("Village placement Aeneas gate", OUTER_VILLAGE_GATE), ("CI workflow", GEOMETRY_WORKFLOW)]:
-                path = check_resource_binding(links, REPO, OUTER_VILLAGE_GATE, GEOMETRY_WORKFLOW, check_lean_audits)
-            elif links[-2:] == [("Aeneas gate", ELIGIBILITY_GATE), ("CI workflow", GEOMETRY_WORKFLOW)]:
-                path = ELIGIBILITY_GATE
-                check_village_eligibility_binding(links, REPO, path, GEOMETRY_WORKFLOW, lean_source, check_lean_audits)
-            elif links[-2:] == [("Aeneas gate", RELEASE_VILLAGE_GATE), ("CI workflow", GEOMETRY_WORKFLOW)]:
-                path = RELEASE_VILLAGE_GATE
-                check_release_village_binding(links, REPO, path, GEOMETRY_WORKFLOW, check_lean_audits)
-            elif links[-2:] == [(SETTLEMENT_SCHEDULE_GATE, RELEASE_VILLAGE_GATE),
-                                 ("CI workflow", GEOMETRY_WORKFLOW)]:
-                path = check_settlement_schedule_binding(links, REPO, RELEASE_VILLAGE_GATE, GEOMETRY_WORKFLOW,
-                                                         check_lean_audits)
-            elif links[-2:] == [(SETTLEMENT_HANDOFF_GATE, RELEASE_VILLAGE_GATE), ("CI workflow", GEOMETRY_WORKFLOW)]:
-                path = check_settlement_handoff_binding(links, REPO, RELEASE_VILLAGE_GATE, GEOMETRY_WORKFLOW,
-                                                        check_lean_audits)
-            elif links[-2:] == [(COVERAGE_GATE, RELEASE_VILLAGE_GATE), ("CI workflow", GEOMETRY_WORKFLOW)]:
-                path = check_village_coverage_binding(links, REPO, RELEASE_VILLAGE_GATE, GEOMETRY_WORKFLOW,
-                                                      check_lean_audits)
-            elif links[-2:] == [(RESOURCE_ROLL_GATE, RELEASE_VILLAGE_GATE), ("CI workflow", GEOMETRY_WORKFLOW)]:
-                path = check_resource_roll_binding(links, REPO, RELEASE_VILLAGE_GATE, GEOMETRY_WORKFLOW,
-                                                   check_lean_audits)
-            elif links[-2:] == [(RESOURCE_CHOICE_GATE, RELEASE_VILLAGE_GATE), ("CI workflow", GEOMETRY_WORKFLOW)]:
-                path = check_resource_choice_binding(links, REPO, RELEASE_VILLAGE_GATE, GEOMETRY_WORKFLOW,
-                                                     check_lean_audits)
-            elif links[-2:] == [(RESOURCE_CHOOSER_GATE, RELEASE_VILLAGE_GATE), ("CI workflow", GEOMETRY_WORKFLOW)]:
-                path = check_resource_chooser_binding(links, REPO, RELEASE_VILLAGE_GATE, GEOMETRY_WORKFLOW,
-                                                      check_lean_audits)
-            elif links[-2:] == [(SETTLEMENT_RESOURCE_LOOP_GATE, RELEASE_VILLAGE_GATE),
-                                ("CI workflow", GEOMETRY_WORKFLOW)]:
-                path = check_settlement_resource_loop_binding(links, REPO, RELEASE_VILLAGE_GATE, GEOMETRY_WORKFLOW,
-                                                               check_lean_audits)
-            elif links[-2:] == [(BRIDGE_GATE, RELEASE_VILLAGE_GATE), ("CI workflow", GEOMETRY_WORKFLOW)]:
-                path = check_settlement_resource_bridge_binding(links, REPO, RELEASE_VILLAGE_GATE, GEOMETRY_WORKFLOW,
-                                                                 check_lean_audits)
-            elif links[-2:] == [(POST_SETTLEMENT_GATE, RELEASE_VILLAGE_GATE), ("CI workflow", GEOMETRY_WORKFLOW)]:
-                path = check_post_settlement_binding(links, REPO, RELEASE_VILLAGE_GATE, GEOMETRY_WORKFLOW,
-                                                     check_lean_audits)
-            elif links[-2:] == [(PRESERVATION_GATE, RELEASE_VILLAGE_GATE), ("CI workflow", GEOMETRY_WORKFLOW)]:
-                path = check_post_settlement_preservation_binding(links, REPO, RELEASE_VILLAGE_GATE, GEOMETRY_WORKFLOW,
-                                                                  check_lean_audits)
-            elif links[-2:] == [("Aeneas gate", NEXT_FLOAT_GATE), ("CI workflow", GEOMETRY_WORKFLOW)]:
-                path = NEXT_FLOAT_GATE
-                check_next_float_binding(links, REPO, path, GEOMETRY_WORKFLOW, check_lean_audits)
-            elif links[-2:] == [("Aeneas gate", BOARD_INIT_GATE), ("CI workflow", GEOMETRY_WORKFLOW)]:
-                path = BOARD_INIT_GATE
-                check_board_init_binding(links, REPO, path, GEOMETRY_WORKFLOW, check_lean_audits)
-            elif links[-2:] == [("Aeneas gate", BOARD_TILES_DENSE_GATE), ("CI workflow", GEOMETRY_WORKFLOW)]:
-                path = BOARD_TILES_DENSE_GATE
-                check_board_tiles_dense_binding(links, REPO, path, GEOMETRY_WORKFLOW, check_lean_audits)
-            elif links[-2:] == [("Aeneas gate", CAPITAL_WRITES_GATE), ("CI workflow", GEOMETRY_WORKFLOW)]:
-                path = CAPITAL_WRITES_GATE
-                check_capital_writes_binding(links, REPO, path, GEOMETRY_WORKFLOW, check_lean_audits)
-            elif links[-2:] == [("Aeneas gate", QUADRANT_FILTER_GATE), ("CI workflow", GEOMETRY_WORKFLOW)]:
-                path = QUADRANT_FILTER_GATE
-                check_quadrant_filter_binding(links, REPO, path, GEOMETRY_WORKFLOW, check_lean_audits)
-            elif links[-2:] == [("Aeneas gate", QUADRANT_SCORES_GATE), ("CI workflow", GEOMETRY_WORKFLOW)]:
-                path = QUADRANT_SCORES_GATE
-                check_quadrant_scores_binding(links, REPO, path, GEOMETRY_WORKFLOW, check_lean_audits)
-            elif links[-2:] == [("Aeneas gate", QUADRANT_SELECT_GATE), ("CI workflow", GEOMETRY_WORKFLOW)]:
-                path = QUADRANT_SELECT_GATE
-                check_quadrant_select_binding(links, REPO, path, GEOMETRY_WORKFLOW, check_lean_audits)
-            elif links[-2:] == [("Aeneas gate", START_BOARD_GATE), ("CI workflow", GEOMETRY_WORKFLOW)]:
-                path = START_BOARD_GATE
-                check_start_board_binding(links, REPO, path, GEOMETRY_WORKFLOW, check_lean_audits)
-            elif links[-2:] == [("Aeneas gate", STRUCTURE_TAG_GATE), ("CI workflow", GEOMETRY_WORKFLOW)]:
-                path = STRUCTURE_TAG_GATE
-                check_structure_tag_binding(links, REPO, path, GEOMETRY_WORKFLOW, check_lean_audits)
-            elif links[-2:] == [("Aeneas gate", STRUCTURE_MATERIALIZATION_GATE), ("CI workflow", GEOMETRY_WORKFLOW)]:
-                path = STRUCTURE_MATERIALIZATION_GATE
-                check_structure_materialization_binding(links, REPO, path, GEOMETRY_WORKFLOW, check_lean_audits)
-            elif links[-2:] == [("Materialization Aeneas gate", STRUCTURE_MATERIALIZATION_GATE),
-                                ("CI workflow", GEOMETRY_WORKFLOW)]:
-                path = STRUCTURE_LOOKUP_MODEL
-                check_structure_lookup_model_binding(links, REPO, STRUCTURE_MATERIALIZATION_GATE,
-                                                     GEOMETRY_WORKFLOW, check_lean_audits)
-            elif links[-2:] == [(STRUCTURE_INSERTION_GATE, STRUCTURE_MATERIALIZATION_GATE),
-                                 ("CI workflow", GEOMETRY_WORKFLOW)]:
-                path = check_structure_insertion_binding(links, REPO, STRUCTURE_MATERIALIZATION_GATE,
-                                                         GEOMETRY_WORKFLOW, check_lean_audits)
-            elif links[-2:] == [(FINAL_STRUCTURE_FRAME_GATE, STRUCTURE_MATERIALIZATION_GATE),
-                                 ("CI workflow", GEOMETRY_WORKFLOW)]:
-                path = check_final_structure_frame_binding(links, REPO, STRUCTURE_MATERIALIZATION_GATE,
-                                                            GEOMETRY_WORKFLOW, check_lean_audits)
-            elif links[-2:] == [(TILE_KEY_GATE, STRUCTURE_MATERIALIZATION_GATE),
-                                 ("CI workflow", GEOMETRY_WORKFLOW)]:
-                path = check_tile_key_binding(links, REPO, STRUCTURE_MATERIALIZATION_GATE, GEOMETRY_WORKFLOW)
-            elif links[-2:] == [(TILE_FIELD_GATE, RELEASE_VILLAGE_GATE), ("CI workflow", GEOMETRY_WORKFLOW)]:
-                path = check_tile_field_binding(links, REPO, RELEASE_VILLAGE_GATE, GEOMETRY_WORKFLOW, check_lean_audits)
-            elif links[-2:] == [(LATE_FEATURE_GATE, RELEASE_VILLAGE_GATE), ("CI workflow", GEOMETRY_WORKFLOW)]:
-                path = check_late_features_binding(links, REPO, RELEASE_VILLAGE_GATE, GEOMETRY_WORKFLOW, check_lean_audits)
-            elif any(links[-2:] == [("Aeneas gate", gate), ("CI workflow", GEOMETRY_WORKFLOW)]
-                     for gate in (RANGE_GATE, RANGE_RELEASE_GATE)):
-                path = links[-2][1]
-                invocation = RELEASE_RANGE_INVOCATION if path == RANGE_RELEASE_GATE else RANGE_INVOCATION
-                check_workflow_gate(path, invocation)
-                check_range_binding(links, REPO, path, GEOMETRY_WORKFLOW,
-                                    check_rust_entry, lean_source, check_lean_audits)
-            elif links and links[-1][1] == GEOMETRY_WORKFLOW:
-                path = check_geometry_claim(links)
+            if (len(links) >= 2 and links[-2][0] == "Aeneas gate"
+                    and links[-1] == ("CI workflow", GEOMETRY_WORKFLOW)):
+                gate = links[-2][1]
+                if gate in (RNG_GATE, RNG_RELEASE_GATE):
+                    path = check_rng_claim(links, gate)
+                elif gate == CAPITAL_GATE:
+                    path = check_capital_claim(links)
+                elif gate == PLACEMENT_GATE:
+                    path = check_placement_claim(links)
+                elif gate == BOARD_TILES_DENSE_GATE:
+                    path = gate
+                    check_board_tiles_dense_binding(links, REPO, gate, GEOMETRY_WORKFLOW, check_lean_audits)
+                elif gate == QUOTA_GATE:
+                    path = check_v2_public_claim(links)
+                else:
+                    path = check_geometry_claim(links)
             else:
                 path = check_anneal_claim(links, mapgen_requests)
             wording = " ".join(bullet[:matches[0].start()].split())
@@ -1139,33 +850,11 @@ def check_claims(requests: dict[Path, Request]) -> None:
             if path in documented:
                 raise ValueError(f"Duplicate claim for {path.relative_to(REPO)}")
             documented.add(path)
-        except ValueError as exc:
+        except (KeyError, SyntaxError, TypeError, ValueError) as exc:
             raise ValueError(f"Verified claim {number}: {exc}") from exc
-    missing = sorted(
-        path.relative_to(REPO).as_posix() for path in mapgen_requests.keys() - documented
-    )
-    if missing:
-        raise ValueError(f"Mapgen requests missing from the claim sheet: {', '.join(missing)}")
-    if GEOMETRY_GATE not in documented:
-        raise ValueError("Aeneas geometry verification is missing from the claim sheet")
-    if CAPITAL_GATE not in documented:
-        raise ValueError("Aeneas capital verification is missing from the claim sheet")
-    if RNG_GATE not in documented:
-        raise ValueError("Aeneas RNG verification is missing from the claim sheet")
-    if PLACEMENT_GATE not in documented:
-        raise ValueError("Aeneas placement verification is missing from the claim sheet")
-    if PRUNING_GATE not in documented:
-        raise ValueError("Aeneas pruning verification is missing from the claim sheet")
-    if RANGE_GATE not in documented:
-        raise ValueError("Ranged sampling verification is missing from the claim sheet")
-    if set(CLAIM_TEXT) != documented:
+    if set(CLAIM_TEXT) != documented or not mapgen_requests.keys() <= documented:
         raise ValueError("Reviewed wording must match the verified claims")
     check_proof_domains(requests)
-    source = REPO / "polyfish-rs/src"
-    generator = (source / "mapgen.rs").read_bytes()
-    check_settlement_handoff_source(generator, (source / "mapgen/settlement_handoff.rs").read_bytes())
-    check_structure_insertion_source(generator, (source / "mapgen/board.rs").read_bytes(),
-                                     STRUCTURE_MATERIALIZATION_GATE)
 
 
 def matrix_entry(path: Path) -> dict[str, str]:
@@ -1180,15 +869,27 @@ def matrix_entry(path: Path) -> dict[str, str]:
 
 def main() -> None:
     requests = {path: read_request(path) for path in sorted(ANNEAL.rglob("request.json"))}
-    used_lean = {file for request in requests.values() for file in (request.spec, request.proof)}
-    orphaned = sorted(
-        path.relative_to(REPO).as_posix()
-        for filename in ("Spec.lean", "Proof.lean")
-        for path in ANNEAL.rglob(filename)
-        if path not in used_lean
-    )
+    if requests.keys() != {ANNEAL / path for path in ANNEAL_TARGETS}:
+        raise ValueError("Anneal requests must match the reviewed bounds, spacing, and capital requests")
+    used_lean = {file for request in requests.values() for file in (request.spec, request.proof, *request.auxiliary)}
+    orphaned = sorted(path.relative_to(REPO).as_posix() for path in ANNEAL.rglob("*.lean") if path not in used_lean)
     if orphaned:
         raise ValueError(f"Lean files missing from verification requests: {', '.join(orphaned)}")
+    for path, request in requests.items():
+        source, entry = ANNEAL_TARGETS[path.relative_to(ANNEAL).as_posix()]
+        if (request.source, request.entry) != (REPO / "polyfish-rs/src" / source, entry):
+            raise ValueError(f"Anneal request must capture {entry} from {source}")
+        required = ({ANNEAL / "CapitalAxisRun.lean"} if path.parent.name in
+                    ("capital-axis-start", "capital-axis-end") else set())
+        if request.auxiliary != required:
+            raise ValueError(f"Unexpected auxiliary Lean modules in {path.relative_to(REPO)}")
+        if (request.spec, request.proof) != (path.with_name("Spec.lean"), path.with_name("Proof.lean")):
+            raise ValueError(f"Expected local Spec.lean and Proof.lean for {path.relative_to(REPO)}")
+    bounds = requests[ANNEAL / "request.json"]
+    check_anneal_claim([
+        ("`is_in_bounds`", bounds.source), ("`Spec.mapBounds`", bounds.spec),
+        ("`Proof.verify`", bounds.proof), ("Request", ANNEAL / "request.json"),
+    ], requests)
     check_claims(requests)
     matrix = [matrix_entry(path) for path in requests]
     if len({item["name"] for item in matrix}) != len(matrix):

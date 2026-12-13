@@ -11,27 +11,14 @@ from pathlib import Path
 LANES = {
     'development': (
         'aeneas-geometry-evidence', 'aeneas-capital-evidence', 'aeneas-placement-evidence',
-        'aeneas-rng-evidence', 'aeneas-village-pruning-evidence', 'aeneas-range-model-evidence',
-        'aeneas-village-placement-evidence', 'aeneas-village-eligibility-evidence',
+        'aeneas-rng-evidence',
     ),
     'release-rng': (
-        'aeneas-rng-release-evidence', 'aeneas-range-release-evidence', 'aeneas-capital-release-evidence',
-        'aeneas-village-release-evidence',
-        'aeneas-next-float-release-evidence',
-        'aeneas-quadrant-select-release-evidence',
-        'aeneas-start-board-release-evidence',
+        'aeneas-rng-release-evidence',
     ),
     'release-independent': (
-        'aeneas-board-init-release-evidence',
-        'aeneas-capital-writes-release-evidence',
-        'aeneas-quadrant-filter-release-evidence',
-        'aeneas-structure-tag-release-evidence',
-        'aeneas-quadrant-scores-release-evidence',
-        'aeneas-materialization-release-evidence',
-        'aeneas-board-tiles-dense-release-evidence',
-        'aeneas-reserved-start-evidence',
-        'aeneas-board-resources-dense-evidence',
-        'aeneas-quota-evidence',
+        'aeneas-board-tiles-dense-release-evidence', 'aeneas-board-resources-dense-evidence',
+        'aeneas-quota-evidence', 'aeneas-starting-unit-evidence',
     ),
 }
 RELEASE_WORKERS = ('release-rng', 'release-independent')

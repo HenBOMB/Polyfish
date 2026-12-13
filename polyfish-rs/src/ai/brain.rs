@@ -381,7 +381,7 @@ impl<'a> Brain<'a> {
         move_count: usize,
     ) -> (Option<Box<dyn Move>>, Vec<MoveVisit>) {
         let moves = generate_legal_moves(&game.state);
-        self.think_decomposed_with_root(game, &moves, move_count, false)
+        self.think_decomposed_with_root(game, &moves, move_count)
     }
 
     pub fn think_decomposed_from_decision(
@@ -389,7 +389,7 @@ impl<'a> Brain<'a> {
         decision: &crate::Decision<'_>,
         move_count: usize,
     ) -> (Option<Box<dyn Move>>, Vec<MoveVisit>) {
-        self.think_decomposed_with_root(decision.game(), decision.search_moves(), move_count, false)
+        self.think_decomposed_with_root(decision.game(), decision.search_moves(), move_count)
     }
 
     pub fn think_study(
@@ -397,7 +397,7 @@ impl<'a> Brain<'a> {
         decision: &crate::Decision<'_>,
         move_count: usize,
     ) -> (Option<Box<dyn Move>>, Vec<MoveVisit>) {
-        self.think_decomposed_with_root(decision.game(), decision.search_moves(), move_count, true)
+        self.think_decomposed_from_decision(decision, move_count)
     }
 
     fn think_decomposed_with_root(
@@ -405,7 +405,6 @@ impl<'a> Brain<'a> {
         game: &Game,
         moves: &[Box<dyn Move>],
         move_count: usize,
-        study: bool,
     ) -> (Option<Box<dyn Move>>, Vec<MoveVisit>) {
         // Read-and-clear before `self.think` below, which mutably borrows
         // `self.agent` for the rest of this call — `self` can't be touched
@@ -430,9 +429,7 @@ impl<'a> Brain<'a> {
             agent.arm_trace();
         }
         let mut view = game.clone_for_mcts(game.current_player_id());
-        if !study {
-            return agent.select_move_with_decomposed_visits(&mut view, move_count);
-        }
+        // Masking a hidden zone of control can make an illegal route appear open.
         let live = Some(moves);
         match agent {
             SearchAgent::Zero(a) => a.select_visits_at_root(&mut view, move_count, live),

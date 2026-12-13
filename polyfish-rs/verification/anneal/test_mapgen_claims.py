@@ -8,26 +8,12 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from check_mapgen_claims import PROOF_LEDGER as SHEET
-from mapgen_aeneas_completion_tests import AENEAS_OUTPUTS, WORKFLOW_COMPLETION, CompletionTests
+from check_mapgen_claims import ACTIVE_GATES, PROOF_LEDGER as SHEET
+from mapgen_aeneas_completion_tests import AENEAS_OUTPUTS, CompletionTests
 from mapgen_board_tiles_dense_claim_tests import BoardTilesDenseClaimTests
 from mapgen_claim_mutation_tests import ClaimMutationTests
-from mapgen_handoff_source_tests import SettlementHandoffSourceTests
-from mapgen_late_features_claim_tests import LateFeaturesClaimTests
-from mapgen_post_settlement_claim_tests import PostSettlementClaimTests
-from mapgen_late_features_source import END as LATE_FEATURE_END, START as LATE_FEATURE_START
-from mapgen_quadrant_filter_claim_tests import QuadrantFilterClaimTests
-from mapgen_quadrant_scores_claim_tests import QuadrantScoresClaimTests
-from mapgen_quadrant_select_claim_tests import QuadrantSelectClaimTests
-from mapgen_resource_claim_tests import ResourceClaimTests
-from mapgen_settlement_resource_loop_claim_tests import SettlementResourceLoopClaimTests
 from mapgen_specification import SPECIFICATION
 from mapgen_specification_tests import PublicSpecificationTests
-from mapgen_start_board_claim_tests import StartBoardClaimTests
-from mapgen_structure_materialization_claim_tests import StructureMaterializationClaimTests
-from mapgen_structure_tag_claim_tests import StructureTagClaimTests
-from mapgen_tile_field_claim_tests import TileFieldClaimTests
-from mapgen_tile_key_claim_tests import TileKeyClaimTests
 
 
 REPO = Path(__file__).resolve().parents[3]
@@ -35,53 +21,18 @@ CHECKER = Path('polyfish-rs/verification/anneal/check_mapgen_claims.py')
 COMPLETION = Path('polyfish-rs/verification/aeneas/geometry/verify_completion.py')
 WORKFLOW = Path('.github/workflows/aeneas-geometry.yml')
 SETUP = Path('.github/actions/setup-aeneas/action.yml')
-ROTATION = Path('polyfish-rs/verification/anneal/tile-rotation/Spec.lean')
+SPACING = Path('polyfish-rs/verification/anneal/village-spacing/Spec.lean')
+AXIS_REQUEST = Path('polyfish-rs/verification/anneal/capital-axis-start/request.json')
 GEOMETRY = Path('polyfish-rs/verification/aeneas/geometry/GeometryUniversal.lean')
 CAPITAL = Path('polyfish-rs/verification/aeneas/geometry/CapitalContract.lean')
 PLACEMENT = Path('polyfish-rs/verification/aeneas/geometry/PlacementProof.lean')
-PRUNING = PLACEMENT.with_name('VillagePruningProof.lean')
-PRUNING_GATE = PLACEMENT.with_name('verify_village_pruning.py')
-OUTER_VILLAGE_GATE = PLACEMENT.with_name('verify_village_placement.py')
-RELEASE_VILLAGE_GATE = PLACEMENT.with_name('verify_village_release.py')
-ELIGIBILITY_GATE = PLACEMENT.with_name('verify_village_eligibility.py')
-ELIGIBILITY_RULES = PLACEMENT.with_name('VillageEligibilityProof.lean')
-ELIGIBILITY_BOARD = PLACEMENT.with_name('BoardEligibilityProof.lean')
-ELIGIBILITY_SOURCE = Path('polyfish-rs/src/mapgen/village_eligibility.rs')
-COLLECTION = PLACEMENT.with_name('InitialCandidatesProof.lean')
-BOARD_PLACEMENT = PLACEMENT.with_name('BoardVillagePlacementProof.lean')
-BOARD_PLACEMENT_RNG = PLACEMENT.with_name('BoardVillagePlacementRng.lean')
-WRITES_PROOF = PLACEMENT.with_name('VillageWritesProof.lean')
-LIGHTHOUSE_PROOF = PLACEMENT.with_name('LighthouseCornersProof.lean')
-RUIN_PROOF = PLACEMENT.with_name('RuinTargetProof.lean')
-RUIN_PASS_PROOF = PLACEMENT.with_name('RuinPassProof.lean')
-RUIN_PASS_RNG = PLACEMENT.with_name('RuinPassRng.lean')
-PRIMARY_RESOURCE_PROOF = PLACEMENT.with_name('PrimaryResourceProof.lean')
-RANGE = Path('polyfish-rs/verification/aeneas/range_sampling')
-NEXT_FLOAT_PROOF = RANGE / 'NextFloatProof.lean'
-NEXT_FLOAT_GATE = RANGE / 'verify_next_float_release.py'
-BOARD_INIT_PROOF = GEOMETRY.with_name('InitialBoardProof.lean')
-BOARD_INIT_GATE = GEOMETRY.with_name('verify_board_init_release.py')
-BOARD_INIT_SOURCE = Path('polyfish-rs/src/mapgen/board_init.rs')
-CAPITAL_WRITES_PROOF = GEOMETRY.with_name('CapitalWritesProof.lean')
-CAPITAL_WRITES_GATE = GEOMETRY.with_name('verify_capital_writes_release.py')
-CAPITAL_WRITES_SOURCE = Path('polyfish-rs/src/mapgen/capital_writes.rs')
 RNG_RELEASE = Path('polyfish-rs/verification/aeneas/rng/verify_release.py')
-MAPGEN = Path('polyfish-rs/src/mapgen.rs')
-START_BOARD = Path('polyfish-rs/src/mapgen/start_board.rs')
-WRITES = Path('polyfish-rs/src/mapgen/village_writes.rs')
-LIGHTHOUSES = Path('polyfish-rs/src/mapgen/lighthouses.rs')
-LATE_FEATURES = Path('polyfish-rs/src/mapgen/late_features.rs')
-RUINS = Path('polyfish-rs/src/mapgen/ruins.rs')
 RNG_STEP = '      - name: Verify the production RNG bounds\n'
 RNG_RELEASE_STEP = '      - name: Verify the production release RNG bounds\n'
 
 
-class ClaimsTest(CompletionTests, ClaimMutationTests, BoardTilesDenseClaimTests, LateFeaturesClaimTests,
-                 PostSettlementClaimTests, PublicSpecificationTests, QuadrantFilterClaimTests,
-                 QuadrantScoresClaimTests, QuadrantSelectClaimTests, ResourceClaimTests,
-                 SettlementHandoffSourceTests, SettlementResourceLoopClaimTests, StartBoardClaimTests,
-                 StructureMaterializationClaimTests, StructureTagClaimTests,
-                 TileFieldClaimTests, TileKeyClaimTests, unittest.TestCase):
+class ClaimsTest(CompletionTests, ClaimMutationTests, BoardTilesDenseClaimTests,
+                 PublicSpecificationTests, unittest.TestCase):
     def test_workflow_action_revisions_are_full_commit_ids(self):
         workflow = (REPO / WORKFLOW).read_text()
         refs = re.findall(r'^\s*- uses: ([^\s]+)', workflow, re.M)
@@ -107,7 +58,9 @@ class ClaimsTest(CompletionTests, ClaimMutationTests, BoardTilesDenseClaimTests,
     def test_existing_bindings_emit_the_matrix(self):
         result = self.run_checker()
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn('tile-rotation', {item['name'] for item in json.loads(result.stdout)['proof']})
+        self.assertEqual({item['name'] for item in json.loads(result.stdout)['proof']}, {
+            'map-bounds', 'village-spacing', 'capital-quadrants', 'capital-axis-start', 'capital-axis-end',
+        })
 
     def test_rejects_prose_that_disagrees_with_proof(self):
         self.assert_rejected(
@@ -119,19 +72,17 @@ class ClaimsTest(CompletionTests, ClaimMutationTests, BoardTilesDenseClaimTests,
             claim='[Aeneas gate](../polyfish-rs/verification/aeneas/geometry/verify_capital.py)',
         )
 
-    def test_rejects_range_gate_on_the_integer_rng_claim(self):
+    def test_rejects_unrelated_gate_on_the_integer_rng_claim(self):
         self.assert_rejected(
-            SHEET,
-            'aeneas/rng/verify.py)',
-            'aeneas/range_sampling/verify_model.py)',
-            'The ranged claim must link the production entries',
+            SHEET, 'aeneas/rng/verify.py)', 'aeneas/geometry/verify_placement.py)',
+            'placement claim must link each production function',
         )
 
     def test_rejects_shortened_input_domains(self):
         for path, old, new, diagnostic in (
-            (ROTATION, 'width ≤ 30', 'width ≤ 29', 'Formal input domain changed'),
+            (SPACING, '∀ relaxed capital : Bool,', '∀ relaxed : Bool, let capital := false;', 'Formal input domain changed'),
             (GEOMETRY, '(hr : 0 ≤ radius.val ∧ radius.val ≤ 30)\n    (hi :',
-             '(hr : 0 ≤ radius.val ∧ radius.val ≤ 29)\n    (hi :', 'Reviewed capital resource square proof changed'),
+             '(hr : 0 ≤ radius.val ∧ radius.val ≤ 29)\n    (hi :', 'Formal input domain changed'),
             (CAPITAL, '#[11, 14, 16, 18, 20, 30]', '#[11, 14, 16, 18, 20, 29]', 'Formal input domain changed'),
         ):
             with self.subTest(path=path):
@@ -139,14 +90,14 @@ class ClaimsTest(CompletionTests, ClaimMutationTests, BoardTilesDenseClaimTests,
 
     def test_rejects_a_mismatched_target_width(self):
         self.assert_rejected(
-            ROTATION.with_name('request.json'), 'x86_64-unknown-linux-gnu', 'i686-unknown-linux-gnu',
+            SPACING.with_name('request.json'), 'x86_64-unknown-linux-gnu', 'i686-unknown-linux-gnu',
             'documented x86-64 Anneal compilation target',
         )
 
     def test_requires_separate_compilation_scopes(self):
         self.assert_rejected(
-            SHEET, 'The other Aeneas\nclaims apply to the pinned Cargo development configuration',
-            'The other Aeneas claims also apply to the Cargo release configuration', 'Aeneas compilation scope',
+            SHEET, 'proofs apply to the pinned Cargo development configuration',
+            'proofs also apply to the Cargo release configuration', 'Aeneas compilation scope',
         )
         self.assert_rejected(
             SHEET, 'Anneal checks standalone `selected_unit` requests.',
@@ -207,11 +158,11 @@ class ClaimsTest(CompletionTests, ClaimMutationTests, BoardTilesDenseClaimTests,
         )
 
     def test_rejects_anneal_compilation_config_drift(self):
-        request = ROTATION.with_name('request.json')
+        request = SPACING.with_name('request.json')
         for original, replacement in (
             ('"edition": "2024"', '"edition": "2021"'),
             ('"edition": "2024"', '"edition": "2024", "overflow_checks": true'),
-            ('"source_files": ["symmetry.rs"]', '"source_files": ["symmetry.rs", "extra.rs"]'),
+            ('"source_files": ["village_spacing.rs"]', '"source_files": ["village_spacing.rs", "extra.rs"]'),
         ):
             with self.subTest(replacement=replacement):
                 self.assert_rejected(request, original, replacement, 'standalone Rust 2024 Anneal compilation')
@@ -221,7 +172,6 @@ class ClaimsTest(CompletionTests, ClaimMutationTests, BoardTilesDenseClaimTests,
             (GEOMETRY.with_name('verify.py'), "['--lib', '--locked']"),
             (GEOMETRY.with_name('verify_placement.py'), "['--lib', '--locked']"),
             (Path('polyfish-rs/verification/aeneas/rng/verify.py'), "['--lib', '--locked']"),
-            (RANGE / 'verify_model.py', "['--locked']"),
         ):
             with self.subTest(gate=path):
                 self.assert_rejected(
@@ -238,12 +188,12 @@ class ClaimsTest(CompletionTests, ClaimMutationTests, BoardTilesDenseClaimTests,
             '        export CARGO_HOME="$tools/cargo"\n        export CARGO_PROFILE_DEV_DEBUG_ASSERTIONS=false',
             'documented Cargo development configuration',
         )
-        village = '          python3 "$gate/verify_village_placement.py"'
+        placement = '          python3 "$gate/verify_placement.py"'
         for override in ('CARGO_BUILD_TARGET=x86_64-unknown-linux-musl', 'CARGO_BUILD_RUSTFLAGS=-g',
                          'CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS=-g', 'RUSTC_WORKSPACE_WRAPPER=wrapper'):
             with self.subTest(override=override):
                 self.assert_rejected(
-                    WORKFLOW, village, f'          export {override}\n' + village,
+                    WORKFLOW, placement, f'          export {override}\n' + placement,
                     'documented Cargo development configuration',
                 )
 
@@ -254,11 +204,6 @@ class ClaimsTest(CompletionTests, ClaimMutationTests, BoardTilesDenseClaimTests,
                     WORKFLOW, RNG_STEP, RNG_STEP + f'        {setting}\n',
                     'rng/verify.py in an unconditional bash step',
                 )
-        range_step = '      - name: Verify the captured floating range and capital sampling\n'
-        self.assert_rejected(
-            WORKFLOW, range_step, range_step + '        if: ${{ false }}\n',
-            'range_sampling/verify_model.py in an unconditional bash step',
-        )
         self.assert_rejected(
             WORKFLOW, RNG_RELEASE_STEP, RNG_RELEASE_STEP + '        continue-on-error: true\n',
             'rng/verify_release.py in an unconditional bash step',
@@ -302,36 +247,10 @@ class ClaimsTest(CompletionTests, ClaimMutationTests, BoardTilesDenseClaimTests,
         )
 
     def test_rejects_early_exits_before_each_gate(self):
-        gates = (
-            'verify.py" --repo "$GITHUB_WORKSPACE" \\\n'
-            '            --out "$RUNNER_TEMP/aeneas-geometry-evidence"',
-            'verify_capital.py" --repo "$GITHUB_WORKSPACE"',
-            'verify_capital_release.py" --repo "$GITHUB_WORKSPACE"',
-            'verify_village_release.py" --repo "$GITHUB_WORKSPACE"',
-            'verify_next_float_release.py" --repo "$GITHUB_WORKSPACE"',
-            'verify_board_init_release.py" --repo "$GITHUB_WORKSPACE"',
-            'verify_capital_writes_release.py" --repo "$GITHUB_WORKSPACE"',
-            'verify_quadrant_filter_release.py" --repo "$GITHUB_WORKSPACE"',
-            'verify_quadrant_scores_release.py" --repo "$GITHUB_WORKSPACE"',
-            'verify_quadrant_select_release.py" --repo "$GITHUB_WORKSPACE"',
-            'verify_start_board_release.py" --repo "$GITHUB_WORKSPACE"',
-            'verify_structure_tag_release.py" --repo "$GITHUB_WORKSPACE"',
-            'verify_structure_materialization_release.py" --repo "$GITHUB_WORKSPACE"',
-            'verify_placement.py" --repo "$GITHUB_WORKSPACE"',
-            'verify_village_pruning.py" --repo "$GITHUB_WORKSPACE"',
-            'verify_village_placement.py" --repo "$GITHUB_WORKSPACE"',
-            'verify_village_eligibility.py" --repo "$GITHUB_WORKSPACE"',
-            'verify.py" --repo "$GITHUB_WORKSPACE" \\\n'
-            '            --out "$RUNNER_TEMP/aeneas-rng-evidence"',
-            'verify_model.py" --repo "$GITHUB_WORKSPACE"',
-            'verify_release.py" --repo "$GITHUB_WORKSPACE" \\\n'
-            '            --out "$RUNNER_TEMP/aeneas-rng-release-evidence"',
-            'verify_release.py" --repo "$GITHUB_WORKSPACE" \\\n'
-            '            --out "$RUNNER_TEMP/aeneas-range-release-evidence"',
-        )
-        for gate in gates:
+        for gate, (_, marker) in ACTIVE_GATES.items():
             with self.subTest(gate=gate):
-                call = f'          python3 "$gate/{gate}'
+                call = (f'          python3 "$gate/{gate.name}" --repo "$GITHUB_WORKSPACE" \\\n'
+                        f'            --out "$RUNNER_TEMP/{marker}"')
                 self.assert_rejected(WORKFLOW, call, '          exit 0\n' + call, 'with a later completion check')
 
     def test_rejects_filtered_pull_requests(self):
@@ -341,677 +260,38 @@ class ClaimsTest(CompletionTests, ClaimMutationTests, BoardTilesDenseClaimTests,
         )
 
     def test_rejects_missing_terminal_writer(self):
-        for path in (
-            'aeneas/geometry/verify.py', 'aeneas/geometry/verify_capital.py',
-            'aeneas/geometry/verify_capital_release.py',
-            'aeneas/geometry/verify_village_release.py',
-            'aeneas/range_sampling/verify_next_float_release.py',
-            'aeneas/geometry/verify_board_init_release.py',
-            'aeneas/geometry/verify_capital_writes_release.py',
-            'aeneas/geometry/verify_quadrant_filter_release.py',
-            'aeneas/geometry/verify_quadrant_scores_release.py',
-            'aeneas/geometry/verify_quadrant_select_release.py',
-            'aeneas/geometry/verify_start_board_release.py',
-            'aeneas/geometry/verify_structure_tag_release.py',
-            'aeneas/geometry/verify_structure_materialization_release.py',
-            'aeneas/geometry/verify_placement.py', 'aeneas/geometry/verify_village_pruning.py',
-            'aeneas/geometry/verify_village_placement.py',
-            'aeneas/geometry/verify_village_eligibility.py',
-            'aeneas/rng/verify.py',
-            'aeneas/rng/verify_release.py',
-            'aeneas/range_sampling/verify_release.py',
-        ):
-            with self.subTest(gate=path):
+        for gate in ACTIVE_GATES:
+            with self.subTest(gate=gate):
                 self.assert_rejected(
-                    Path('polyfish-rs/verification') / path, '    record_completion(args.out, commit)', '    return',
+                    gate.relative_to(REPO), '    record_completion(args.out, commit)', '    return',
                     'must record completion after its proof checks',
                 )
 
-    def test_rejects_pruning_claim_or_binding_drift(self):
-        self.assert_rejected(
-            SHEET, 'whose selections come from\n  their current lists', 'for every generated board', 'reviewed wording',
-        )
-        self.assert_rejected(
-            PRUNING, '(hw : 0 < width.val ∧ width.val ≤ 30) {candidates remaining : Candidates}',
-            '(hw : 0 < width.val ∧ width.val ≤ 29) {candidates remaining : Candidates}', 'trace contracts',
-        )
-        self.assert_rejected(
-            PRUNING, '(member : a ∈ candidates.val)', '(member : True)', 'trace contracts',
-        )
-        self.assert_rejected(
-            PRUNING_GATE, 'MapgenProfile::prune_village_candidates', 'MapgenProfile::blocks_village',
-            'capture the production method',
-        )
-        self.assert_rejected(
-            WRITES, 'profile.prune_village_candidates(&mut candidates, selected, width);',
-            '// profile.prune_village_candidates(&mut candidates, selected, width);', 'production village selection loop',
-        )
+    def test_rejects_axis_proof_dependency_drift(self):
+        self.assert_rejected(AXIS_REQUEST, '"module": "CapitalAxisRun"', '"module": "Unused"',
+                             'Expected Unused.lean within the Lean proof root')
+        self.assert_rejected(AXIS_REQUEST, '"path": "CapitalAxisRun.lean"',
+                             '"path": "../aeneas/geometry/CapitalContract.lean"',
+                             'Expected CapitalAxisRun.lean within the Lean proof root')
 
-    def test_rejects_overstated_ranged_claim_and_missing_trust_boundary(self):
-        claim = '[Aeneas gate](../polyfish-rs/verification/aeneas/range_sampling/verify_model.py)'
-        self.assert_rejected(
-            SHEET, 'already selected valid quadrant', 'generated final board', 'reviewed wording', claim=claim,
-        )
-        self.assert_rejected(
-            SHEET, "borrows and storage lifetimes.", 'operations.', 'reviewed wording', claim=claim,
-        )
-        self.assert_rejected(
-            SHEET, "gate's checked Cargo development configuration", 'production release configuration',
-            'reviewed wording', claim=claim,
-        )
+    def test_rejects_non_selected_or_multiple_roots(self):
+        self.assert_rejected(AXIS_REQUEST, '"kind": "selected_unit"', '"kind": "crate"',
+                             'Expected a selected_unit scope with one Rust entry point')
+        self.assert_rejected(AXIS_REQUEST, '"capital_axis_start"', '"capital_axis_start", "capital_axis_end"',
+                             'Expected a selected_unit scope with one Rust entry point')
+        self.assert_rejected(AXIS_REQUEST, '"capital_axis_start"', '"capital_axis_end"',
+                             'Anneal request must capture capital_axis_start from mapgen/capital_geometry.rs')
 
-    def test_rejects_broader_village_loop_claims(self):
-        claim = '[Aeneas gate](../polyfish-rs/verification/aeneas/geometry/verify_village_placement.py)'
-        for old, new in (
-            ('and an eligibility callback that returns the\n  specified Boolean on each index, the candidate scan',
-             'the candidate scan'),
-            ('the draw callback `|len| rng.next_index(len)`\n'
-             '  using the captured `DotNetRandom::next_index` from a valid initial RNG state',
-             'any draw callback'),
-            ('and a tag callback that successfully returns `"village"` on each call', 'for every final board'),
-            ('callback that successfully returns `"village"`', 'callback that returns any string'),
-            ("gate's checked Cargo development configuration on x86-64 Linux", 'deployed release configuration'),
-        ):
-            with self.subTest(old=old):
-                self.assert_rejected(SHEET, old, new, 'reviewed wording', claim=claim)
-
-    def test_rejects_village_loop_contract_and_audit_changes(self):
-        for path, old, new, diagnostic in (
-            (COLLECTION, 'keepInst.call keep i = .ok (eligible i.val)', 'keepInst.call keep i = .ok false',
-             'Village loop contract changed'),
-            (BOARD_PLACEMENT, '(hlen : candidates.length ≤ 900)', '(hlen : candidates.length ≤ 899)',
-             'Village loop contract changed'),
-            (BOARD_PLACEMENT, 'recorded map finishedTile chosen r.1', 'recorded map finishedTile [] r.1',
-             'Village loop contract changed'),
-            (WRITES_PROOF, 'above := some "village"', 'above := none',
-             'Village loop contract changed'),
-            (BOARD_PLACEMENT_RNG, 'call_mut := OuterVillage.nextIndex', 'call_mut := fun rng len => ok (len, rng)',
-             'Village loop contract changed'),
-            (BOARD_PLACEMENT_RNG, '#print axioms place_post_terrain_seeded', '',
-             'Every village loop theorem must have exactly one Lean axiom audit'),
-        ):
-            with self.subTest(path=path, old=old):
-                self.assert_rejected(path, old, new, diagnostic)
-
-    def test_rejects_unbound_village_loop_source_or_evidence(self):
-        self.assert_rejected(
-            MAPGEN, '&|| "village".to_string()', '&|| "ruin".to_string()',
-            'production village selection loop',
-        )
-        self.assert_rejected(
-            WRITES, 'settlements[index as usize] = 1;', 'settlements[index as usize] = 2;',
-            'production tile and settlement writes',
-        )
-        self.assert_rejected(
-            OUTER_VILLAGE_GATE, "compile_proof(args, baseline, baseline_env, 'OuterVillageRng', DRAW_THEOREMS)",
-            'pass', 'Reviewed village loop capture, translation or audit changed',
-        )
-        self.assert_rejected(
-            WORKFLOW, '--range "$RUNNER_TEMP/aeneas-range-model-evidence"',
-            '--range "$RUNNER_TEMP/aeneas-range-model-evidence/mutation"',
-            'geometry/verify_village_placement.py in an unconditional bash step',
-        )
-
-    def test_rejects_unbound_lighthouse_corner_claim(self):
-        for path, old, new, diagnostic in (
-            (SHEET, 'selects none of these indices and preserves the tile and settlement entries',
-             'preserves every village on the final board and preserves the tile and settlement entries',
-             'reviewed wording'),
-            (SHEET, 'at each one. For a nonnegative',
-             "at each one. The generator's lighthouse pass uses those indices at version\n"
-             '  114 and above. For a nonnegative', 'reviewed wording'),
-            (SHEET, '`LighthouseCorners.placement_excludes_lighthouse_corners`',
-             '`LighthouseCorners.corners_only`', 'must link the production entries'),
-            (LIGHTHOUSE_PROOF, 'theorem corners_exact (width : I32) (hw : 0 < width.val ∧ width.val ≤ 30)',
-             'theorem corners_exact (width : I32) (hw : 0 < width.val ∧ width.val ≤ 29)',
-             'Village loop contract changed'),
-            (LIGHTHOUSE_PROOF, '#print axioms placement_excludes_lighthouse_corners', '',
-             'Every village loop theorem must have exactly one Lean axiom audit'),
-            (LIGHTHOUSES, 'size * size - 1', 'size + 1', 'production lighthouse corner targets and call site'),
-            (MAPGEN.with_suffix('') / 'post_settlement.rs', 'width: size,\n            version: version,',
-             'width: size - 1,\n            version: version,', 'Reviewed post-settlement continuation changed'),
-            (MAPGEN.with_suffix('') / 'post_settlement.rs', '    late_features::place(',
-             '    #[cfg(any())]\n    late_features::place(', 'Reviewed post-settlement continuation changed'),
-            (LATE_FEATURES, 'lighthouses::place(map, settings.width, settings.version, lighthouse_tag);',
-             'lighthouses::place(map, settings.width - 1, settings.version, lighthouse_tag);',
-             'Reviewed late-feature wrapper changed'),
-            (OUTER_VILLAGE_GATE, "compile_proof(args, baseline, baseline_env, 'LighthouseCornersProof', CORNER_THEOREMS)",
-             'pass', 'Reviewed village loop capture, translation or audit changed'),
-        ):
-            with self.subTest(path=path, old=old):
-                self.assert_rejected(path, old, new, diagnostic)
-
-    def test_requires_late_feature_source_order_mutation(self):
-        self.assert_rejected(
-            RELEASE_VILLAGE_GATE, '        check_late_feature_mutation(args, commit, source_bytes, env, dependencies, scratch)',
-            '        pass', 'Reviewed release village capture, dependency, proof, mutation or completion binding changed',
-        )
-
-    def test_requires_reviewed_post_settlement_proof_and_renderer(self):
-        for file, before, after in (
-            ('PostSettlementProof.lean', '#print axioms exact_order\n', ''),
-            ('render_post_settlement.py', 'def render_post_settlement(generated, shared):',
-             'def render_post_settlement(generated, shared=None):'),
-        ):
-            with self.subTest(file=file):
-                self.assert_rejected(RELEASE_VILLAGE_GATE.with_name(file), before, after,
-                                     f'Reviewed post-settlement proof or renderer changed in {file}')
-
-    def test_rejects_disabled_late_feature_region(self):
-        source = (self.repo / MAPGEN).read_text()
-        start = source.index(LATE_FEATURE_START.decode("utf-8"))
-        end = source.index(LATE_FEATURE_END.decode("utf-8")) + len(LATE_FEATURE_END)
-        region = source[start:end]
-        self.assert_rejected(
-            MAPGEN, region, "    if false {\n" + region + "    }\n",
-            'Reviewed generator materialization source changed',
-        )
-
-    def test_rejects_broader_ruin_or_primary_resource_claims(self):
-        for old, new in (
-            ('`ruins::try_place` helper returns', "generator's complete ruin pass returns"),
-            ('When the adjacency\n  callback successfully returns a Boolean for the supplied slices and index\n'
-             '  and the tag callback successfully returns a string, one attempt', 'For any callbacks, one attempt'),
-            ('the same board size, an attempt at a recorded selection', 'any board size, an attempt at a recorded selection'),
-            ('captured `primary_resource` selector returns a tag different from',
-             'resource removal preserves every structure tagged'),
-        ):
-            with self.subTest(old=old):
-                self.assert_rejected(SHEET, old, new, 'reviewed wording')
-
-    def test_rejects_unbound_ruin_and_primary_resource_evidence(self):
-        for path, old, new, diagnostic in (
-            (SHEET, '`RuinTarget.try_place_preserves_all_positive_statuses`',
-             '`RuinTarget.target_excluded_exact`', 'must link the production entries'),
-            (RUINS, 'settlements[index as usize] > 0', 'settlements[index as usize] > 1',
-             'reviewed production ruin attempt helpers'),
-            (MAPGEN, 'TribeType::Bardur | TribeType::Elyrion | TribeType::Hoodrick => "game",',
-             'TribeType::Bardur | TribeType::Elyrion | TribeType::Hoodrick => "village",',
-             'reviewed production primary resource selector'),
-            (RUIN_PROOF, '(hruinMap : (ruinMap.length : Int) = tileCount.val)',
-             '(hruinMap : (ruinMap.length : Int) ≤ tileCount.val)', 'Village loop contract changed'),
-            (RUIN_PROOF, '#print axioms selected_villages_reject_ruin_targets', '',
-             'Every village loop theorem must have exactly one Lean axiom audit'),
-            (PRIMARY_RESOURCE_PROOF, 'tag ≠ toStr "village"', 'tag ≠ toStr "lighthouse"',
-             'Village loop contract changed'),
-            (OUTER_VILLAGE_GATE, "compile_proof(args, baseline, baseline_env, 'RuinTargetProof', RUIN_THEOREMS)",
-             'pass', 'Reviewed village loop capture, translation or audit changed'),
-            (OUTER_VILLAGE_GATE,
-             "compile_proof(args, baseline, baseline_env, 'PrimaryResourceProof', PRIMARY_RESOURCE_THEOREMS)",
-             'pass', 'Reviewed village loop capture, translation or audit changed'),
-        ):
-            with self.subTest(path=path, old=old):
-                self.assert_rejected(path, old, new, diagnostic)
-
-    def test_rejects_broader_ruin_pass_claims(self):
-        claim = '[`RuinPass.place_seeded_preserves_settled_tiles`]('
-        for old, new in (
-            ('`ruins::place` loop takes tile and settlement-status slices of length',
-             'generator produces a final board with tile and settlement-status slices of length'),
-            ('return an in-bounds index, and leave a valid\n  state.',
-             'return any index and leave any draw state.'),
-            ('The tag callback must successfully return a\n  string.', 'The tag callback may fail.'),
-            ('For positive `tile_count` and a valid initial RNG\n  state',
-             'For any `tile_count` and RNG state'),
-            ('using the checked\n  development `next_range(0, tile_count)` model',
-             'using the release `next_range(0, tile_count)` model'),
-        ):
-            with self.subTest(old=old):
-                self.assert_rejected(SHEET, old, new, 'reviewed wording', claim=claim)
-
-    def test_rejects_unbound_ruin_pass_evidence(self):
-        for path, old, new, diagnostic in (
-            (SHEET, '`RuinPass.place_seeded_preserves_settled_tiles`',
-             '`RuinPass.place_preserves_settled_tiles`', 'must link the production entries'),
-            (RUINS, 'attempted += 1;', 'attempted += 0;', 'reviewed production ruin loop'),
-            (RUIN_PASS_PROOF, '(hmap : (map.length : Int) = tileCount.val)',
-             '(hmap : (map.length : Int) ≤ tileCount.val)', 'Village loop contract changed'),
-            (RUIN_PASS_RNG, '#print axioms place_seeded_preserves_settled_tiles', '',
-             'Every village loop theorem must have exactly one Lean axiom audit'),
-            (OUTER_VILLAGE_GATE, "compile_proof(args, baseline, baseline_env, 'RuinPassProof', RUIN_PASS_THEOREMS)",
-             'pass', 'Reviewed village loop capture, translation or audit changed'),
-            (OUTER_VILLAGE_GATE, "compile_proof(args, baseline, baseline_env, 'RuinPassRng', SEEDED_RUIN_PASS_THEOREMS)",
-             'pass', 'Reviewed village loop capture, translation or audit changed'),
-        ):
-            with self.subTest(path=path, old=old):
-                self.assert_rejected(path, old, new, diagnostic)
-
-    def test_rejects_broader_eligibility_claims(self):
-        for old, new in (
-            ('settlement-status slices must each contain exactly', 'the settlement-status slice may contain up to'),
-            ('status 2 is a capital marker', 'status 1 is a capital marker'),
-            ('post-terrain collector', 'final board generator'),
-            ("gate's checked Cargo development configuration on x86-64 Linux, for\n  any profile",
-             'deployed release binaries, for any profile'),
-        ):
-            with self.subTest(old=old):
-                self.assert_rejected(SHEET, old, new, 'reviewed wording')
-
-    def test_rejects_eligibility_contract_and_audit_changes(self):
-        for path, old, new, diagnostic in (
-            (ELIGIBILITY_BOARD, '(htiles : tileCount.val = width.val * width.val)',
-             '(htiles : tileCount.val ≤ width.val * width.val)', 'Village eligibility contract changed'),
-            (ELIGIBILITY_BOARD, '(hmap : (map.length : Int) = tileCount.val)',
-             '(hmap : (map.length : Int) = tileCount.val + 1)', 'Village eligibility contract changed'),
-            (ELIGIBILITY_BOARD, '(hland : (land.length : Int) = tileCount.val)',
-             '(hland : (land.length : Int) = tileCount.val + 1)', 'Village eligibility contract changed'),
-            (ELIGIBILITY_BOARD, '(hsettlements : (settlements.length : Int) = tileCount.val)',
-             '(hsettlements : (settlements.length : Int) = tileCount.val + 1)', 'Village eligibility contract changed'),
-            (ELIGIBILITY_BOARD, "settlements.val[capital.val]'capital.isLt = 2#i32",
-             "settlements.val[capital.val]'capital.isLt = 1#i32", 'Village eligibility contract changed'),
-            (ELIGIBILITY_RULES, 'threshold profile (status = 2#i32)',
-             'threshold profile (status = 1#i32)', 'Village eligibility contract changed'),
-            (ELIGIBILITY_RULES, 'edge ≠ 3', 'edge ≠ 4', 'Village eligibility contract changed'),
-            (ELIGIBILITY_BOARD, '#print axioms collected_capital_clearance', '',
-             'Every village eligibility theorem must have exactly one Lean axiom audit'),
-        ):
-            with self.subTest(path=path, old=old):
-                self.assert_rejected(path, old, new, diagnostic)
-
-    def test_rejects_unbound_eligibility_source_or_evidence(self):
-        self.assert_rejected(
-            BOARD_INIT_SOURCE,
-            'let tile_count = size * size;', 'let tile_count = size * size - 1;',
-            'production square-board collection call',
-        )
-        self.assert_rejected(
-            START_BOARD, 'board_init::initial_board(map_size)', 'board_init::initial_board(MapSize::Tiny)',
-            'production square-board collection call',
-        )
-        self.assert_rejected(
-            ELIGIBILITY_SOURCE, 'map[index as usize].terrain_type,', 'map[0].terrain_type,',
-            'production candidate callback and array reads',
-        )
-        self.assert_rejected(
-            ELIGIBILITY_GATE, "compile_proof(args, baseline, baseline_env, 'BoardEligibilityProof', BOARD_THEOREMS)",
-            'pass', 'Reviewed eligibility capture or audit changed',
-        )
-        self.assert_rejected(
-            WORKFLOW, '--out "$RUNNER_TEMP/aeneas-village-eligibility-evidence"',
-            '--out "$RUNNER_TEMP/aeneas-village-pruning-evidence"',
-            'geometry/verify_village_eligibility.py in an unconditional bash step',
-        )
-
-    def test_rejects_range_contract_scope_or_audit_changes(self):
-        for path, old, new, diagnostic in (
-            ('CertifiedRange.lean', '(ordered : lo.val < hi.val)', '(ordered : lo.val + 1 < hi.val)',
-             'Float range or capital sampling contract changed'),
-            ('CapturedFloatProof.lean', 'r = (lo, rng) ⦄', 'r.1 = lo ⦄',
-             'Float range or capital sampling contract changed'),
-            ('CertifiedCapital.lean', 'nextRange next yr.start yr.end', 'nextRange rng yr.start yr.end',
-             'Float range or capital sampling contract changed'),
-            ('CertifiedCapital.lean', '#print axioms from_seed_recovers_quadrant', '',
-             'Every range theorem must have exactly one Lean axiom audit'),
-        ):
-            with self.subTest(path=path, old=old):
-                self.assert_rejected(RANGE / path, old, new, diagnostic)
-
-    def test_rejects_drift_in_reviewed_capture_translator_and_audit(self):
-        for path, old, new in (
-            ('verify_model.py', 'DotNetRandom::next_range', 'DotNetRandom::next_index'),
-            ('audit_range_llbc.py', "file['contents'].encode('utf-8') == source_bytes", 'True'),
-            ('map_range_slice.py', "lambda a, b: f'{a} * {b}'", "lambda a, b: f'{a} + {b}'"),
-            ('FloatRangePrimitives.lean', 'Float.Model.ofInt value.val', 'Float.Model.ofInt 0'),
-            ('verify_float.py', 'check_axioms(output, theorems)', 'pass'),
-        ):
-            with self.subTest(path=path):
-                self.assert_rejected(RANGE / path, old, new, 'Reviewed float capture, translation or audit changed')
-
-    def test_rejects_unbound_capital_call_path_or_workflow_inputs(self):
-        self.assert_rejected(
-            MAPGEN.parent / 'mapgen/quadrant_capitals.rs',
-            'draw(y_range.start, y_range.end)', 'draw(x_range.start, x_range.end)',
-            'requires the two production capital draws',
-        )
-        self.assert_rejected(
-            WORKFLOW, '--rng "$RUNNER_TEMP/aeneas-rng-evidence/baseline"',
-            '--rng "$RUNNER_TEMP/aeneas-rng-evidence/mutation"',
-            'range_sampling/verify_model.py in an unconditional bash step',
-        )
-
-    def test_release_range_requires_the_release_rng_receipt(self):
-        self.assert_rejected(
-            WORKFLOW, '--rng "$RUNNER_TEMP/aeneas-rng-release-evidence"',
-            '--rng "$RUNNER_TEMP/aeneas-rng-evidence"',
-            'range_sampling/verify_release.py in an unconditional bash step',
-        )
-
-    def test_release_capital_requires_release_range_evidence(self):
-        self.assert_rejected(
-            WORKFLOW, '--range "$RUNNER_TEMP/aeneas-range-release-evidence"',
-            '--range "$RUNNER_TEMP/aeneas-range-model-evidence"',
-            'geometry/verify_capital_release.py in an unconditional bash step',
-        )
-
-    def test_release_capital_rejects_broader_wording_and_wrong_links(self):
-        claim = '[`ReleaseCapitalSampling.from_seed_recovers_quadrant`]('
-        for original, replacement in (
-            ('`x86_64-unknown-linux-gnu` with default features, for widths',
-             '`aarch64-unknown-linux-gnu` with default features, for widths'),
-            ('Starting with an already selected valid quadrant', 'Starting before choosing a quadrant'),
-            ('index whose replay classification recovers that quadrant', 'index that the final capital occupies'),
-        ):
-            with self.subTest(replacement=replacement):
-                self.assert_rejected(SHEET, original, replacement, 'reviewed wording', claim=claim)
-        self.assert_rejected(
-            SHEET, '`ReleaseCapitalSampling.from_seed_recovers_quadrant`',
-            '`CapturedFloatRange.from_seed_recovers_quadrant`', 'must link the production entries', claim=claim,
-        )
-        self.assert_rejected(
-            SHEET, '[Release range gate](../polyfish-rs/verification/aeneas/range_sampling/verify_release.py)',
-            '[Release range gate](../polyfish-rs/verification/aeneas/range_sampling/verify_model.py)',
-            'must link the production entries', claim=claim,
-        )
-
-    def test_release_capital_rejects_capture_dependency_and_mutation_drift(self):
-        gate = GEOMETRY.with_name('verify_capital_release.py')
-        for original, replacement in (
-            ("'--locked', '--release', '--target', TARGET", "'--locked', '--target', TARGET"),
-            ('crate::mapgen::capital_spawn_quadrant', 'crate::mapgen::generate'),
-            ("file['contents'].encode('utf-8') == sources[source]", 'True'),
-            ("json.loads((evidence / 'completion.json').read_text()) == completion_record(commit)", 'True'),
-            ('dependencies = require_dependencies(args, commit)', 'dependencies = []'),
-            ("replacement=b'range.start <= coordinate && coordinate <= range.end'",
-             "replacement=b'range.start <= coordinate && coordinate < range.end'"),
-            ("expected_errors=('unsolved goals', 'axisStop')", 'expected_errors=()'),
-        ):
-            with self.subTest(replacement=replacement):
-                self.assert_rejected(gate, original, replacement, 'Reviewed release capital capture')
-        self.assert_rejected(
-            GEOMETRY.with_name('CapitalChecks.lean'),
-            '857#i32 30#i32 5#usize = Result.ok none', '857#i32 30#i32 5#usize = Result.ok (some 7#i32)',
-            'mutation must check the original exclusive endpoint',
-        )
-        self.assert_rejected(
-            GEOMETRY.with_name('verify.py'), 'source.write_bytes(source_bytes.replace(boundary, replacement))',
-            'source.write_bytes(source_bytes)', 'Reviewed release capital toolchain, audit or mutation helper',
-        )
-        self.assert_rejected(
-            COMPLETION, 'if record != expected:', 'if False:', 'Reviewed release capital capture, proof or completion',
-        )
-
-    def test_release_capital_rejects_changed_draws_and_missing_axiom_audit(self):
-        proof = RANGE / 'ReleaseCapitalSampling.lean'
-        self.assert_rejected(
-            proof, 'nextRange next yr.start yr.end', 'nextRange rng yr.start yr.end', 'two-draw contract changed',
-        )
-        self.assert_rejected(
-            proof, 'I32.wrapping_mul y (i32 w)', 'I32.wrapping_mul x (i32 w)', 'two-draw contract changed',
-        )
-        self.assert_rejected(
-            proof, '#print axioms from_seed_recovers_quadrant', '', 'Every release capital theorem',
-        )
-
-    def test_release_village_requires_its_profile_inputs_and_intermediate_scope(self):
-        claim = '[Aeneas gate](../polyfish-rs/verification/aeneas/geometry/verify_village_release.py)'
-        for original, replacement in (
-            ('with default features, the post-terrain village', 'with any features, the post-terrain village'),
-            ('for every profile and width 1 through 30. It requires a tile',
-             'for every profile and positive width. It requires a tile'),
-            ('that length, the draw callback `|len| rng.next_index(len)` using the captured\n'
-             '  `DotNetRandom::next_index` from a valid initial RNG state',
-             'any length, any input RNG state'),
-            ('the draw callback `|len| rng.next_index(len)` using the captured\n'
-             '  `DotNetRandom::next_index` from a valid initial RNG state',
-             'any draw callback with a valid initial RNG state'),
-            ('and a tag callback\n  that successfully returns `"village"` on each call', 'and any tag callback'),
-            ('This claim ends at the phase\'s returned arrays.', 'These statements hold for the final board.'),
-            ('Whether that branch executes\n  with these inputs is a separate proof obligation.',
-             'The generator always executes this branch with these inputs.'),
-        ):
-            with self.subTest(replacement=replacement):
-                self.assert_rejected(SHEET, original, replacement, 'reviewed wording', claim=claim)
-        self.assert_rejected(
-            SHEET, '[Aeneas gate](../polyfish-rs/verification/aeneas/geometry/verify_village_release.py)',
-            '[Aeneas gate](../polyfish-rs/verification/aeneas/geometry/verify_village_placement.py)',
-            'must link',
-        )
-
-    def test_release_village_requires_the_reviewed_capture_and_negative_controls(self):
-        for original, replacement in (
-            ("'--locked', '--release', '--target', RELEASE_TARGET",
-             "'--locked', '--target', RELEASE_TARGET"),
-            ('== source_bytes[path].decode(\'utf-8\')', 'is not None'),
-            ('dependencies = require_dependencies(args, commit)', 'dependencies = []'),
-            ('        check_mutations(args, commit, source_bytes, env, dependencies, scratch)\n', ''),
-            ('baseline, env, source_bytes, dependencies, tail=True, resources=True)',
-             'baseline, env, source_bytes, dependencies, tail=False, resources=True)'),
-            ('baseline, env, source_bytes, dependencies, tail=True, resources=True)',
-             'baseline, env, source_bytes, dependencies, tail=True, resources=False)'),
-            ("('AsymmetricTailProof', TAIL_THEOREMS),", ''),
-            ("('EarlyResourceCarry', EARLY_RESOURCE_THEOREMS),", ''),
-            ("('SettlementCentersProof', CENTER_THEOREMS),", ''),
-            ("('EarlyResourceSchedule', ('EarlyResourceSchedule.phase_carry',)),", ''),
-            ("compile_proof(args, baseline, lean_env, 'VillagePreservationProof', VILLAGE_PRESERVATION_THEOREMS)",
-             'pass'),
-            ('        check_sequence_mutation(args, lean_env)\n', ''),
-            ('        check_tail_mutation(args, commit, source_bytes, env, dependencies, scratch)\n', ''),
-            ('        check_square_mutation(args, commit, source_bytes, env, dependencies, scratch)\n', ''),
-            ('        roll_env = check_rolls(args, commit, source_bytes, env, lean_env, scratch)\n',
-             '        roll_env = lean_env\n'),
-            ('        check_choice_models(args, baseline, env, roll_env)\n', ''),
-            ("b'if count_tag { count + 2 }', SNAPSHOT_ERROR", "b'if count_tag { count + 2 }', INSTRUCTION_ERROR"),
-            ('        check_center_mutation(args, commit, source_bytes, env, dependencies, scratch)\n', ''),
-        ):
-            with self.subTest(replacement=replacement):
-                self.assert_rejected(RELEASE_VILLAGE_GATE, original, replacement, 'Reviewed release village capture')
-        self.assert_rejected(
-            GEOMETRY.with_name('verify.py'), "require(rc == 0, f'Generated model failed to check:",
-            "require(True, f'Generated model failed to check:", 'Reviewed release village toolchain',
-        )
-
-    def test_release_village_requires_same_attempt_release_completion(self):
-        self.assert_rejected(
-            WORKFLOW_COMPLETION, "        'aeneas-village-release-evidence',\n", '',
-            'requires current-attempt release completion evidence',
-        )
-        self.assert_rejected(
-            WORKFLOW_COMPLETION, 'if records[name] != expected:', 'if False:',
-            'requires current-attempt release completion evidence',
-        )
-        self.assert_rejected(
-            WORKFLOW, 'verify_village_release.py" --repo "$GITHUB_WORKSPACE"',
-            'verify_village_placement.py" --repo "$GITHUB_WORKSPACE"',
-            'geometry/verify_village_release.py in an unconditional bash step',
-        )
-
-    def test_next_float_claim_requires_exact_scope_witness_and_links(self):
-        for original, replacement in (
-            ('with default features, `DotNetRandom::next_float`',
-             'with all Cargo features, `DotNetRandom::next_float`'),
-            ('completes from a valid RNG state and returns valid RNG state.',
-             'completes for any RNG state.'),
-            ('raw integer sample `2147483646`, the binary32 result model yields',
-             'raw integer sample `2147483645`, the binary32 result model yields'),
-            ('Its reachability from a seed and the generator\'s use of the draw are\n'
-             '  separate proof obligations.',
-             'This proves the generator reaches the draw from every seed.'),
-        ):
-            with self.subTest(replacement=replacement):
-                self.assert_rejected(SHEET, original, replacement, 'reviewed wording')
-        self.assert_rejected(
-            SHEET, '[`PolyfishNextFloat.exact_state_projection`]',
-            '[`PolyfishNextFloat.seeded_generation`]', 'must link the production entries',
-        )
-
-    def test_next_float_claim_requires_bound_source_projection_and_capture(self):
-        self.assert_rejected(
-            Path('polyfish-rs/src/dotnet_rng.rs'), '        self.sample() as f32',
-            '        self.internal_sample();\n        self.sample() as f32',
-            'requires the production sample and narrowing wrapper',
-        )
-        self.assert_rejected(
-            NEXT_FLOAT_PROOF, '#print axioms exact_state_projection', '',
-            'Every next-float theorem must have exactly one Lean axiom audit',
-        )
-        self.assert_rejected(
-            NEXT_FLOAT_PROOF, '0x3f800000 := by decide', '0x3f7fffff := by decide',
-            'Reviewed next-float projection or binary32 witness changed',
-        )
-        for original, replacement in (
-            ("'--locked', '--release', '--target', TARGET", "'--locked', '--target', TARGET"),
-            ('dependencies = require_dependencies(args, commit)', 'dependencies = []'),
-            ('check_mutation(args, commit, source_bytes, env, scratch)\n    require', 'pass\n    require'),
-        ):
-            with self.subTest(replacement=replacement):
-                self.assert_rejected(NEXT_FLOAT_GATE, original, replacement, 'Reviewed next-float capture')
-
-    def test_next_float_claim_requires_the_current_release_attempt(self):
-        self.assert_rejected(
-            WORKFLOW_COMPLETION, "        'aeneas-next-float-release-evidence',\n", '',
-            'The next-float claim requires current-attempt release completion evidence',
-        )
-
-    def test_board_initialization_claim_requires_exact_widths_fields_and_scope(self):
-        for original, replacement in (
-            ('with default features, `board_init::initial_board`',
-             'with any Cargo features, `board_init::initial_board`'),
-            ('widths 11, 14, 16, 18, 20, and 30 respectively.',
-             'all widths from 11 through 30.'),
-            ('tribe affinity, or original tribe affinity, and every land flag is false.',
-             'or tribe affinity, and every land flag is true.'),
-            ('an integer count from 0 through 900, `board_init::empty_settlements`',
-             'any signed count, `board_init::empty_settlements`'),
-            ("A structural check matches the generator's allocation call sites. Their\n"
-             '  execution and the later generator phases are separate proof obligations.',
-             'This proves the generator initializes and returns a final board.'),
-        ):
-            with self.subTest(replacement=replacement):
-                self.assert_rejected(SHEET, original, replacement, 'reviewed wording')
-        self.assert_rejected(
-            SHEET, '[`InitialBoardProof.empty_settlements_exact`]', '[`InitialBoardProof.final_board_exact`]',
-            'must link the production entries',
-        )
-
-    def test_board_initialization_requires_source_theorems_and_capture(self):
-        self.assert_rejected(
-            START_BOARD, 'board_init::empty_settlements(tile_count)', 'board_init::empty_settlements(tile_count - 1)',
-            'requires the production allocation call sites',
-        )
-        self.assert_rejected(
-            BOARD_INIT_SOURCE, 'vec![false; tile_count as usize]', 'vec![true; tile_count as usize]',
-            'Reviewed production board initialization source changed',
-        )
-        self.assert_rejected(
-            BOARD_INIT_PROOF, '#print axioms empty_settlements_exact', '',
-            'Every board initialization theorem must have exactly one Lean axiom audit',
-        )
-        self.assert_rejected(
-            BOARD_INIT_PROOF, '| .Massive => 30#i32', '| .Massive => 31#i32',
-            'Reviewed board initialization contract changed',
-        )
-        for original, replacement in (
-            ("'--locked', '--release', '--target', TARGET", "'--locked', '--target', TARGET"),
-            ('    audit_capture(crate, llbc, sources)', '    pass'),
-            ('expected_errors=("\'change\' tactic failed", \'idx := 0#i32\')', 'expected_errors=()'),
-        ):
-            with self.subTest(replacement=replacement):
-                self.assert_rejected(BOARD_INIT_GATE, original, replacement, 'Reviewed release board initialization')
-
-    def test_board_initialization_requires_the_current_release_attempt(self):
-        self.assert_rejected(
-            WORKFLOW_COMPLETION, "        'aeneas-board-init-release-evidence',\n", '',
-            'The board initialization claim requires current-attempt release completion evidence',
-        )
-
-    def test_capital_writes_require_exact_inputs_marker_scope_and_links(self):
-        for original, replacement in (
-            ('with default features, `capital_writes::stamp_capitals`',
-             'with all Cargo features, `capital_writes::stamp_capitals`'),
-            ('terminates for supplied nonnegative positions within both the tile and land-flag',
-             'terminates for all possible positions in the tile'),
-            ('and the tag callback must successfully return `"capital"`.',
-             'and the tag callback may return any tag.'),
-            ('From a zero-filled settlement slice the result is 2 exactly at',
-             'From any settlement slice the result is 2 exactly at'),
-            ('Capital selection, whether the generator\n'
-             '  executes the calls with these inputs, and later board phases are separate proof\n'
-             '  obligations.',
-             'The generator selects and marks every final capital.'),
-        ):
-            with self.subTest(replacement=replacement):
-                self.assert_rejected(SHEET, original, replacement, 'reviewed wording')
-        self.assert_rejected(
-            SHEET, '[`CapitalWritesProof.markers_from_empty`]', '[`CapitalWritesProof.final_capital_positions`]',
-            'must link the production entries',
-        )
-
-    def test_capital_writes_require_source_theorems_and_capture(self):
-        self.assert_rejected(
-            MAPGEN, '&|| "capital".to_string(),', '&|| "village".to_string(),',
-            'requires the production write call sites and tag callback',
-        )
-        self.assert_rejected(
-            START_BOARD, 'capital_writes::mark_capitals(&capital_cells, &mut village_map);',
-            'capital_writes::mark_capitals(&[], &mut village_map);',
-            'requires the production write call sites and tag callback',
-        )
-        self.assert_rejected(
-            CAPITAL_WRITES_SOURCE, 'settlements[capitals[i] as usize] = 2;',
-            'settlements[capitals[i] as usize] = 1;', 'Reviewed production capital write source changed',
-        )
-        self.assert_rejected(
-            CAPITAL_WRITES_PROOF, '#print axioms stamp_capitals_exact', '',
-            'Every capital writes theorem must have exactly one Lean axiom audit',
-        )
-        self.assert_rejected(
-            CAPITAL_WRITES_PROOF, 'if cell ∈ capitals.val.map Position then 2#i32 else 0#i32',
-            'if cell ∈ capitals.val.map Position then 1#i32 else 0#i32',
-            'Reviewed capital write contract changed',
-        )
-        self.assert_rejected(
-            CAPITAL_WRITES_GATE, "'current.update cell 1#i32'", "'current.update cell 2#i32'",
-            'Reviewed release capital write capture',
-        )
-
-    def test_capital_writes_require_current_release_completion(self):
-        self.assert_rejected(
-            WORKFLOW_COMPLETION, "        'aeneas-capital-writes-release-evidence',\n", '',
-            'The capital writes claim requires current-attempt release completion evidence',
-        )
-
-    def test_release_range_rejects_broader_wording_and_wrong_theorem_links(self):
-        claim = '[Aeneas gate](../polyfish-rs/verification/aeneas/range_sampling/verify_release.py)'
-        for original, replacement in (
-            ('`x86_64-unknown-linux-gnu` with default features, for ordered signed 32-bit',
-             '`aarch64-unknown-linux-gnu` with default features, for ordered signed 32-bit'),
-            ('endpoints `lo < hi` and a valid RNG state, `next_range` completes',
-             'endpoints `lo < hi` and any RNG state, `next_range` completes'),
-            ('When `hi ≤ lo`, it returns `lo` and leaves the state unchanged.\n  The source binding',
-             'Both release capital draws recover the quadrant.\n  The source binding'),
-            ('printer, Aeneas for the RNG dependency, and the local LLBC validator and',
-             'printer, and the local LLBC validator and'),
-        ):
-            with self.subTest(replacement=replacement):
-                self.assert_rejected(SHEET, original, replacement, 'reviewed wording', claim=claim)
-        self.assert_rejected(
-            SHEET, '`PolyfishBinary64.seeded_nextRange_positive`',
-            '`CapturedFloatRange.from_seed_recovers_quadrant`', 'must link the production entries',
-        )
-        self.assert_rejected(
-            SHEET, '[Release RNG gate](../polyfish-rs/verification/aeneas/rng/verify_release.py) ·\n  [LLBC validator]',
-            '[Release RNG gate](../polyfish-rs/verification/aeneas/rng/verify.py) ·\n  [LLBC validator]',
-            'must link the production entries',
-        )
-
-    def test_release_range_rejects_unreviewed_capture_and_proof_bindings(self):
-        for original, replacement in (
-            ("'--locked', '--release', '--target', TARGET", "'--locked', '--target', TARGET"),
-            ("crate = args.repo / 'polyfish-rs'", "crate = args.repo / 'probe'"),
-            ('DotNetRandom::next_range', 'DotNetRandom::next_index'),
-            ("json.loads(marker.read_text()) == completion_record(commit)", 'marker.exists()'),
-            ("'source_sha256': digest(source)", "'source_sha256': digest(baseline / 'Rng.lean')"),
-            ("profile='release', target=TARGET, crate_name='polyfish'", "profile='development', target=TARGET"),
-            ('    check_range(args, source, rust_env, lean_env)', '    pass'),
-        ):
-            with self.subTest(replacement=replacement):
-                self.assert_rejected(
-                    RANGE / 'verify_release.py', original, replacement, 'Reviewed release range capture',
-                )
-        self.assert_rejected(
-            RANGE / 'CertifiedRange.lean', '#print axioms seeded_nextRange_positive', '',
-            'Every range theorem must have exactly one Lean axiom audit',
-        )
+    def test_rejects_public_proof_not_checked_by_release_gate(self):
+        self.assert_rejected(GEOMETRY.with_name('verify_quota.py'), 'profile_verified', 'unchecked_profile',
+                             'release quota gate must check the three public V2 theorems')
+        self.assert_rejected(GEOMETRY.with_name('verify_quota.py'), "audit(output, 'V2', names)", 'pass',
+                             'release quota gate must compile and audit its linked V2 proof modules')
+        source = GEOMETRY.with_name('V2Public.lean')
+        audit = re.search(r'^#print axioms (?:V2\.)?profile_verified$', (self.repo / source).read_text(), re.M)
+        self.assertIsNotNone(audit)
+        self.assert_rejected(source, audit.group(), '',
+                             'Every public V2 theorem must have exactly one Lean axiom audit')
 
     def test_terminal_check_requires_fresh_evidence_from_each_gate(self):
         with tempfile.TemporaryDirectory() as output_dir:
@@ -1034,8 +314,7 @@ class ClaimsTest(CompletionTests, ClaimMutationTests, BoardTilesDenseClaimTests,
                     self.assertEqual(result.returncode, 1, result.stdout)
                     self.assertIn('Missing or invalid proof completion record', result.stderr)
                     marker.write_text(json.dumps(expected), encoding='utf-8')
-            village_placement = markers[AENEAS_OUTPUTS.index('aeneas-village-placement-evidence')]
-            for marker in (markers[2], village_placement, markers[-2], markers[-1]):
+            for marker in markers:
                 for stale in (dict(expected, commit='stale-sha'), dict(expected, run_id='41'),
                               dict(expected, run_attempt='1')):
                     with self.subTest(output=marker.parent.name, record=stale):

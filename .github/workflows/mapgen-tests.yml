@@ -38,56 +38,13 @@ jobs:
           cargo test --locked --lib states::
           cargo test --locked --test mapgen_storage_compat
 
-      - name: Check quadrant selector RNG and capital parity
-        run: 'cargo test --locked --lib mapgen::quadrant_capitals::tests::'
+      - name: Check resource probabilities and replay observations
+        run: |
+          cargo test --locked --lib mapgen::resource_probability::tests::
+          cargo test --locked --bin polyfish replay_villages::tests::
+          cargo test --locked --test research_simulator
 
-      - name: Test stable village pruning
-        run: 'cargo test --locked --lib mapgen::village_candidates::tests::'
-
-      - name: Test village scan and placement order
-        run: 'cargo test --locked --lib mapgen::village_placement::tests::'
-
-      - name: Test village eligibility and capital clearance
-        run: 'cargo test --locked --lib mapgen::village_eligibility::tests::'
-
-      - name: Test post-terrain village writes
-        run: 'cargo test --locked --lib mapgen::village_writes::tests::'
-
-      - name: Test versioned lighthouse writes
-        run: 'cargo test --locked --lib mapgen::lighthouses::tests::'
-
-      - name: Test per-village resource writes
-        run: 'cargo test --locked --lib mapgen::resources::tests::'
-
-      - name: Check typed resource probabilities and cap parity
-        run: 'cargo test --locked --lib mapgen::resource_probability::tests::'
-
-      - name: Check ordered resource preparation parity
-        run: 'cargo test --locked --lib mapgen::resource_preparation::tests::'
-
-      - name: Check chooser callback and RNG parity
-        run: 'cargo test --locked --lib mapgen::resource_chooser::tests::'
-
-      - name: Check settlement resource loop order and RNG parity
-        run: 'cargo test --locked --lib mapgen::settlement_resources::tests::'
-
-      - name: Test capital fairness resource writes
-        run: 'cargo test --locked --lib mapgen::fairness::tests::'
-
-      - name: Test guaranteed Drylands starting-resource writes
-        run: 'cargo test --locked --lib mapgen::starting_resources::tests::'
-
-      - name: Test primary-resource trimming
-        run: 'cargo test --locked --lib mapgen::trim_resources::tests::'
-
-      - name: Test starfish placement
-        run: 'cargo test --locked --lib mapgen::starfish::tests::'
-
-      - name: Test ruin attempt writes
-        run: 'cargo test --locked --lib mapgen::ruins::tests::'
-
-      - name: Check late-feature callback order and RNG parity
-        run: 'cargo test --locked --lib mapgen::late_features::tests::'
-
-      - name: Check symmetric spacing witness
-        run: cargo test --locked --test drylands_placement symmetric_drylands_spacing_counterexample -- --ignored
+      - name: Check self-play move legality under fog
+        run: |
+          cargo test --locked --lib learners_mask_steps_blocked_on_live_board
+          cargo test --locked --bin self_play preset_tests

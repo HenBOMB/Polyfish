@@ -28,8 +28,8 @@ class BoardTilesDenseClaimTests:
         start, end = verified_claim_span(original, CLAIM)
         self.assert_rejected(SHEET, original[start:end], "", "Reviewed wording must match the verified claims",
                              claim=CLAIM)
-        self.assert_rejected(SHEET, "captured resource chooser wiring, dense tile storage,",
-                             "captured resource chooser wiring,",
+        self.assert_rejected(SHEET, "dense tile and resource storage,",
+                             "dense resource storage,",
                              "Aeneas compilation scope")
 
     def test_dense_board_claim_binds_helpers_wrapper_and_audits(self):
@@ -53,9 +53,9 @@ class BoardTilesDenseClaimTests:
     def test_dense_board_claim_requires_the_release_workflow_and_fresh_receipt(self):
         self.assert_rejected(
             WORKFLOW, 'python3 "$gate/verify_board_tiles_dense_release.py"',
-            'python3 "$gate/verify_board_init_release.py"', "with a later completion check",
+            'python3 "$gate/verify_board_resources_dense.py"', "with a later completion check",
         )
         self.assert_rejected(
-            COMPLETION, "        'aeneas-board-tiles-dense-release-evidence',\n", "",
-            "requires current-attempt release-independent completion evidence",
+            COMPLETION, "'aeneas-board-tiles-dense-release-evidence', ", "",
+            "release-independent lane must require current-attempt completion evidence",
         )

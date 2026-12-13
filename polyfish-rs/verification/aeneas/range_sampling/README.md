@@ -1,10 +1,7 @@
-# Capital coordinate sampling
+# Floating-point RNG verification
 
-The generator's quadranted initial placement branch calls `DotNetRandom::next_range`
-once for each axis and flattens the result. The composition starts after a
-valid quadrant has been selected. It checks the resulting index against the
-replay classifier. Quadrant selection and later placement adjustments are
-outside the composition. [Map generator](../../../src/mapgen.rs)
+These standalone checks cover the public floating-point methods on
+`DotNetRandom`. MapGen V2 uses integer draws and its own generator gate.
 
 - `nextRange_positive` proves that every ordered signed-32 interval and valid
   RNG state produces an in-range result and a valid updated state.
@@ -17,11 +14,6 @@ outside the composition. [Map generator](../../../src/mapgen.rs)
   interval width for every RNG sample in `[0, 2147483647)` and every positive
   width below `2^32`. The proof uses exact integer-to-float casts and error
   bounds on the kernel rounder, including normalization when rounding carries.
-- `from_seed_recovers_quadrant` uses the captured RNG constructor, both
-  floating-point draws, the captured axis helper, checked 32-bit flattening
-  and the captured replay classifier. For every seed and selected quadrant
-  on the six supported widths and all player buckets, the classifier recovers
-  that quadrant and both draws leave a valid state.
 
 ## Translation and proof boundary
 
@@ -35,7 +27,7 @@ trusted to Rust and Charon. The gate matches the RNG type, `MBIG` definition and
 the separately captured RNG slice. [Production RNG source](../../../src/dotnet_rng.rs)
 
 The local Python validator and translator, Charon and its pretty printer,
-and Aeneas's translation of the state update and geometry are trusted.
+and Aeneas's translation of the state update are trusted.
 Lean checks the emitted definitions and proofs. Rust compiler lowering and
 hardware adherence to Rust's floating-point semantics are outside the kernel
 proof. The proofs use Lean's standard axioms and reason directly about
@@ -63,21 +55,20 @@ same call returns zero under the mutation.
 ## Reproduce
 
 Set up the pinned tools with the existing [geometry instructions](../geometry/README.md).
-Run the [capital](../geometry/verify_capital.py) and [RNG](../rng/verify.py)
-checks against the same checkout first. Pass their `baseline` output
-directories to the sampling gate.
+Run the [RNG](../rng/verify.py) checks against the same checkout first. Pass
+their `baseline` output directory to the sampling gate.
 
 ```bash
 python3 "$repo/polyfish-rs/verification/aeneas/range_sampling/verify_model.py" \
   --repo "$repo" --out "$output/range-model" \
   --aeneas "$aeneas" --lean "$lean" --mathlib "$mathlib" \
-  --capital "$output/capital/baseline" --rng "$output/rng/baseline"
+  --rng "$output/rng/baseline"
 ```
 
 The script records capture and model inputs, pinned tool versions, axiom
 audits, the native test and mutation outcomes, and a completion record.
 The [Actions workflow](../../../../.github/workflows/aeneas-geometry.yml)
-generates the baselines and requires a fresh completion record.
+generates the integer RNG baselines.
 
 ## Release range
 
@@ -99,9 +90,9 @@ uses the sample itself as the second multiplier only when debug assertions
 are disabled. Its release capture invalidates the unchanged seeded result
 proof, and Lean proves that the wide-span call returns zero.
 
-The release checks retain the translation boundary described above. Capital
-composition in release, other release targets, and deployed binaries require
-separate verification. Run the [release RNG gate](../rng/verify_release.py)
+The release checks retain the translation boundary described above. Other
+release targets and deployed binaries require separate verification.
+Run the [release RNG gate](../rng/verify_release.py)
 first and pass its top-level evidence directory.
 
 ```bash
@@ -126,14 +117,11 @@ completes with valid state. Its state projection equals one
 nearest-even rounding to binary32. The maximum possible integer sample
 rounds to `1.0f32`, so the rounded result may equal the upper endpoint.
 [Rust numeric cast semantics](https://doc.rust-lang.org/reference/expressions/operator-expr.html#expr.as.numeric.float-narrowing)
-This proof supplies the RNG transition used by terrain generation. The
-generator's branch execution, terrain loops, and board outputs are separate
-proof obligations.
 
 The link to Rust trusts the pinned compiler, Charon and its pretty printer,
 Aeneas for the RNG dependency, and the range and wrapper validators and models.
 The wrapper audit checks storage instruction order. It relies on the compiler
-and Charon for typed borrows and lifetime semantics. CI recaptures a
+and Charon for typed borrows and lifetime semantics. The gate recaptures a
 disposable source mutation adding a second integer draw and requires the
 wrapper audit to reject the changed control flow.
 

@@ -12,16 +12,11 @@ DIRECTORY = Path(__file__).resolve().parent
 sys.path.insert(0, str(DIRECTORY.parent / 'geometry'))
 from development_capture import DEVELOPMENT_TARGET, audit_native_development_capture, check_native_capture_environment  # noqa: E402
 from verify import check_axioms, check_toolchain, require, run  # noqa: E402
-from verify_capital import BINDING_THEOREMS  # noqa: E402
 from verify_completion import record_completion  # noqa: E402
 from verify_float import check_float_proof  # noqa: E402
 
 
 THEOREMS = {
-    'CapitalBinding': BINDING_THEOREMS,
-    'CapitalPremises': {
-        'CapitalPremises.selected_quadrant_axes', 'CapitalPremises.extracted_axis_premises',
-    },
     'RangeArithmetic': {
         f'RangeArithmetic.{name}' for name in (
             'scaledOffset_lt_span', 'widths_fit_i64', 'offset_postcondition', 'modeled_next_range',
@@ -33,11 +28,6 @@ THEOREMS = {
             'wide_dyadic_model_agrees', 'capital_maximum_sample_model_agrees',
         )
     },
-    'ModeledCapitalSampling': {
-        f'ModeledCapitalSampling.{name}' for name in (
-            'draw_spec', 'drawClassify_recovers_quadrant', 'seededDrawClassify_recovers_quadrant',
-        )
-    },
 }
 
 
@@ -45,12 +35,11 @@ def check_models(args):
     backend = args.aeneas / 'backends/lean/.lake/build/lib/lean'
     mathlib = args.mathlib / '.lake/build/lib/lean'
     deps = sorted((args.mathlib / '.lake/packages').glob('*/.lake/build/lib/lean'))
-    paths = [args.out, args.capital, args.rng, backend, mathlib, *deps]
+    paths = [args.out, args.rng, backend, mathlib, *deps]
     env = dict(os.environ, LEAN_PATH=os.pathsep.join(map(str, paths)))
     for module, theorems in THEOREMS.items():
-        sources = DIRECTORY.parent / 'geometry' if module == 'CapitalBinding' else DIRECTORY
         filename = f'{module}.lean'
-        shutil.copy2(sources / filename, args.out / filename)
+        shutil.copy2(DIRECTORY / filename, args.out / filename)
         log = args.out / f'{module}.log'
         rc, output = run([args.lean, '-o', f'{module}.olean', filename], args.out, env, log)
         require(rc == 0, f'Lean model check failed: {log}')
@@ -105,17 +94,16 @@ def check_next_range(args, source, rust_env, lean_env):
 
 
 def main():
-    parser = argparse.ArgumentParser(description='Check the production range slice and capital sampling in Lean')
-    for name in ('repo', 'out', 'aeneas', 'lean', 'mathlib', 'capital', 'rng'):
+    parser = argparse.ArgumentParser(description='Check the production floating range slice in Lean')
+    for name in ('repo', 'out', 'aeneas', 'lean', 'mathlib', 'rng'):
         parser.add_argument(f'--{name}', required=True, type=lambda s: Path(s).resolve())
     parser.add_argument('--offline', action='store_true')
     args = parser.parse_args()
     check_native_capture_environment(os.environ)
     args.out.mkdir(parents=True, exist_ok=False)
     source = args.repo / 'polyfish-rs/src/dotnet_rng.rs'
-    inputs = [source, args.capital / 'CapitalModel.lean', args.rng / 'Rng.lean', args.rng / 'Rng.llbc']
-    for llbc in (args.capital / 'CapitalModel.llbc', args.rng / 'Rng.llbc'):
-        audit_native_development_capture(llbc)
+    inputs = [source, args.rng / 'Rng.lean', args.rng / 'Rng.llbc']
+    audit_native_development_capture(args.rng / 'Rng.llbc')
     commit = run(['git', 'rev-parse', 'HEAD'], args.repo)
     rust_env, versions = check_toolchain(args)
     (args.out / 'provenance.txt').write_text(

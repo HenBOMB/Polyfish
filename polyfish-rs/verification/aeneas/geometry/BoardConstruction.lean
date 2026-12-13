@@ -1,5 +1,5 @@
 import BoardSeats
-import SearchProof
+import QuotaProof
 import LayoutWrites
 
 open Aeneas Aeneas.Std Result

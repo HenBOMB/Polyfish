@@ -35,9 +35,6 @@ jobs:
           python3 "$gate/verify_placement.py" --repo "$GITHUB_WORKSPACE" \
             --out "$RUNNER_TEMP/aeneas-placement-evidence" --aeneas "$tools/aeneas" \
             --lean "$tools/lean/bin/lean" --mathlib "$tools/mathlib"
-          python3 "$gate/verify_village_pruning.py" --repo "$GITHUB_WORKSPACE" \
-            --out "$RUNNER_TEMP/aeneas-village-pruning-evidence" --aeneas "$tools/aeneas" \
-            --lean "$tools/lean/bin/lean" --mathlib "$tools/mathlib"
 
       - name: Verify the production RNG bounds
         shell: bash
@@ -50,52 +47,13 @@ jobs:
             --out "$RUNNER_TEMP/aeneas-rng-evidence" --aeneas "$tools/aeneas" \
             --lean "$tools/lean/bin/lean" --mathlib "$tools/mathlib"
 
-      - name: Verify the captured floating range and capital sampling
-        shell: bash
-        run: |
-          tools="$RUNNER_TEMP/aeneas-geometry-tools"
-          gate="$GITHUB_WORKSPACE/polyfish-rs/verification/aeneas/range_sampling"
-          export RUSTUP_HOME="$tools/rustup"
-          export CARGO_HOME="$tools/cargo"
-          python3 "$gate/verify_model.py" --repo "$GITHUB_WORKSPACE" \
-            --out "$RUNNER_TEMP/aeneas-range-model-evidence" --aeneas "$tools/aeneas" \
-            --lean "$tools/lean/bin/lean" --mathlib "$tools/mathlib" \
-            --capital "$RUNNER_TEMP/aeneas-capital-evidence/baseline" \
-            --rng "$RUNNER_TEMP/aeneas-rng-evidence/baseline"
-
-      - name: Verify the production village collection and placement loops
-        shell: bash
-        run: |
-          tools="$RUNNER_TEMP/aeneas-geometry-tools"
-          gate="$GITHUB_WORKSPACE/polyfish-rs/verification/aeneas/geometry"
-          export RUSTUP_HOME="$tools/rustup"
-          export CARGO_HOME="$tools/cargo"
-          python3 "$gate/verify_village_placement.py" --repo "$GITHUB_WORKSPACE" \
-            --out "$RUNNER_TEMP/aeneas-village-placement-evidence" --aeneas "$tools/aeneas" \
-            --lean "$tools/lean/bin/lean" --mathlib "$tools/mathlib" \
-            --pruning "$RUNNER_TEMP/aeneas-village-pruning-evidence" \
-            --rng "$RUNNER_TEMP/aeneas-rng-evidence" --range "$RUNNER_TEMP/aeneas-range-model-evidence"
-
-      - name: Verify the production village eligibility rules
-        shell: bash
-        run: |
-          tools="$RUNNER_TEMP/aeneas-geometry-tools"
-          gate="$GITHUB_WORKSPACE/polyfish-rs/verification/aeneas/geometry"
-          export RUSTUP_HOME="$tools/rustup"
-          export CARGO_HOME="$tools/cargo"
-          python3 "$gate/verify_village_eligibility.py" --repo "$GITHUB_WORKSPACE" \
-            --out "$RUNNER_TEMP/aeneas-village-eligibility-evidence" --aeneas "$tools/aeneas" \
-            --lean "$tools/lean/bin/lean" --mathlib "$tools/mathlib"
-
       - name: Require completed proof gates
         if: always()
         shell: bash
         run: |
           python3 "$GITHUB_WORKSPACE/polyfish-rs/verification/aeneas/geometry/verify_completion.py" \
             --run-dir "$RUNNER_TEMP" --commit "$GITHUB_SHA" \
-            aeneas-geometry-evidence aeneas-capital-evidence aeneas-placement-evidence aeneas-rng-evidence \
-            aeneas-village-pruning-evidence aeneas-range-model-evidence aeneas-village-placement-evidence \
-            aeneas-village-eligibility-evidence
+            aeneas-geometry-evidence aeneas-capital-evidence aeneas-placement-evidence aeneas-rng-evidence
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
@@ -118,35 +76,7 @@ jobs:
             ${{ runner.temp }}/aeneas-placement-evidence/completion.json
             ${{ runner.temp }}/aeneas-placement-evidence/*/*.lean
             ${{ runner.temp }}/aeneas-placement-evidence/*/*.log
-            ${{ runner.temp }}/aeneas-village-pruning-evidence/provenance.txt
-            ${{ runner.temp }}/aeneas-village-pruning-evidence/completion.json
-            ${{ runner.temp }}/aeneas-village-pruning-evidence/*/*.lean
-            ${{ runner.temp }}/aeneas-village-pruning-evidence/*/*.log
-            ${{ runner.temp }}/aeneas-village-placement-evidence/provenance.txt
-            ${{ runner.temp }}/aeneas-village-placement-evidence/completion.json
-            ${{ runner.temp }}/aeneas-village-placement-evidence/*/*.lean
-            ${{ runner.temp }}/aeneas-village-placement-evidence/*/*.log
-            ${{ runner.temp }}/aeneas-village-placement-evidence/index/*.txt
-            ${{ runner.temp }}/aeneas-village-eligibility-evidence/provenance.txt
-            ${{ runner.temp }}/aeneas-village-eligibility-evidence/completion.json
-            ${{ runner.temp }}/aeneas-village-eligibility-evidence/*/*.lean
-            ${{ runner.temp }}/aeneas-village-eligibility-evidence/*/*.log
             ${{ runner.temp }}/aeneas-geometry-tools/aeneas-import-cache.log
-          if-no-files-found: ignore
-
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        if: always()
-        with:
-          name: aeneas-range-model-evidence-attempt-${{ github.run_attempt }}
-          path: |
-            ${{ runner.temp }}/aeneas-range-model-evidence/provenance.txt
-            ${{ runner.temp }}/aeneas-range-model-evidence/completion.json
-            ${{ runner.temp }}/aeneas-range-model-evidence/*.log
-            ${{ runner.temp }}/aeneas-range-model-evidence/translator-probe/*.log
-            ${{ runner.temp }}/aeneas-range-model-evidence/mutation-capture/*.log
-            ${{ runner.temp }}/aeneas-range-model-evidence/float-*/*.lean
-            ${{ runner.temp }}/aeneas-range-model-evidence/float-*/*.log
-            ${{ runner.temp }}/aeneas-range-model-evidence/float-*/*.txt
           if-no-files-found: ignore
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -191,102 +121,13 @@ jobs:
             --out "$RUNNER_TEMP/aeneas-rng-release-evidence" --aeneas "$tools/aeneas" \
             --lean "$tools/lean/bin/lean" --mathlib "$tools/mathlib"
 
-      - name: Verify the production release floating range
-        shell: bash
-        run: |
-          tools="$RUNNER_TEMP/aeneas-geometry-tools"
-          gate="$GITHUB_WORKSPACE/polyfish-rs/verification/aeneas/range_sampling"
-          export RUSTUP_HOME="$tools/rustup"
-          export CARGO_HOME="$tools/cargo"
-          python3 "$gate/verify_release.py" --repo "$GITHUB_WORKSPACE" \
-            --out "$RUNNER_TEMP/aeneas-range-release-evidence" --aeneas "$tools/aeneas" \
-            --lean "$tools/lean/bin/lean" --mathlib "$tools/mathlib" \
-            --rng "$RUNNER_TEMP/aeneas-rng-release-evidence"
-
-      - name: Verify production release capital sampling
-        shell: bash
-        run: |
-          tools="$RUNNER_TEMP/aeneas-geometry-tools"
-          gate="$GITHUB_WORKSPACE/polyfish-rs/verification/aeneas/geometry"
-          export RUSTUP_HOME="$tools/rustup"
-          export CARGO_HOME="$tools/cargo"
-          python3 "$gate/verify_capital_release.py" --repo "$GITHUB_WORKSPACE" \
-            --out "$RUNNER_TEMP/aeneas-capital-release-evidence" --aeneas "$tools/aeneas" \
-            --lean "$tools/lean/bin/lean" --mathlib "$tools/mathlib" \
-            --rng "$RUNNER_TEMP/aeneas-rng-release-evidence" --range "$RUNNER_TEMP/aeneas-range-release-evidence"
-
-      - name: Verify the production release biome RNG draw
-        shell: bash
-        run: |
-          tools="$RUNNER_TEMP/aeneas-geometry-tools"
-          gate="$GITHUB_WORKSPACE/polyfish-rs/verification/aeneas/range_sampling"
-          export RUSTUP_HOME="$tools/rustup"
-          export CARGO_HOME="$tools/cargo"
-          python3 "$gate/verify_next_float_release.py" --repo "$GITHUB_WORKSPACE" \
-            --out "$RUNNER_TEMP/aeneas-next-float-release-evidence" --aeneas "$tools/aeneas" \
-            --lean "$tools/lean/bin/lean" --mathlib "$tools/mathlib" \
-            --rng "$RUNNER_TEMP/aeneas-rng-release-evidence" --range "$RUNNER_TEMP/aeneas-range-release-evidence"
-
-      - name: Verify the release post-terrain village phase
-        shell: bash
-        run: |
-          tools="$RUNNER_TEMP/aeneas-geometry-tools"
-          gate="$GITHUB_WORKSPACE/polyfish-rs/verification/aeneas/geometry"
-          export RUSTUP_HOME="$tools/rustup"
-          export CARGO_HOME="$tools/cargo"
-          python3 "$gate/verify_village_release.py" --repo "$GITHUB_WORKSPACE" \
-            --out "$RUNNER_TEMP/aeneas-village-release-evidence" --aeneas "$tools/aeneas" \
-            --lean "$tools/lean/bin/lean" --mathlib "$tools/mathlib" \
-            --rng "$RUNNER_TEMP/aeneas-rng-release-evidence" --range "$RUNNER_TEMP/aeneas-range-release-evidence" \
-            --next-float "$RUNNER_TEMP/aeneas-next-float-release-evidence"
-
-      - name: Verify the production release two-player quadrant selector
-        shell: bash
-        run: |
-          tools="$RUNNER_TEMP/aeneas-geometry-tools"
-          gate="$GITHUB_WORKSPACE/polyfish-rs/verification/aeneas/geometry"
-          export RUSTUP_HOME="$tools/rustup"
-          export CARGO_HOME="$tools/cargo"
-          python3 "$gate/verify_quadrant_select_release.py" --repo "$GITHUB_WORKSPACE" \
-            --out "$RUNNER_TEMP/aeneas-quadrant-select-release-evidence" --aeneas "$tools/aeneas" \
-            --lean "$tools/lean/bin/lean" --mathlib "$tools/mathlib" \
-            --rng "$RUNNER_TEMP/aeneas-rng-release-evidence" --range "$RUNNER_TEMP/aeneas-range-release-evidence"
-
-      - name: Verify production release Drylands duel capital initialization
-        shell: bash
-        run: |
-          tools="$RUNNER_TEMP/aeneas-geometry-tools"
-          gate="$GITHUB_WORKSPACE/polyfish-rs/verification/aeneas/geometry"
-          export RUSTUP_HOME="$tools/rustup"
-          export CARGO_HOME="$tools/cargo"
-          python3 "$gate/verify_start_board_release.py" --repo "$GITHUB_WORKSPACE" \
-            --out "$RUNNER_TEMP/aeneas-start-board-release-evidence" --aeneas "$tools/aeneas" \
-            --lean "$tools/lean/bin/lean" --mathlib "$tools/mathlib" \
-            --rng "$RUNNER_TEMP/aeneas-rng-release-evidence" --range "$RUNNER_TEMP/aeneas-range-release-evidence"
-
       - name: Require completed proof gates
         if: always()
         shell: bash
         run: |
           python3 "$GITHUB_WORKSPACE/polyfish-rs/verification/aeneas/geometry/verify_completion.py" \
             --run-dir "$RUNNER_TEMP" --commit "$GITHUB_SHA" \
-            aeneas-rng-release-evidence aeneas-range-release-evidence \
-            aeneas-capital-release-evidence aeneas-village-release-evidence \
-            aeneas-next-float-release-evidence aeneas-quadrant-select-release-evidence \
-            aeneas-start-board-release-evidence
-
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        if: always()
-        with:
-          name: aeneas-start-board-release-evidence-attempt-${{ github.run_attempt }}
-          path: |
-            ${{ runner.temp }}/aeneas-start-board-release-evidence/provenance.txt
-            ${{ runner.temp }}/aeneas-start-board-release-evidence/completion.json
-            ${{ runner.temp }}/aeneas-start-board-release-evidence/*/capture.json
-            ${{ runner.temp }}/aeneas-start-board-release-evidence/*/*.llbc
-            ${{ runner.temp }}/aeneas-start-board-release-evidence/*/*.lean
-            ${{ runner.temp }}/aeneas-start-board-release-evidence/*/*.log
-          if-no-files-found: ignore
+            aeneas-rng-release-evidence
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
@@ -299,78 +140,6 @@ jobs:
             ${{ runner.temp }}/aeneas-rng-release-evidence/*/*.llbc
             ${{ runner.temp }}/aeneas-rng-release-evidence/*/*.lean
             ${{ runner.temp }}/aeneas-rng-release-evidence/*/*.log
-          if-no-files-found: ignore
-
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        if: always()
-        with:
-          name: aeneas-range-release-evidence-attempt-${{ github.run_attempt }}
-          path: |
-            ${{ runner.temp }}/aeneas-range-release-evidence/provenance.txt
-            ${{ runner.temp }}/aeneas-range-release-evidence/completion.json
-            ${{ runner.temp }}/aeneas-range-release-evidence/*.log
-            ${{ runner.temp }}/aeneas-range-release-evidence/*/*.llbc
-            ${{ runner.temp }}/aeneas-range-release-evidence/*/*.lean
-            ${{ runner.temp }}/aeneas-range-release-evidence/*/*.log
-            ${{ runner.temp }}/aeneas-range-release-evidence/*/*.txt
-          if-no-files-found: ignore
-
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        if: always()
-        with:
-          name: aeneas-capital-release-evidence-attempt-${{ github.run_attempt }}
-          path: |
-            ${{ runner.temp }}/aeneas-capital-release-evidence/provenance.txt
-            ${{ runner.temp }}/aeneas-capital-release-evidence/completion.json
-            ${{ runner.temp }}/aeneas-capital-release-evidence/*/capture.json
-            ${{ runner.temp }}/aeneas-capital-release-evidence/*/*.llbc
-            ${{ runner.temp }}/aeneas-capital-release-evidence/*/*.lean
-            ${{ runner.temp }}/aeneas-capital-release-evidence/*/*.log
-          if-no-files-found: ignore
-
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        if: always()
-        with:
-          name: aeneas-village-release-evidence-attempt-${{ github.run_attempt }}
-          path: |
-            ${{ runner.temp }}/aeneas-village-release-evidence/provenance.txt
-            ${{ runner.temp }}/aeneas-village-release-evidence/completion.json
-            ${{ runner.temp }}/aeneas-village-release-evidence/*/capture.json
-            ${{ runner.temp }}/aeneas-village-release-evidence/*/*.llbc
-            ${{ runner.temp }}/aeneas-village-release-evidence/*/*.lean
-            ${{ runner.temp }}/aeneas-village-release-evidence/*/*.log
-            ${{ runner.temp }}/aeneas-village-release-evidence/*/*.txt
-            ${{ runner.temp }}/aeneas-village-release-evidence/resource-rolls/probability-capture.json
-            ${{ runner.temp }}/aeneas-village-release-evidence/resource-rolls/probability/ResourceProbability.llbc
-            ${{ runner.temp }}/aeneas-village-release-evidence/resource-rolls/probability/charon.log
-          if-no-files-found: ignore
-
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        if: always()
-        with:
-          name: aeneas-next-float-release-evidence-attempt-${{ github.run_attempt }}
-          path: |
-            ${{ runner.temp }}/aeneas-next-float-release-evidence/provenance.txt
-            ${{ runner.temp }}/aeneas-next-float-release-evidence/completion.json
-            ${{ runner.temp }}/aeneas-next-float-release-evidence/*.lean
-            ${{ runner.temp }}/aeneas-next-float-release-evidence/*.log
-            ${{ runner.temp }}/aeneas-next-float-release-evidence/*/capture.json
-            ${{ runner.temp }}/aeneas-next-float-release-evidence/*/*.llbc
-            ${{ runner.temp }}/aeneas-next-float-release-evidence/*/*.log
-            ${{ runner.temp }}/aeneas-next-float-release-evidence/*/*.txt
-          if-no-files-found: ignore
-
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        if: always()
-        with:
-          name: aeneas-quadrant-select-release-evidence-attempt-${{ github.run_attempt }}
-          path: |
-            ${{ runner.temp }}/aeneas-quadrant-select-release-evidence/provenance.txt
-            ${{ runner.temp }}/aeneas-quadrant-select-release-evidence/completion.json
-            ${{ runner.temp }}/aeneas-quadrant-select-release-evidence/*/capture.json
-            ${{ runner.temp }}/aeneas-quadrant-select-release-evidence/*/*.llbc
-            ${{ runner.temp }}/aeneas-quadrant-select-release-evidence/*/*.lean
-            ${{ runner.temp }}/aeneas-quadrant-select-release-evidence/*/*.log
           if-no-files-found: ignore
 
       - name: Export verified completion records
@@ -390,27 +159,13 @@ jobs:
 
       - uses: ./.github/actions/setup-aeneas
 
-      - name: Verify production release board initialization
+      - name: Verify production dense resource storage
         shell: bash
         run: |
           tools="$RUNNER_TEMP/aeneas-geometry-tools"
           gate="$GITHUB_WORKSPACE/polyfish-rs/verification/aeneas/geometry"
           export RUSTUP_HOME="$tools/rustup"
           export CARGO_HOME="$tools/cargo"
-          python3 "$gate/verify_board_init_release.py" --repo "$GITHUB_WORKSPACE" \
-            --out "$RUNNER_TEMP/aeneas-board-init-release-evidence" --aeneas "$tools/aeneas" \
-            --lean "$tools/lean/bin/lean" --mathlib "$tools/mathlib"
-
-      - name: Verify production reserved starts and dense resource storage
-        shell: bash
-        run: |
-          tools="$RUNNER_TEMP/aeneas-geometry-tools"
-          gate="$GITHUB_WORKSPACE/polyfish-rs/verification/aeneas/geometry"
-          export RUSTUP_HOME="$tools/rustup"
-          export CARGO_HOME="$tools/cargo"
-          python3 "$gate/verify_reserved_start.py" --repo "$GITHUB_WORKSPACE" \
-            --out "$RUNNER_TEMP/aeneas-reserved-start-evidence" --aeneas "$tools/aeneas" \
-            --lean "$tools/lean/bin/lean" --mathlib "$tools/mathlib"
           python3 "$gate/verify_board_resources_dense.py" --repo "$GITHUB_WORKSPACE" \
             --out "$RUNNER_TEMP/aeneas-board-resources-dense-evidence" --aeneas "$tools/aeneas" \
             --lean "$tools/lean/bin/lean" --mathlib "$tools/mathlib"
@@ -437,61 +192,6 @@ jobs:
             --out "$RUNNER_TEMP/aeneas-starting-unit-evidence" --aeneas "$tools/aeneas" \
             --lean "$tools/lean/bin/lean" --mathlib "$tools/mathlib"
 
-      - name: Verify production release capital initialization writes
-        shell: bash
-        run: |
-          tools="$RUNNER_TEMP/aeneas-geometry-tools"
-          gate="$GITHUB_WORKSPACE/polyfish-rs/verification/aeneas/geometry"
-          export RUSTUP_HOME="$tools/rustup"
-          export CARGO_HOME="$tools/cargo"
-          python3 "$gate/verify_capital_writes_release.py" --repo "$GITHUB_WORKSPACE" \
-            --out "$RUNNER_TEMP/aeneas-capital-writes-release-evidence" --aeneas "$tools/aeneas" \
-            --lean "$tools/lean/bin/lean" --mathlib "$tools/mathlib"
-
-      - name: Verify the production release quadrant score filter
-        shell: bash
-        run: |
-          tools="$RUNNER_TEMP/aeneas-geometry-tools"
-          gate="$GITHUB_WORKSPACE/polyfish-rs/verification/aeneas/geometry"
-          export RUSTUP_HOME="$tools/rustup"
-          export CARGO_HOME="$tools/cargo"
-          python3 "$gate/verify_quadrant_filter_release.py" --repo "$GITHUB_WORKSPACE" \
-            --out "$RUNNER_TEMP/aeneas-quadrant-filter-release-evidence" --aeneas "$tools/aeneas" \
-            --lean "$tools/lean/bin/lean" --mathlib "$tools/mathlib"
-
-      - name: Verify the production release quadrant score scan
-        shell: bash
-        run: |
-          tools="$RUNNER_TEMP/aeneas-geometry-tools"
-          gate="$GITHUB_WORKSPACE/polyfish-rs/verification/aeneas/geometry"
-          export RUSTUP_HOME="$tools/rustup"
-          export CARGO_HOME="$tools/cargo"
-          python3 "$gate/verify_quadrant_scores_release.py" --repo "$GITHUB_WORKSPACE" \
-            --out "$RUNNER_TEMP/aeneas-quadrant-scores-release-evidence" --aeneas "$tools/aeneas" \
-            --lean "$tools/lean/bin/lean" --mathlib "$tools/mathlib"
-
-      - name: Verify the production release structure tag classifier
-        shell: bash
-        run: |
-          tools="$RUNNER_TEMP/aeneas-geometry-tools"
-          gate="$GITHUB_WORKSPACE/polyfish-rs/verification/aeneas/geometry"
-          export RUSTUP_HOME="$tools/rustup"
-          export CARGO_HOME="$tools/cargo"
-          python3 "$gate/verify_structure_tag_release.py" --repo "$GITHUB_WORKSPACE" \
-            --out "$RUNNER_TEMP/aeneas-structure-tag-release-evidence" --aeneas "$tools/aeneas" \
-            --lean "$tools/lean/bin/lean" --mathlib "$tools/mathlib"
-
-      - name: Verify the production release structure materialization loop
-        shell: bash
-        run: |
-          tools="$RUNNER_TEMP/aeneas-geometry-tools"
-          gate="$GITHUB_WORKSPACE/polyfish-rs/verification/aeneas/geometry"
-          export RUSTUP_HOME="$tools/rustup"
-          export CARGO_HOME="$tools/cargo"
-          python3 "$gate/verify_structure_materialization_release.py" --repo "$GITHUB_WORKSPACE" \
-            --out "$RUNNER_TEMP/aeneas-materialization-release-evidence" --aeneas "$tools/aeneas" \
-            --lean "$tools/lean/bin/lean" --mathlib "$tools/mathlib"
-
       - name: Verify the production release dense BoardTiles operations
         shell: bash
         run: |
@@ -509,89 +209,8 @@ jobs:
         run: |
           python3 "$GITHUB_WORKSPACE/polyfish-rs/verification/aeneas/geometry/verify_completion.py" \
             --run-dir "$RUNNER_TEMP" --commit "$GITHUB_SHA" \
-            aeneas-board-init-release-evidence aeneas-capital-writes-release-evidence \
-            aeneas-quadrant-filter-release-evidence aeneas-quadrant-scores-release-evidence \
-            aeneas-structure-tag-release-evidence aeneas-materialization-release-evidence \
-            aeneas-board-tiles-dense-release-evidence aeneas-reserved-start-evidence \
-            aeneas-board-resources-dense-evidence aeneas-quota-evidence
-
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        if: always()
-        with:
-          name: aeneas-board-init-release-evidence-attempt-${{ github.run_attempt }}
-          path: |
-            ${{ runner.temp }}/aeneas-board-init-release-evidence/provenance.txt
-            ${{ runner.temp }}/aeneas-board-init-release-evidence/completion.json
-            ${{ runner.temp }}/aeneas-board-init-release-evidence/*/capture.json
-            ${{ runner.temp }}/aeneas-board-init-release-evidence/*/*.llbc
-            ${{ runner.temp }}/aeneas-board-init-release-evidence/*/*.lean
-            ${{ runner.temp }}/aeneas-board-init-release-evidence/*/*.log
-          if-no-files-found: ignore
-
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        if: always()
-        with:
-          name: aeneas-capital-writes-release-evidence-attempt-${{ github.run_attempt }}
-          path: |
-            ${{ runner.temp }}/aeneas-capital-writes-release-evidence/provenance.txt
-            ${{ runner.temp }}/aeneas-capital-writes-release-evidence/completion.json
-            ${{ runner.temp }}/aeneas-capital-writes-release-evidence/*/capture.json
-            ${{ runner.temp }}/aeneas-capital-writes-release-evidence/*/*.llbc
-            ${{ runner.temp }}/aeneas-capital-writes-release-evidence/*/*.lean
-            ${{ runner.temp }}/aeneas-capital-writes-release-evidence/*/*.log
-          if-no-files-found: ignore
-
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        if: always()
-        with:
-          name: aeneas-quadrant-filter-release-evidence-attempt-${{ github.run_attempt }}
-          path: |
-            ${{ runner.temp }}/aeneas-quadrant-filter-release-evidence/provenance.txt
-            ${{ runner.temp }}/aeneas-quadrant-filter-release-evidence/completion.json
-            ${{ runner.temp }}/aeneas-quadrant-filter-release-evidence/*/capture.json
-            ${{ runner.temp }}/aeneas-quadrant-filter-release-evidence/*/*.llbc
-            ${{ runner.temp }}/aeneas-quadrant-filter-release-evidence/*/*.lean
-            ${{ runner.temp }}/aeneas-quadrant-filter-release-evidence/*/*.log
-          if-no-files-found: ignore
-
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        if: always()
-        with:
-          name: aeneas-structure-tag-release-evidence-attempt-${{ github.run_attempt }}
-          path: |
-            ${{ runner.temp }}/aeneas-structure-tag-release-evidence/provenance.txt
-            ${{ runner.temp }}/aeneas-structure-tag-release-evidence/completion.json
-            ${{ runner.temp }}/aeneas-structure-tag-release-evidence/*/capture.json
-            ${{ runner.temp }}/aeneas-structure-tag-release-evidence/*/*.llbc
-            ${{ runner.temp }}/aeneas-structure-tag-release-evidence/*/*.lean
-            ${{ runner.temp }}/aeneas-structure-tag-release-evidence/*/*.log
-          if-no-files-found: ignore
-
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        if: always()
-        with:
-          name: aeneas-quadrant-scores-release-evidence-attempt-${{ github.run_attempt }}
-          path: |
-            ${{ runner.temp }}/aeneas-quadrant-scores-release-evidence/provenance.txt
-            ${{ runner.temp }}/aeneas-quadrant-scores-release-evidence/completion.json
-            ${{ runner.temp }}/aeneas-quadrant-scores-release-evidence/*/capture.json
-            ${{ runner.temp }}/aeneas-quadrant-scores-release-evidence/*/*.llbc
-            ${{ runner.temp }}/aeneas-quadrant-scores-release-evidence/*/*.lean
-            ${{ runner.temp }}/aeneas-quadrant-scores-release-evidence/*/*.log
-          if-no-files-found: ignore
-
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        if: always()
-        with:
-          name: aeneas-materialization-release-evidence-attempt-${{ github.run_attempt }}
-          path: |
-            ${{ runner.temp }}/aeneas-materialization-release-evidence/provenance.txt
-            ${{ runner.temp }}/aeneas-materialization-release-evidence/completion.json
-            ${{ runner.temp }}/aeneas-materialization-release-evidence/*/capture.json
-            ${{ runner.temp }}/aeneas-materialization-release-evidence/*/*.llbc
-            ${{ runner.temp }}/aeneas-materialization-release-evidence/*/*.lean
-            ${{ runner.temp }}/aeneas-materialization-release-evidence/*/*.log
-          if-no-files-found: ignore
+            aeneas-board-tiles-dense-release-evidence aeneas-board-resources-dense-evidence \
+            aeneas-quota-evidence aeneas-starting-unit-evidence
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
@@ -604,9 +223,6 @@ jobs:
             ${{ runner.temp }}/aeneas-board-tiles-dense-release-evidence/*/*.llbc
             ${{ runner.temp }}/aeneas-board-tiles-dense-release-evidence/*/*.lean
             ${{ runner.temp }}/aeneas-board-tiles-dense-release-evidence/*/*.log
-            ${{ runner.temp }}/aeneas-reserved-start-evidence/*.log
-            ${{ runner.temp }}/aeneas-reserved-start-evidence/provenance.txt
-            ${{ runner.temp }}/aeneas-reserved-start-evidence/completion.json
             ${{ runner.temp }}/aeneas-board-resources-dense-evidence/*.log
             ${{ runner.temp }}/aeneas-board-resources-dense-evidence/capture.json
             ${{ runner.temp }}/aeneas-board-resources-dense-evidence/completion.json
@@ -615,6 +231,7 @@ jobs:
             ${{ runner.temp }}/aeneas-quota-evidence/quota.json
             ${{ runner.temp }}/aeneas-starting-unit-evidence/*/*.log
             ${{ runner.temp }}/aeneas-starting-unit-evidence/starting-unit.json
+            ${{ runner.temp }}/aeneas-starting-unit-evidence/completion.json
           if-no-files-found: ignore
 
       - name: Export verified completion records

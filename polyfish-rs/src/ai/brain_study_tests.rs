@@ -83,7 +83,7 @@ fn corridor_under_hidden_zone_of_control() -> Game {
 }
 
 #[test]
-fn fixed_study_learners_mask_steps_blocked_on_live_board() {
+fn learners_mask_steps_blocked_on_live_board() {
     let evaluator = Evaluator::Dummy(DummyEvalHandle::new());
     let mut game = corridor_under_hidden_zone_of_control();
     for turn in [0, 2] {
@@ -112,14 +112,17 @@ fn fixed_study_learners_mask_steps_blocked_on_live_board() {
             let mut brain = Brain::with_backend(&evaluator, 8, backend).with_search_seed(42);
             let (choice, visits) = brain.think_study(&decision, 10);
             let self_play_move = choice.expect("self-play study selects a move");
-            for action in [arena_move, self_play_move] {
+            let mut ordinary = Brain::with_backend(&evaluator, 8, backend).with_search_seed(42);
+            let (regular, targets) = ordinary.think_decomposed_from_decision(&decision, 10);
+            let regular = regular.expect("ordinary self-play selects a move");
+            for action in [arena_move, self_play_move, regular] {
                 assert_eq!(action.move_type(), MoveType::Step, "{backend:?}");
                 assert!(
                     live_step_targets.contains(&action.target_idx().unwrap()),
                     "{backend:?}"
                 );
             }
-            for visit in &visits {
+            for visit in visits.iter().chain(&targets) {
                 assert_eq!(visit.move_type, MoveType::Step, "{backend:?}");
                 assert_eq!(visit.source_idx, Some(SOURCE), "{backend:?}");
                 assert!(
