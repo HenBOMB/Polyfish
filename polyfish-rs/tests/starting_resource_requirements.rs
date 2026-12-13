@@ -110,7 +110,7 @@ fn tiny_continents_multiplayer_gives_inland_kickoo_two_fish() {
 
 #[test]
 fn tiny_continents_multiplayer_gives_last_imperius_a_capital_and_two_fruit() {
-    for (seed, players) in [(0, 5), (80, 6)] {
+    for (seed, players) in [(2, 3), (0, 5), (80, 6)] {
         let mut tribes = vec![TribeType::Oumaji; players - 1];
         tribes.push(TribeType::Imperius);
         let state = generate(MapGenSettings {
@@ -125,6 +125,12 @@ fn tiny_continents_multiplayer_gives_last_imperius_a_capital_and_two_fruit() {
             let seat = &state.tribes[&player];
             assert_eq!(seat.cities.len(), 1, "seed {seed}, player {player}");
             let tile = &state.tiles[&seat.starting_tile_coords.idx];
+            let interior = 2..state.settings.size - 2;
+            assert!(
+                interior.contains(&tile.coords.x) && interior.contains(&tile.coords.y),
+                "seed {seed}, player {player}, capital {:?}",
+                tile.coords
+            );
             assert_eq!(tile.capital_of, player);
             assert_eq!(tile.owner, player);
         }
@@ -137,6 +143,32 @@ fn tiny_continents_multiplayer_gives_last_imperius_a_capital_and_two_fruit() {
             ) >= 2,
             "seed {seed}"
         );
+    }
+}
+
+#[test]
+fn symmetric_strategist_starts_repair_the_old_shortfalls() {
+    use TribeType::*;
+    for (seed, tribes) in [
+        (1_410_008, [Imperius, Bardur]),
+        (1_617_002, [Bardur, Oumaji]),
+    ] {
+        let state = generate(MapGenSettings {
+            size: MapSize::Tiny,
+            map_type: MapType::Drylands,
+            tribes: tribes.to_vec(),
+            seed,
+            symmetric: true,
+            ..Default::default()
+        });
+        for (seat, tribe) in tribes.into_iter().enumerate() {
+            if let Some(&(_, resource, terrain, minimum)) = QUOTAS.iter().find(|q| q.0 == tribe) {
+                assert!(
+                    count_owned(&state, seat as i32 + 1, resource, terrain) >= minimum,
+                    "seed {seed}, {tribe:?}"
+                );
+            }
+        }
     }
 }
 
