@@ -15,10 +15,10 @@ pub(super) fn fill_missing_capitals(
             .iter()
             .filter(|tile| {
                 let (x, y) = super::get_coords(tile.idx, width);
-                x > 0
-                    && x < width - 1
-                    && y > 0
-                    && y < width - 1
+                x >= 2
+                    && x < width - 2
+                    && y >= 2
+                    && y < width - 2
                     && (!water(tile) || allow_water)
                     && (replaceable(tile.above.as_deref())
                         || tile.above.as_deref() == Some("village"))
@@ -201,6 +201,8 @@ pub(super) fn repair(
         .copied()
         .map(starting_resources::requirement)
         .collect();
+    let island_duel = matches!(map_type, MapType::Archipelago | MapType::WaterWorld)
+        && super::uses_shaped_water(map_type, tribes.len(), symmetric);
     // Starting-board ownership is written in player order.
     let mut owners = vec![None; map.len()];
     for (seat, &capital) in capitals.iter().enumerate() {
@@ -237,6 +239,9 @@ pub(super) fn repair(
                 }
                 let target_water = terrain == TerrainType::Water;
                 let changes_coast = water(tile) != target_water;
+                if changes_coast && island_duel {
+                    continue;
+                }
                 let rank = 2 * usize::from(tile.above.is_some()) + usize::from(changes_coast);
                 if rank != priority {
                     continue;

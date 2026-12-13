@@ -23,7 +23,11 @@ structure Materialized (cfg : MapGenSettings) (plan : alloc.vec.Vec Start)
   seats : p.seats.val.length = cfg.tribes.val.length
   placed : ∀ (n : Nat) (hn : n < p.seats.val.length) (s : Start), plan.val[n]? = some s →
     p.seats.val[n].capital.idx = s.capital ∧
-    (1 ≤ s.count.val → Placed p xs s s.first) ∧ (2 ≤ s.count.val → Placed p xs s s.second)
+    ∃ a b : I32,
+      ((a = s.first ∧ b = s.second) ∨
+        (cfg.symmetric = true ∧ p.seats.val.length = 2 ∧ n = 1 ∧
+          a.val = s.capital.val + 1 ∧ b.val = s.capital.val - 1)) ∧
+      (1 ≤ s.count.val → Placed p xs s a) ∧ (2 ≤ s.count.val → Placed p xs s b)
 
 private theorem square_iff (w c k : Int) (hw : 0 < w) (bounds : 0 ≤ k ∧ k < w * w) :
     k ∈ squareSites c 1 w ↔ radiusOne (point w c) (point w k) := by
@@ -71,7 +75,7 @@ private theorem exclusive {p : Prepared} (wide : 11 ≤ p.board.settings.size.va
     (six : p.seats.val.length ≤ 6) (align : Aligned p)
     (i : Nat) (hi : i < p.seats.val.length) (k : I32)
     (key : let (c,a,b) := StartPlan.positions p.board.settings.size.val p.seats.val.length i
-           k.val = c ∨ k.val = a ∨ k.val = b) :
+           k.val = c ∨ k.val = a ∨ k.val = b ∨ k.val = c + 1 ∨ k.val = c - 1) :
     on_board p.board.settings.size k ∧ Protected p i p.seats.val[i] k ∧
     radiusOne (point p.board.settings.size.val p.seats.val[i].capital.idx.val)
       (point p.board.settings.size.val k.val) := by
@@ -154,15 +158,17 @@ theorem fallback_quotas (cfg : MapGenSettings) (profile : placement.MapgenProfil
     by simpa [cap, seat] using marker, own, ?_⟩
   intro need
   obtain ⟨s, found, pos, quotas⟩ := planAt n hn
-  obtain ⟨center, left, right⟩ := material.placed n fit s found
+  obtain ⟨center, a, b, slots, left, right⟩ := material.placed n fit s found
   obtain ⟨wanted, one, two⟩ := requested s _ quotas need
   have geometry := StartPlan.available w.val p.seats.val.length n wide.1 (by omega) (by omega)
-  have distinct : s.capital.val ≠ s.first.val ∧ s.capital.val ≠ s.second.val ∧ s.first.val ≠ s.second.val := by
+  have distinct : s.capital.val ≠ a.val ∧ s.capital.val ≠ b.val ∧ a.val ≠ b.val := by
     have d : let (c,a,b) := StartPlan.positions w.val p.seats.val.length n
              c ≠ a ∧ c ≠ b ∧ a ≠ b := ⟨geometry.1, geometry.2.1, geometry.2.2.1⟩
     rw [← pos] at d
-    exact d
-  have site (k : I32) (whereAt : k = s.first ∨ k = s.second) (placed : Placed p xs s k) :
+    rcases slots with ⟨rfl, rfl⟩ | ⟨_, _, _, ha, hb⟩
+    · exact d
+    · omega
+  have site (k : I32) (whereAt : k = a ∨ k = b) (placed : Placed p xs s k) :
       Site board pid cfg.tribes.val[n] cap k := by
     have ne : cap.val ≠ k.val := by
       change p.seats.val[n].capital.idx.val ≠ k.val
@@ -170,10 +176,12 @@ theorem fallback_quotas (cfg : MapGenSettings) (profile : placement.MapgenProfil
       rcases whereAt with rfl | rfl
       · exact distinct.1
       · exact distinct.2.1
-    have member : let (c,a,b) := StartPlan.positions w.val p.seats.val.length n
-                  k.val = c ∨ k.val = a ∨ k.val = b := by
+    have member : let (c,x,y) := StartPlan.positions w.val p.seats.val.length n
+                  k.val = c ∨ k.val = x ∨ k.val = y ∨ k.val = c + 1 ∨ k.val = c - 1 := by
       rw [← pos]
-      rcases whereAt with rfl | rfl <;> simp
+      dsimp only
+      rcases slots with ⟨rfl, rfl⟩ | ⟨_, _, _, ha, hb⟩ <;>
+        rcases whereAt with rfl | rfl <;> omega
     obtain ⟨bounds, protectedKey, close⟩ := exclusive wide.1 six align n fit k member
     obtain ⟨t, item, old, neutral, terrain, get, kind⟩ := placed
     obtain ⟨u, hit, owner, same, mark, _⟩ := writes k t protectedKey old
@@ -183,10 +191,10 @@ theorem fallback_quotas (cfg : MapGenSettings) (profile : placement.MapgenProfil
     · rw [mark, ite_eq_right diff, neutral]
     · rw [resource, get]
     · rw [same, terrain, kind, wanted]
-  refine ⟨s.first, site s.first (.inl rfl) (left one), ?_⟩
+  refine ⟨a, site a (.inl rfl) (left one), ?_⟩
   intro twice
-  exact ⟨s.second, fun e => distinct.2.2 (congrArg IScalar.val e),
-    site s.second (.inr rfl) (right (two twice))⟩
+  exact ⟨b, fun e => distinct.2.2 (congrArg IScalar.val e),
+    site b (.inr rfl) (right (two twice))⟩
 
 #print axioms fallback_quotas
 

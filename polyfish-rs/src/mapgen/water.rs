@@ -377,22 +377,34 @@ fn island_chains(settlements: &[i32], size: i32, noise: &[f32], target: usize) -
     let centers: Vec<_> = (0..size * size)
         .filter(|&idx| settlements[idx as usize] > 0)
         .collect();
+    let mut harbors = Vec::new();
     for &idx in &centers {
         let id = idx + 1;
         islands[idx as usize] = id;
-        let coast = plus_sign(idx, size)
-            .into_iter()
-            .min_by_key(|&near| priority(noise, near))
-            .unwrap();
-        protected_coast[coast as usize] = true;
+        let mut sides = plus_sign(idx, size);
+        sides.sort_by_key(|&near| priority(noise, near));
+        protected_coast[sides[0] as usize] = true;
         if settlements[idx as usize] == 2 {
-            protect_harbor(coast, settlements, size, &mut protected_coast);
-        }
-        for next in plus_sign(idx, size) {
-            frontier.push((priority(noise, next), id));
+            // Reserve room for either land or fishing quotas within the island budget.
+            harbors.push(sides[0]);
+            protected_coast[sides[1] as usize] = true;
+            for &site in &sides[2..] {
+                islands[site as usize] = id;
+            }
         }
     }
-    let mut count = centers.len();
+    for coast in harbors {
+        protect_harbor(coast, &islands, size, &mut protected_coast);
+    }
+    let mut count = 0;
+    for (idx, &id) in islands.iter().enumerate() {
+        if id != 0 {
+            count += 1;
+            for next in plus_sign(idx as i32, size) {
+                frontier.push((priority(noise, next), id));
+            }
+        }
+    }
     while count < target {
         let Some(((_, idx), id)) = frontier.pop() else {
             break;
