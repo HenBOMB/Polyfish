@@ -347,13 +347,27 @@ ordinary resources, adjust and trim them, then place ruins. V2 uses integer
 thresholds and modular draws from the existing RNG. Historical seed output
 changes. Fairness is best effort and does not promise equal yields.
 The [tests](../src/mapgen/v2/tests.rs) exercise the assembled boards.
-The release capture includes the internal entry point for the next proof.
+
+[`Tiny.tiny_duel_total`](aeneas/geometry/TinyDuel.lean#L44) proves that
+the captured Rust call returns `Some(GameState)` for every seed, version and
+tribe pair in this domain. The two capitals are distinct and each player
+owns the required sites in their starting city. The proof starts with the
+actual seed conversion and RNG constructor. It runs the biome, village,
+resource, balance and ruin loops and proves the reserved sites survive
+**any** mutable field contents. It then follows all 121 layout writes
+through the shared board and player constructors described above.
+
+The quota gate compiles the RNG lemmas against the same release capture.
+Duplicating the first quota site in Rust must fail `Tiny.choose_total`.
+Replacing the shared territory owner write with zero must fail
+`TerritoryProof.claim_step`. These checks exercise the proof dependencies
+without assuming the generator succeeds. The proof does not establish
+fairness, village saturation or the distribution of RNG choices.
 
 ### Remaining boundary
 
-The layout fold specifies one Rust push per typed cell. The current generator's
-loop that converts raw terrain, structure and resource tags to these inputs
-is outside this theorem. The public return proof still treats
+V1's loop converting raw terrain, structure and resource tags into typed
+cells remains outside the theorem. The public return proof still treats
 `prepare_draft` and `canonical::construct` as uninterpreted. Proving every
 seed produces a valid layout and reaches construction, including all routes
 and symmetry modes, remains open. Technology choices and `post_load` are

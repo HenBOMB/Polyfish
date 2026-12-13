@@ -415,7 +415,7 @@ jobs:
             --out "$RUNNER_TEMP/aeneas-board-resources-dense-evidence" --aeneas "$tools/aeneas" \
             --lean "$tools/lean/bin/lean" --mathlib "$tools/mathlib"
 
-      - name: Prove board construction from valid layouts and quotas on public returns
+      - name: Prove Tiny V2 duels, board construction and quotas on public returns
         shell: bash
         run: |
           tools="$RUNNER_TEMP/aeneas-geometry-tools"
