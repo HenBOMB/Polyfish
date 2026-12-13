@@ -156,7 +156,7 @@ Production references: [initial board](../src/mapgen/start_board.rs),
 
 ## Production-storage proof boundary
 
-On the current production source, Charon 0.1.338 captured
+Before the storage changes, Charon 0.1.338 captured
 `functions::get_structure_at` and its `indexmap` dependencies on
 `aarch64-apple-darwin` using Rust nightly 2026-11-25 and a locked release build.
 Aeneas nightly 2026.12.09-0a8562f failed to translate that capture: it reported
@@ -288,39 +288,55 @@ reject those changes. Sparse map operations are present as abstract
 declarations in the generated code. The new proofs select the indexed
 tile and dense resource branches and assume no sparse lookup laws.
 
+### V2 board construction
+
+[BoardConstruction.from_cells](aeneas/geometry/BoardConstruction.lean) proves
+normal return for a full square of typed cells, zero to six requested tribes
+and one capital coordinate per tribe. Capacity equals the cell count, at
+most 900. The `Valid` input requires unclaimed tiles with row-major coordinates
+and blank capital and unit markers. Each capital needs a field village and
+the tribe's minimum number of distinct, unobstructed adjacent resources on
+matching terrain. The starting cities' radius-one squares must be disjoint.
+
+Lean folds the captured [layout writes](aeneas/geometry/LayoutWrites.lean)
+over the cells in row order. It then runs the actual
+[board and seat constructor](../src/mapgen/board.rs) and
+[territory and player writes](../src/mapgen/players.rs). The resulting
+`GameState` has one player and city per seat, distinct capital indices, a
+matching starting unit, and the required resources in the city's territory.
+Each city lists its exact square. Every tile in it has the right owner and
+ruler. All other tiles stay unclaimed. Every in-bounds tile can be read at
+its canonical coordinates. There are no extra capital or unit markers.
+The real structure and resource getters return the input entries at every
+index. Dropping a resource in `Layout::push` must break the proof.
+
+The [starting unit proof](aeneas/geometry/StartingUnit.lean) now establishes
+normal return for any tribe, owner and capital. It checks unit type, owner,
+current, previous and home coordinates, empty effects and 10 health. Fixed
+enum sets use inline bits. Player IDs also support arbitrary signed overflow
+keys. Imported structures outside the dense range use an indexed overflow
+map. Unbounded maps allocate on first use and an empty name needs no string
+construction. The [compatibility tests](../tests/mapgen_storage_compat.rs)
+exercise the previous save and replay formats. Rust callers that directly
+construct these fields need the new types.
+
+The [quota gate](aeneas/geometry/verify_quota.py) and
+[unit gate](aeneas/geometry/verify_starting_unit.py) trust the pinned Rust
+compiler, Charon, Aeneas and Lean library models, including successful vector
+allocation within the target bounds. The health adapter represents the stored
+binary32 literal as its raw bits and rejects arithmetic or comparisons.
+Changing 10 to 9 must fail Lean. The quota gate strips the unsupported signed
+discriminant attribute from the generated technology enum and preserves its
+constructors. No theorem relies on the numeric encoding of technologies.
+Opaque payload types and sparse getters are present in the translation.
+Dense readback proofs require no behavior from the sparse getters.
+
 ### Remaining boundary
 
-The full all-seed claim remains open. The release capture treats
-`prepare_draft` and `canonical::construct` as uninterpreted functions.
-Both still include board conversion and initial unit setup. Keeping unit
-health inside preparation avoids changing the floating-point representation
-or assuming that unit construction succeeds. The next proof must establish
-the two preparation requirements, including termination of the seeded path
-before recovery can run.
-
-### V2 starting unit feasibility
-
-The real [starting unit constructor](../src/mapgen/final_structure_frame.rs)
-is now a separate capture target. [Lean](aeneas/geometry/StartingUnit.lean)
-proves that for any tribe, owner and capital coordinates, it returns a unit
-with the expected type, owner, current, previous and home coordinates and
-10 health **if and only if** the standard library returns an effects set.
-The constructor alone cannot establish that the entire board returns.
-
-The [check](aeneas/geometry/verify_starting_unit.py) uses the same pinned
-release toolchain and allocation model as the quota check. It trusts rustc,
-Charon, Aeneas and a narrow translation of the stored binary32 literal.
-Charon supplies the raw bits. The adapter encodes that field and literal as
-`u32` and rejects further uses. Lean compares them with its own binary32
-representation of 10. Changing the Rust literal to 9 must translate, compile
-and then fail the unchanged theorem. Adding a comparison of the health
-field with itself must fail at the adapter, before Aeneas translation.
-
-**Open dependency.** The generated HashSet constructor has an unknown result.
-Including `std::collections::hash::set` and `std::hash::random` in the pinned
-capture reaches thread-local random keys. Aeneas rejects the lifetime in
-`LocalKey::new` and a raw pointer read. Assuming success would hide this gap.
-Replacing the effects set with a bit mask in a disposable build removed
-that dependency for the constructor. Adopting it changes the public Rust
-field. Player and game defaults still construct other sets and maps.
-The unit loop and board conversion also need their own proofs.
+The layout fold specifies one Rust push per typed cell. The current generator's
+loop that converts raw terrain, structure and resource tags to these inputs
+is outside this theorem. The public return proof still treats
+`prepare_draft` and `canonical::construct` as uninterpreted. Proving every
+seed produces a valid layout and reaches construction, including all routes
+and symmetry modes, remains open. Technology choices and `post_load` are
+also outside the construction guarantee.

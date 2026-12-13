@@ -53,6 +53,7 @@ fn claim_territory(
         if let Some(tile) = tiles.get_mut(&key) {
             if key == cap_coords.idx {
                 tile.capital_of = pid;
+                tile._unit_owner_id = Some(pid);
             }
             tile.owner = pid;
             tile.ruling_city_coords = Some(cap_coords);

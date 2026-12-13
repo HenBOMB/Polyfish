@@ -408,7 +408,7 @@ pub fn capture_ruin(
                     crate::functions::get_square_indices(tile_idx, 1, state.settings.size);
                 let city = crate::states::CityState {
                     idx: tile_idx,
-                    name: "Lost City".to_string(),
+                    name: "Lost City".into(),
                     population: 0,
                     progress: 0,
                     border_size: 1,
@@ -641,7 +641,7 @@ pub fn capture_ruin(
 
             let city = crate::states::CityState {
                 idx: tile_idx,
-                name: city_name,
+                name: city_name.into(),
                 population: 0,
                 progress: 0,
                 border_size: 1,

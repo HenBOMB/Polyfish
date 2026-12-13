@@ -5,16 +5,23 @@ use crate::mapgen::MapgenProfile;
 use crate::types::*;
 use indexmap::IndexMap;
 use serde::{Deserialize, Serialize};
-use std::collections::HashSet;
 
 mod board_resources;
+mod board_structures;
 mod board_tiles;
 mod board_tribes;
+mod deferred_map;
+mod enum_sets;
+mod name;
 mod tile_sets;
 pub use board_resources::BoardResources;
+pub use board_structures::BoardStructures;
 pub use board_tiles::BoardTiles;
 pub use board_tribes::BoardTribes;
-pub use tile_sets::{TileEffects, TileExplorers};
+pub use deferred_map::DeferredMap;
+pub use enum_sets::{UniqueImprovements, UnitEffects};
+pub use name::StateName;
+pub use tile_sets::{PlayerIdSet, TileEffects, TileExplorers};
 
 /// Helper module for deserializing booleans that may come as integers (0/1)
 mod flex_bool {
@@ -247,7 +254,7 @@ pub struct UnitState {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub passenger_type: Option<UnitType>,
     #[serde(default)]
-    pub effects: HashSet<UnitEffect>,
+    pub effects: UnitEffects,
     #[serde(default, deserialize_with = "flex_bool::deserialize")]
     pub converted: bool,
     #[serde(default)]
@@ -280,7 +287,7 @@ impl Default for UnitState {
             moved: false,
             attacked: false,
             passenger_type: None,
-            effects: HashSet::new(),
+            effects: UnitEffects::default(),
             converted: false,
             attacks_performed: 0,
             parent_unit_idx: None,
@@ -295,7 +302,7 @@ impl Default for UnitState {
 #[serde(rename_all = "camelCase")]
 pub struct CityState {
     pub owner: PlayerId,
-    pub name: String,
+    pub name: StateName,
     pub idx: i32,
     #[serde(default)]
     pub population: i32,
@@ -318,7 +325,7 @@ pub struct CityState {
 impl Default for CityState {
     fn default() -> Self {
         Self {
-            name: String::new(),
+            name: StateName::default(),
             idx: 0,
             population: 0,
             progress: 0,
@@ -381,11 +388,11 @@ pub struct TribeState {
     pub _hash: u64,
     pub id: PlayerId,
     #[serde(default)]
-    pub username: String,
+    pub username: StateName,
     #[serde(default)]
-    pub built_unique_improvements: HashSet<StructureType>,
+    pub built_unique_improvements: UniqueImprovements,
     #[serde(default)]
-    pub known_players: HashSet<PlayerId>,
+    pub known_players: PlayerIdSet,
     #[serde(default)]
     pub bot: bool,
     #[serde(default)]
@@ -412,7 +419,7 @@ pub struct TribeState {
     #[serde(default)]
     pub units: Vec<UnitState>,
     #[serde(default)]
-    pub relations: IndexMap<PlayerId, DiplomacyRelationState>,
+    pub relations: DeferredMap<DiplomacyRelationState>,
     #[serde(default)]
     pub killed_turn: i32,
     #[serde(default)]
@@ -427,10 +434,10 @@ pub struct TribeState {
     pub conversions: i32,
     /// Fog memory: tile idx -> last foreign unit this tribe saw there.
     #[serde(default)]
-    pub memory_units: IndexMap<i32, MemUnit>,
+    pub memory_units: DeferredMap<MemUnit>,
     /// Fog memory: tile idx -> last turn one of this tribe's units was hit there.
     #[serde(default)]
-    pub memory_attacks: IndexMap<i32, i32>,
+    pub memory_attacks: DeferredMap<i32>,
 }
 
 impl Default for TribeState {
@@ -438,9 +445,9 @@ impl Default for TribeState {
         Self {
             _hash: 0,
             id: 0,
-            username: String::new(),
-            built_unique_improvements: HashSet::new(),
-            known_players: HashSet::new(),
+            username: StateName::default(),
+            built_unique_improvements: UniqueImprovements::default(),
+            known_players: PlayerIdSet::default(),
             bot: false,
             score: 0,
             stars: 0,
@@ -451,15 +458,15 @@ impl Default for TribeState {
             tech_vanilla: Vec::new(),
             cities: Vec::new(),
             units: Vec::new(),
-            relations: IndexMap::new(),
+            relations: DeferredMap::default(),
             killed_turn: 0,
             resigned_turn: 0,
             starting_tile_coords: Coords::default(),
             attacked_this_turn: false,
             pacifist_turns: 0,
             conversions: 0,
-            memory_units: IndexMap::new(),
-            memory_attacks: IndexMap::new(),
+            memory_units: DeferredMap::default(),
+            memory_attacks: DeferredMap::default(),
         }
     }
 }
@@ -487,7 +494,7 @@ pub struct GameSettings {
     #[serde(default)]
     pub version: i32,
     #[serde(default)]
-    pub game_name: String,
+    pub game_name: StateName,
     #[serde(default)]
     pub seed: i64,
     #[serde(default)]
@@ -519,7 +526,7 @@ pub struct GameSettings {
     /// current MCTS simulation line (see `discover_tiles`). Never serialized;
     /// empty outside a simulation (every sim path unwinds its inserts).
     #[serde(skip)]
-    pub _sim_explored: std::collections::HashMap<PlayerId, std::collections::HashSet<i32>>,
+    pub _sim_explored: DeferredMap<std::collections::HashSet<i32>>,
 }
 
 pub fn default_turn() -> i32 {
@@ -557,7 +564,7 @@ impl Default for GameSettings {
             max_turns: default_max_turns(),
             current_player_turn_id: 1,
             version: 1,
-            game_name: String::new(),
+            game_name: StateName::default(),
             seed: 0,
             win_by_capital: false,
             win_by_extermination: false,
@@ -570,7 +577,7 @@ impl Default for GameSettings {
             _fow: true,
             _max_tribe_count: 0,
             _verbose: false,
-            _sim_explored: std::collections::HashMap::new(),
+            _sim_explored: DeferredMap::default(),
         }
     }
 }
@@ -618,7 +625,7 @@ pub struct GameState {
     #[serde(default)]
     pub tiles: BoardTiles,
     #[serde(default)]
-    pub structures: IndexMap<i32, Option<StructureState>>,
+    pub structures: BoardStructures,
     #[serde(default)]
     pub resources: BoardResources,
     pub tribes: BoardTribes,
@@ -645,7 +652,7 @@ impl Default for GameState {
         Self {
             settings: GameSettings::default(),
             tiles: BoardTiles::default(),
-            structures: IndexMap::new(),
+            structures: BoardStructures::default(),
             resources: BoardResources::default(),
             tribes: BoardTribes::default(),
             _prediction: None,
@@ -742,11 +749,11 @@ impl GameState {
         });
 
         // 3. Obscure Structures
-        for (idx, structure_opt) in self.structures.iter_mut() {
-            if !visible_tiles.contains(idx) {
+        self.structures.for_each_mut(|idx, structure_opt| {
+            if !visible_tiles.contains(&idx) {
                 *structure_opt = None;
             }
-        }
+        });
 
         // 4. Obscure Enemy Units and Cities
         for (id, tribe) in self.tribes.iter_mut() {

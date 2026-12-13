@@ -19,6 +19,10 @@ enum Storage {
 }
 
 impl BoardTiles {
+    pub(crate) fn from_rows(rows: Vec<(i32, TileState)>) -> Self {
+        Self(Storage::Indexed(rows))
+    }
+
     pub fn get(&self, key: &i32) -> Option<&TileState> {
         match &self.0 {
             Storage::Indexed(tiles) => indexed::get(tiles, *key),

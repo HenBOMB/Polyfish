@@ -23,6 +23,7 @@ INSERT_ROOT = 'crate::mapgen::materialize::insert_structure'
 FRAME_ROOT = 'crate::mapgen::final_structure_frame::preserve'
 SOURCE = Path('polyfish-rs/src/mapgen/materialize.rs')
 FRAME_SOURCE = SOURCE.with_name('final_structure_frame.rs')
+LAYOUT_SOURCE = SOURCE.with_name('board.rs')
 GENERATOR = Path('polyfish-rs/src/mapgen.rs')
 SOURCES = (SOURCE, FRAME_SOURCE, GENERATOR, *TAG_SOURCES)
 ROOT_SOURCES = {ROOT: SOURCE, INSERT_ROOT: SOURCE, FRAME_ROOT: FRAME_SOURCE}
@@ -38,8 +39,11 @@ INSERTION_THEOREMS = tuple(f'{INSERTION_PROOF}.{name}' for name in (
 FRAME_PROOF = 'FinalStructureFrameProof'
 FRAME_THEOREMS = tuple(f'{FRAME_PROOF}.{name}' for name in ('preserve_exact', 'preserve_success'))
 GENERATOR_TESTS = b'\n#[cfg(test)]\nmod tests {\n'
-REVIEWED_GENERATOR = "84d05ce747f443866f450d78e18acb3901f7672ecf6b668c06bf7a1630cca79d"
-REVIEWED_FRAME_SOURCE = "ac71ca0f040034eb9153d02c1e6665433e5e8e2cc5fca24953235a7df57248ca"
+REVIEWED_GENERATOR = "75ec4f88f8098baa5e2bb32f306090d198a91fa45df592af5e805737fcc24f1a"
+REVIEWED_FRAME_SOURCE = "035124473d9dfc9c2d241d0c4fbbcb43ee52cba46c465c92a87e5fe1bef5c1fa"
+LAYOUT_START = b'\nimpl Layout {\n'
+LAYOUT_END = b'\npub(super) fn resource('
+REVIEWED_LAYOUT = '1b3c827a6f5fa281c1a5521afbfdd1d81bd78a8c3ba69e2177a086cf7cd0e624'
 STRING_VIEW = (
     '@[rust_fun "alloc::string::{alloc::string::String}::as_str"]\n'
     'axiom alloc.string.String.as_str : String → Result Str'
@@ -68,6 +72,14 @@ def audit_generator_source(generator):
 def audit_frame_source(source):
     require(hashlib.sha256(source).hexdigest() == REVIEWED_FRAME_SOURCE,
             'Reviewed final structure-field frame source changed')
+
+
+def audit_layout_source(source):
+    _, start, tail = source.partition(LAYOUT_START)
+    body, end, _ = tail.partition(LAYOUT_END)
+    require(start and end and source.count(LAYOUT_START) == source.count(LAYOUT_END) == 1
+            and hashlib.sha256(body).hexdigest() == REVIEWED_LAYOUT,
+            'Reviewed board layout materialization source changed')
 
 
 def audit_capture(crate, llbc, sources):
@@ -131,6 +143,8 @@ def main():
     sources = {p: (args.repo / p).read_bytes() for p in SOURCES}
     audit_generator_source(sources[GENERATOR])
     audit_frame_source(sources[FRAME_SOURCE])
+    layout_source = (args.repo / LAYOUT_SOURCE).read_bytes()
+    audit_layout_source(layout_source)
     commit = run(['git', 'rev-parse', 'HEAD'], args.repo)
     rust_env, versions = check_toolchain(args)
     check_stdlib(args, rust_env)
@@ -143,6 +157,7 @@ def main():
         f'Git commit: {commit}\nTarget: {TARGET}\nCargo invocation: --lib --locked --release --target {TARGET}\n'
         + ''.join(f'Production source SHA-256: {path} {hashlib.sha256(data).hexdigest()}\n'
                   for path, data in sources.items())
+        + f'Reviewed source SHA-256: {LAYOUT_SOURCE} {hashlib.sha256(layout_source).hexdigest()}\n'
         + ''.join(f'Rust {path} SHA-256: {digest}\n' for path, digest in STRING_SOURCES.items())
         + ''.join(f'{name}: {version}\n' for name, version in versions.items()))
     with tempfile.TemporaryDirectory(prefix='release-materialization-', dir=args.out) as temp:
@@ -171,7 +186,8 @@ def main():
             mutate(args.repo, commit, mutant, sources[source], args.out, source_path=source,
                    boundary=old, replacement=new)
             changed = {p: (mutant / p).read_bytes() for p in SOURCES}
-            require(all(changed[p] == sources[p] for p in SOURCES if p != source),
+            require(all(changed[p] == sources[p] for p in SOURCES if p != source)
+                    and (mutant / LAYOUT_SOURCE).read_bytes() == layout_source,
                     'Commit and working materialization sources differ')
             dest = args.out / name
             lean_env = check_capture(args, mutant / 'polyfish-rs', dest, env, changed)
@@ -180,7 +196,8 @@ def main():
             filename = f'{proof}.lean'
             check_proof(dest, filename, (Path(__file__).parent / filename).read_text(), lean_env, args,
                         expected_errors=errors)
-    require(all((args.repo / p).read_bytes() == data for p, data in sources.items()),
+    require(all((args.repo / p).read_bytes() == data for p, data in sources.items())
+            and (args.repo / LAYOUT_SOURCE).read_bytes() == layout_source,
             'Production materialization sources changed during verification')
     record_completion(args.out, commit)
 

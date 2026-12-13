@@ -1153,7 +1153,7 @@ fn play_single_game(
         .map(|(&player_id, tribe)| ReplayPlayerMetadata {
             player_id,
             tribe: tribe.tribe_type,
-            name: (!tribe.username.is_empty()).then(|| tribe.username.clone()),
+            name: (!tribe.username.is_empty()).then(|| tribe.username.to_string()),
         })
         .collect();
     let recap = Replay {

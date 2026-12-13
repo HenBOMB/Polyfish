@@ -304,7 +304,7 @@ pub fn capture_city(state: &mut GameState, tile_idx: i32) -> Result<UndoCallback
                 } else {
                     "City"
                 }
-            );
+            ).into();
 
             // Ownership of the city tile itself is transferred by the
             // `claim_territory` call below, so that its 20 points move with it.
@@ -441,7 +441,7 @@ pub fn capture_city(state: &mut GameState, tile_idx: i32) -> Result<UndoCallback
 
         let created_city = CityState {
             idx: tile_idx,
-            name: format!("{:?} City", tribe_type),
+            name: format!("{:?} City", tribe_type).into(),
             population: 0,
             progress: 0,
             border_size: 1,

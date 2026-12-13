@@ -3,16 +3,16 @@
 //! Generates a GameState with a procedural map.
 
 use crate::coords::Coords;
-use crate::default_fow;
 use crate::dotnet_rng::DotNetRandom;
 use crate::functions::{
     get_chebyshev_distance as distance, get_plus_sign_indices as plus_sign,
     get_square_indices as get_square, idx_to_coords as get_coords,
 };
-use crate::states::{GameState, TileState, TribeState};
+use crate::states::{GameState, TileState};
 use crate::types::{MapSize, MapType, ResourceType, TerrainType, TribeType};
 use std::collections::HashSet;
 
+mod board;
 mod board_init;
 mod capital_geometry;
 mod capital_writes;
@@ -1214,166 +1214,41 @@ fn finish_map(
     symmetric: bool,
 ) -> players::Prepared {
     let size = settings.size.get_size();
-    let tile_count = size * size;
-    let mut game_state = GameState::default();
-    game_state.resources = crate::states::BoardResources::for_board(tile_count as usize);
-    game_state.settings.size = size;
-    game_state.settings.map_type = settings.map_type;
-    game_state.settings.mapgen_profile = profile;
-    game_state.settings.symmetric = symmetric.then_some(true);
-    game_state.settings.tile_count = tile_count;
-    game_state.settings.version = settings.version;
-    // Most important rule. Disabled = God mode
-    game_state.settings._fow = default_fow();
-    game_state.settings._max_tribe_count = settings.tribes.len() as i32;
-    game_state.settings.seed = settings.seed;
-
-    let mut seats = Vec::with_capacity(capital_cells.len());
-    for (&tribe, &cap) in settings.tribes.iter().zip(&capital_cells) {
-        let mut t_state = TribeState::default();
-        // Initial starting stars
-        t_state.stars = match tribe {
-            TribeType::Luxidoor => 2,
-            TribeType::Oumaji => 6,
-            TribeType::Hoodrick | TribeType::XinXi | TribeType::Quetzali | TribeType::Yadakk => 7,
-            _ => 5,
-        };
-
-        use crate::states::TechnologyState;
-        use crate::types::TechnologyType;
-        let mut starting_tech = vec![TechnologyState {
-            tech_type: TechnologyType::Basic,
-            discovered: true,
-            discovered_turn: 0,
-        }];
-        let tech_type = match tribe {
-            TribeType::Imperius => Some(TechnologyType::Organization),
-            TribeType::Bardur => Some(TechnologyType::Hunting),
-            TribeType::Kickoo => Some(TechnologyType::Fishing),
-            TribeType::Oumaji => Some(TechnologyType::Riding),
-            TribeType::XinXi => Some(TechnologyType::Climbing),
-            TribeType::Zebasi => Some(TechnologyType::Farming),
-            TribeType::AiMo => Some(TechnologyType::Philosophy),
-            TribeType::Hoodrick => Some(TechnologyType::Archery),
-            TribeType::Vengir => Some(TechnologyType::Smithery),
-            TribeType::Quetzali => Some(TechnologyType::Strategy),
-            TribeType::Yadakk => Some(TechnologyType::Roads),
-            TribeType::Polaris => Some(TechnologyType::Frostwork),
-            TribeType::Cymanti => Some(TechnologyType::Farming),
-            TribeType::Elyrion => Some(TechnologyType::ForestMagic),
-            TribeType::Aquarion => Some(TechnologyType::Riding),
-            _ => None,
-        };
-        if let Some(t) = tech_type {
-            starting_tech.push(TechnologyState {
-                tech_type: t,
-                discovered: true,
-                discovered_turn: 0,
-            });
-        }
-        t_state.tech_vanilla = starting_tech;
-        seats.push(players::Seat {
-            player: t_state,
-            city: crate::states::CityState::default(),
-            capital: Coords::from_index(cap, size),
-        });
-    }
-
+    let mut layout = board::Layout::new(map.len());
     materialize::visit_materialization(
         map,
-        &mut |gen_tile| {
-            let mut t_state = TileState::default();
-            let (cx, cy) = get_coords(gen_tile.idx, size);
-            t_state.coords = Coords {
-                x: cx,
-                y: cy,
-                idx: gen_tile.idx,
+        &mut |tile| {
+            let climate = match tile.terrain_type {
+                TerrainType::Water | TerrainType::Ocean => TribeType::Nature,
+                _ => tile.tribe_affinity.map_or(TribeType::Nature, tribe_to_climate),
             };
-            t_state.terrain_type = gen_tile.terrain_type;
-            if gen_tile.terrain_type == TerrainType::Water
-                || gen_tile.terrain_type == TerrainType::Ocean
-            {
-                t_state.climate = TribeType::Nature;
-            } else if let Some(tribe) = gen_tile.tribe_affinity {
-                t_state.climate = tribe_to_climate(tribe);
+            TileState {
+                coords: Coords::from_index(tile.idx, size),
+                terrain_type: tile.terrain_type,
+                climate,
+                ..TileState::default()
             }
-            t_state
         },
-        &mut |gen_tile, t_state, structure| {
-            let inserted = materialize::insert_structure(gen_tile.idx, structure, &mut |key, value| {
-                game_state.structures.insert(key, value);
+        &mut |tile, state, structure| {
+            let mut building = None;
+            let inserted = materialize::insert_structure(tile.idx, structure, &mut |_, value| {
+                building = value;
             });
-            if !inserted && let Some(tag) = gen_tile.above.as_deref() {
-                match tag {
-                    "fruit" => {
-                        use crate::states::ResourceState;
-                        use crate::types::ResourceType;
-                        let mut r_state = ResourceState::default();
-                        r_state.resource_type = ResourceType::Fruit;
-                        game_state.resources.insert(gen_tile.idx, Some(r_state));
-                    }
-                    "crop" => {
-                        use crate::states::ResourceState;
-                        use crate::types::ResourceType;
-                        let mut r_state = ResourceState::default();
-                        r_state.resource_type = ResourceType::Crop;
-                        game_state.resources.insert(gen_tile.idx, Some(r_state));
-                    }
-                    "game" => {
-                        use crate::states::ResourceState;
-                        use crate::types::ResourceType;
-                        let mut r_state = ResourceState::default();
-                        r_state.resource_type = ResourceType::Game;
-                        game_state.resources.insert(gen_tile.idx, Some(r_state));
-                    }
-                    "fish" => {
-                        use crate::states::ResourceState;
-                        use crate::types::ResourceType;
-                        let mut r_state = ResourceState::default();
-                        r_state.resource_type = ResourceType::Fish;
-                        game_state.resources.insert(gen_tile.idx, Some(r_state));
-                    }
-                    "metal" => {
-                        use crate::states::ResourceState;
-                        use crate::types::ResourceType;
-                        let mut r_state = ResourceState::default();
-                        r_state.resource_type = ResourceType::Metal;
-                        game_state.resources.insert(gen_tile.idx, Some(r_state));
-                    }
-                    "starfish" => {
-                        use crate::states::ResourceState;
-                        use crate::types::ResourceType;
-                        let mut r_state = ResourceState::default();
-                        r_state.resource_type = ResourceType::Starfish;
-                        game_state.resources.insert(gen_tile.idx, Some(r_state));
-                    }
-                    "spores" => {
-                        use crate::states::ResourceState;
-                        use crate::types::ResourceType;
-                        let mut r_state = ResourceState::default();
-                        r_state.resource_type = ResourceType::Spores;
-                        game_state.resources.insert(gen_tile.idx, Some(r_state));
-                    }
-                    _ => {}
-                }
-            }
-            game_state.tiles.insert(gen_tile.idx, t_state);
+            let resource = if inserted {
+                None
+            } else {
+                board::resource(tile.above.as_deref())
+            };
+            layout.push(state, building, resource);
         },
     );
-
-    let structures = final_structure_frame::preserve(game_state.structures, &mut || {
-        final_structure_frame::populate_starting_board(
-            &mut game_state.tiles,
-            &mut seats,
-            &settings.tribes,
-            &capital_cells,
-        );
+    let mut capitals = Vec::with_capacity(capital_cells.len());
+    let layout = final_structure_frame::preserve(layout, &mut || {
+        for &index in &capital_cells {
+            capitals.push(Coords::from_index(index, size));
+        }
     });
-    let board = GameState {
-        structures,
-        ..game_state
-    };
-    players::Prepared { board, seats }
+    board::prepare(settings, profile, layout, &capitals, symmetric)
 }
 
 #[cfg(test)]

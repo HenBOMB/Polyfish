@@ -19,7 +19,6 @@ private def expected (tribe : TribeType) : UnitType :=
   | .Vengir => .Swordsman
   | _ => .Warrior
 
-abbrev effects := std.collections.hash.set.HashSetTRandomStateGlobal.new UnitEffect
 abbrev start := mapgen.final_structure_frame.starting_unit
 
 def correct (tribe : TribeType) (pid : I32) (home : coords.Coords) (u : UnitState) : Prop :=
@@ -27,17 +26,15 @@ def correct (tribe : TribeType) (pid : I32) (home : coords.Coords) (u : UnitStat
   u.coords = home ∧ u.prev_coords = home ∧ u.home_coords = some home ∧
   (Float32.Model.ofBits (UInt32.ofNat u.health.val)).toBits = (Float32.Model.ofNat 10).toBits
 
-theorem starts_iff (tribe : TribeType) (pid : I32) (home : coords.Coords) :
-    (∃ u, start tribe pid home = ok u ∧ correct tribe pid home u) ↔
-      (∃ s, effects = ok s) := by
+theorem starts_total (tribe : TribeType) (pid : I32) (home : coords.Coords) :
+    ∃ u, start tribe pid home = ok u ∧ correct tribe pid home u ∧ u.effects = 0#u16 := by
   have health : (Float32.Model.ofBits 0x41200000).toBits =
       (Float32.Model.ofNat 10).toBits := by decide +kernel
   simp only [start, mapgen.final_structure_frame.starting_unit,
     UnitState.Insts.CoreDefaultDefault.default, coords.Coords.Insts.CoreDefaultDefault.default,
-    coords.Coords.invalid, bind_ok, Aeneas.Std.bind_assoc, effects]
-  generalize std.collections.hash.set.HashSetTRandomStateGlobal.new UnitEffect = e
-  cases e using Result.cases <;> cases tribe <;> simp [correct, expected, health]
+    coords.Coords.invalid, bind_ok, enum_sets.UnitEffects.Insts.CoreDefaultDefault.default]
+  cases tribe <;> simp [correct, expected, health, core.default.DefaultU16.default] <;> rfl
 
-#print axioms starts_iff
+#print axioms starts_total
 end
 end StartingUnit

@@ -28,9 +28,9 @@ THEOREMS = tuple(f"{NAMESPACE}.{name}" for name in (
 ))
 EVIDENCE = "aeneas-board-tiles-dense-release-evidence"
 REVIEWED_SOURCE = "d4e5ce9ef93b9e884f3be3a4ad5ea319acffb872161ab40c2c4b453a592716bb"
-REVIEWED_WRAPPER = "49b30e495f3db7fbb7cc57748ac5b73804e966225c4d3edb5ccee5d4b889704f"
+REVIEWED_WRAPPER = "c8a617fec65ea50305e6c65841a29067afd8d3391ba11059c44cbc49fa689c26"
 REVIEWED_PROOF = "90884556e43dd113f8ca8e9f7b8f3e61276e3630b2c13daeab6289c8107d0ccc"
-REVIEWED_GATE = "4f78a91ce2941a583d944e4b5a1baa91e5796a7fee93270c82cc467a6b65bed6"
+REVIEWED_GATE = "53ecf25d98dbfdfe98819323c41ab49d6699a7c9e7c11dd66cd97ef9dac6aedd"
 
 
 def check_board_tiles_dense_binding(links, repo, gate, workflow, check_lean_audits):

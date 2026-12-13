@@ -189,10 +189,13 @@ class FinalStructureFrameBindingTest(unittest.TestCase):
         generator = (repo / materialization.GENERATOR).read_bytes()
         frame = (repo / materialization.FRAME_SOURCE).read_bytes()
         for original, before, after, audit, diagnostic in (
-            (generator, b'GameState {\n        structures,\n        ..game_state',
-             b'GameState {\n        structures: Default::default(),\n        ..game_state',
+            (generator, b'board::prepare(settings, profile, layout, &capitals, symmetric)',
+             b'board::prepare(settings, profile, board::Layout::new(0), &capitals, symmetric)',
              materialization.audit_generator_source, 'Reviewed generator materialization source changed'),
-            (frame, b'tile._unit_owner_id = Some(pid);', b'tile._unit_owner_id = None;',
+            (generator, b'capitals.push(Coords::from_index(index, size));',
+             b'capitals.push(Coords::from_index(0, size));',
+             materialization.audit_generator_source, 'Reviewed generator materialization source changed'),
+            (frame, b'    finish();\n    structures', b'    structures',
              materialization.audit_frame_source, 'Reviewed final structure-field frame source changed'),
         ):
             with self.subTest(before=before):
@@ -316,18 +319,31 @@ class MaterializationCallbackBindingTest(unittest.TestCase):
         materialization.audit_generator_source(original)
         materialization.audit_generator_source(original + b'\n// Additional test notes.\n')
         call = b'    materialize::visit_materialization(\n'
-        write = b'game_state.structures.insert(key, value);'
-        suffix = b'    let structures = final_structure_frame::preserve('
+        write = b'materialize::insert_structure(tile.idx, structure,'
+        suffix = b'    let layout = final_structure_frame::preserve('
         for before, after in (
-            (write, b'game_state.structures.insert(0, value);'),
+            (write, b'materialize::insert_structure(0, structure,'),
+            (b'layout.push(state, building, resource);', b'layout.push(state, None, resource);'),
             (call, b'    #[cfg(any())]\n' + call),
-            (call, b'    game_state.structures.insert(0, None);\n' + call),
-            (suffix, b'    game_state.structures.clear();\n' + suffix),
+            (call, b'    layout.push(TileState::default(), None, None);\n' + call),
+            (suffix, b'    let layout = board::Layout::new(0);\n' + suffix),
         ):
             with self.subTest(after=after):
                 self.assertEqual(original.count(before), 1)
                 with self.assertRaisesRegex(SystemExit, 'Reviewed generator materialization source changed'):
                     materialization.audit_generator_source(original.replace(before, after, 1))
+
+    def test_requires_reviewed_structure_slot_and_order_writes(self):
+        original = (Path(__file__).resolve().parents[4] / materialization.LAYOUT_SOURCE).read_bytes()
+        materialization.audit_layout_source(original)
+        for before, after in (
+            (b'self.structures.push(Some(Some(item)));', b'self.structures.push(None);'),
+            (b'self.structure_order.push(key);', b'self.structure_order.push(0);'),
+        ):
+            with self.subTest(after=after):
+                self.assertEqual(original.count(before), 1)
+                with self.assertRaisesRegex(SystemExit, 'Reviewed board layout materialization source changed'):
+                    materialization.audit_layout_source(original.replace(before, after, 1))
 
 
 class StringEqualityModelTest(unittest.TestCase):

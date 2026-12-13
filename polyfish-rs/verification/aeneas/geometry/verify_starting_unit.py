@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Measure the production unit constructor's exact dependency on HashSet::new."""
+"""Verify normal return and exact starting unit initialization."""
 import hashlib
 import json
 import re
@@ -12,11 +12,6 @@ from verify import ALLOWED_AXIOMS, check_toolchain, compile_model, parse_gate_ar
 FRAME = Path('src/mapgen/final_structure_frame.rs')
 STATES = Path('src/states.rs')
 ROOT = 'mapgen::final_structure_frame::starting_unit'
-EXTERNAL = {
-    'std.collections.hash.set.HashSet',
-    'std.hash.random.RandomState',
-    'std.collections.hash.set.HashSetTRandomStateGlobal.new',
-}
 
 
 def walk(node, path=()):
@@ -78,7 +73,8 @@ def storage_bits(data, crate):
         for pos, node in walk(model[section]):
             if node != {'Deduplicated': type_id} or pos[-1] in ('span', 'impl_trait'):
                 continue
-            layout = section == 'type_decls' and pos[1] == 'layout' and pos[-1] in ('SizeOf', 'AlignOf')
+            layout = section == 'type_decls' and pos[1] == 'layout' and pos[-1] in (
+                'SizeOf', 'AlignOf', 'GuaranteedAlignment', 'guarantee')
             require(node is const['ty'] or layout, f'Unsupported use of health: {section} {pos}')
     require(health.get('Value') == [type_id, {'Scalar': {'Float': 'F32'}}], 'Expected binary32 health')
     health['Value'][1]['Scalar'] = {'Integer': {'Unsigned': 'U32'}}
@@ -110,7 +106,7 @@ def check(args, env, crate, folder, mutation=False):
     require(rc == 0, f'Unit translation failed in {folder}')
     code = (folder / 'HealthBits.lean').read_text()
     external = set(re.findall(r'^\s*axiom\s+([\w.]+)', code, re.M))
-    require(external == EXTERNAL and not re.search(r'\b(opaque|sorry|admit)\b', code),
+    require(not external and not re.search(r'\b(opaque|sorry|admit)\b', code),
             f'Unexpected generated assumptions: {external}')
     lean_env = compile_model(folder, args, 'HealthBits')
     proof = Path(__file__).with_name('StartingUnit.lean').read_text()
@@ -119,17 +115,17 @@ def check(args, env, crate, folder, mutation=False):
     log = folder / 'proof.log'
     rc, output = run([args.lean, 'StartingUnit.lean'], folder, lean_env, log)
     if mutation:
-        start = proof[:proof.index('theorem starts_iff')].count('\n') + 1
-        end = proof[:proof.index('#print axioms starts_iff')].count('\n') + 1
+        start = proof[:proof.index('theorem starts_total')].count('\n') + 1
+        end = proof[:proof.index('#print axioms starts_total')].count('\n') + 1
         lines = re.findall(r'StartingUnit.lean:(\d+):\d+: error:', output)
         require(rc == 1 and lines and all(start <= int(n) < end for n in lines)
-                and 'unsolved goals' in output and 'Float32.Model.ofBits 1091567616' in output,
-                f'Expected wrong health to fail starts_iff: {log}')
+                and '⊢ (Float32.Model.ofBits 1091567616).toBits = (Float32.Model.ofNat 10).toBits' in output,
+                f'Expected wrong health to fail starts_total: {log}')
     else:
         require(rc == 0, f'Constructor proof failed: {log}')
-        deps, = re.findall(r"'StartingUnit.starts_iff' depends on axioms: \[([^\]]+)\]", output)
+        deps, = re.findall(r"'StartingUnit.starts_total' depends on axioms: \[([^\]]+)\]", output)
         names = {s.strip().removeprefix('polyfish.') for s in deps.split(',')}
-        require(names - ALLOWED_AXIOMS == EXTERNAL, f'Unexpected dependencies: {names}')
+        require(names <= ALLOWED_AXIOMS, f'Unexpected dependencies: {names}')
     return {'health_bits': hex(bits), 'raw_sha256': hashlib.sha256(raw.read_bytes()).hexdigest(),
             'adapted_sha256': hashlib.sha256(adapted.read_bytes()).hexdigest()}
 
@@ -172,11 +168,10 @@ def main():
     source.write_text(text)
     reject_comparison(args, env, copy)
     receipt = {'versions': versions, 'production': production, 'control': control,
-               'theorem': 'StartingUnit.starts_iff', 'nine_health': 'proof_failed',
-               'health_comparison': 'adapter_rejected',
-               'open_dependency': 'HashSet<UnitEffect>::new normal return'}
+               'theorem': 'StartingUnit.starts_total', 'nine_health': 'proof_failed',
+               'health_comparison': 'adapter_rejected', 'normal_return': 'proved'}
     (args.out / 'starting-unit.json').write_text(json.dumps(receipt, indent=2) + '\n')
-    print('Constructor equivalence passed, nine-health control failed as expected. HashSet return remains open.')
+    print('Total starting-unit proof passed. Wrong health and float comparison rejected.')
 
 
 if __name__ == '__main__':

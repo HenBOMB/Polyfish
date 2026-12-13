@@ -26,8 +26,8 @@ class StructureMaterializationClaimTests:
              'append any tile and optional structure to its trace'),
             ('input order, preserving every field including keys and tags', 'sorted key order'),
             ('models for Rust `String::as_str` and `str` equality.', 'verified translation of the Rust compiler.'),
-            ('The generator\'s execution, its real callback effects, and final `IndexMap` insertion and lookup\n'
-             '  remain separate proof obligations.', 'The returned `IndexMap` contains every emitted structure.'),
+            ('Generator execution, the concrete callback effects, and lookup through `BoardStructures`\n'
+             '  remain separate proof obligations.', 'The returned board contains every emitted structure.'),
         ):
             with self.subTest(old=old):
                 self.assert_rejected(SHEET, old, new, 'reviewed wording', claim=claim)
@@ -50,6 +50,7 @@ class StructureMaterializationClaimTests:
             (GATE, ":= PolyfishStringView.view'", ":= fun _ => ok (toStr \"\")'", gate_changed),
             (GATE, 'tile.idx.wrapping_add(1)', 'tile.idx.wrapping_add(2)', gate_changed),
             (GATE, '    audit_generator_source(sources[GENERATOR])\n', '', gate_changed),
+            (GATE, '    audit_layout_source(layout_source)\n', '', gate_changed),
             (GATE, '        compile_proof(args, baseline, lean_env, INSERTION_PROOF, INSERTION_THEOREMS)\n',
              '', gate_changed),
             (GATE, 'index.wrapping_add(1)', 'index.wrapping_add(2)', gate_changed),
@@ -65,14 +66,14 @@ class StructureMaterializationClaimTests:
              'with all features uses a Lean model writer in this proof.'),
             ('must have distinct signed 32-bit keys', 'may repeat signed 32-bit keys'),
             ('The writer applies the ordered structure events to an initially empty model store.',
-             'The writer updates the real Rust `IndexMap`.'),
+             'The writer updates the real `BoardStructures`.'),
             ('`Some(v)` when looking up `k` and preserves lookup at every other key.',
              '`Some(v)` at every key.'),
             ('the modeled raw lookup returns `Some(Some(value))`', 'the modeled raw lookup returns `Some(value)`'),
             ('The proof uses the checked traversal and its UTF-8 byte models.',
              'The proof uses the checked traversal and verified Rust string conversion.'),
-            ('The real Rust `IndexMap` laws,\n  allocation success, the actual generator callbacks, '
-             'and lookup in the returned `GameState` remain\n  separate proof obligations.',
+            ('Allocation success, the concrete\n  generator callbacks, and lookup through `BoardStructures` '
+             'in the returned `GameState` remain\n  separate proof obligations.',
              'The Rust generator guarantees lookup in the returned `GameState`.'),
         ):
             with self.subTest(old=old):
@@ -109,10 +110,10 @@ class StructureMaterializationClaimTests:
              'have unbounded byte lengths, and preparation may fail.'),
             ('give `Some(v)` in raw lookup at `k` and preserve lookup at every other key.',
              'give `Some(v)` at any key.'),
-            ('raw lookup in the model returns `Some(Some(value))`', 'the real Rust `IndexMap` returns `Some(value)`'),
+            ('raw lookup in the model returns `Some(Some(value))`', 'the real `BoardStructures` returns `Some(value)`'),
             ('generator link pins its production source.', 'generator link proves it reaches both callbacks.'),
-            ('row-major keys on the actual input, actual preparation, the real Rust `IndexMap` laws and allocation, '
-             "and composition with the generator's concrete callbacks through the returned `GameState`.",
+            ('row-major keys on the actual input, actual preparation and allocation, and composition '
+             "with the generator's concrete callbacks through the returned `GameState`.",
              'the supplied input. Every returned `GameState` contains the exact structures.'),
         ):
             with self.subTest(old=old):
@@ -124,10 +125,12 @@ class StructureMaterializationClaimTests:
         for path, old, new, diagnostic in (
             (SHEET, '`StructureInsertionProof.lookup_at_classified_row`', '`StructureInsertionProof.lookup_after_visit`',
              'The structure insertion claim must link the helper, generator source, proofs and release gate'),
-            (Path('polyfish-rs/src/mapgen.rs'), 'game_state.structures.insert(key, value);',
-             'game_state.structures.insert(0, value);', 'Reviewed generator materialization source changed'),
+            (Path('polyfish-rs/src/mapgen.rs'), 'materialize::insert_structure(tile.idx, structure,',
+             'materialize::insert_structure(0, structure,', 'Reviewed generator materialization source changed'),
             (Path('polyfish-rs/src/mapgen.rs'), '\n    materialize::visit_materialization(',
              '\n    #[cfg(any())]\n    materialize::visit_materialization(', 'Reviewed generator materialization source changed'),
+            (SOURCE.with_name('board.rs'), 'self.structure_order.push(key);',
+             'self.structure_order.push(0);', 'Reviewed board layout materialization source changed'),
             (INSERTION_PROOF, '#print axioms row_major_key_at', '',
              'Every structure insertion theorem must have exactly one Lean axiom audit'),
             (INSERTION_PROOF, '(List.range tiles.val.length).map Int.ofNat',
@@ -146,8 +149,8 @@ class StructureMaterializationClaimTests:
              'The translated result carries the original callback state.'),
             ('uses no `IndexMap` operations or laws.', 'establishes the real Rust `IndexMap` laws.'),
             ('This wiring is checked by source pins.', 'This wiring is proved from captured Rust.'),
-            ('Generator reachability, concrete callback success and effects, actual store contents, and final '
-             '`IndexMap` lookup remain separate proof obligations.', 'The generator always reaches the helper, '
+            ('Generator reachability, concrete callback success and effects, actual store contents, and lookup '
+             'through `BoardStructures` remain separate proof obligations.', 'The generator always reaches the helper, '
              'and final lookup returns every materialized structure.'),
         ):
             with self.subTest(old=old):
@@ -158,10 +161,10 @@ class StructureMaterializationClaimTests:
         for path, old, new, diagnostic in (
             (SHEET, '`FinalStructureFrameProof.preserve_success`', '`FinalStructureFrameProof.preserve_exact`',
              'The final structure-frame claim must link the helper, generator return source, proof and release gate'),
-            (Path('polyfish-rs/src/mapgen.rs'), 'GameState {\n        structures,\n        ..game_state',
-             'GameState {\n        structures: Default::default(),\n        ..game_state',
+            (Path('polyfish-rs/src/mapgen.rs'), 'board::prepare(settings, profile, layout, &capitals, symmetric)',
+             'board::prepare(settings, profile, board::Layout::new(0), &capitals, symmetric)',
              'Reviewed generator materialization source changed'),
-            (FRAME_SOURCE, 'tile._unit_owner_id = Some(pid);', 'tile._unit_owner_id = None;',
+            (FRAME_SOURCE, '    finish();\n    structures', '    structures',
              'Reviewed final structure-frame source changed'),
             (FRAME_PROOF, '#print axioms preserve_success', '',
              'Every final structure frame theorem must have exactly one Lean axiom audit'),

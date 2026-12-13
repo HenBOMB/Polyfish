@@ -15,7 +15,7 @@ class TileKeyClaimTests:
              'for any supplied index list and capital index'),
             ('Preparation must succeed for every prepare state and tile.', 'Preparation may fail.'),
             ('successful allocation. The captures use separate models.', 'any allocation outcome.'),
-            ('generator reachability and model composition, and the real Rust `IndexMap` and returned',
+            ('generator reachability and model composition, and lookup through `BoardStructures` in the returned',
              'The result covers the actual generator, `IndexMap` and returned'),
         ):
             with self.subTest(old=old):

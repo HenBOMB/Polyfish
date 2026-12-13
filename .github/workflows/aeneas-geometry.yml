@@ -415,7 +415,7 @@ jobs:
             --out "$RUNNER_TEMP/aeneas-board-resources-dense-evidence" --aeneas "$tools/aeneas" \
             --lean "$tools/lean/bin/lean" --mathlib "$tools/mathlib"
 
-      - name: Prove quotas on successful public map returns and reject the one-fruit mutation
+      - name: Prove board construction from valid layouts and quotas on public returns
         shell: bash
         run: |
           tools="$RUNNER_TEMP/aeneas-geometry-tools"
@@ -426,7 +426,7 @@ jobs:
             --out "$RUNNER_TEMP/aeneas-quota-evidence" --aeneas "$tools/aeneas" \
             --lean "$tools/lean/bin/lean" --mathlib "$tools/mathlib"
 
-      - name: Check starting unit construction and its dependency on the effects set
+      - name: Prove starting unit construction and reject changed health
         shell: bash
         run: |
           tools="$RUNNER_TEMP/aeneas-geometry-tools"

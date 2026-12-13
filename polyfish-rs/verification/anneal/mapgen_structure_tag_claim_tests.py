@@ -19,8 +19,8 @@ class StructureTagClaimTests:
             ('declaration with equality of Aeneas byte slices, based on the pinned Rust\n'
              '  `str` equality and `as_bytes` implementations.',
              'declaration with a verified translation of the Rust compiler.'),
-            ('Generator execution and final `IndexMap` insertion and lookup remain separate proof obligations.',
-             'The generator always inserts the same structure in the final `IndexMap`.'),
+            ('Generator execution and materialization and lookup through `BoardStructures` remain separate proof obligations.',
+             'The generator always inserts the same structure in `BoardStructures`.'),
         ):
             with self.subTest(old=old):
                 self.assert_rejected(SHEET, old, new, 'reviewed wording')
