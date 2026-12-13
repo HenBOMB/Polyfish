@@ -114,13 +114,6 @@ impl Plan {
                 return Some(plot);
             }
         }
-        if self.lights && matches!(key, 0 | 10 | 110 | 120) {
-            return Some(Plot {
-                ground: TerrainType::Field,
-                climate: TribeType::Nature,
-                feature: Feature::Lighthouse,
-            });
-        }
         None
     }
 

@@ -43,10 +43,15 @@ impl Plan {
                     self.second.tribe
                 };
                 let ground = biome(climate, rng.internal_sample() % 10_000);
+                let feature = if self.lights && matches!(key, 0 | 10 | 110 | 120) {
+                    Feature::Lighthouse
+                } else {
+                    Feature::Empty
+                };
                 fields[key as usize] = Plot {
                     ground,
                     climate,
-                    feature: Feature::Empty,
+                    feature,
                 };
             }
             key += 1;
@@ -58,6 +63,9 @@ impl Plan {
         if self.slot(key) != key
             || !profile.village_edge_allows(key, WIDTH)
             || self.reserved(key).is_some()
+            || (self.symmetric
+                && key != LAST - key
+                && profile.blocks_village(key, LAST - key, WIDTH, false))
             || !matches!(
                 fields[key as usize].ground,
                 TerrainType::Field | TerrainType::Forest
@@ -85,11 +93,6 @@ impl Plan {
         profile: MapgenProfile,
         rng: &mut DotNetRandom,
     ) {
-        // The center is its own rotation. Claiming it first excludes pairs that would touch.
-        if self.symmetric {
-            fields[60].ground = TerrainType::Field;
-            fields[60].feature = Feature::Village;
-        }
         let order = Order::draw(rng);
         let mut step = 0;
         while step < AREA {

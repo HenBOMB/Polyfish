@@ -284,6 +284,7 @@ fn village_geometry_and_maximal_placement() {
                     e >= 2 && e != 3
                 };
                 if border
+                    && (!symmetric || i == 60 || distance(i, 120 - i) >= spacing)
                     && matches!(
                         state.tiles[&i].terrain_type,
                         TerrainType::Field | TerrainType::Forest
@@ -351,6 +352,45 @@ fn feature_legality_and_version_boundary() {
                     );
                 }
             }
+        }
+    }
+}
+
+#[test]
+fn symmetric_villages_respect_mountains_and_their_own_rotation() {
+    let plan = Plan::choose(TribeType::Imperius, TribeType::Imperius, true, 115, 1);
+    let mut fields = [Plot {
+        ground: TerrainType::Field,
+        climate: TribeType::Imperius,
+        feature: Feature::Empty,
+    }; 121];
+    fields[60].ground = TerrainType::Mountain;
+    plan.villages(
+        &mut fields,
+        MapgenProfile::Legacy,
+        &mut DotNetRandom::new(44),
+    );
+    assert_eq!(fields[60].ground, TerrainType::Mountain);
+    for key in 0..121 {
+        if distance(60, key) <= 1 {
+            assert!(matches!(plan.read(&fields, key).feature, Feature::Empty));
+        }
+    }
+}
+
+#[test]
+fn lighthouses_preserve_the_corner_biome() {
+    for symmetric in [false, true] {
+        let mut cfg = settings([TribeType::Imperius; 2], 0);
+        cfg.symmetric = symmetric;
+        cfg.version = 114;
+        let board = tiny_duel(&cfg, MapgenProfile::Legacy).unwrap();
+        cfg.version = 113;
+        let older = tiny_duel(&cfg, MapgenProfile::Legacy).unwrap();
+        for k in [0, 10, 110, 120] {
+            assert_eq!(structure(&board, k), Some(StructureType::Lighthouse));
+            assert_eq!(board.tiles[&k].climate, TribeType::Imperius);
+            assert_eq!(board.tiles[&k].terrain_type, older.tiles[&k].terrain_type);
         }
     }
 }
