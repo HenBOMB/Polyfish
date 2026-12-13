@@ -23,6 +23,9 @@ RELEASE_INDEPENDENT = (
     'aeneas-quadrant-filter-release-evidence', 'aeneas-quadrant-scores-release-evidence',
     'aeneas-structure-tag-release-evidence', 'aeneas-materialization-release-evidence',
     'aeneas-board-tiles-dense-release-evidence',
+    'aeneas-reserved-start-evidence',
+    'aeneas-board-resources-dense-evidence',
+    'aeneas-quota-evidence',
 )
 AENEAS_OUTPUTS = DEVELOPMENT + RELEASE_RNG + RELEASE_INDEPENDENT
 
