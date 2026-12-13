@@ -160,7 +160,7 @@ theorem available (w n i : Int) (hw : 11 ≤ w) (hn : n ≤ 6)
     (hi : 0 ≤ i ∧ i < n) :
     let (c, a, b) := positions w n i
     c ≠ a ∧ c ≠ b ∧ a ≠ b ∧ point w c = anchor w n i ∧
-    ∀ k, k = c ∨ k = a ∨ k = b →
+    ∀ k, k = c ∨ k = a ∨ k = b ∨ k = c + 1 ∨ k = c - 1 →
       0 ≤ k ∧ k < w * w ∧ radiusOne (point w c) (point w k) ∧
       ∀ j, 0 ≤ j → j < n → j ≠ i → ¬radiusOne (anchor w n j) (point w k) := by
   let center := anchor w n i
@@ -194,12 +194,23 @@ theorem available (w n i : Int) (hw : 11 ≤ w) (hn : n ≤ 6)
   refine ⟨neq _ _ dc dl (by simp [l]; omega), neq _ _ dc dr (by simp [r]),
     neq _ _ dl dr (by simp [l,r]; omega), dc, ?_⟩
   rw [dc]
+  have side (d : Int) (hd : d = 1 ∨ d = -1) :
+      0 ≤ index w center + d ∧ index w center + d < w * w ∧
+      radiusOne center (point w (index w center + d)) := by
+    let p : Point := (center.1 + d, center.2)
+    have close : radiusOne center p := by simp only [radiusOne, p]; omega
+    have eq : index w center + d = index w p := by simp only [index, p]; omega
+    rw [eq]
+    obtain ⟨lo, hi, atP⟩ := own p close
+    exact ⟨lo, hi, by rwa [atP]⟩
   intro k hk
   have inBounds : 0 ≤ k ∧ k < w * w ∧ radiusOne center (point w k) := by
-    rcases hk with rfl | rfl | rfl
+    rcases hk with rfl | rfl | rfl | rfl | rfl
     · exact ⟨(own _ cc).1, (own _ cc).2.1, dc.symm ▸ cc⟩
     · exact ⟨(own _ left).1, (own _ left).2.1, by rwa [dl]⟩
     · exact ⟨(own _ right).1, (own _ right).2.1, by rwa [dr]⟩
+    · exact side 1 (.inl rfl)
+    · simpa only [sub_eq_add_neg] using side (-1) (.inr rfl)
   exact ⟨inBounds.1, inBounds.2.1, inBounds.2.2, fun j lo high ne =>
     disjoint w n i j _ hw hn hi ⟨lo, high⟩ (Ne.symm ne) inBounds.2.2⟩
 

@@ -235,7 +235,7 @@ be supported. No hypothesis says the validator passes.
 | Requirement | What still has to be proved about the Rust implementation |
 | --- | --- |
 | [Seeded draft](aeneas/geometry/ValidatorProof.lean) | Preparation finishes. It may report no draft. If it produces one, the tiles are in row-major order on a square of width 1–30, resource storage is dense, and each requested tribe has a prepared seat with an in-bounds capital. The draft may lack any or all of its resources. |
-| [Recovery board](aeneas/geometry/ReservedBoard.lean) | Given the plan the generator actually built, fresh construction finishes with a row-major board of the requested size, dense resource storage and one seat per reserved capital. The planned resource sites contain the requested terrain and resource and start without a capital marker. |
+| [Recovery board](aeneas/geometry/ReservedBoard.lean) | Fresh construction must produce a row-major board of the requested size, dense resource storage and one seat per reserved capital. The required sites must start with the requested terrain and resource and no capital marker. In a symmetric duel with matching quotas, the second seat uses the first seat’s reflected sites. |
 
 [TerritoryProof.lean](aeneas/geometry/TerritoryProof.lean) and
 [FinishProof.lean](aeneas/geometry/FinishProof.lean) prove termination of
