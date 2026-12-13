@@ -244,10 +244,11 @@ private def emit (acc : Result board.Layout) (c : Cell) : Result board.Layout :=
 def write (count : Usize) (cells : List Cell) :=
   cells.foldl emit (board.Layout.new count)
 
-private theorem write_total (count : Usize) (cells : List Cell) (bound : cells.length ≤ 900) :
+private theorem write_total (count : Usize) (fits : count.val ≤ 900)
+    (cells : List Cell) (bound : cells.length ≤ 900) :
     write count cells ⦃ layout => Encodes layout cells ⦄ := by
   induction cells using List.reverseRecOn with
-  | nil => exact new_exact count
+  | nil => exact new_exact count fits
   | append_singleton cells cell ih =>
     simp only [List.length_append, List.length_singleton] at bound
     simp only [write, List.foldl_append, List.foldl_cons, List.foldl_nil]
@@ -257,7 +258,8 @@ private theorem write_total (count : Usize) (cells : List Cell) (bound : cells.l
     exact push_exact layout cells cell encoded (by omega)
 
 theorem from_cells (h : Valid cfg w cells caps)
-    (profile : placement.MapgenProfile) (sym : Bool) (capacity : Usize) :
+    (profile : placement.MapgenProfile) (sym : Bool) (capacity : Usize)
+    (length : capacity.val = cells.length) :
     (do let layout ← write capacity cells
         let prep ← board.prepare cfg profile layout caps sym
         players.finish prep cfg.tribes.deref)
@@ -266,7 +268,7 @@ theorem from_cells (h : Valid cfg w cells caps)
     obtain ⟨lo, hi⟩ := widths h
     have : (cells.length : Int) ≤ 900 := by rw [h.area]; nlinarith
     omega
-  apply WP.spec_bind (write_total capacity cells bound)
+  apply WP.spec_bind (write_total capacity (by rwa [length]) cells bound)
   exact fun _ ok => assemble_total h ok profile sym
 
 #print axioms distinct

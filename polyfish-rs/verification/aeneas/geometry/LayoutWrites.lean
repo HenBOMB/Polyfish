@@ -118,7 +118,8 @@ private theorem pushStructure (slots : alloc.vec.Vec (Option (Option StructureSt
     intro nextOrder horder
     exact (WP.spec_ok _).mpr ⟨hnext, by simp [horder]⟩
 
-theorem new_exact (count : Usize) : Layout.new count ⦃ layout => Encodes layout [] ⦄ := by
+theorem new_exact (count : Usize) (_bound : count.val ≤ 900) :
+    Layout.new count ⦃ layout => Encodes layout [] ⦄ := by
   exact (WP.spec_ok _).mpr ⟨rfl, rfl, rfl, rfl, rfl⟩
 
 theorem push_exact (layout : Layout) (cells : List Cell) (cell : Cell)
