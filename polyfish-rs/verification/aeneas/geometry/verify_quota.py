@@ -7,14 +7,14 @@ import shutil
 from pathlib import Path
 
 from verify_village_placement import compile_proof
-from verify import ALLOWED_AXIOMS, check_toolchain, compile_model, parse_gate_args, require, run
+from verify import ALLOWED_AXIOMS, UNIVERSAL_THEOREMS, check_toolchain, compile_model, parse_gate_args, require, run
 
 
 ROOTS = ('generate', 'generate_for_simulator', 'generate_with_profile')
-CHECKS = ('generate', 'draft', 'fallback', 'select', 'valid', 'player', 'all_seats', 'seat_ok', 'neighbor', 'matches_site', 'compatible')
+CHECKS = ('generate', 'draft', 'fallback', 'select', 'valid', 'player', 'all_seats', 'seat_ok', 'locate', 'neighbor', 'matches_site', 'compatible')
 OPAQUE = (
-    'crate::mapgen::quota::prepare_draft', 'crate::mapgen::quota::locate', 'crate::mapgen::quota::canonical::construct',
-    'crate::mapgen::validate_player_count', 'serde_json::value::Value', 'crate::states::TechnologyState', 'crate::states::MemUnit',
+    'crate::mapgen::quota::prepare_draft', 'crate::mapgen::quota::canonical::construct',
+    'serde_json::value::Value', 'crate::states::TechnologyState', 'crate::states::MemUnit',
     'crate::states::UnitState',
     'crate::states::PredictionState', 'crate::settlement::MapBelief',
     'crate::settlement::observation::SettlementMemory', 'crate::states::EndOfTurnAction',
@@ -22,18 +22,29 @@ OPAQUE = (
 # Uninterpreted data and functions only. No laws about their values or success.
 EXTERNAL = set("""
 Shared0T.Insts.CoreFmtDisplay.fmt Str.Insts.CoreFmtDisplay.fmt I32.Insts.CoreHashHash.hash
-core.result.Result.unwrap_or_else std.collections.hash.map.HashMap std.collections.hash.set.HashSet
+std.collections.hash.map.HashMap std.collections.hash.set.HashSet
 std.hash.random.RandomState std.hash.random.DefaultHasher
 std.hash.random.DefaultHasher.Insts.CoreHashHasher.finish
 std.hash.random.DefaultHasher.Insts.CoreHashHasher.write
 std.hash.random.RandomState.Insts.CoreHashBuildHasherDefaultHasher.build_hasher
 alloc.collections.btree.set.BTreeSet alloc.rcs.arc.Arc equivalent.Equivalent.Blanket.equivalent
-indexmap.map.IndexMap indexmap.map.IndexMap.get serde_json.value.Value
+indexmap.map.IndexMap indexmap.map.IndexMap.get indexmap.map.IndexMap.get_mut serde_json.value.Value
 states.EndOfTurnAction states.PredictionState states.TechnologyState states.MemUnit states.UnitState
 settlement.observation.SettlementMemory settlement.MapBelief
-mapgen.quota.prepare_draft mapgen.quota.locate mapgen.quota.canonical.construct mapgen.validate_player_count
+mapgen.quota.prepare_draft mapgen.quota.canonical.construct
 """.split())
-PLAYERS = {'publish_players', 'draft_players', 'fallback_players'}
+FINISH = {'finish_players', 'draft_players', 'fallback_players'}
+READBACK = {'fallback_quotas'}
+VALIDATOR = {'validation_exact', 'generate_from_preparation'}
+PREPARED = {'generate_prepared', 'simulator_prepared', 'profile_prepared'}
+# The generated getters mention the sparse branch, but the proof selects indexed tiles.
+TILE_DEPS = set("""
+I32.Insts.CoreHashHash.hash equivalent.Equivalent.Blanket.equivalent
+indexmap.map.IndexMap.get indexmap.map.IndexMap.get_mut std.hash.random.DefaultHasher
+std.hash.random.DefaultHasher.Insts.CoreHashHasher.finish
+std.hash.random.DefaultHasher.Insts.CoreHashHasher.write
+std.hash.random.RandomState.Insts.CoreHashBuildHasherDefaultHasher.build_hasher
+""".split())
 PLAYER_TYPES = set("""
 settlement.MapBelief EndOfTurnAction MemUnit PredictionState TechnologyState UnitState
 indexmap.map.IndexMap serde_json.value.Value settlement.observation.SettlementMemory
@@ -48,6 +59,8 @@ def capture(args, crate, dest, env):
     dest.mkdir()
     llbc = dest / 'Quota.llbc'
     roots = [word for name in ROOTS for word in ('--start-from', f'crate::mapgen::{name}')]
+    roots.extend(['--start-from', 'crate::states::board_tiles::indexed::empty',
+                  '--start-from', 'crate::states::board_tiles::indexed::insert'])
     opaque = [word for name in OPAQUE for word in ('--opaque', name)]
     options = ['--lib', '--locked', '--release'] + (['--offline'] if args.offline else [])
     rc, _ = run([args.aeneas / 'charon', 'cargo', '--preset=aeneas', '--sysroot', 'default',
@@ -61,14 +74,14 @@ def capture(args, crate, dest, env):
             and target['value']['target_pointer_size'] == 8
             and not any(model['runtime_checks'].values()), 'Expected a complete 64-bit release capture')
     files = {f['id']: f for f in model['files'] if f and 'Local' in f['name']}
-    for module, names, path in [('mapgen', ROOTS, 'src/mapgen.rs'),
+    for module, names, path in [('mapgen', (*ROOTS, 'tribe_to_climate', 'validate_player_count'), 'src/mapgen.rs'),
                                 ('mapgen::quota', CHECKS, 'src/mapgen/quota.rs'),
-                                ('mapgen::players', ('roster', 'publish'), 'src/mapgen/players.rs'),
+                                ('mapgen::players', ('roster', 'publish', 'claim_territory', 'finish'), 'src/mapgen/players.rs'),
                                 ('states::board_tribes', ('get', 'position', 'with_capacity', 'push_seat', 'len'),
                                  'src/states/board_tribes.rs'),
                                 ('mapgen::quota::reserve', ('sites', 'start', 'build'), 'src/mapgen/quota/reserve.rs'),
                                 ('mapgen::capital_resources', ('reserved_start',), 'src/mapgen/capital_resources.rs'),
-                                ('functions', ('get_chebyshev_distance',), 'src/functions.rs')]:
+                                ('functions', ('get_chebyshev_distance', 'get_square_indices'), 'src/functions.rs')]:
         for name in names:
             full = [{'Ident': [s, 0]} for s in ('polyfish', *module.split('::'), name)]
             def matches(parts):
@@ -102,10 +115,20 @@ def audit(output, namespace, expected):
     for name, deps in audits:
         for dep in deps.split(','):
             dep = dep.strip().removeprefix('polyfish.')
-            if name in PLAYERS:
-                producer = {'draft_players': 'quota.prepare_draft', 'fallback_players': 'quota.canonical.construct'}
-                require(dep in ALLOWED_AXIOMS or dep in PLAYER_TYPES or dep == producer.get(name),
-                        f'Unexpected player dependency for {name}: {dep}')
+            if name in FINISH | READBACK | VALIDATOR | PREPARED | {'publish_players', 'claimed', 'locate_complete'}:
+                allowed = ALLOWED_AXIOMS | PLAYER_TYPES
+                if name != 'publish_players':
+                    allowed |= TILE_DEPS
+                if name == 'draft_players':
+                    allowed.add('quota.prepare_draft')
+                if name in {'fallback_players', 'fallback_quotas'}:
+                    allowed.add('quota.canonical.construct')
+                if name in PREPARED:
+                    allowed.update({'Shared0T.Insts.CoreFmtDisplay.fmt', 'Str.Insts.CoreFmtDisplay.fmt',
+                                    'quota.prepare_draft', 'quota.canonical.construct'})
+                if name == 'generate_from_preparation':
+                    allowed.update({'prepare_draft', 'canonical.construct'})
+                require(dep in allowed, f'Unexpected player dependency for {name}: {dep}')
                 continue
             abstract = namespace == 'QuotaProof' or name == 'dispatch'
             require(dep in ALLOWED_AXIOMS or (abstract and any(
@@ -123,7 +146,7 @@ def verify_plan(args, dest, env, mutant):
     require(not re.search(r'\b(axiom|sorry|admit|native_decide|unsafe)\b', proof), 'Unexpected proof shortcut')
     (dest / 'StartPlan.lean').write_text(proof)
     log = dest / 'StartPlan.log'
-    rc, output = run([args.lean, 'StartPlan.lean'], dest, env, log)
+    rc, output = run([args.lean, '-o', 'StartPlan.olean', 'StartPlan.lean'], dest, env, log)
     if mutant:
         line = proof[:proof.index('private theorem start_exact')].count('\n') + 1
         end = proof[:proof.index('private def prefixOK')].count('\n') + 1
@@ -140,7 +163,7 @@ def verify_players(args, dest, env, mutant):
     require(not re.search(r'\b(axiom|sorry|admit|native_decide|unsafe)\b', proof), 'Unexpected proof shortcut')
     (dest / 'PlayerProof.lean').write_text(proof)
     log = dest / 'players.log'
-    rc, output = run([args.lean, 'PlayerProof.lean'], dest, env, log)
+    rc, output = run([args.lean, '-o', 'PlayerProof.olean', 'PlayerProof.lean'], dest, env, log)
     if mutant:
         errors = [int(n) for n in re.findall(r'PlayerProof.lean:(\d+):\d+: error:', output)]
         def line(token):
@@ -152,12 +175,54 @@ def verify_players(args, dest, env, mutant):
                 f'Expected wrong lookup and city owner to fail independently: {log}')
         return
     require(rc == 0, f'Player publication proof failed: {log}')
-    audit(output, 'QuotaProof', PLAYERS)
+    audit(output, 'QuotaProof', {'publish_players'})
+
+
+def verify_finish(args, dest, env, mutant):
+    tiles = ('empty_exact', 'get_exact', 'key_at_slot', 'get_mut_exact', 'get_mut_miss',
+             'append_exact', 'replace_exact')
+    for module, old, expected in (
+        ('BoardTilesDenseProof', 'BoardTilesDense', [f'BoardTilesDenseProof.{t}' for t in tiles]),
+        ('GeometryUniversal', 'Geometry', UNIVERSAL_THEOREMS),
+    ):
+        proof = Path(__file__).with_name(module + '.lean').read_text()
+        require(proof.startswith(f'import {old}\n'), f'Unexpected import in {module}')
+        (dest / (module + '.lean')).write_text(proof.replace(f'import {old}\n', 'import Quota\n', 1))
+        compile_proof(args, dest, env, module, expected)
+    for module, namespace, theorems in (
+        ('TerritoryProof', 'TerritoryProof', {'claimed'}),
+        ('SearchProof', 'QuotaProof', {'locate_complete'}),
+        ('FinishProof', 'QuotaProof', FINISH),
+        ('ReservedBoard', 'QuotaProof', READBACK),
+        ('ValidatorProof', 'QuotaProof', VALIDATOR),
+        ('PublicQuota', 'QuotaProof', PREPARED),
+    ):
+        proof = Path(__file__).with_name(module + '.lean').read_text()
+        require(not re.search(r'\b(axiom|sorry|admit|native_decide|unsafe)\b', proof), 'Unexpected proof shortcut')
+        (dest / (module + '.lean')).write_text(proof)
+        log = dest / (module + '.log')
+        rc, output = run([args.lean, '-o', module + '.olean', module + '.lean'], dest, env, log)
+        if mutant == 'search' and module == 'SearchProof':
+            errors = [int(n) for n in re.findall(r'SearchProof.lean:(\d+):\d+: error:', output)]
+            start = proof[:proof.index('theorem locate_complete')].count('\n') + 1
+            end = proof[:proof.index('#print axioms locate_complete')].count('\n') + 1
+            require(rc == 1 and errors and all(start <= n < end for n in errors),
+                    f'Expected duplicate sites to fail locate_complete: {log}')
+            return
+        if mutant == 'players':
+            errors = [int(n) for n in re.findall(r'TerritoryProof.lean:(\d+):\d+: error:', output)]
+            start = proof[:proof.index('theorem claim_step')].count('\n') + 1
+            end = proof[:proof.index('def At')].count('\n') + 1
+            require(rc == 1 and errors and all(start <= n < end for n in errors),
+                    f'Expected the wrong tile owner to fail claim_step: {log}')
+            return
+        require(rc == 0, f'{module} failed: {log}')
+        audit(output, namespace, theorems)
 
 
 def verify(args, crate, dest, env, mutant=None):
     lean_env = capture(args, crate, dest, env)
-    if mutant != 'players':
+    if mutant not in ('players', 'search'):
         verify_plan(args, dest, lean_env, mutant == 'fruit')
     proof = Path(__file__).with_name('QuotaProof.lean').read_text()
     require(not re.search(r'\b(axiom|sorry|admit|native_decide|unsafe)\b', proof), 'Unexpected proof shortcut')
@@ -173,7 +238,9 @@ def verify(args, crate, dest, env, mutant=None):
         return
     require(rc == 0, f'Quota proof failed: {log}')
     audit(output, 'QuotaProof', THEOREMS)
-    verify_players(args, dest, lean_env, mutant == 'players')
+    if mutant != 'search':
+        verify_players(args, dest, lean_env, mutant == 'players')
+    verify_finish(args, dest, lean_env, mutant)
 
 
 def main():
@@ -202,8 +269,15 @@ def main():
     verify(args, copy, args.out / 'mutation', env, mutant='fruit')
     for path in ('src/mapgen/quota.rs', 'src/mapgen/quota/reserve.rs'):
         shutil.copyfile(crate / path, copy / path)
+    source = copy / 'src/mapgen/quota.rs'
+    text = source.read_text()
+    require(text.count('return (first, index);') == 1, 'Missing search mutation point')
+    source.write_text(text.replace('return (first, index);', 'return (first, first);'))
+    verify(args, copy, args.out / 'search-mutation', env, mutant='search')
+    shutil.copyfile(crate / 'src/mapgen/quota.rs', source)
     for path, old, new in (
         ('src/mapgen/players.rs', 'city.owner = id;', 'city.owner = 0;'),
+        ('src/mapgen/players.rs', 'tile.owner = pid;', 'tile.owner = 0;'),
         ('src/states/board_tribes.rs', 'return Some(slot);', 'return None;'),
     ):
         source = copy / path
@@ -212,11 +286,17 @@ def main():
         source.write_text(text.replace(old, new))
     verify(args, copy, args.out / 'player-mutation', env, mutant='players')
     receipt = {'versions': versions, 'public_returns': sorted(THEOREMS), 'one_fruit': 'proof_failed',
-               'players': sorted(PLAYERS), 'wrong_owner': 'proof_failed', 'missing_player': 'proof_failed',
+               'players': sorted({'publish_players'} | FINISH), 'territory': ['claimed'],
+               'search': ['locate_complete'], 'duplicate_site': 'proof_failed',
+               'reserved_board': sorted(READBACK), 'validation': sorted(VALIDATOR),
+               'public_from_preparation': sorted(PREPARED),
+               'wrong_tile_owner': 'proof_failed',
+               'wrong_owner': 'proof_failed', 'missing_player': 'proof_failed',
                'start_plan': sorted(PLANS), 'one_fruit_reservation': 'proof_failed',
                'capture_sha256': hashlib.sha256((args.out / 'production/Quota.llbc').read_bytes()).hexdigest()}
     (args.out / 'quota.json').write_text(json.dumps(receipt, indent=2) + '\n')
-    print('Player lookup and city owner mutations rejected by lookup_slot and roster_exact')
+    print('Duplicate site rejected by locate_complete')
+    print('Player lookup, city owner and tile owner rejected by lookup_slot, roster_exact and claim_step')
     print('Imperius one-fruit mutations rejected by start_exact and seat_sound')
 
 

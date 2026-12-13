@@ -221,14 +221,47 @@ unit payloads remain abstract types. Imported keys retain their insertion
 order and use a linear search if the direct position misses. Tests cover
 irregular keys and JSON compatibility.
 
+### From prepared tiles to the returned board
+
+[PublicQuota.lean](aeneas/geometry/PublicQuota.lean) proves normal return with
+the specified quotas for all three public entry points, **conditional on
+two preparation requirements**. It checks the player limit and routes
+Legacy and the three asymmetric Drylands duel profiles for all six sizes.
+For an explicitly requested profile the theorem requires that profile to
+be supported. No hypothesis says the validator passes.
+
+| Requirement | What still has to be proved about the Rust implementation |
+| --- | --- |
+| [Seeded draft](aeneas/geometry/ValidatorProof.lean) | Preparation finishes. It may report no draft. If it produces one, the tiles are in row-major order on a square of width 1–30, resource storage is dense, and each requested tribe has a prepared seat with an in-bounds capital. The draft may lack any or all of its resources. |
+| [Recovery board](aeneas/geometry/ReservedBoard.lean) | Given the plan the generator actually built, fresh construction finishes with a row-major board of the requested size, dense resource storage and one seat per reserved capital. The planned resource sites contain the requested terrain and resource and start without a capital marker. |
+
+[TerritoryProof.lean](aeneas/geometry/TerritoryProof.lean) and
+[FinishProof.lean](aeneas/geometry/FinishProof.lean) prove termination of
+the actual ownership writes. Each player's city gets its radius-one square,
+clipped at the board edge. A tile in just one such square keeps that
+player's ownership through all later seats. The center becomes the capital.
+Terrain stays unchanged. Lean proves this exclusivity for both resource
+sites and the capital of each recovery seat using the reservation layout.
+
+[SearchProof.lean](aeneas/geometry/SearchProof.lean) shows that searching a
+city's territory finds two different matching sites whenever they exist.
+[ValidatorProof.lean](aeneas/geometry/ValidatorProof.lean) proves that the
+check terminates on finished dense boards and accepts exactly those meeting
+the quota specification. An invalid draft triggers recovery. With the
+preparation requirements above, the recovery assertion cannot fail.
+
+The release gate also changes the Rust tile owner to zero and separately
+returns the same site twice. The original ownership and search proofs must
+reject those changes. Sparse map operations are present as abstract
+declarations in the generated code. The new proofs select the indexed
+tile and dense resource branches and assume no sparse lookup laws.
+
 ### Remaining boundary
 
-The proof treats draft preparation, fresh board preparation, resource search
-and the player-count precheck as uninterpreted functions. It assumes no law
-about their results. Each successful public return still has to satisfy the
-quota theorem. To guarantee a return for every seed, we need to prove that
-preparation finishes, supplies all seats and places the required tiles, and
-that the search finds those resources. The final assertion could otherwise
-panic. Earlier direct capture failed on sparse resource promotion,
-floating-point unit health and materialization callbacks. The roster proof
-keeps unit creation and board preparation outside its scope.
+The full all-seed claim remains open. The release capture treats
+`prepare_draft` and `canonical::construct` as uninterpreted functions.
+Both still include board conversion and initial unit setup. Keeping unit
+health inside preparation avoids changing the floating-point representation
+or assuming that unit construction succeeds. The next proof must establish
+the two preparation requirements, including termination of the seeded path
+before recovery can run.

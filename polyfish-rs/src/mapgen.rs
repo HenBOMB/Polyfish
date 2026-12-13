@@ -267,12 +267,16 @@ pub fn capital_spawn_quadrant(index: i32, size: i32, player_count: usize) -> Opt
 
 /// The main generation function
 pub fn generate(settings: MapGenSettings) -> GameState {
-    validate_player_count(&settings).unwrap_or_else(|error| panic!("{error}"));
+    if let Err(error) = validate_player_count(&settings) {
+        panic!("{error}");
+    }
     quota::generate(&settings, MapgenProfile::Legacy)
 }
 
 pub fn generate_for_simulator(settings: MapGenSettings) -> GameState {
-    validate_player_count(&settings).unwrap_or_else(|error| panic!("{error}"));
+    if let Err(error) = validate_player_count(&settings) {
+        panic!("{error}");
+    }
     let profile = MapgenProfile::DenseDrylands;
     if profile.supports(
         settings.size.get_size(),
@@ -1360,7 +1364,6 @@ fn finish_map(
             &mut seats,
             &settings.tribes,
             &capital_cells,
-            size,
         );
     });
     let board = GameState {

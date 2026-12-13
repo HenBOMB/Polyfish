@@ -1,5 +1,5 @@
 use super::{MapGenSettings, MapgenProfile, generate_map, players};
-use crate::functions::{adjacent_indices, get_chebyshev_distance};
+use crate::functions::get_chebyshev_distance;
 use crate::{GameState, ResourceType, TerrainType, TribeType};
 
 mod canonical;
@@ -14,15 +14,32 @@ fn prepare_draft(settings: &MapGenSettings, profile: MapgenProfile) -> Option<pl
 
 fn draft(settings: &MapGenSettings, profile: MapgenProfile) -> Option<GameState> {
     match prepare_draft(settings, profile) {
-        Some(prepared) => Some(players::publish(prepared, &settings.tribes)),
+        Some(prepared) => Some(players::finish(prepared, &settings.tribes)),
         None => None,
     }
 }
 
-fn locate(state: &GameState, pid: i32, tribe: TribeType, cap: i32) -> (i32, i32) {
-    let mut sites = adjacent_indices(state.settings.size, cap, 1)
-        .filter(|&index| matches_site(state, index, pid, tribe));
-    (sites.next().unwrap_or(-1), sites.next().unwrap_or(-1))
+fn locate(
+    state: &GameState,
+    pid: i32,
+    tribe: TribeType,
+    cap: i32,
+    territory: &[i32],
+) -> (i32, i32) {
+    let mut first = -1;
+    let mut i = 0;
+    while i < territory.len() {
+        let index = territory[i];
+        if neighbor(state, cap, index, pid, tribe) {
+            if first == -1 {
+                first = index;
+            } else if first != index {
+                return (first, index);
+            }
+        }
+        i += 1;
+    }
+    (first, -1)
 }
 
 fn matches_site(state: &GameState, index: i32, pid: i32, tribe: TribeType) -> bool {
@@ -76,7 +93,7 @@ fn seat_ok(state: &GameState, pid: i32, tribe: TribeType) -> bool {
     if city.idx != cap || city.owner != pid {
         return false;
     }
-    let (first, second) = locate(state, pid, tribe, cap);
+    let (first, second) = locate(state, pid, tribe, cap, &city._territory);
     let width = state.settings.size;
     if cap < 0 || cap >= width * width {
         return false;
@@ -123,7 +140,7 @@ fn fallback(
     starts: Vec<reserve::Start>,
 ) -> GameState {
     let prepared = canonical::construct(settings, profile, starts);
-    players::publish(prepared, &settings.tribes)
+    players::finish(prepared, &settings.tribes)
 }
 
 fn select(
@@ -165,10 +182,11 @@ mod tests {
         };
         let mut board = draft(&cfg, MapgenProfile::Legacy).unwrap();
         let cap = board.tribes[&1].starting_tile_coords.idx;
-        let (a, b) = locate(&board, 1, TribeType::Imperius, cap);
+        let territory = &board.tribes[&1].cities[0]._territory;
+        let (a, b) = locate(&board, 1, TribeType::Imperius, cap, territory);
         assert!(valid(&cfg, &board));
         assert_ne!(a, b);
-        for idx in adjacent_indices(board.settings.size, cap, 1) {
+        for idx in crate::functions::adjacent_indices(board.settings.size, cap, 1) {
             if idx != a && idx != b {
                 board.resources.shift_remove(&idx);
             }

@@ -1,9 +1,6 @@
 use super::players::Seat;
-use super::tribe_to_climate;
-use crate::coords::Coords;
-use crate::functions::get_square_indices;
-use crate::states::{BoardTiles, PlayerId};
-use crate::types::{TerrainType, TribeType};
+use crate::states::BoardTiles;
+use crate::types::TribeType;
 
 pub(super) fn preserve<Structures>(
     structures: Structures,
@@ -13,56 +10,19 @@ pub(super) fn preserve<Structures>(
     structures
 }
 
-fn mark_capitals(tiles: &mut BoardTiles, capitals: &[i32]) {
-    let mut seat = 0;
-    while seat < capitals.len() {
-        if let Some(tile) = tiles.get_mut(&capitals[seat]) {
-            tile.capital_of = (seat + 1) as PlayerId;
-        }
-        seat += 1;
-    }
-}
-
-fn claim_territory(
-    tiles: &mut BoardTiles,
-    territory: &[i32],
-    pid: PlayerId,
-    cap_coords: Coords,
-    tribe: TribeType,
-) {
-    let mut i = 0;
-    while i < territory.len() {
-        if let Some(tile) = tiles.get_mut(&territory[i]) {
-            tile.owner = pid;
-            tile.ruling_city_coords = Some(cap_coords);
-            if tile.terrain_type != TerrainType::Water && tile.terrain_type != TerrainType::Ocean {
-                tile.climate = tribe_to_climate(tribe);
-            }
-        }
-        i += 1;
-    }
-}
-
 pub(super) fn populate_starting_board(
     tiles: &mut BoardTiles,
     seats: &mut [Seat],
     starting_tribes: &[TribeType],
     capital_cells: &[i32],
-    size: i32,
 ) {
-    mark_capitals(tiles, capital_cells);
     // Capital/City Setup
-    for (i, &cap) in capital_cells.iter().enumerate() {
-        let tribe = starting_tribes[i];
-        let pid = (i + 1) as i32;
-        let city = &mut seats[i].city;
+    for (seat, &tribe) in seats.iter_mut().zip(starting_tribes) {
+        let city = &mut seat.city;
         city.level = if tribe == TribeType::Luxidoor { 3 } else { 1 };
         city.population = if tribe == TribeType::Luxidoor { 5 } else { 0 };
         city.production = city.level;
         city.border_size = 1;
-
-        city._territory = get_square_indices(cap, city.border_size, size);
-        claim_territory(tiles, &city._territory, pid, seats[i].capital, tribe);
     }
 
     // Starting units

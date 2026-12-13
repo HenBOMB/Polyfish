@@ -197,30 +197,6 @@ theorem publish_players (prepared : Prepared) (ts : Slice TribeType)
     ⟨p, city, read, pid, tribe, ?_, cities, idx, owner⟩, p, city, read, coords, units, cities, territory⟩
   rw [coords]
 
-theorem draft_players (cfg : MapGenSettings) (p : placement.MapgenProfile) (prepared : Prepared)
-    (count : cfg.tribes.val.length ≤ 6)
-    (h : quota.prepare_draft cfg p = ok (some prepared))
-    (size : prepared.seats.val.length = cfg.tribes.val.length) :
-    quota.draft cfg p ⦃ result => ∃ board, result = some board ∧
-      PlayersPublished prepared cfg.tribes.deref board ⦄ := by
-  simp only [quota.draft, h, bind_ok]
-  apply WP.spec_bind (publish_players prepared cfg.tribes.deref
-    (by simpa [alloc.vec.Vec.deref] using count) (by simpa [alloc.vec.Vec.deref] using size))
-  intro board hboard
-  exact (WP.spec_ok _).mpr ⟨board, rfl, hboard⟩
-
-theorem fallback_players (cfg : MapGenSettings) (p : placement.MapgenProfile)
-    (plan : alloc.vec.Vec quota.reserve.Start) (prepared : Prepared)
-    (count : cfg.tribes.val.length ≤ 6)
-    (h : quota.canonical.construct cfg p plan = ok prepared)
-    (size : prepared.seats.val.length = cfg.tribes.val.length) :
-    quota.fallback cfg p plan ⦃ board => PlayersPublished prepared cfg.tribes.deref board ⦄ := by
-  simp only [quota.fallback, h, bind_ok]
-  exact publish_players prepared cfg.tribes.deref
-    (by simpa [alloc.vec.Vec.deref] using count) (by simpa [alloc.vec.Vec.deref] using size)
-
 #print axioms publish_players
-#print axioms draft_players
-#print axioms fallback_players
 
 end QuotaProof
