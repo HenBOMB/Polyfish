@@ -22,7 +22,7 @@ fn resource_terrain(tag: &str) -> Option<TerrainType> {
     }
 }
 
-pub(super) fn repair_tiny_symmetric(
+pub(super) fn repair_symmetric_continents(
     map: &mut [GenTile],
     capitals: &[i32],
     tribes: &[TribeType],
