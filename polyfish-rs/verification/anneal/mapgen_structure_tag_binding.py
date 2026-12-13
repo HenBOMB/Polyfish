@@ -15,7 +15,7 @@ STRUCTURE_TAG_CLAIM = (
     "compiler, Charon, Aeneas, and the gate's replacement of its opaque Rust `str` equality "
     "declaration with equality of Aeneas byte slices, based on the pinned Rust "
     "`str` equality and `as_bytes` implementations. The proof covers classifier return values. "
-    "Generator execution and final `IndexMap` insertion and lookup remain separate proof obligations."
+    "Generator execution and materialization and lookup through `BoardStructures` remain separate proof obligations."
 )
 EVIDENCE = "aeneas-structure-tag-release-evidence"
 STRUCTURE_TAG_INVOCATION = (

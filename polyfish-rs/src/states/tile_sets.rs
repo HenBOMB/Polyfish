@@ -1,18 +1,35 @@
 use std::collections::BTreeSet;
 
+use serde::ser::SerializeSeq;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use strum::IntoEnumIterator;
 
 use crate::{states::PlayerId, types::TileEffect};
 
-/// Player visibility stored inline for normal seat IDs.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct TileExplorers {
+/// Player IDs stored inline for normal seat IDs.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlayerIdSet {
     mask: u64,
     overflow: Option<Box<BTreeSet<PlayerId>>>,
 }
 
-impl TileExplorers {
+pub type TileExplorers = PlayerIdSet;
+
+impl Default for PlayerIdSet {
+    fn default() -> Self {
+        Self { mask: 0, overflow: None }
+    }
+}
+
+impl PlayerIdSet {
+    pub fn is_empty(&self) -> bool {
+        self.mask == 0 && self.overflow.is_none()
+    }
+
+    pub fn len(&self) -> usize {
+        self.mask.count_ones() as usize + self.overflow.as_ref().map_or(0, |ids| ids.len())
+    }
+
     pub fn contains(&self, player: &PlayerId) -> bool {
         match Self::bit(*player) {
             Some(bit) => self.mask & bit != 0,
@@ -91,7 +108,7 @@ impl TileExplorers {
     }
 }
 
-impl Extend<PlayerId> for TileExplorers {
+impl Extend<PlayerId> for PlayerIdSet {
     fn extend<T: IntoIterator<Item = PlayerId>>(&mut self, ids: T) {
         for id in ids {
             self.insert(id);
@@ -99,7 +116,7 @@ impl Extend<PlayerId> for TileExplorers {
     }
 }
 
-impl FromIterator<PlayerId> for TileExplorers {
+impl FromIterator<PlayerId> for PlayerIdSet {
     fn from_iter<T: IntoIterator<Item = PlayerId>>(ids: T) -> Self {
         let mut explorers = Self::default();
         explorers.extend(ids);
@@ -107,13 +124,17 @@ impl FromIterator<PlayerId> for TileExplorers {
     }
 }
 
-impl Serialize for TileExplorers {
+impl Serialize for PlayerIdSet {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        serializer.collect_seq(self.iter())
+        let mut sequence = serializer.serialize_seq(Some(self.len()))?;
+        for id in self.iter() {
+            sequence.serialize_element(&id)?;
+        }
+        sequence.end()
     }
 }
 
-impl<'de> Deserialize<'de> for TileExplorers {
+impl<'de> Deserialize<'de> for PlayerIdSet {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         Ok(Vec::<PlayerId>::deserialize(deserializer)?
             .into_iter()

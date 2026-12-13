@@ -51,6 +51,19 @@ theorem next_slot (i : Usize) (h : i.val < 900) :
   rw [UScalar.size]
   omega
 
+def ClaimedTile (pid : I32) (cap : coords.Coords) (key : I32) (before after : TileState) : Prop :=
+  after.owner = pid ∧ after.terrain_type = before.terrain_type ∧
+  after.capital_of = (if key = cap.idx then pid else before.capital_of) ∧
+  after.coords = before.coords ∧ after.ruling_city_coords = some cap ∧
+  after._unit_owner_id = (if key = cap.idx then some pid else before._unit_owner_id)
+
+private theorem claimed_twice {pid cap key a b c} (first : ClaimedTile pid cap key a b)
+    (next : ClaimedTile pid cap key b c) : ClaimedTile pid cap key a c := by
+  obtain ⟨_, land, mark, coords, _, unit⟩ := first
+  obtain ⟨owns, land', mark', coords', ruler, unit'⟩ := next
+  exact ⟨owns, land'.trans land, by by_cases h : key = cap.idx <;> simp_all,
+    coords'.trans coords, ruler, by by_cases h : key = cap.idx <;> simp_all⟩
+
 theorem claim_step (xs : Rows) (key stored : I32) (tile : TileState)
     (tribe : TribeType) (ts : Slice I32) (pid : I32) (cap : coords.Coords) (i : Usize)
     (inside : i.val < ts.length) (he : ts.val[i.val] = key)
@@ -60,8 +73,7 @@ theorem claim_step (xs : Rows) (key stored : I32) (tile : TileState)
       ⦃ out => ∃ (ys : Rows) (new : TileState),
         out = cont (.Indexed ys, cap, Usize.wrapping_add i 1#usize) ∧
         RowMajor ys.val ∧ ys.val = xs.val.set key.val.toNat (stored, new) ∧
-        new.owner = pid ∧ new.terrain_type = tile.terrain_type ∧
-        new.capital_of = (if key = cap.idx then pid else tile.capital_of) ⦄ := by
+        ClaimedTile pid cap key tile new ⦄ := by
   have hi : i < ts.len := (UScalar.lt_equiv ..).mpr (by simpa using inside)
   unfold claim_territory_loop.body
   simp only [hi, ite_true]
@@ -78,21 +90,22 @@ theorem claim_step (xs : Rows) (key stored : I32) (tile : TileState)
     unfold core.cmp.PartialEq.ne.trait_default
     change (do let r ← TerrainType.Insts.CoreCmpPartialEqTerrainType.eq a b; ok (!r)) ⦃ _ => True ⦄
     simp [TerrainType.Insts.CoreCmpPartialEqTerrainType.eq, WP.spec_ok]
-  let marker := if key = cap.idx then pid else tile.capital_of
+  let marked := if key = cap.idx then {tile with capital_of := pid, _unit_owner_id := some pid} else tile
   let changed (bt : BoardTiles) := ∃ (rows : Rows) (t : TileState),
     bt = .Indexed rows ∧ RowMajor rows.val ∧ rows.val = xs.val.set key.val.toNat (stored, t) ∧
-    t.owner = pid ∧ t.terrain_type = tile.terrain_type ∧ t.capital_of = marker
+    ClaimedTile pid cap key tile t
   refine WP.spec_bind (Pₘ := fun r => changed r.1 ∧ r.2 = cap) ?_ ?_
-  · refine WP.spec_bind (Pₘ := fun t => t.capital_of = marker ∧ t.terrain_type = tile.terrain_type) ?_ ?_
-    · split <;> simp_all only [WP.spec_ok, marker, ite_true, ite_false, and_self]
-    intro marked hm
+  · refine WP.spec_bind (Pₘ := fun t => t = marked) ?_ ?_
+    · split <;> simp_all only [WP.spec_ok, marked, ite_true, ite_false]
+    rintro _ rfl
     refine WP.spec_bind (neq marked.terrain_type .Water) ?_
     intro b _
     have updated (climate : TribeType) : changed (back (some {marked with
         ruling_city_coords := some cap, owner := pid, climate})) := by
       obtain ⟨rows, eq, set, major'⟩ := hb {marked with
         ruling_city_coords := some cap, owner := pid, climate}
-      exact ⟨rows, _, eq, major', set, rfl, hm.2, hm.1⟩
+      refine ⟨rows, _, eq, major', set, ?_⟩
+      by_cases h : key = cap.idx <;> simp [ClaimedTile, marked, h]
     refine WP.spec_bind (Pₘ := changed) ?_ (fun _ h => (WP.spec_ok _).mpr ⟨h, rfl⟩)
     cases b
     · exact (WP.spec_ok _).mpr (updated marked.climate)
@@ -114,11 +127,9 @@ theorem claim_step (xs : Rows) (key stored : I32) (tile : TileState)
 def At (xs : Rows) (key : I32) (tile : TileState) : Prop :=
   ∃ stored, xs.val[key.val.toNat]? = some (stored, tile)
 
-def Changes (xs ys : Rows) (pid center : I32) (seen : I32 → Prop) : Prop :=
+def Changes (xs ys : Rows) (pid : I32) (cap : coords.Coords) (seen : I32 → Prop) : Prop :=
   ∀ k t, 0 ≤ k.val → At xs k t →
-    ∃ u, At ys k u ∧ u.terrain_type = t.terrain_type ∧
-      (seen k → u.owner = pid ∧ u.capital_of = (if k = center then pid else t.capital_of)) ∧
-      (¬seen k → u.owner = t.owner ∧ u.capital_of = t.capital_of)
+    ∃ u, At ys k u ∧ (seen k → ClaimedTile pid cap k t u) ∧ (¬seen k → u = t)
 
 theorem claimed (xs : Rows) (pid : I32) (cap : coords.Coords) (tribe : TribeType)
     (ts : Slice I32) (count : ts.val.length ≤ 900)
@@ -126,11 +137,11 @@ theorem claimed (xs : Rows) (pid : I32) (cap : coords.Coords) (tribe : TribeType
     (size : xs.val.length ≤ 900) (major : RowMajor xs.val) :
     claim_territory (.Indexed xs) ts pid cap tribe
       ⦃ bt => ∃ ys : Rows, bt = .Indexed ys ∧ ys.val.length = xs.val.length ∧
-        RowMajor ys.val ∧ Changes xs ys pid cap.idx (· ∈ ts.val) ⦄ := by
+        RowMajor ys.val ∧ Changes xs ys pid cap (· ∈ ts.val) ⦄ := by
   let Seen (n : Nat) (k : I32) := k ∈ ts.val.take n
   let inv (p : BoardTiles × coords.Coords × Usize) := ∃ rows : Rows,
     p.1 = .Indexed rows ∧ p.2.1 = cap ∧ rows.val.length = xs.val.length ∧
-    RowMajor rows.val ∧ Changes xs rows pid cap.idx (Seen p.2.2.val)
+    RowMajor rows.val ∧ Changes xs rows pid cap (Seen p.2.2.val)
   unfold claim_territory claim_territory_loop
   refine loop.spec_decr_nat (fun (q : BoardTiles × coords.Coords × Usize) =>
     ts.val.length - q.2.2.val) inv _ _ _ ?_ ?_
@@ -138,7 +149,7 @@ theorem claimed (xs : Rows) (pid : I32) (cap : coords.Coords) (tribe : TribeType
     change bt = .Indexed rows at eq
     change c = cap at eqc
     subst bt c
-    change Changes xs rows pid cap.idx (Seen i.val) at look
+    change Changes xs rows pid cap (Seen i.val) at look
     by_cases more : i.val < ts.val.length
     · let atKey := ts.val[i.val]
       have slot := square atKey (List.getElem_mem more)
@@ -149,15 +160,15 @@ theorem claimed (xs : Rows) (pid : I32) (cap : coords.Coords) (tribe : TribeType
           exact ⟨a,b, (List.getElem?_eq_getElem fit).trans (congrArg some ha)⟩
       apply WP.spec_mono (claim_step rows atKey stored tile tribe ts pid cap i more rfl
         ⟨slot.1, by omega⟩ maj hrow)
-      rintro out ⟨ys, new, rfl, newMaj, updated, own, ter, mark⟩
+      rintro out ⟨ys, new, rfl, newMaj, updated, claimedHere⟩
       have succ := next_slot i (by omega)
       change inv (.Indexed ys, cap, Usize.wrapping_add i 1#usize) ∧
         ts.val.length - (Usize.wrapping_add i 1#usize).val < ts.val.length - i.val
       refine ⟨⟨ys, rfl, rfl, by simp [updated, len], newMaj, ?_⟩, by omega⟩
-      change Changes xs ys pid cap.idx (Seen (Usize.wrapping_add i 1#usize).val)
+      change Changes xs ys pid cap (Seen (Usize.wrapping_add i 1#usize).val)
       rw [succ]
       intro k t hk ht
-      obtain ⟨u, ⟨s, read⟩, land, hit, miss⟩ := look k t hk ht
+      obtain ⟨u, ⟨s, read⟩, hit, miss⟩ := look k t hk ht
       have step : Seen (i.val + 1) k ↔ Seen i.val k ∨ k = atKey := by
         unfold Seen
         rw [List.take_succ_eq_append_getElem more, List.mem_append, List.mem_singleton]
@@ -165,17 +176,15 @@ theorem claimed (xs : Rows) (pid : I32) (cap : coords.Coords) (tribe : TribeType
       · subst k
         rw [hrow] at read
         obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj read)
-        refine ⟨new, ⟨stored, ?_⟩, ter.trans land, fun _ => ⟨own, ?_⟩, fun h => (h (step.mpr (.inr rfl))).elim⟩
+        refine ⟨new, ⟨stored, ?_⟩, fun _ => ?_, fun h => (h (step.mpr (.inr rfl))).elim⟩
         · rw [updated, List.getElem?_set, ite_eq_left rfl, ite_eq_left fit]
-        · rw [mark]
-          by_cases prior : Seen i.val atKey
-          · rw [(hit prior).2]
-            split <;> rfl
-          · rw [(miss prior).2]
+        · by_cases prior : Seen i.val atKey
+          · exact claimed_twice (hit prior) claimedHere
+          · rwa [miss prior] at claimedHere
       · have diff : atKey.val.toNat ≠ k.val.toNat := by
           intro e
           exact same (IScalar.eq_of_val_eq (by omega))
-        refine ⟨u, ⟨s, ?_⟩, land, ?_, ?_⟩
+        refine ⟨u, ⟨s, ?_⟩, ?_, ?_⟩
         · rw [updated, List.getElem?_set, ite_eq_right diff, read]
         · exact fun h => hit ((step.mp h).resolve_right same)
         · exact fun h => miss (fun earlier => h (step.mpr (.inl earlier)))
@@ -185,7 +194,7 @@ theorem claimed (xs : Rows) (pid : I32) (cap : coords.Coords) (tribe : TribeType
       exact ⟨rows, rfl, len, maj, by simpa [Seen, List.take_of_length_le (Nat.le_of_not_lt more)] using look⟩
   · refine ⟨xs, rfl, rfl, rfl, major, ?_⟩
     intro k t _ ht
-    exact ⟨t, ht, rfl, by simp [Seen], fun _ => ⟨rfl, rfl⟩⟩
+    exact ⟨t, ht, by simp [Seen], fun _ => rfl⟩
 
 #print axioms claimed
 end TerritoryProof

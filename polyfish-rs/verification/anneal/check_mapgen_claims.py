@@ -1162,7 +1162,8 @@ def check_claims(requests: dict[Path, Request]) -> None:
     source = REPO / "polyfish-rs/src"
     generator = (source / "mapgen.rs").read_bytes()
     check_settlement_handoff_source(generator, (source / "mapgen/settlement_handoff.rs").read_bytes())
-    check_structure_insertion_source(generator, STRUCTURE_MATERIALIZATION_GATE)
+    check_structure_insertion_source(generator, (source / "mapgen/board.rs").read_bytes(),
+                                     STRUCTURE_MATERIALIZATION_GATE)
 
 
 def matrix_entry(path: Path) -> dict[str, str]:

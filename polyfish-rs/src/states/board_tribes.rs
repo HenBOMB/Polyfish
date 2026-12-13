@@ -6,8 +6,14 @@ use std::ops::{Index, IndexMut};
 type Entry = (PlayerId, TribeState);
 
 /// Generated seats have keys 1..=n. Imported and custom games retain their original keys and order.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug)]
 pub struct BoardTribes(Vec<Entry>);
+
+impl Default for BoardTribes {
+    fn default() -> Self {
+        Self(Vec::new())
+    }
+}
 
 impl BoardTribes {
     pub(crate) fn with_capacity(n: usize) -> Self {

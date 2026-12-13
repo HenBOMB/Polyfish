@@ -1029,7 +1029,7 @@ from the shared capital ranges directly.
   compiler, Charon, Aeneas, and the gate's replacement of its opaque Rust `str` equality
   declaration with equality of Aeneas byte slices, based on the pinned Rust
   `str` equality and `as_bytes` implementations. The proof covers classifier return values.
-  Generator execution and final `IndexMap` insertion and lookup remain separate proof obligations.
+  Generator execution and materialization and lookup through `BoardStructures` remain separate proof obligations.
   [`structure_tag::from_tag`](../polyfish-rs/src/mapgen/structure_tag.rs) ·
   [`StructureTagProof.from_tag_exact`](../polyfish-rs/verification/aeneas/geometry/StructureTagProof.lean) ·
   [`StructureTagProof.village_constructor`](../polyfish-rs/verification/aeneas/geometry/StructureTagProof.lean) ·
@@ -1070,7 +1070,7 @@ from the shared capital ranges directly.
   a structure give ordered `(tile.idx, StructureState)` events. The binding trusts the pinned
   compiler, Charon, Aeneas, its owned-vector iterator model, and the gate's executable UTF-8 byte
   models for Rust `String::as_str` and `str` equality. The proof ends at the callback trace.
-  The generator's execution, its real callback effects, and final `IndexMap` insertion and lookup
+  Generator execution, the concrete callback effects, and lookup through `BoardStructures`
   remain separate proof obligations.
   [`materialize::visit_materialization`](../polyfish-rs/src/mapgen/materialize.rs) ·
   [`StructureMaterializationProof.visit_exact`](../polyfish-rs/verification/aeneas/geometry/StructureMaterializationProof.lean) ·
@@ -1144,8 +1144,8 @@ from the shared capital ranges directly.
   `Some(v)` when looking up `k` and preserves lookup at every other key. For every signed 32-bit query,
   the modeled raw lookup returns `Some(Some(value))` if an event supplies that value at the key and
   `None` if the key has no event. The flattened lookup returns `Some(value)` or `None`, respectively.
-  The proof uses the checked traversal and its UTF-8 byte models. The real Rust `IndexMap` laws,
-  allocation success, the actual generator callbacks, and lookup in the returned `GameState` remain
+  The proof uses the checked traversal and its UTF-8 byte models. Allocation success, the concrete
+  generator callbacks, and lookup through `BoardStructures` in the returned `GameState` remain
   separate proof obligations.
   [`materialize::visit_materialization`](../polyfish-rs/src/mapgen/materialize.rs) ·
   [`StructureMaterializationProof.visit_exact`](../polyfish-rs/verification/aeneas/geometry/StructureMaterializationProof.lean) ·
@@ -1172,14 +1172,15 @@ from the shared capital ranges directly.
   every classified row's stored key and `None` at keys with no structure event.
   The flattened lookup returns `Some(value)` or `None`, respectively. The
   generator link pins its production source. In the reviewed emit callback,
-  `game_state.structures.insert` receives the supplied key and value.
+  `materialize::insert_structure` receives the stored key and captures the classified value for
+  `layout.push`, which uses the append position as its key.
   The proof relies on the pinned compiler, Charon, Aeneas, and the trusted string
   and owned-vector models. Separate proof obligations cover generator
-  reachability, row-major keys on the actual input, actual preparation, the real
-  Rust `IndexMap` laws and allocation, and composition with the generator's
-  concrete callbacks through the returned `GameState`.
+  reachability, row-major keys on the actual input, actual preparation and allocation, and composition
+  with the generator's concrete callbacks through the returned `GameState`.
   [`materialize::insert_structure`](../polyfish-rs/src/mapgen/materialize.rs) ·
   [Reviewed generator materialization source](../polyfish-rs/src/mapgen.rs) ·
+  [Reviewed board layout writer](../polyfish-rs/src/mapgen/board.rs) ·
   [`StructureMaterializationProof.visit_exact_with_invariant`](../polyfish-rs/verification/aeneas/geometry/StructureMaterializationProof.lean) ·
   [Structure store laws](../polyfish-rs/verification/aeneas/geometry/StructureLookupModel.lean) ·
   [`StructureInsertionProof.insert_some_exact`](../polyfish-rs/verification/aeneas/geometry/StructureInsertionProof.lean) ·
@@ -1199,12 +1200,10 @@ from the shared capital ranges directly.
   quantifies over both types and uses no `IndexMap` operations or laws. It relies on the pinned compiler,
   Charon, and Aeneas. The release gate freshly captures a Rust change that skips
   the callback and requires the unchanged proof to fail.
-  The reviewed generator source moves the post-materialization structures field
-  through the helper and uses the returned field in `GameState`. The concrete
-  callback passes only the mutable tiles and prepared seats and the starting-board
-  inputs to `populate_starting_board`. This wiring is checked by source pins.
-  Generator reachability, concrete callback success and effects, actual store
-  contents, and final `IndexMap` lookup remain separate proof obligations.
+  The reviewed generator source moves the typed layout through the helper while the callback computes
+  capital coordinates. It passes the returned layout and those coordinates to `board::prepare`.
+  This wiring is checked by source pins. Generator reachability, concrete callback success and effects,
+  actual store contents, and lookup through `BoardStructures` remain separate proof obligations.
   [`final_structure_frame::preserve`](../polyfish-rs/src/mapgen/final_structure_frame.rs) ·
   [Reviewed generator return source](../polyfish-rs/src/mapgen.rs) ·
   [`FinalStructureFrameProof.preserve_exact`](../polyfish-rs/verification/aeneas/geometry/FinalStructureFrameProof.lean) ·
@@ -1244,8 +1243,7 @@ from the shared capital ranges directly.
   on the pinned compiler, Charon, Aeneas, and the trusted string and vector models with
   successful allocation. The captures use separate models. Separate proof obligations cover
   the pre-terrain and biome loops, actual
-  generator reachability and model composition, and the real Rust `IndexMap` and returned
-  `GameState`.
+  generator reachability and model composition, and lookup through `BoardStructures` in the returned `GameState`.
   [`board_init::initial_board`](../polyfish-rs/src/mapgen/board_init.rs) ·
   [`capital_writes::stamp_capitals`](../polyfish-rs/src/mapgen/capital_writes.rs) ·
   [`start_board::initialize`](../polyfish-rs/src/mapgen/start_board.rs) ·

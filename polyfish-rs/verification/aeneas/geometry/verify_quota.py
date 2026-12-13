@@ -6,6 +6,7 @@ import re
 import shutil
 from pathlib import Path
 
+from verify_starting_unit import storage_bits
 from verify_village_placement import compile_proof
 from verify import ALLOWED_AXIOMS, UNIVERSAL_THEOREMS, check_toolchain, compile_model, parse_gate_args, require, run
 
@@ -14,26 +15,28 @@ ROOTS = ('generate', 'generate_for_simulator', 'generate_with_profile')
 CHECKS = ('generate', 'draft', 'fallback', 'select', 'valid', 'player', 'all_seats', 'seat_ok', 'locate', 'neighbor', 'matches_site', 'compatible')
 OPAQUE = (
     'crate::mapgen::quota::prepare_draft', 'crate::mapgen::quota::canonical::construct',
-    'serde_json::value::Value', 'crate::states::TechnologyState', 'crate::states::MemUnit',
-    'crate::states::UnitState',
+    'serde_json::value::Value', 'crate::states::MemUnit',
     'crate::states::PredictionState', 'crate::settlement::MapBelief',
     'crate::settlement::observation::SettlementMemory', 'crate::states::EndOfTurnAction',
 )
 # Uninterpreted data and functions only. No laws about their values or success.
 EXTERNAL = set("""
 Shared0T.Insts.CoreFmtDisplay.fmt Str.Insts.CoreFmtDisplay.fmt I32.Insts.CoreHashHash.hash
-std.collections.hash.map.HashMap std.collections.hash.set.HashSet
+std.collections.hash.set.HashSet
 std.hash.random.RandomState std.hash.random.DefaultHasher
 std.hash.random.DefaultHasher.Insts.CoreHashHasher.finish
 std.hash.random.DefaultHasher.Insts.CoreHashHasher.write
 std.hash.random.RandomState.Insts.CoreHashBuildHasherDefaultHasher.build_hasher
 alloc.collections.btree.set.BTreeSet alloc.rcs.arc.Arc equivalent.Equivalent.Blanket.equivalent
 indexmap.map.IndexMap indexmap.map.IndexMap.get indexmap.map.IndexMap.get_mut serde_json.value.Value
-states.EndOfTurnAction states.PredictionState states.TechnologyState states.MemUnit states.UnitState
+states.EndOfTurnAction states.PredictionState states.MemUnit
 settlement.observation.SettlementMemory settlement.MapBelief
 mapgen.quota.prepare_draft mapgen.quota.canonical.construct
 """.split())
-FINISH = {'finish_players', 'draft_players', 'fallback_players'}
+FINISH = {'finish_players', 'draft_players', 'fallback_players', 'no_extra_capitals'}
+LAYOUT = {'new_exact', 'push_exact', 'structure_read', 'resource_read'}
+SEATS = {'seat_total', 'seats_total', 'prepare_total'}
+BOARD = {'distinct', 'assemble_total', 'from_cells'}
 READBACK = {'fallback_quotas'}
 VALIDATOR = {'validation_exact', 'generate_from_preparation'}
 PREPARED = {'generate_prepared', 'simulator_prepared', 'profile_prepared'}
@@ -46,10 +49,10 @@ std.hash.random.DefaultHasher.Insts.CoreHashHasher.write
 std.hash.random.RandomState.Insts.CoreHashBuildHasherDefaultHasher.build_hasher
 """.split())
 PLAYER_TYPES = set("""
-settlement.MapBelief EndOfTurnAction MemUnit PredictionState TechnologyState UnitState
+settlement.MapBelief EndOfTurnAction MemUnit PredictionState
 indexmap.map.IndexMap serde_json.value.Value settlement.observation.SettlementMemory
 alloc.rcs.arc.Arc std.hash.random.RandomState alloc.collections.btree.set.BTreeSet
-std.collections.hash.map.HashMap std.collections.hash.set.HashSet
+std.collections.hash.set.HashSet
 """.split())
 PLANS = {'build_total', 'available', 'duel_mirror', 'dispatch'}
 THEOREMS = {'generate_returns_quotas', 'simulator_returns_quotas', 'profile_returns_quotas'}
@@ -57,16 +60,20 @@ THEOREMS = {'generate_returns_quotas', 'simulator_returns_quotas', 'profile_retu
 
 def capture(args, crate, dest, env):
     dest.mkdir()
+    raw = dest / 'Production.llbc'
     llbc = dest / 'Quota.llbc'
     roots = [word for name in ROOTS for word in ('--start-from', f'crate::mapgen::{name}')]
     roots.extend(['--start-from', 'crate::states::board_tiles::indexed::empty',
                   '--start-from', 'crate::states::board_tiles::indexed::insert'])
+    for target in ('mapgen::board::prepare', 'mapgen::board::Layout::new', 'mapgen::board::Layout::push',
+                   'states::board_structures::BoardStructures::get'):
+        roots.extend(['--start-from', 'crate::' + target])
     opaque = [word for name in OPAQUE for word in ('--opaque', name)]
     options = ['--lib', '--locked', '--release'] + (['--offline'] if args.offline else [])
     rc, _ = run([args.aeneas / 'charon', 'cargo', '--preset=aeneas', '--sysroot', 'default',
-                 *roots, *opaque, '--dest-file', llbc, '--', *options], crate, env, dest / 'charon.log')
-    require(rc == 0 and llbc.exists(), f'Rust capture failed in {dest}')
-    data = json.loads(llbc.read_bytes())
+                 *roots, *opaque, '--dest-file', raw, '--', *options], crate, env, dest / 'charon.log')
+    require(rc == 0 and raw.exists(), f'Rust capture failed in {dest}')
+    data = json.loads(raw.read_bytes())
     model = data['translated']
     target = model['target_information'][0]
     require(not data['has_errors'] and model['preset'] == 'Aeneas' and model['crate_name'] == 'polyfish'
@@ -75,6 +82,10 @@ def capture(args, crate, dest, env):
             and not any(model['runtime_checks'].values()), 'Expected a complete 64-bit release capture')
     files = {f['id']: f for f in model['files'] if f and 'Local' in f['name']}
     for module, names, path in [('mapgen', (*ROOTS, 'tribe_to_climate', 'validate_player_count'), 'src/mapgen.rs'),
+                                ('mapgen::board', ('prepare', 'seat', 'seats', 'push', 'new'), 'src/mapgen/board.rs'),
+                                ('states::board_structures', ('get', 'from_rows'), 'src/states/board_structures.rs'),
+                                ('states::board_resources', ('get', 'from_rows'), 'src/states/board_resources.rs'),
+                                ('states::board_tiles', ('get', 'from_rows'), 'src/states/board_tiles.rs'),
                                 ('mapgen::quota', CHECKS, 'src/mapgen/quota.rs'),
                                 ('mapgen::players', ('roster', 'publish', 'claim_territory', 'finish'), 'src/mapgen/players.rs'),
                                 ('states::board_tribes', ('get', 'position', 'with_capacity', 'push_seat', 'len'),
@@ -85,8 +96,8 @@ def capture(args, crate, dest, env):
         for name in names:
             full = [{'Ident': [s, 0]} for s in ('polyfish', *module.split('::'), name)]
             def matches(parts):
-                if module == 'states::board_tribes':
-                    return (len(parts) == len(full) + 1 and 'Ty' in parts[-2].get('Impl', {})
+                if len(parts) == len(full) + 1:
+                    return ('Ty' in parts[-2].get('Impl', {})
                             and parts[:-2] + parts[-1:] == full)
                 return parts == full
             functions = [f for f in model['fun_decls'] if f and matches(f['item_meta']['name'])]
@@ -95,6 +106,8 @@ def capture(args, crate, dest, env):
             src = files[functions[0]['item_meta']['span']['Untagged']['data']['file_id']]
             require((crate / src['name']['Local']).resolve() == crate / path
                     and src['contents'] == (crate / path).read_text(), f'Wrong source for {name}')
+    require(storage_bits(data, crate) == 0x41200000, 'Expected 10 health in production')
+    llbc.write_text(json.dumps(data, separators=(',', ':')))
     rc, _ = run([args.aeneas / 'aeneas', '-backend', 'lean', '-dest', dest, '-no-progress-bar',
                  '-print-error-emitters', '-filter-trait-methods', llbc], dest, env, dest / 'aeneas.log')
     require(rc == 0, f'Translation failed in {dest}')
@@ -103,6 +116,11 @@ def capture(args, crate, dest, env):
     external = set(re.findall(r'^\s*axiom\s+([\w.]+)', code, re.M))
     require(external <= EXTERNAL and not re.search(r'^\s*opaque\s|\b(sorry|admit)\b', code, re.M),
             f'Unexpected generated assumptions: {external - EXTERNAL}')
+    # The pinned Lean attribute accepts naturals only. These writes use named variants,
+    # never a numeric TechnologyType cast. Omitting its instance makes a new cast fail to compile.
+    code, removed = re.subn(
+        r'@\[discriminant i8 \[-1,[0-9,]+\]\]\n(?=inductive types.TechnologyType where)', '', code)
+    require(removed == 1, 'Unexpected TechnologyType encoding')
     # Avoid shadowing the coords namespace by the preceding TileState.coords field.
     path.write_text(code.replace('ruling_city_coords : Option coords.Coords',
                                  'ruling_city_coords : Option _root_.polyfish.coords.Coords'))
@@ -115,6 +133,14 @@ def audit(output, namespace, expected):
     for name, deps in audits:
         for dep in deps.split(','):
             dep = dep.strip().removeprefix('polyfish.')
+            if namespace in {'BoardConstruction', 'BoardSeats', 'LayoutWrites', 'StartingUnit'}:
+                allowed = ALLOWED_AXIOMS
+                if namespace != 'StartingUnit':
+                    allowed = allowed | PLAYER_TYPES
+                if name in {'resource_read', 'assemble_total', 'from_cells'}:
+                    allowed = allowed | TILE_DEPS
+                require(dep in allowed, f'Unexpected construction dependency for {name}: {dep}')
+                continue
             if name in FINISH | READBACK | VALIDATOR | PREPARED | {'publish_players', 'claimed', 'locate_complete'}:
                 allowed = ALLOWED_AXIOMS | PLAYER_TYPES
                 if name != 'publish_players':
@@ -196,12 +222,27 @@ def verify_finish(args, dest, env, mutant):
         ('ReservedBoard', 'QuotaProof', READBACK),
         ('ValidatorProof', 'QuotaProof', VALIDATOR),
         ('PublicQuota', 'QuotaProof', PREPARED),
+        ('StartingUnit', 'StartingUnit', {'starts_total'}),
+        ('LayoutWrites', 'LayoutWrites', LAYOUT),
+        ('BoardSeats', 'BoardSeats', SEATS),
+        ('BoardConstruction', 'BoardConstruction', BOARD),
     ):
+        if mutant == 'layout' and module != 'LayoutWrites':
+            continue
         proof = Path(__file__).with_name(module + '.lean').read_text()
         require(not re.search(r'\b(axiom|sorry|admit|native_decide|unsafe)\b', proof), 'Unexpected proof shortcut')
+        if module == 'StartingUnit':
+            proof = proof.replace('import HealthBits\n', 'import Quota\n', 1)
         (dest / (module + '.lean')).write_text(proof)
         log = dest / (module + '.log')
         rc, output = run([args.lean, '-o', module + '.olean', module + '.lean'], dest, env, log)
+        if mutant == 'layout' and module == 'LayoutWrites':
+            errors = [int(n) for n in re.findall(r'LayoutWrites.lean:(\d+):\d+: error:', output)]
+            start = proof[:proof.index('theorem push_exact')].count('\n') + 1
+            end = proof[:proof.index('#print axioms new_exact')].count('\n') + 1
+            require(rc == 1 and errors and all(start <= n < end for n in errors),
+                    f'Expected dropped resource to fail push_exact: {log}')
+            return
         if mutant == 'search' and module == 'SearchProof':
             errors = [int(n) for n in re.findall(r'SearchProof.lean:(\d+):\d+: error:', output)]
             start = proof[:proof.index('theorem locate_complete')].count('\n') + 1
@@ -222,6 +263,8 @@ def verify_finish(args, dest, env, mutant):
 
 def verify(args, crate, dest, env, mutant=None):
     lean_env = capture(args, crate, dest, env)
+    if mutant == 'layout':
+        return verify_finish(args, dest, lean_env, mutant)
     if mutant not in ('players', 'search'):
         verify_plan(args, dest, lean_env, mutant == 'fruit')
     proof = Path(__file__).with_name('QuotaProof.lean').read_text()
@@ -275,6 +318,12 @@ def main():
     source.write_text(text.replace('return (first, index);', 'return (first, first);'))
     verify(args, copy, args.out / 'search-mutation', env, mutant='search')
     shutil.copyfile(crate / 'src/mapgen/quota.rs', source)
+    board = copy / 'src/mapgen/board.rs'
+    old = 'self.resources.push(Some(Some(item)));'
+    require(board.read_text().count(old) == 1, 'Missing resource write mutation point')
+    board.write_text(board.read_text().replace(old, 'self.resources.push(None);'))
+    verify(args, copy, args.out / 'layout-mutation', env, mutant='layout')
+    shutil.copyfile(crate / 'src/mapgen/board.rs', board)
     for path, old, new in (
         ('src/mapgen/players.rs', 'city.owner = id;', 'city.owner = 0;'),
         ('src/mapgen/players.rs', 'tile.owner = pid;', 'tile.owner = 0;'),
@@ -290,11 +339,15 @@ def main():
                'search': ['locate_complete'], 'duplicate_site': 'proof_failed',
                'reserved_board': sorted(READBACK), 'validation': sorted(VALIDATOR),
                'public_from_preparation': sorted(PREPARED),
+               'layout': sorted(LAYOUT), 'seats': sorted(SEATS), 'board': sorted(BOARD),
+               'dropped_resource': 'proof_failed',
+               'raw_sha256': hashlib.sha256((args.out / 'production/Production.llbc').read_bytes()).hexdigest(),
                'wrong_tile_owner': 'proof_failed',
                'wrong_owner': 'proof_failed', 'missing_player': 'proof_failed',
                'start_plan': sorted(PLANS), 'one_fruit_reservation': 'proof_failed',
                'capture_sha256': hashlib.sha256((args.out / 'production/Quota.llbc').read_bytes()).hexdigest()}
     (args.out / 'quota.json').write_text(json.dumps(receipt, indent=2) + '\n')
+    print('Valid layout construction passed and a missing resource write failed push_exact')
     print('Duplicate site rejected by locate_complete')
     print('Player lookup, city owner and tile owner rejected by lookup_slot, roster_exact and claim_step')
     print('Imperius one-fruit mutations rejected by start_exact and seat_sound')

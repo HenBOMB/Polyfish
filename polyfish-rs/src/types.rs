@@ -636,6 +636,7 @@ pub enum ResourceType {
     Deserialize_repr,
     Default,
     strum_macros::EnumIter,
+    strum_macros::FromRepr,
 )]
 #[repr(i8)]
 pub enum UnitEffect {

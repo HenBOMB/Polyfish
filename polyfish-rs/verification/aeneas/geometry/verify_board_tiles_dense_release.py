@@ -18,7 +18,7 @@ ROOTS = tuple(f'crate::states::board_tiles::indexed::{name}' for name in ('empty
 WRAPPER = Path('polyfish-rs/src/states/board_tiles.rs')
 SOURCE = WRAPPER.with_suffix('') / 'indexed.rs'
 SOURCES = (SOURCE,)
-REVIEWED_WRAPPER = '49b30e495f3db7fbb7cc57748ac5b73804e966225c4d3edb5ccee5d4b889704f'
+REVIEWED_WRAPPER = 'c8a617fec65ea50305e6c65841a29067afd8d3391ba11059c44cbc49fa689c26'
 THEOREMS = tuple(f'{PROOF}.{name}' for name in (
     'empty_exact', 'get_exact', 'key_at_slot', 'get_mut_exact', 'get_mut_miss', 'append_exact', 'replace_exact',
 ))

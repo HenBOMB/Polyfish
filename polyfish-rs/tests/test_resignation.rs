@@ -27,7 +27,7 @@ fn test_resignation_removes_units() {
         idx: 0,
         owner: 1,
         level: 1,
-        name: "City 1".to_string(),
+        name: "City 1".into(),
         ..CityState::default()
     };
     tribe1.cities.push(city1);
@@ -50,7 +50,7 @@ fn test_resignation_removes_units() {
         idx: 120,
         owner: 2,
         level: 1,
-        name: "City 2".to_string(),
+        name: "City 2".into(),
         ..CityState::default()
     };
     tribe2.cities.push(city2);

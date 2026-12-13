@@ -25,7 +25,7 @@ STRUCTURE_MATERIALIZATION_CLAIM = (
     "a structure give ordered `(tile.idx, StructureState)` events. The binding trusts the pinned "
     "compiler, Charon, Aeneas, its owned-vector iterator model, and the gate's executable UTF-8 byte "
     "models for Rust `String::as_str` and `str` equality. The proof ends at the callback trace. "
-    "The generator's execution, its real callback effects, and final `IndexMap` insertion and lookup "
+    "Generator execution, the concrete callback effects, and lookup through `BoardStructures` "
     "remain separate proof obligations."
 )
 STRUCTURE_LOOKUP_MODEL_CLAIM = (
@@ -38,8 +38,8 @@ STRUCTURE_LOOKUP_MODEL_CLAIM = (
     "`Some(v)` when looking up `k` and preserves lookup at every other key. For every signed 32-bit query, "
     "the modeled raw lookup returns `Some(Some(value))` if an event supplies that value at the key and "
     "`None` if the key has no event. The flattened lookup returns `Some(value)` or `None`, respectively. "
-    "The proof uses the checked traversal and its UTF-8 byte models. The real Rust `IndexMap` laws, "
-    "allocation success, the actual generator callbacks, and lookup in the returned `GameState` remain "
+    "The proof uses the checked traversal and its UTF-8 byte models. Allocation success, the concrete "
+    "generator callbacks, and lookup through `BoardStructures` in the returned `GameState` remain "
     "separate proof obligations."
 )
 STRUCTURE_INSERTION_GATE = "Structure insertion Aeneas gate"
@@ -57,10 +57,11 @@ STRUCTURE_INSERTION_CLAIM = (
     "After the traversal, raw lookup in the model returns `Some(Some(value))` at every classified row's stored "
     "key and `None` at keys with no structure event. The flattened lookup returns `Some(value)` or `None`, "
     "respectively. The generator link pins its production source. In the reviewed emit callback, "
-    "`game_state.structures.insert` receives the supplied key and value. The proof relies on the pinned compiler, "
+    "`materialize::insert_structure` receives the stored key and captures the classified value for "
+    "`layout.push`, which uses the append position as its key. The proof relies on the pinned compiler, "
     "Charon, Aeneas, and the trusted string and owned-vector models. Separate proof obligations cover generator "
-    "reachability, row-major keys on the actual input, actual preparation, the real Rust `IndexMap` laws and "
-    "allocation, and composition with the generator's concrete callbacks through the returned `GameState`."
+    "reachability, row-major keys on the actual input, actual preparation and allocation, and composition "
+    "with the generator's concrete callbacks through the returned `GameState`."
 )
 FINAL_STRUCTURE_FRAME_GATE = "Final structure-frame Aeneas gate"
 FINAL_STRUCTURE_FRAME_PROOF = "FinalStructureFrameProof.lean"
@@ -73,12 +74,10 @@ FINAL_STRUCTURE_FRAME_CLAIM = (
     "and uses no `IndexMap` operations or laws. It relies on the pinned compiler, "
     "Charon, and Aeneas. The release gate freshly captures a Rust change that skips "
     "the callback and requires the unchanged proof to fail. "
-    "The reviewed generator source moves the post-materialization structures field "
-    "through the helper and uses the returned field in `GameState`. The concrete "
-    "callback passes only the mutable tiles and prepared seats and the starting-board "
-    "inputs to `populate_starting_board`. This wiring is checked by source pins. "
-    "Generator reachability, concrete callback success and effects, actual store "
-    "contents, and final `IndexMap` lookup remain separate proof obligations."
+    "The reviewed generator source moves the typed layout through the helper while the callback computes "
+    "capital coordinates. It passes the returned layout and those coordinates to `board::prepare`. "
+    "This wiring is checked by source pins. Generator reachability, concrete callback success and effects, "
+    "actual store contents, and lookup through `BoardStructures` remain separate proof obligations."
 )
 EVIDENCE = "aeneas-materialization-release-evidence"
 STRUCTURE_MATERIALIZATION_INVOCATION = (
@@ -101,14 +100,14 @@ INSERTION_THEOREMS = tuple(f"{INSERTION_NAMESPACE}.{name}" for name in (
 ))
 FRAME_NAMESPACE = "FinalStructureFrameProof"
 FRAME_THEOREMS = tuple(f"{FRAME_NAMESPACE}.{name}" for name in ("preserve_exact", "preserve_success"))
-REVIEWED_FRAME_SOURCE = "ac71ca0f040034eb9153d02c1e6665433e5e8e2cc5fca24953235a7df57248ca"
+REVIEWED_FRAME_SOURCE = "035124473d9dfc9c2d241d0c4fbbcb43ee52cba46c465c92a87e5fe1bef5c1fa"
 REVIEWED_FRAME_PROOF = "c77868bdba08fd45538b9926a38bcaa2060e303a826b73326b3e114760140650"
 REVIEWED_INSERTION_PROOF = "00c15d07ed02768e2589183bda8c3ce022bd21cd9eff018f80b62517365d2a19"
 REVIEWED_LOOKUP = "810e0892a71631a68ff0afd82b2e9a5327f7a2b1a03d82725bd218839127b85c"
 REVIEWED_SOURCE = "95faa37d173bc9acf3ab18cdd8e61801e86ad30b3f8f03587b109e20a5ca1169"
 REVIEWED_PROOF = "6b19f522b934fcbeef21a6a7b7803146d0099800bc9d62b79c615f8163695995"
 REVIEWED_VIEW = "2d9f1fb5a509127f2a4899e042d61b9135f6ea72ec9b636a79c0def7e862b846"
-REVIEWED_GATE = "30a2df1a58bd356412fe7ffc43845d6392f8b6a8a91e673ca19111784628d062"
+REVIEWED_GATE = "2e7e5eecd95ed33285bcb3448c08b0d66e23bab9e87bc512eeb098887da9abf3"
 
 
 def check_structure_materialization_binding(links, repo, gate, workflow, check_lean_audits):
@@ -154,6 +153,7 @@ def check_structure_insertion_binding(links, repo, gate, workflow, check_lean_au
     expected_links = [
         ("`materialize::insert_structure`", source),
         ("Reviewed generator materialization source", generator),
+        ("Reviewed board layout writer", source.with_name("board.rs")),
         ("`StructureMaterializationProof.visit_exact_with_invariant`", geometry / "StructureMaterializationProof.lean"),
         ("Structure store laws", geometry / "StructureLookupModel.lean"),
         *((f"`{theorem}`", proof) for theorem in INSERTION_THEOREMS),
@@ -169,7 +169,7 @@ def check_structure_insertion_binding(links, repo, gate, workflow, check_lean_au
     return proof
 
 
-def check_structure_insertion_source(generator, gate):
+def check_structure_insertion_source(generator, layout, gate):
     settings = {
         node.targets[0].id: node.value
         for node in ast.parse(gate.read_text(encoding="utf-8")).body
@@ -180,6 +180,12 @@ def check_structure_insertion_source(generator, gate):
     production, _, _ = generator.partition(boundary)
     if generator.count(boundary) != 1 or hashlib.sha256(production).hexdigest() != reviewed:
         raise ValueError("Reviewed generator materialization source changed")
+    start = ast.literal_eval(settings["LAYOUT_START"])
+    end = ast.literal_eval(settings["LAYOUT_END"])
+    reviewed = ast.literal_eval(settings["REVIEWED_LAYOUT"])
+    body = layout.partition(start)[2].partition(end)[0]
+    if layout.count(start) != 1 or layout.count(end) != 1 or hashlib.sha256(body).hexdigest() != reviewed:
+        raise ValueError("Reviewed board layout materialization source changed")
 
 
 def check_final_structure_frame_binding(links, repo, gate, workflow, check_lean_audits):

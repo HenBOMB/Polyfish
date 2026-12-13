@@ -149,7 +149,7 @@ theorem fallback_quotas (cfg : MapGenSettings) (profile : placement.MapgenProfil
   have index : cap.val.toNat < xs.val.length := by omega
   have atCap : At xs cap xs.val[cap.val.toNat].2 := ⟨xs.val[cap.val.toNat].1,
     by rw [List.getElem?_eq_getElem index]⟩
-  obtain ⟨tile, read, own, _, marker⟩ := writes cap _ unique atCap
+  obtain ⟨tile, read, own, _, marker, _⟩ := writes cap _ unique atCap
   refine ⟨pid, id, cap, tile, correct, by rw [width]; exact inside, read,
     by simpa [cap, seat] using marker, own, ?_⟩
   intro need
@@ -176,7 +176,7 @@ theorem fallback_quotas (cfg : MapGenSettings) (profile : placement.MapgenProfil
       rcases whereAt with rfl | rfl <;> simp
     obtain ⟨bounds, protectedKey, close⟩ := exclusive wide.1 six align n fit k member
     obtain ⟨t, item, old, neutral, terrain, get, kind⟩ := placed
-    obtain ⟨u, hit, owner, same, mark⟩ := writes k t protectedKey old
+    obtain ⟨u, hit, owner, same, mark, _⟩ := writes k t protectedKey old
     have diff : k ≠ p.seats.val[n].capital.idx := fun he => ne (congrArg IScalar.val he.symm)
     refine ⟨by rw [width]; exact bounds, by rw [width]; exact adjacent _ _ _ ne close,
       u, item, hit, owner, ?_, ?_, ?_⟩

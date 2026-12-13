@@ -43,7 +43,7 @@ TILE_KEY_CLAIM = (
     "The results rely on the pinned compiler, Charon, Aeneas, and the trusted string and vector models "
     "with successful allocation. The captures use separate models. Separate proof obligations cover the "
     "pre-terrain and biome loops, actual generator "
-    "reachability and model composition, and the real Rust `IndexMap` and returned `GameState`."
+    "reachability and model composition, and lookup through `BoardStructures` in the returned `GameState`."
 )
 
 TILE_KEY_SOURCES = (

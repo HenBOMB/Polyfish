@@ -977,10 +977,9 @@ Rust compilation, Charon, and Aeneas remain part of the proof boundary.
 
 The gate recaptures a mutation mapping `village` and `capital` to `Ruin`
 and requires Lean to reject the unchanged theorem. The generator's
-row-major materialization loop calls this helper before entering its
-resource match. The proof covers classifier return values. Loop execution,
-resource materialization, and final `IndexMap` insertion and lookup remain
-separate proof obligations.
+row-major materialization loop calls this helper before checking for a
+resource. The theorem covers classifier return values. Loop execution,
+layout writes, and final `BoardStructures` lookup require separate proofs.
 
 ## Release structure materialization traversal
 
@@ -996,8 +995,8 @@ Filtering out rows with no structure yields the corresponding ordered
 `(tile.idx, StructureState)` events.
 
 The production generator uses this loop to prepare tile fields and then
-apply structure, resource, and tile writes. Its callbacks and the final
-`IndexMap` operations remain outside the proof. The result uses the pinned
+append the tile, optional structure, and optional resource to a typed layout.
+The theorem ends at the modeled callback trace. The result uses the pinned
 compiler, Charon, Aeneas, and its owned-vector iterator model. The
 [release gate](verify_structure_materialization_release.py) supplies two
 executable byte-based primitives and rejects any other generated opaque
@@ -1029,12 +1028,11 @@ supplied event in the sequence. The theorem checks both the raw nested
 option and the flattened accessor result. The release gate checks these
 theorems against the same captured traversal.
 
-The Rust `IndexMap` implementation and the generator's real callbacks have
-no instance of these laws here. A concrete proof needs to establish the
-laws for the pinned Rust store under successful allocation, relate the real
-callbacks to the modeled writes, and establish the input and final-field
-premises in the generator. The lemma therefore applies to the explicit
-store model and callback, with final `GameState` lookup still to prove.
+The lemma applies to the supplied store laws and modeled callback. The
+concrete generator appends to a typed layout and uses `BoardStructures`
+for lookup in `GameState`. Connecting the lemma to that path requires the
+layout and callback contracts, successful allocation, and the generator's
+input and final-field premises.
 
 ## Release insertion at stored tile keys
 
@@ -1043,12 +1041,12 @@ The [insertion proof](StructureInsertionProof.lean) checks the captured
 traversal. With a structure, the helper forwards the supplied key and
 `Some(structure)` to the insert callback and returns true after that call
 succeeds. With no structure, it leaves the insert state unchanged and returns
-false. The model emitter supplies `GenTile.idx` as the key. The reviewed
-generator supplies a callback that calls `game_state.structures.insert`.
-The release gate pins the bytes of `mapgen.rs` through the end of `generate_map`
-and rejects a recapture that adds one to the insert key. The source check
-establishes continuity of the reviewed text. Generator execution and the store
-on entry to the traversal remain separate proof obligations.
+false. The model emitter supplies `GenTile.idx` as the key. The production
+emitter gives the helper that key and captures the classified structure for
+`Layout::push`. The layout uses the current row position as the store key.
+The release gate pins the generator source through `finish_map` and the
+reviewed layout writer. It recaptures a mutation that adds one to the key
+forwarded by `insert_structure` and requires Lean to reject the proof.
 
 The composition assumes an initially empty store with `StoreLaws`, successful
 preparation, and modeled string tags whose UTF-8 length fits in `usize`.
@@ -1056,9 +1054,9 @@ The supplied tile keys must equal their zero-based vector positions. This
 gives distinct keys and identifies the stored key for every classified row.
 Lookup in the model store returns precisely the classified structure at its
 key. Raw lookup distinguishes `Some(Some(value))` from an absent entry.
-Showing that the generator supplies such a row-major vector, that the real
-prepare and `IndexMap` operations satisfy the hypotheses, and that later work
-retains the lookup in the returned state remain separate proof obligations.
+Applying this composition to the final `GameState` requires a row-major
+input vector and a proof connecting the modeled callbacks to the concrete
+layout and board stores.
 
 ## Release final structure-field frame
 
@@ -1068,15 +1066,13 @@ capture. It invokes the supplied finish callback once, threads its resulting
 state, and returns the identical structures value if that call succeeds. The
 theorems quantify the store type and use no `IndexMap` operations or laws.
 
-In the reviewed Rust source, `generate_map` moves its structures field into
-this helper after materialization. The callback supplies only mutable tile
-and tribe fields and the starting-board inputs to `populate_starting_board`.
-The returned `GameState` uses the helper's structures field directly. The
-release gate pins both source files, captures the helper, and requires Lean
-to reject a recapture that skips the callback. The concrete callback and
-the generator return are source-reviewed wiring. The proof does not establish
-that the generator reaches the helper, that final setup succeeds, or that
-the incoming store implements the modeled lookup laws.
+In the reviewed Rust source, `finish_map` moves the typed layout into this
+helper after materialization. The callback computes the capital coordinates,
+and `finish_map` passes those coordinates and the returned layout to
+`board::prepare`. The release gate pins the source wiring and requires Lean
+to reject a recapture that skips the callback. The theorem covers the
+generic frame under a successful callback. Generator reachability,
+callback effects, and lookup in the returned board require separate proofs.
 
 ## Stored tile keys in captured helpers
 

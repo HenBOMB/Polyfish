@@ -24,6 +24,10 @@ enum Storage {
 }
 
 impl BoardResources {
+    pub(crate) fn from_rows(slots: Vec<Option<Entry>>, order: Vec<u16>) -> Self {
+        Self(Storage::Dense { slots, order })
+    }
+
     pub(crate) fn for_board(tile_count: usize) -> Self {
         if tile_count > usize::from(u16::MAX) + 1 {
             return Self::default();
@@ -158,7 +162,7 @@ fn promote_to_sparse(board: &mut BoardResources, key: i32, value: Entry) {
 
 impl Default for BoardResources {
     fn default() -> Self {
-        Self(Storage::Sparse(IndexMap::new()))
+        Self::from_rows(Vec::new(), Vec::new())
     }
 }
 

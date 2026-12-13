@@ -36,28 +36,30 @@ private def SeatsAt (p : Prepared) (seats : Roster) (n : Nat) : Prop :=
 private def Claims (p : Prepared) (xs ys : Rows) (n : Nat) : Prop :=
   ∀ (j : Nat) (hj : j < p.seats.val.length) (k : I32) (t : TileState),
     Protected p j p.seats.val[j] k → At xs k t →
-    ∃ u, At ys k u ∧ u.terrain_type = t.terrain_type ∧
-      u.capital_of.val = (if j < n ∧ k = p.seats.val[j].capital.idx then (j : Int) + 1 else t.capital_of.val) ∧
-      (j < n → u.owner.val = (j : Int) + 1)
+    ∃ u, At ys k u ∧ (j < n → ∃ pid : I32, pid.val = (j : Int) + 1 ∧
+      ClaimedTile pid p.seats.val[j].capital k t u) ∧ (¬j < n → u = t)
+
+private def OtherMarkers (p : Prepared) (xs ys : Rows) : Prop :=
+  ∀ k t, 0 ≤ k.val → At xs k t → (∀ s ∈ p.seats.val, k ≠ s.capital.idx) →
+    ∃ u, At ys k u ∧ u.capital_of = t.capital_of ∧ u._unit_owner_id = t._unit_owner_id
 
 private theorem claims_next {p : Prepared} {xs ys zs : Rows} {i : Nat} {pid : I32}
     (hi : i < p.seats.val.length) (hid : pid.val = (i : Int) + 1)
     (prior : Claims p xs ys i) (width : 0 < p.board.settings.size.val)
-    (change : Changes ys zs pid p.seats.val[i].capital.idx
+    (change : Changes ys zs pid p.seats.val[i].capital
       (fun k => k.val ∈ square p.board.settings.size p.seats.val[i])) :
     Claims p xs zs (i + 1) := by
   intro j hj k t protect atTile
-  obtain ⟨u, hu, land, mark, owner⟩ := prior j hj k t protect atTile
+  obtain ⟨u, hu, earlier, untouched⟩ := prior j hj k t protect atTile
   have bounds := squareSites_index_in_bounds _ _ _ _ width (by decide : (0 : Int) ≤ 1) protect.1
-  obtain ⟨v, hv, terrain, yes, no⟩ := change k u bounds.1 hu
-  refine ⟨v, hv, terrain.trans land, ?_⟩
+  obtain ⟨v, hv, yes, no⟩ := change k u bounds.1 hu
   by_cases same : j = i
   · subst j
-    obtain ⟨own, marker⟩ := yes protect.1
-    by_cases hc : k = p.seats.val[i].capital.idx <;> simp [own, marker, hid, hc, mark]
-  · obtain ⟨own, marker⟩ := no (fun h => same (protect.2 i hi h))
-    simp only [own, marker, mark, show j < i + 1 ↔ j < i by omega, true_and]
-    exact owner
+    refine ⟨v, hv, fun _ => ⟨pid, hid, ?_⟩, fun h => (h (Nat.lt_succ_self _)).elim⟩
+    simpa only [untouched (Nat.lt_irrefl _)] using yes protect.1
+  · have kept := no (fun h => same (protect.2 i hi h))
+    subst v
+    exact ⟨u, hv, fun h => earlier (by omega), fun h => untouched (by omega)⟩
 
 private theorem seats_next {p : Prepared} {seats : Roster} {i : Usize}
     (hi : i.val < p.seats.val.length) (current : SeatsAt p seats i.val)
@@ -82,7 +84,7 @@ private theorem seats_next {p : Prepared} {seats : Roster} {i : Usize}
 private def Stage (p : Prepared) (xs : Rows) (board : GameState) (seats : Roster) (n : Nat) :=
   board = {p.board with tiles := board.tiles} ∧ SeatsAt p seats n ∧
     ∃ ys : Rows, board.tiles = .Indexed ys ∧ ys.val.length = xs.val.length ∧
-      RowMajor ys.val ∧ Claims p xs ys n
+      RowMajor ys.val ∧ Claims p xs ys n ∧ OtherMarkers p xs ys
 
 theorem player_number (i : Usize) (bound : i.val < 6) :
     (I32.wrapping_add (UScalar.hcast .I32 i) 1#i32).val = (i.val : Int) + 1 := by
@@ -98,7 +100,7 @@ private theorem claim_square (p : Prepared) (ts : Slice TribeType) (xs : Rows)
     finish_loop.body ts ⟨board, seats⟩ i ⦃ flow =>
       ∃ q : Prepared, flow = cont (q, Usize.wrapping_add i 1#usize) ∧
         Stage p xs q.board q.seats (i.val + 1) ⦄ := by
-  obtain ⟨frame, seated, ys, boardTiles, len, major, claims⟩ := step
+  obtain ⟨frame, seated, ys, boardTiles, len, major, claims, markers⟩ := step
   have fit : i.val < seats.length := by change i.val < seats.val.length; rwa [seated.1]
   have inside : i < seats.len := by simpa [UScalar.lt_equiv] using fit
   have hi : i.val < ts.length := by rw [h.seats] at more; exact more
@@ -151,7 +153,7 @@ private theorem claim_square (p : Prepared) (ts : Slice TribeType) (xs : Rows)
   simp only [hb, hv']
   apply (WP.spec_ok _).mpr
   refine ⟨_, rfl, ?_, seats_next more seated s found sites order, zs, tilesEq,
-    zsLen.trans len, major', ?_⟩
+    zsLen.trans len, major', ?_, ?_⟩
   · rw [frame]
   · apply claims_next more number claims h.width.1
     intro k t hk read
@@ -160,6 +162,16 @@ private theorem claim_square (p : Prepared) (ts : Slice TribeType) (xs : Rows)
       exact ⟨fun ⟨a, ha, he⟩ => IScalar.eq_of_val_eq he ▸ ha, fun ha => ⟨k, ha, rfl⟩⟩
     change k.val ∈ square p.board.settings.size p.seats.val[i.val] ↔ k ∈ sites.deref.val at same
     simpa only [same] using changes k t hk read
+  · intro k t hk atTile away
+    obtain ⟨u, hu, capital, unit⟩ := markers k t hk atTile away
+    obtain ⟨v, hv, yes, no⟩ := changes k u hk hu
+    refine ⟨v, hv, ?_⟩
+    by_cases seen : k ∈ sites.deref.val
+    · obtain ⟨_, _, mark, _, _, marker⟩ := yes seen
+      have ne := away old (List.getElem_mem more)
+      simpa only [if_neg ne, capital, unit] using And.intro mark marker
+    · rw [no seen]
+      exact ⟨capital, unit⟩
 
 private theorem settle (p : Prepared) (ts : Slice TribeType) (xs : Rows) (h : Ready p ts xs) :
     finish_loop p ts 0#usize ⦃ out => Stage p xs out.1 out.2 p.seats.val.length ⦄ := by
@@ -186,11 +198,13 @@ private theorem settle (p : Prepared) (ts : Slice TribeType) (xs : Rows) (h : Re
       simp only [finish_loop.body, stop, ite_false]
       apply (WP.spec_ok _).mpr
       exact (show i.val = p.seats.val.length by omega) ▸ current
-  · refine ⟨Nat.zero_le _, rfl, ⟨rfl, ?_⟩, xs, h.indexed, rfl, h.major, ?_⟩
+  · refine ⟨Nat.zero_le _, rfl, ⟨rfl, ?_⟩, xs, h.indexed, rfl, h.major, ?_, ?_⟩
     · intro j hj
       exact ⟨_, List.getElem?_eq_getElem hj, rfl, rfl, by simp⟩
     · intro j hj k t _ atTile
-      exact ⟨t, atTile, rfl, by simp, by simp⟩
+      exact ⟨t, atTile, by simp, fun _ => rfl⟩
+    · intro k t _ atTile _
+      exact ⟨t, atTile, rfl, rfl⟩
 
 
 def Finished (p : Prepared) (xs : Rows) (ts : Slice TribeType) (b : GameState) : Prop :=
@@ -205,13 +219,15 @@ def Finished (p : Prepared) (xs : Rows) (ts : Slice TribeType) (b : GameState) :
       ∀ k t, Protected p j seat k → At xs k t →
         ∃ u, BoardTiles.get b.tiles k = ok (some u) ∧ u.owner = pid ∧
           u.terrain_type = t.terrain_type ∧
-          u.capital_of = (if k = seat.capital.idx then pid else t.capital_of)
+          u.capital_of = (if k = seat.capital.idx then pid else t.capital_of) ∧
+          u.coords = t.coords ∧ u.ruling_city_coords = some seat.capital ∧
+          u._unit_owner_id = (if k = seat.capital.idx then some pid else t._unit_owner_id)
 
 theorem finish_players (p : Prepared) (ts : Slice TribeType) (xs : Rows) (h : Ready p ts xs) :
     players.finish p ts ⦃ b => Finished p xs ts b ⦄ := by
   unfold players.finish
   apply WP.spec_bind (settle p ts xs h)
-  rintro ⟨board, seats⟩ ⟨frame, prepared, rows, indexed, len, _, claims⟩
+  rintro ⟨board, seats⟩ ⟨frame, prepared, rows, indexed, len, _, claims, _⟩
   change SeatsAt p seats p.seats.val.length at prepared
   change board = {p.board with tiles := board.tiles} at frame
   change board.tiles = .Indexed rows at indexed
@@ -233,17 +249,46 @@ theorem finish_players (p : Prepared) (ts : Slice TribeType) (xs : Rows) (h : Re
   · rw [territory]
     exact sites fit
   intro k t protectedKey old
-  obtain ⟨u, ⟨stored, hit⟩, terrain, marker, owner⟩ := claims j fit k t protectedKey old
+  obtain ⟨u, ⟨stored, hit⟩, claimed, _⟩ := claims j fit k t protectedKey old
+  obtain ⟨actual, id, fields⟩ := claimed fit
+  have sameOwner : actual = pid := IScalar.eq_of_val_eq (id.trans hid.symm)
   have bounds := squareSites_index_in_bounds _ _ _ _ h.width.1 (by decide : (0 : Int) ≤ 1) protectedKey.1
   have small : k.val ≤ 900 := by
     obtain ⟨lo, hi⟩ := h.width
     nlinarith [bounds.2]
-  refine ⟨u, ?_, IScalar.eq_of_val_eq ((owner fit).trans hid.symm), terrain, ?_⟩
+  refine ⟨u, ?_, sameOwner ▸ fields⟩
   · rw [finalTiles]
     exact read_at rows k stored u ⟨bounds.1, small⟩ hit
-  · apply IScalar.eq_of_val_eq
-    by_cases same : k = p.seats.val[j].capital.idx <;> simp only [marker, same, fit, hid,
-      true_and, ite_true, ite_false]
+
+theorem no_extra_capitals (p : Prepared) (ts : Slice TribeType) (xs : Rows) (h : Ready p ts xs)
+    (blank : ∀ k t, 0 ≤ k.val → At xs k t → t.capital_of = 0#i32 ∧ t._unit_owner_id = none) :
+    players.finish p ts ⦃ b => ∀ k, on_board p.board.settings.size k →
+      ∃ tile, BoardTiles.get b.tiles k = ok (some tile) ∧
+        ((∀ s ∈ p.seats.val, k ≠ s.capital.idx) →
+          tile.capital_of = 0#i32 ∧ tile._unit_owner_id = none) ⦄ := by
+  unfold players.finish
+  apply WP.spec_bind (settle p ts xs h)
+  rintro ⟨board, seats⟩ ⟨_, prepared, rows, indexed, len, _, _, markers⟩
+  change SeatsAt p seats p.seats.val.length at prepared
+  change board.tiles = .Indexed rows at indexed
+  apply WP.spec_mono (publish_players ⟨board,seats⟩ ts h.count (prepared.1.trans h.seats))
+  rintro b ⟨published, _, _⟩ k ⟨nonnegative, upper⟩
+  change b = {board with tribes := b.tribes} at published
+  have fit : k.val.toNat < xs.val.length := by have := h.size; omega
+  have finalFit : k.val.toNat < rows.val.length := by rwa [len]
+  let row := rows.val[k.val.toNat]
+  have hit : rows.val[k.val.toNat]? = some row := List.getElem?_eq_getElem finalFit
+  have small : k.val ≤ 900 := by obtain ⟨lo, hi⟩ := h.width; nlinarith
+  refine ⟨row.2, ?_, ?_⟩
+  · rw [published]
+    exact indexed ▸ read_at rows k row.1 row.2 ⟨nonnegative, small⟩ hit
+  intro away
+  let old := xs.val[k.val.toNat]
+  have oldAt : At xs k old.2 := ⟨old.1, List.getElem?_eq_getElem fit⟩
+  obtain ⟨u, ⟨stored, read⟩, mark, unit⟩ := markers k old.2 nonnegative oldAt away
+  obtain ⟨emptyMark, emptyUnit⟩ := blank k old.2 nonnegative oldAt
+  have same := congrArg Prod.snd (Option.some.inj (hit.symm.trans read))
+  exact ⟨same.symm ▸ mark.trans emptyMark, same.symm ▸ unit.trans emptyUnit⟩
 
 theorem draft_players (cfg : MapGenSettings) (profile : placement.MapgenProfile)
     (p : Prepared) (xs : Rows) (h : Ready p cfg.tribes.deref xs)
@@ -262,6 +307,7 @@ theorem fallback_players (cfg : MapGenSettings) (profile : placement.MapgenProfi
   exact finish_players p cfg.tribes.deref xs h
 
 #print axioms finish_players
+#print axioms no_extra_capitals
 #print axioms draft_players
 #print axioms fallback_players
 
