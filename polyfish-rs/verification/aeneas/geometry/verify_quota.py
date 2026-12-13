@@ -59,11 +59,13 @@ PLANS = {'build_total', 'available', 'duel_mirror', 'dispatch'}
 THEOREMS = {'generate_returns_quotas', 'simulator_returns_quotas', 'profile_returns_quotas'}
 
 
-def capture(args, crate, dest, env):
+def capture(args, crate, dest, env, *, tiny):
     dest.mkdir()
     raw = dest / 'Production.llbc'
     llbc = dest / 'Quota.llbc'
     roots = [word for name in ROOTS for word in ('--start-from', f'crate::mapgen::{name}')]
+    if tiny:
+        roots.extend(['--start-from', 'crate::mapgen::v2::tiny_duel'])
     roots.extend(['--start-from', 'crate::states::board_tiles::indexed::empty',
                   '--start-from', 'crate::states::board_tiles::indexed::insert'])
     for target in ('mapgen::board::prepare', 'mapgen::board::Layout::new', 'mapgen::board::Layout::push',
@@ -82,7 +84,14 @@ def capture(args, crate, dest, env):
             and target['value']['target_pointer_size'] == 8
             and not any(model['runtime_checks'].values()), 'Expected a complete 64-bit release capture')
     files = {f['id']: f for f in model['files'] if f and 'Local' in f['name']}
-    for module, names, path in [('mapgen', (*ROOTS, 'tribe_to_climate', 'validate_player_count'), 'src/mapgen.rs'),
+    tiny_sources = [
+        ('mapgen::v2', ('tiny_duel', 'choose', 'direct', 'read', 'finish'), 'src/mapgen/v2/mod.rs'),
+        ('mapgen::v2::terrain', ('biomes', 'villages', 'ruins'), 'src/mapgen/v2/terrain.rs'),
+        ('mapgen::v2::distribution', ('resources', 'balance', 'inject', 'trim'), 'src/mapgen/v2/distribution.rs'),
+        ('dotnet_rng', ('new', 'internal_sample'), 'src/dotnet_rng.rs'),
+    ] if tiny else []
+    for module, names, path in [*tiny_sources,
+                                ('mapgen', (*ROOTS, 'tribe_to_climate', 'validate_player_count'), 'src/mapgen.rs'),
                                 ('mapgen::board', ('prepare', 'seat', 'seats', 'push', 'new'), 'src/mapgen/board.rs'),
                                 ('states::board_structures', ('get', 'from_rows'), 'src/states/board_structures.rs'),
                                 ('states::board_resources', ('get', 'from_rows'), 'src/states/board_resources.rs'),
@@ -91,7 +100,7 @@ def capture(args, crate, dest, env):
                                 ('mapgen::players', ('roster', 'publish', 'claim_territory', 'finish'), 'src/mapgen/players.rs'),
                                 ('states::board_tribes', ('get', 'position', 'with_capacity', 'push_seat', 'len'),
                                  'src/states/board_tribes.rs'),
-                                ('mapgen::quota::reserve', ('sites', 'start', 'build'), 'src/mapgen/quota/reserve.rs'),
+                                ('mapgen::quota::reserve', ('sites', 'for_sites', 'start', 'build'), 'src/mapgen/quota/reserve.rs'),
                                 ('mapgen::capital_resources', ('reserved_start',), 'src/mapgen/capital_resources.rs'),
                                 ('functions', ('get_chebyshev_distance', 'get_square_indices'), 'src/functions.rs')]:
         for name in names:
@@ -282,7 +291,7 @@ def verify_finish(args, dest, env, mutant):
 
 
 def verify(args, crate, dest, env, mutant=None):
-    lean_env = capture(args, crate, dest, env)
+    lean_env = capture(args, crate, dest, env, tiny=mutant is None)
     if mutant == 'layout':
         return verify_finish(args, dest, lean_env, mutant)
     if mutant not in ('players', 'search'):

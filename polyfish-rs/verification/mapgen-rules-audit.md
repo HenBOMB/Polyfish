@@ -331,6 +331,24 @@ constructors. No theorem relies on the numeric encoding of technologies.
 Opaque payload types and sparse getters are present in the translation.
 Dense readback proofs require no behavior from the sparse getters.
 
+### Internal V2 Tiny Drylands duels
+
+[`tiny_duel`](../src/mapgen/v2/mod.rs) accepts two tribes on Tiny Drylands,
+including repeated and sentinel values. Asymmetric games permit every profile.
+Symmetric games use Legacy. Public calls still use V1.
+
+The first draw selects opposite quadrants. Each capital and its required
+terrain and resources take precedence over every mutable tile. Rotation
+shares one mutable slot per pair. Different quotas reserve both sets of
+sites under rotation. The version gate for corner lighthouses is 114.
+
+The remaining passes generate biomes, fill legal village sites, scatter
+ordinary resources, adjust and trim them, then place ruins. V2 uses integer
+thresholds and modular draws from the existing RNG. Historical seed output
+changes. Fairness is best effort and does not promise equal yields.
+The [tests](../src/mapgen/v2/tests.rs) exercise the assembled boards.
+The release capture includes the internal entry point for the next proof.
+
 ### Remaining boundary
 
 The layout fold specifies one Rust push per typed cell. The current generator's

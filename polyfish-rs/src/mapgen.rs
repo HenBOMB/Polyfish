@@ -47,6 +47,9 @@ mod village_candidates;
 mod village_eligibility;
 mod village_placement;
 mod village_writes;
+// Kept internal until the seeded construction proof covers every public route.
+#[allow(dead_code)]
+pub(crate) mod v2;
 mod water;
 pub use placement::{MapgenProfile, village_terrain_allows};
 use quadrants::quadrants_per_side;

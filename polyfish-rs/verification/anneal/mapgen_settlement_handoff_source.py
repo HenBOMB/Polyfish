@@ -4,7 +4,7 @@ import hashlib
 MODULE_END = b"\nfn tribe_to_climate("
 CALLER_START = b"\nfn generate_map(settings: MapGenSettings, profile: MapgenProfile) -> Option<players::Prepared> {\n"
 CALLER_END = b"\n    // Tiny Island Villages (Pangea/Continents/WaterWorld)\n"
-REVIEWED_MODULES = "75f0e0a3f09553523a428af5e811ebc079ecb1e5a911c34ac840641ea998e7e3"
+REVIEWED_MODULES = "fda87f8478e3f5af74549db4f692722b8a1b74e9805f5175cf8a0a9b68735bf9"
 REVIEWED_CALLER = "6f2157c82832857708bd3f343e5c69ec229054c3c4db45702b9234a13e4e4844"
 REVIEWED_WRAPPER = "8641987d46bb432f7888ca26bd93d128d1d27b444ae0861dc9673cf19f7be78a"
 

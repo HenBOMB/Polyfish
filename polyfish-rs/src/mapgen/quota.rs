@@ -3,7 +3,7 @@ use crate::functions::get_chebyshev_distance;
 use crate::{GameState, ResourceType, TerrainType, TribeType};
 
 mod canonical;
-mod reserve;
+pub(super) mod reserve;
 
 fn prepare_draft(settings: &MapGenSettings, profile: MapgenProfile) -> Option<players::Prepared> {
     if settings.tribes.is_empty() {
