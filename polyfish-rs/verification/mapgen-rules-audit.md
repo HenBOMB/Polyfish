@@ -290,11 +290,11 @@ tile and dense resource branches and assume no sparse lookup laws.
 
 [BoardConstruction.from_cells](aeneas/geometry/BoardConstruction.lean) proves
 normal return for a full square of typed cells, zero to six requested tribes
-and one capital coordinate per tribe. The `Valid` input requires blank capital
-and unit markers, a field with a village at each capital, and the tribe's
-minimum number of distinct, unobstructed adjacent resources on matching
-terrain. Each capital and each required resource must lie in just its own
-city's radius-one square. Other parts of those squares may overlap.
+and one capital coordinate per tribe. Capacity equals the cell count, at
+most 900. The `Valid` input requires unclaimed tiles with row-major coordinates
+and blank capital and unit markers. Each capital needs a field village and
+the tribe's minimum number of distinct, unobstructed adjacent resources on
+matching terrain. The starting cities' radius-one squares must be disjoint.
 
 Lean folds the captured [layout writes](aeneas/geometry/LayoutWrites.lean)
 over the cells in row order. It then runs the actual
@@ -302,7 +302,9 @@ over the cells in row order. It then runs the actual
 [territory and player writes](../src/mapgen/players.rs). The resulting
 `GameState` has one player and city per seat, distinct capital indices, a
 matching starting unit, and the required resources in the city's territory.
-Every in-bounds tile can be read. There are no extra capital or unit markers.
+Each city lists its exact square. Every tile in it has the right owner and
+ruler. All other tiles stay unclaimed. Every in-bounds tile can be read at
+its canonical coordinates. There are no extra capital or unit markers.
 The real structure and resource getters return the input entries at every
 index. Dropping a resource in `Layout::push` must break the proof.
 
@@ -310,7 +312,8 @@ The [starting unit proof](aeneas/geometry/StartingUnit.lean) now establishes
 normal return for any tribe, owner and capital. It checks unit type, owner,
 current, previous and home coordinates, empty effects and 10 health. Fixed
 enum sets use inline bits. Player IDs also support arbitrary signed overflow
-keys. Unbounded maps allocate on first use and an empty name needs no string
+keys. Imported structures outside the dense range use an indexed overflow
+map. Unbounded maps allocate on first use and an empty name needs no string
 construction. The [compatibility tests](../tests/mapgen_storage_compat.rs)
 exercise the previous save and replay formats. Rust callers that directly
 construct these fields need the new types.

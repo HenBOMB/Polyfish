@@ -30,12 +30,19 @@ def Reserved (cells : List Cell) (w : I32) (caps : Capitals) (i : Nat)
   (required tribe ≠ none → ∃ a, Resource cells w caps i cap tribe a ∧
     (tribe ≠ .Zebasi → ∃ b, a ≠ b ∧ Resource cells w caps i cap tribe b))
 
+def Canonical (w k : I32) (c : coords.Coords) :=
+  c.idx = k ∧ c.x.val = k.val % w.val ∧ c.y.val = k.val / w.val
+
 structure Valid (cfg : MapGenSettings) (w : I32) (cells : List Cell) (caps : Capitals) : Prop where
   width : cfg.size.get_size = ok w
   count : cfg.tribes.val.length ≤ 6
   len : caps.val.length = cfg.tribes.val.length
   area : (cells.length : Int) = w.val * w.val
-  neutral : ∀ cell ∈ cells, cell.tile.capital_of = 0#i32 ∧ cell.tile._unit_owner_id = none
+  neutral : ∀ cell ∈ cells, cell.tile.capital_of = 0#i32 ∧ cell.tile._unit_owner_id = none ∧
+    cell.tile.owner = 0#i32 ∧ cell.tile.ruling_city_coords = none
+  positions : ∀ k cell, on_board w k → cells[k.val.toNat]? = some cell → Canonical w k cell.tile.coords
+  separate : ∀ i (hi : i < caps.val.length) j (hj : j < caps.val.length) k,
+    k ∈ squareSites caps.val[i].idx.val 1 w.val → k ∈ squareSites caps.val[j].idx.val 1 w.val → i = j
   starts : ∀ i (hi : i < cfg.tribes.val.length) (hc : i < caps.val.length),
     Reserved cells w caps i caps.val[i] cfg.tribes.val[i]
 
@@ -43,11 +50,18 @@ def InCity (b : GameState) (p : I32) (t : TribeType) (cap : coords.Coords) (city
   Site b p t cap.idx k ∧ k.val ∈ city._territory.val.map IScalar.val ∧
     ∃ tile, board_tiles.BoardTiles.get b.tiles k = ok (some tile) ∧ tile.ruling_city_coords = some cap
 
+def OwnsSquare (b : GameState) (pid : I32) (cap : coords.Coords) (city : CityState) :=
+  city._territory.val.map IScalar.val = squareSites cap.idx.val 1 b.settings.size.val ∧
+  ∀ k ∈ city._territory.val, on_board b.settings.size k ∧
+    ∃ tile, board_tiles.BoardTiles.get b.tiles k = ok (some tile) ∧
+      tile.owner = pid ∧ tile.ruling_city_coords = some cap
+
 def Started (b : GameState) (pid : I32) (t : TribeType) (cap : coords.Coords) :=
   ∃ player city tile building,
     board_tribes.BoardTribes.get b.tribes pid = ok (some player) ∧
     player.id = pid ∧ player.tribe_type = t ∧ player.starting_tile_coords = cap ∧ UnitAt t pid cap player ∧
     player.cities.val = [city] ∧ city.owner = pid ∧ city.idx = cap.idx ∧
+    Canonical b.settings.size cap.idx cap ∧ OwnsSquare b pid cap city ∧
     board_tiles.BoardTiles.get b.tiles cap.idx = ok (some tile) ∧ tile.coords = cap ∧
     tile.capital_of = pid ∧ tile.owner = pid ∧ tile.ruling_city_coords = some cap ∧
     tile._unit_owner_id = some pid ∧ tile.terrain_type = .Field ∧
@@ -131,6 +145,28 @@ private theorem start_readback (h : Valid cfg w cells caps) (encoded : Encodes l
     rw [kept]
     exact unit
   obtain ⟨atHome, ⟨cell, building, hit, coords, field, built, village⟩, quotas⟩ := h.starts i hi hc
+  have position := h.positions _ _ atHome.1 hit
+  rw [coords, ← width] at position
+  have all : OwnsSquare b pid caps.val[i] city := by
+    have area := territory
+    rw [square, a.width, centerEq] at area
+    rw [OwnsSquare, width]
+    refine ⟨area, ?_⟩
+    intro k mem
+    have inSquare : k.val ∈ squareSites caps.val[i].idx.val 1 w.val := by
+      rw [← area]
+      exact List.mem_map_of_mem mem
+    have bounds : on_board w k :=
+      squareSites_index_in_bounds _ _ _ _ (widths h).1 (by decide : (0 : Int) ≤ 1) inSquare
+    have specific : Home w caps i caps.val[i] k :=
+      ⟨bounds, inSquare, fun j hj => h.separate i hc j hj _ inSquare⟩
+    have fits : k.val.toNat < cells.length := by
+      obtain ⟨lo, hi⟩ := bounds
+      have := h.area
+      omega
+    obtain ⟨out, read, own, _, _, _, ruler, _⟩ := writes k _
+      (protected_key h a fit hc specific) (at_cell encoded k _ (List.getElem?_eq_getElem fits))
+    exact ⟨bounds, out, read, own, ruler⟩
   obtain ⟨tile, tileAt, owns, land, marker, loc, ruler, markerUnit⟩ :=
     writes _ _ (protected_key h a fit hc atHome) (at_cell encoded _ _ hit)
   simp only [ite_true, coords, field] at marker loc land markerUnit
@@ -159,7 +195,7 @@ private theorem start_readback (h : Valid cfg w cells caps) (encoded : Encodes l
     · rw [territory, square, a.width, centerEq]
       exact inside.2.1
   refine ⟨pid, id, ⟨player, city, tile, building, lookup, owner, tribe, start, army, cities,
-    townOwner, townIdx, tileAt, loc, marker, owns, ruler, markerUnit, land, structureAt, village, ?_⟩,
+    townOwner, townIdx, position, all, tileAt, loc, marker, owns, ruler, markerUnit, land, structureAt, village, ?_⟩,
     caps.val[i].idx, tile, recorded, by rw [width]; exact atHome.1, tileAt, marker, owns, ?_⟩
   · intro need
     obtain ⟨k, first, second⟩ := quotas need
@@ -174,24 +210,23 @@ private theorem start_readback (h : Valid cfg w cells caps) (encoded : Encodes l
 
 def NoExtras (caps : Capitals) (w : I32) (b : GameState) : Prop :=
   ∀ k, on_board w k → ∃ tile, board_tiles.BoardTiles.get b.tiles k = ok (some tile) ∧
-    ((∀ c ∈ caps.val, k ≠ c.idx) → tile.capital_of = 0#i32 ∧ tile._unit_owner_id = none)
+    Canonical w k tile.coords ∧
+    ((∀ c ∈ caps.val, k ≠ c.idx) → tile.capital_of = 0#i32 ∧ tile._unit_owner_id = none) ∧
+    ((∀ c ∈ caps.val, k.val ∉ squareSites c.idx.val 1 w.val) →
+      tile.owner = 0#i32 ∧ tile.ruling_city_coords = none)
 
 def Readback (cells : List Cell) (w : I32) (b : GameState) :=
   ∀ k cell, on_board w k → cells[k.val.toNat]? = some cell →
     board_structures.BoardStructures.get b.structures k = ok (cell.building.map some) ∧
     board_resources.BoardResources.get b.resources k = ok (cell.item.map some)
 
-private theorem blank (h : Valid cfg w cells caps) (encoded : Encodes layout cells)
-    (k : I32) (t : TileState) (_lo : 0 ≤ k.val) (atTile : At layout.tiles k t) :
-    t.capital_of = 0#i32 ∧ t._unit_owner_id = none := by
-  obtain ⟨stored, slot⟩ := atTile
-  have fit : k.val.toNat < cells.length := by
-    rw [← size encoded]
-    exact List.getElem?_eq_some_iff.mp slot |>.choose
-  obtain ⟨key, entry⟩ := at_cell encoded k _ (List.getElem?_eq_getElem fit)
-  have same := (Prod.mk.inj (Option.some.inj (slot.symm.trans entry))).2
-  rw [same]
-  exact h.neutral _ (List.getElem_mem fit)
+private theorem as_caps (h : Valid cfg w cells caps)
+    (a : Loaded cfg profile layout caps sym w p) (s : Seat) (mem : s ∈ p.seats.val) :
+    s.capital ∈ caps.val := by
+  obtain ⟨j, hj, rfl⟩ := List.mem_iff_getElem.mp mem
+  have hc : j < caps.val.length := by rwa [h.len, ← a.size]
+  rw [centered h a j hj hc]
+  exact List.getElem_mem hc
 
 theorem distinct (h : Valid cfg w cells caps) (i j : Nat)
     (hi : i < caps.val.length) (hj : j < caps.val.length)
@@ -210,7 +245,7 @@ theorem assemble_total (h : Valid cfg w cells caps) (encoded : Encodes layout ce
   intro prep a
   have okInput := ready h encoded a
   obtain ⟨b, run, finished⟩ := returns (finish_players prep _ _ okInput)
-  have extras := no_extra_capitals prep _ _ okInput (blank h encoded)
+  have extras := no_extra_capitals prep _ _ okInput
   rw [run, WP.spec_ok] at extras ⊢
   have width : b.settings.size = w := by rw [finished.1]; exact a.width
   have ts : cfg.tribes.deref.val = cfg.tribes.val := by simp [alloc.vec.Vec.deref]
@@ -223,13 +258,24 @@ theorem assemble_total (h : Valid cfg w cells caps) (encoded : Encodes layout ce
     obtain ⟨pid, id, good, _⟩ := starts i hi hc
     exact ⟨pid, id, good⟩
   · intro k inside
-    obtain ⟨tile, read, no⟩ := extras k (by rwa [a.width])
-    refine ⟨tile, read, fun vacant => no ?_⟩
-    intro s mem
-    obtain ⟨j, hj, rfl⟩ := List.mem_iff_getElem.mp mem
-    have hc : j < caps.val.length := by rwa [h.len, ← a.size]
-    rw [centered h a j hj hc]
-    exact vacant _ (List.getElem_mem hc)
+    have fit : k.val.toNat < cells.length := by
+      obtain ⟨lo, hi⟩ := inside
+      have := h.area
+      omega
+    have hit := List.getElem?_eq_getElem fit
+    obtain ⟨tile, read, coords, _, markers, outside⟩ :=
+      extras k (by rwa [a.width]) _ (at_cell encoded k _ hit)
+    obtain ⟨cap, unit, owner, ruler⟩ := h.neutral _ (List.getElem_mem fit)
+    refine ⟨tile, read, coords.symm ▸ h.positions _ _ inside hit, ?_, ?_⟩
+    · intro vacant
+      obtain ⟨mc, mu⟩ := markers (fun s mem => vacant _ (as_caps h a s mem))
+      exact ⟨mc.trans cap, mu.trans unit⟩
+    · intro vacant
+      rw [outside (by
+        intro s mem
+        rw [square, a.width]
+        exact vacant _ (as_caps h a s mem))]
+      exact ⟨owner, ruler⟩
   · intro k cell inside hit
     have structures : b.structures = prep.board.structures := by rw [finished.1]
     have resources : b.resources = prep.board.resources := by rw [finished.1]

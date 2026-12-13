@@ -39,9 +39,14 @@ private def Claims (p : Prepared) (xs ys : Rows) (n : Nat) : Prop :=
     ∃ u, At ys k u ∧ (j < n → ∃ pid : I32, pid.val = (j : Int) + 1 ∧
       ClaimedTile pid p.seats.val[j].capital k t u) ∧ (¬j < n → u = t)
 
+def Preserved (p : Prepared) (k : I32) (t u : TileState) : Prop :=
+  u.coords = t.coords ∧ u.terrain_type = t.terrain_type ∧
+  ((∀ s ∈ p.seats.val, k ≠ s.capital.idx) →
+    u.capital_of = t.capital_of ∧ u._unit_owner_id = t._unit_owner_id) ∧
+  ((∀ s ∈ p.seats.val, k.val ∉ square p.board.settings.size s) → u = t)
+
 private def OtherMarkers (p : Prepared) (xs ys : Rows) : Prop :=
-  ∀ k t, 0 ≤ k.val → At xs k t → (∀ s ∈ p.seats.val, k ≠ s.capital.idx) →
-    ∃ u, At ys k u ∧ u.capital_of = t.capital_of ∧ u._unit_owner_id = t._unit_owner_id
+  ∀ k t, 0 ≤ k.val → At xs k t → ∃ u, At ys k u ∧ Preserved p k t u
 
 private theorem claims_next {p : Prepared} {xs ys zs : Rows} {i : Nat} {pid : I32}
     (hi : i < p.seats.val.length) (hid : pid.val = (i : Int) + 1)
@@ -162,16 +167,21 @@ private theorem claim_square (p : Prepared) (ts : Slice TribeType) (xs : Rows)
       exact ⟨fun ⟨a, ha, he⟩ => IScalar.eq_of_val_eq he ▸ ha, fun ha => ⟨k, ha, rfl⟩⟩
     change k.val ∈ square p.board.settings.size p.seats.val[i.val] ↔ k ∈ sites.deref.val at same
     simpa only [same] using changes k t hk read
-  · intro k t hk atTile away
-    obtain ⟨u, hu, capital, unit⟩ := markers k t hk atTile away
+  · intro k t hk atTile
+    obtain ⟨u, hu, prior⟩ := markers k t hk atTile
     obtain ⟨v, hv, yes, no⟩ := changes k u hk hu
     refine ⟨v, hv, ?_⟩
     by_cases seen : k ∈ sites.deref.val
-    · obtain ⟨_, _, mark, _, _, marker⟩ := yes seen
-      have ne := away old (List.getElem_mem more)
-      simpa only [if_neg ne, capital, unit] using And.intro mark marker
+    · obtain ⟨_, land, mark, loc, _, marker⟩ := yes seen
+      refine ⟨loc.trans prior.1, land.trans prior.2.1, fun away => ?_, fun outside => ?_⟩
+      · have ne := away old (List.getElem_mem more)
+        obtain ⟨capital, unit⟩ := prior.2.2.1 away
+        simpa only [if_neg ne, capital, unit] using And.intro mark marker
+      · apply False.elim (outside old (List.getElem_mem more) ?_)
+        rw [← order, ← norm]
+        exact List.mem_map_of_mem seen
     · rw [no seen]
-      exact ⟨capital, unit⟩
+      exact prior
 
 private theorem settle (p : Prepared) (ts : Slice TribeType) (xs : Rows) (h : Ready p ts xs) :
     finish_loop p ts 0#usize ⦃ out => Stage p xs out.1 out.2 p.seats.val.length ⦄ := by
@@ -203,8 +213,8 @@ private theorem settle (p : Prepared) (ts : Slice TribeType) (xs : Rows) (h : Re
       exact ⟨_, List.getElem?_eq_getElem hj, rfl, rfl, by simp⟩
     · intro j hj k t _ atTile
       exact ⟨t, atTile, by simp, fun _ => rfl⟩
-    · intro k t _ atTile _
-      exact ⟨t, atTile, rfl, rfl⟩
+    · intro k t _ atTile
+      exact ⟨t, atTile, rfl, rfl, fun _ => ⟨rfl, rfl⟩, fun _ => rfl⟩
 
 
 def Finished (p : Prepared) (xs : Rows) (ts : Slice TribeType) (b : GameState) : Prop :=
@@ -260,19 +270,16 @@ theorem finish_players (p : Prepared) (ts : Slice TribeType) (xs : Rows) (h : Re
   · rw [finalTiles]
     exact read_at rows k stored u ⟨bounds.1, small⟩ hit
 
-theorem no_extra_capitals (p : Prepared) (ts : Slice TribeType) (xs : Rows) (h : Ready p ts xs)
-    (blank : ∀ k t, 0 ≤ k.val → At xs k t → t.capital_of = 0#i32 ∧ t._unit_owner_id = none) :
+theorem no_extra_capitals (p : Prepared) (ts : Slice TribeType) (xs : Rows) (h : Ready p ts xs) :
     players.finish p ts ⦃ b => ∀ k, on_board p.board.settings.size k →
-      ∃ tile, BoardTiles.get b.tiles k = ok (some tile) ∧
-        ((∀ s ∈ p.seats.val, k ≠ s.capital.idx) →
-          tile.capital_of = 0#i32 ∧ tile._unit_owner_id = none) ⦄ := by
+      ∀ t, At xs k t → ∃ tile, BoardTiles.get b.tiles k = ok (some tile) ∧ Preserved p k t tile ⦄ := by
   unfold players.finish
   apply WP.spec_bind (settle p ts xs h)
   rintro ⟨board, seats⟩ ⟨_, prepared, rows, indexed, len, _, _, markers⟩
   change SeatsAt p seats p.seats.val.length at prepared
   change board.tiles = .Indexed rows at indexed
   apply WP.spec_mono (publish_players ⟨board,seats⟩ ts h.count (prepared.1.trans h.seats))
-  rintro b ⟨published, _, _⟩ k ⟨nonnegative, upper⟩
+  rintro b ⟨published, _, _⟩ k ⟨nonnegative, upper⟩ t atTile
   change b = {board with tribes := b.tribes} at published
   have fit : k.val.toNat < xs.val.length := by have := h.size; omega
   have finalFit : k.val.toNat < rows.val.length := by rwa [len]
@@ -282,13 +289,10 @@ theorem no_extra_capitals (p : Prepared) (ts : Slice TribeType) (xs : Rows) (h :
   refine ⟨row.2, ?_, ?_⟩
   · rw [published]
     exact indexed ▸ read_at rows k row.1 row.2 ⟨nonnegative, small⟩ hit
-  intro away
-  let old := xs.val[k.val.toNat]
-  have oldAt : At xs k old.2 := ⟨old.1, List.getElem?_eq_getElem fit⟩
-  obtain ⟨u, ⟨stored, read⟩, mark, unit⟩ := markers k old.2 nonnegative oldAt away
-  obtain ⟨emptyMark, emptyUnit⟩ := blank k old.2 nonnegative oldAt
+  obtain ⟨u, ⟨stored, read⟩, preserved⟩ := markers k t nonnegative atTile
   have same := congrArg Prod.snd (Option.some.inj (hit.symm.trans read))
-  exact ⟨same.symm ▸ mark.trans emptyMark, same.symm ▸ unit.trans emptyUnit⟩
+  change row.2 = u at same
+  rwa [same]
 
 theorem draft_players (cfg : MapGenSettings) (profile : placement.MapgenProfile)
     (p : Prepared) (xs : Rows) (h : Ready p cfg.tribes.deref xs)
