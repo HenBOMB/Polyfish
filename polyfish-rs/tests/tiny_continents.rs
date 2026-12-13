@@ -234,8 +234,7 @@ fn asymmetric_small_continents_can_have_fewer_than_two_villages() {
 }
 
 #[test]
-fn asymmetric_small_continents_can_miss_starting_fruit() {
-    // Characterize the existing quota shortfall until that route is addressed.
+fn asymmetric_small_continents_gives_imperius_two_starting_fruits() {
     let state = generate(MapGenSettings {
         size: MapSize::Small,
         map_type: MapType::Continents,
@@ -257,7 +256,102 @@ fn asymmetric_small_continents_can_miss_starting_fruit() {
                     .is_some_and(|resource| resource.resource_type == ResourceType::Fruit)
         })
         .count();
-    assert_eq!(fruit, 1, "expected the known starting-fruit shortfall");
+    assert!(
+        fruit >= 2,
+        "Imperius needs two owned starting fruits, found {fruit}"
+    );
+}
+
+#[test]
+fn imperius_duels_receive_two_starting_fruits() {
+    for map_type in [
+        MapType::Drylands,
+        MapType::Lakes,
+        MapType::Continents,
+        MapType::Archipelago,
+        MapType::WaterWorld,
+        MapType::Pangea,
+    ] {
+        for size in [
+            MapSize::Tiny,
+            MapSize::Small,
+            MapSize::Normal,
+            MapSize::Large,
+            MapSize::Huge,
+            MapSize::Massive,
+        ] {
+            for symmetric in [false, true] {
+                for tribes in [
+                    [TribeType::Imperius, TribeType::Oumaji],
+                    [TribeType::Kickoo, TribeType::Imperius],
+                    [TribeType::Imperius, TribeType::Kickoo],
+                    [TribeType::Imperius, TribeType::Imperius],
+                    [TribeType::Bardur, TribeType::Imperius],
+                ] {
+                    for seed in [-999, -5, 0, 1, 19, 32, 42, 115, 132, 2026] {
+                        let state = generate(MapGenSettings {
+                            size,
+                            map_type,
+                            tribes: tribes.to_vec(),
+                            seed,
+                            version: 115,
+                            symmetric,
+                        });
+                        let case = format!(
+                            "{map_type:?} {size:?} symmetric={symmetric} seed={seed} tribes={tribes:?}"
+                        );
+                        for player in 1..=2 {
+                            if tribes[(player - 1) as usize] != TribeType::Imperius {
+                                continue;
+                            }
+                            let capital = state.tribes[&player].starting_tile_coords.idx;
+                            let fruit = get_adjacent_indices(&state, capital, 1)
+                                .into_iter()
+                                .filter(|idx| {
+                                    state.tiles[idx].owner == player
+                                        && state.tiles[idx].terrain_type == TerrainType::Field
+                                        && state
+                                            .resources
+                                            .get(idx)
+                                            .and_then(Option::as_ref)
+                                            .is_some_and(|r| r.resource_type == ResourceType::Fruit)
+                                })
+                                .count();
+                            assert!(fruit >= 2, "player {player}, {case}: found {fruit} fruit");
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn symmetric_waterworld_repair_preserves_bardur_game() {
+    let state = generate(MapGenSettings {
+        size: MapSize::Huge,
+        map_type: MapType::WaterWorld,
+        tribes: vec![TribeType::Bardur, TribeType::Imperius],
+        seed: -5,
+        version: 115,
+        symmetric: true,
+    });
+    assert_starting_resource(
+        &state,
+        1,
+        ResourceType::Game,
+        TerrainType::Forest,
+        2,
+        "Huge WaterWorld seed -5",
+    );
+    assert_starting_resource(
+        &state,
+        2,
+        ResourceType::Fruit,
+        TerrainType::Field,
+        2,
+        "Huge WaterWorld seed -5",
+    );
 }
 
 fn check_capital(state: &GameState, player: i32, case: &str) -> i32 {

@@ -97,7 +97,7 @@ pub fn validate_replay(replay: &Replay, file: Option<&Path>) -> Result<(), Repla
             }
         }
     }
-    for &idx in state.structures.keys().chain(state.resources.keys()) {
+    for idx in state.structures.keys().copied().chain(state.resources.keys()) {
         if idx < 0 || idx as usize >= expected {
             return Err(at(format!(
                 "state side-table index {idx} is outside 0..{expected}"

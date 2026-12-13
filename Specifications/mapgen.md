@@ -19,7 +19,7 @@ records the proposed input domain and unresolved rules for capital and resource 
 
 | # | Specification | Status | Details and evidence |
 | --- | --- | --- | --- |
-| 1 | Supported settings | In progress (15%) | Define the valid board sizes, player counts, tribes, map types, versions, and symmetry settings. Tiny maps reject more than six players. Supported inputs complete without invalid indexing or arithmetic; unsupported inputs are handled as specified. Board initialization is partly verified; the public input domain and full generator are not. The handling of empty tribe lists and excessive player counts on larger maps still needs an explicit input-domain decision. |
+| 1 | Supported settings | In progress (15%) | Define the valid board sizes, player counts, tribes, map types, versions, and symmetry settings. All map sizes reject more than six players. Supported inputs complete without invalid indexing or arithmetic. Board initialization is partly verified. The complete input domain, including handling of an empty tribe list, and the full generator remain unproved. |
 | 2 | Profile routing | In progress (50%) | Each public entry point selects the intended placement profile. Non-legacy profiles are used only for the settings they support. The profile compatibility decision is proved; public dispatch is not. |
 | 3 | Reproducibility | In progress (20%) | The same settings and seed produce the same complete board, with the intended handling of the stored `i64` seed and the RNG's `i32` input. Seed conversion and parts of the RNG are proved; complete board determinism is not. |
 
@@ -45,7 +45,7 @@ records the proposed input domain and unresolved rules for capital and resource 
 
 | # | Specification | Status | Details and evidence |
 | --- | --- | --- | --- |
-| 12 | Starting resources | In progress (20%) | Each capital receives the intended starting resources for its tribe and version, subject to the defined eligible tiles. The generator's seven existing quota rules are tested on Tiny and symmetric Continents duels, including mixed tribes. Some asymmetric starts miss their quota. A Drylands helper has a preservation proof; complete tribe requirements and final outcomes remain open. |
+| 12 | Guaranteed capital resources | In progress (65%) | [Lean proves start reservations and checks successful returns](../polyfish-rs/verification/mapgen-rules-audit.md#returned-board-quotas) for up to six players. Each player owns a marked capital and eligible adjacent tiles with at least 2 fruit for Imperius, 2 game for Bardur or Elyrion, 1 crop for Zebasi, 2 fish for Kickoo or Aquarion, or 2 spores for Cymanti. Other tribes have no specified minimum. Whether every seed produces a board remains open. |
 | 13 | Resource placement and fairness | In progress (45%) | Resources appear only on valid tiles, with the intended tribe, terrain, and version rules. Define and verify the intended fairness and trimming behavior, including what happens when eligible space is insufficient. Individual resource and fairness stages are proved under assumptions; the final behavior is not. |
 | 14 | Ruins, starfish, and lighthouses | In progress (40%) | Features obey their terrain, spacing, version, and occupancy rules, including the intended behavior when they encounter settlements or other features. Individual writer and ordering properties are proved; final feature behavior remains open, including version-dependent corner lighthouses and candidate-limited placement. |
 

@@ -1,4 +1,6 @@
-use super::{get_coords, tribe_to_climate};
+use super::tribe_to_climate;
+use crate::coords::Coords;
+use crate::functions::get_square_indices;
 use crate::states::{BoardTiles, PlayerId, TribeState};
 use crate::types::{TerrainType, TribeType};
 use indexmap::IndexMap;
@@ -11,6 +13,36 @@ pub(super) fn preserve<Structures>(
     structures
 }
 
+fn mark_capitals(tiles: &mut BoardTiles, capitals: &[i32]) {
+    let mut seat = 0;
+    while seat < capitals.len() {
+        if let Some(tile) = tiles.get_mut(&capitals[seat]) {
+            tile.capital_of = (seat + 1) as PlayerId;
+        }
+        seat += 1;
+    }
+}
+
+fn claim_territory(
+    tiles: &mut BoardTiles,
+    territory: &[i32],
+    pid: PlayerId,
+    cap_coords: Coords,
+    tribe: TribeType,
+) {
+    let mut i = 0;
+    while i < territory.len() {
+        if let Some(tile) = tiles.get_mut(&territory[i]) {
+            tile.owner = pid;
+            tile.ruling_city_coords = Some(cap_coords);
+            if tile.terrain_type != TerrainType::Water && tile.terrain_type != TerrainType::Ocean {
+                tile.climate = tribe_to_climate(tribe);
+            }
+        }
+        i += 1;
+    }
+}
+
 pub(super) fn populate_starting_board(
     tiles: &mut BoardTiles,
     tribes: &mut IndexMap<PlayerId, TribeState>,
@@ -18,14 +50,7 @@ pub(super) fn populate_starting_board(
     capital_cells: &[i32],
     size: i32,
 ) {
-    // Assign capital_of to tiles
-    for (i, &cap) in capital_cells.iter().enumerate() {
-        let pid = (i + 1) as i32;
-        if let Some(tile) = tiles.get_mut(&cap) {
-            tile.capital_of = pid;
-        }
-    }
-
+    mark_capitals(tiles, capital_cells);
     // Capital/City Setup
     for (i, &cap) in capital_cells.iter().enumerate() {
         let tribe = starting_tribes[i];
@@ -39,17 +64,7 @@ pub(super) fn populate_starting_board(
         city.production = city.level;
         city.border_size = 1;
 
-        let mut territory = Vec::new();
-        let (cx, cy) = get_coords(cap, size);
-        for dy in -city.border_size..=city.border_size {
-            for dx in -city.border_size..=city.border_size {
-                let nx = cx + dx;
-                let ny = cy + dy;
-                if nx >= 0 && nx < size && ny >= 0 && ny < size {
-                    territory.push(ny * size + nx);
-                }
-            }
-        }
+        let territory = get_square_indices(cap, city.border_size, size);
         city._territory = territory.clone();
 
         let cap_coords = tiles[&cap].coords;
@@ -57,18 +72,7 @@ pub(super) fn populate_starting_board(
             t.cities.push(city);
             t.starting_tile_coords = cap_coords;
         }
-        for idx in territory {
-            if let Some(tile) = tiles.get_mut(&idx) {
-                tile.owner = pid;
-                tile.ruling_city_coords = Some(cap_coords);
-                // Allowing this would be cheating
-                if tile.terrain_type != TerrainType::Water
-                    && tile.terrain_type != TerrainType::Ocean
-                {
-                    tile.climate = tribe_to_climate(tribe);
-                }
-            }
-        }
+        claim_territory(tiles, &territory, pid, cap_coords, tribe);
     }
 
     // Starting units

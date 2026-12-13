@@ -30,16 +30,16 @@ all versions. Older version behavior still needs confirmation.
 | --- | --- | --- |
 | Size | Six widths: 11, 14, 16, 18, 20, 30. | Retain all six. |
 | Map type | Drylands, Lakes, Continents, Pangea, Archipelago, Water World; the enum also contains `None`. | Support the six named types; decide whether `None` is a valid generator input. |
-| Players | Tiny accepts at most six players. The larger-map maximum remains undecided; retain one-player generation for existing callers. | Confirm map-specific feasibility and larger-map rejection or fallback behavior. A numerical limit alone does not prove placement succeeds. |
+| Players | Every map size accepts at most six players. Single-player generation remains available. | Prove that supported inputs produce all requested capitals and their required resources. Decide how the public entry points should handle an empty tribe list. |
 | Tribes | Ordered lists may repeat tribes. The enum also contains `None` and `Nature`. | Retain repeat tribes; decide which variants and version-specific tribes are playable. |
 | Version | The API accepts any `i32`; the named game versions are 105, 108, 114 and 115, and research matches use 115. | Decide supported versions and whether intervening or future values are valid. |
 | Symmetry | Requested symmetry is applied only when there are two requested tribes and two selected capitals. | Define what non-duel requests must do and verify final positions and resources separately. |
 | Seed | The API stores an `i64`; generation seeds its RNG by casting to `i32`. | Preserve and specify the conversion for every accepted seed. |
 | Placement profile | Legacy is accepted for every input. The three non-legacy profiles accept only asymmetric Drylands duels at the six widths. | Preserve existing routing; profile compatibility alone is not a supported-input guarantee. |
 
-Except for the Tiny limit, the domain is a **proposal**, not current validation
-or an assertion that all combinations within it work. For Tiny requests above
-six, `generate` and `generate_for_simulator` panic with a diagnostic, while
+The six-player limit applies to every map size. The other proposed input
+constraints and successful generation across that domain remain open. For
+requests above six, `generate` and `generate_for_simulator` panic with a diagnostic, while
 `generate_with_profile` returns an error; their signatures are unchanged. That
 profile entry point also rejects incompatible profiles. Other new errors,
 input restrictions, or gameplay fixes need approval.
@@ -54,7 +54,7 @@ See [`MapGenSettings` and entry points](../src/mapgen.rs),
 | Initial capitals | Drylands, Lakes, Archipelago, and Water World select unused regions; the grid has 4, 9, or 16 regions depending on player count. The selector stops when it exhausts them. | Prove selection and actual capital count for the approved domain; assess region scoring against game captures. |
 | Other maps | Continents and Pangea select capitals from generated land and villages; selection can stop when candidates run out. `None` takes a fallback path. | Establish feasible counts and final placement for each supported route, including shortages. |
 | Water and symmetry | Asymmetric two-player maps among the five named water types use shaped-water handling. Continents duels also use it when symmetric. Symmetric duels mirror later and may relocate or restamp capitals. | Prove final positions under each route, not only the initial regions. |
-| Starting resources | Imperius gets a fruit target of 2; Bardur and Elyrion game 2; Zebasi crop 1; Kickoo and Aquarion fish 2; Cymanti spores 2. Other tribes have no forced quota in this pass. Existing radius-one resources count toward the target. | Confirm tribe and version rules against game evidence; prove the target or the exact shortage behavior, and survival on the returned board. |
+| Starting resources | Imperius gets a fruit target of 2; Bardur and Elyrion game 2; Zebasi crop 1; Kickoo and Aquarion fish 2; Cymanti spores 2. Other tribes have no forced quota in this pass. Final placement counts owned radius-one tiles and attempts to repair shortages after mirroring. | Prove that the generator and repair always return successfully. The final quota checks are proved for successful returns below. |
 | Starting candidates | Empty eligible neighbors are selected until the deficit or candidates are exhausted. On shaped water, the water/land class is preserved. On unshaped non-Drylands maps, fish placement prefers water; Drylands draws among all eligible candidates. | Verify candidate eligibility and insufficiency for each route. |
 | Ordinary resources | Settlement-centered passes use terrain and tribe-dependent choices and rolls over radius-one and radius-two squares. Empty inner tiles can be considered again in the second pass. | Prove the actual call order, eligibility and roll semantics; verify the intended tribe and terrain rules independently. |
 | Fairness and trimming | The implementation snapshots radius-two capital scores, attempts to add fallback resources when a score is more than 4 below the maximum, then trims primary resources around each capital. | Specify and verify this best-effort policy, its shortages and overlaps. It does not by itself guarantee equal final scores. |
@@ -70,11 +70,22 @@ Production references: [initial board](../src/mapgen/start_board.rs),
 
 - Before the Tiny cap, Tiny Pangea with nine Imperius players, seed 0, version
   115, and symmetry off produced seven capitals. Requests above six are now
-  rejected, but the cap does not guarantee capital placement: Tiny Pangea with
-  six Imperius players at seed 5 produces four capitals, and Tiny Continents
-  with three Imperius players at seed 2 produces two. The focused reproductions
-  are in [`mapgen_capital_shortfall.rs`](../tests/mapgen_capital_shortfall.rs).
-  A further fix needs approval; do not silently exclude a supported combination.
+  rejected. Tiny Pangea with six Imperius players at seed 5 previously produced
+  four capitals, and Tiny Continents with three Imperius players at seed 2
+  produced two. A final pass fills the missing capitals in both cases.
+  [Capital regressions](../tests/mapgen_capital_shortfall.rs) check these boards.
+  Tiny asymmetric Continents, version 115, seed 0, with four Oumaji followed by
+  Imperius previously ran out of land sites. The multiplayer fallback now also
+  considers water sites when needed. The regression checks all five capitals
+  and the last player's two owned fruit.
+- Tiny asymmetric Continents, version 115, seed 80, with five Oumaji followed by
+  Imperius previously returned five capitals. Existing capitals blocked all
+  interior candidates at the required distance. The multiplayer fallback now
+  reserves disjoint starting squares when the ordinary repair cannot meet the
+  requirements. The regression checks six capitals and Imperius's two fruit.
+  The [release layout proof](aeneas/geometry/ReservedStartProof.lean) checks
+  that the production reservation gives each of up to six seats a distinct
+  capital and two in-bounds sites inside only its radius-one square.
 - Tiny Continents, version 115, seed 248, with Imperius and Bardur and symmetry
   requested previously produced only one capital. Tiny Continents duels now use
   a two-continent layout, with a capital and two neutral villages on each landmass.
@@ -90,15 +101,20 @@ Production references: [initial board](../src/mapgen/start_board.rs),
   land-connected neutral villages on one capital's landmass. This is recorded
   by the Continents integration test and requires separate work.
 - Asymmetric Small Continents, version 115, seed 32, Imperius versus Oumaji,
-  can return only one owned fruit next to the Imperius capital. Starting-resource
-  quotas on this route still need a fix and production-bound proof.
+  previously returned only one owned fruit next to the Imperius capital. A duel
+  repair covers this reproduction, but final-board quotas remain unproved,
+  including in games with more than two players.
+- Symmetric Tiny Drylands, version 115, seed 0, previously returned no owned
+  game for Bardur versus Oumaji and no owned fish for Kickoo versus Oumaji.
+  The final placement pass repairs both regression cases.
 - In symmetric Tiny Continents at version 115 and seed 8, Imperius in seat 1
   and Kickoo in seat 2 previously left Kickoo with no owned starting fish. The
   post-mirror repair now restores the existing seven tribe-specific quota rules
   for symmetric Continents duels. This is tested, not formally proved; requirements
   for the other tribes and other map routes still need evidence and verification.
-- For larger maps, more than 16 requested players exhausts the quadrant selector.
-  Whether any proposed maximum is feasible for every seed and map type remains open.
+- Before the all-size cap, a 197-player Small Drylands request at seed 0 and
+  version 115 returned 16 capitals and 196 tiles. The public entry points now
+  reject that request and every other request above six players.
 - Existing Lean results include a Drylands duel's initial capital selection and
   conditional resource-stage results; they do not establish these three claims
   on the production generator's returned board. See the
@@ -120,13 +136,93 @@ partial Lean, so this is not a proof of production lookup. The getter also
 flattens absent entries and entries containing `None`; a full storage proof
 must account for that distinction where the specification requires it.
 
+A separate release capture of the production resource getter with the same
+versions on macOS also completed in Charon. Aeneas stopped at the same
+`IndexMap` pointer metadata projection and at the borrowed closure in
+`get_resource_at` (`Can't end abstraction 9 as it is set as non-endable`).
+Making visibility opaque for this focused capture isolated the resource lookup.
+It produced partial Lean and did not check the final-board property.
+The same pinned release toolchain on x86-64 Linux reproduced both errors in
+a focused `IndexMap<i32, Option<i32>>` lookup using `indexmap` 2.13.0 and
+`hashbrown` 0.16.1. That probe isolates the dependency and closure pattern
+from the full generator.
+
 The same tools captured `water::tiny_continents`, but Aeneas could not complete
 its translation of the iterator and borrowed closure, floating-point priority,
-and RNG operations. Neither the separate-landmass property nor starting-resource
-requirements have a production-to-returned-board proof.
+and RNG operations. That capture did not establish the separate-landmass property or the resource guarantee.
 
-These are native macOS results, not demonstrated failures of the pinned x86-64
-Linux capture. A fresh Linux reproduction or an approved alternative that
-proves the real generator and storage implementation is needed before composing
-the final board claims. The prior research and library obligations are preserved in
+The full generator and production getter captures above ran on macOS.
+The focused Linux result confirms a blocker in the real dependency. A proof
+of the production generator and storage implementation is still needed to
+compose the final-board claims. The prior research is preserved in
 [issue #233](https://github.com/HenBOMB/Polyfish/issues/233).
+
+Generated boards store resource entries in tile-indexed slots and preserve
+insertion order. The [dense release gate](aeneas/geometry/verify_board_resources_dense.py)
+captures the actual constructor, insert and lookup. The
+[Lean proof](aeneas/geometry/BoardResourcesDenseProof.lean) checks empty slots
+at construction, the effect of an in-bounds insert on slots and order, and
+public readback. The opaque sparse fallback is outside the proved paths.
+The public return check below reads ownership and resource values after materialization.
+
+## Returned-board quotas
+
+[QuotaProof.lean](aeneas/geometry/QuotaProof.lean) proves `generate_returns_quotas`,
+`simulator_returns_quotas` and `profile_returns_quotas` for every input with at
+most six requested tribes and any seed. Given a successful public return, the
+width matches the request. For each input seat, the returned tile lookup gives
+a capital marked and owned by that seat's one-based ID. The required resources
+are on distinct, owned, non-capital tiles at Chebyshev distance one. Tile and
+resource lookups use the same in-bounds index. The Lean table specifies fruit,
+crop and spores on fields, game on forest and fish on water.
+
+[StartPlan.lean](aeneas/geometry/StartPlan.lean) proves the production
+[reservation loop](../src/mapgen/quota/reserve.rs) always finishes under
+the release model's allocation assumptions. For any roster of up to six
+tribes, including repeats, it reserves one capital per seat and the specified
+terrain, resource and count. Both possible resource sites are distinct,
+in bounds and exclusive to that capital's neighborhood. Duels use opposite
+corners with horizontal sites at one end and diagonals at the other, so a
+rotated resource cannot overwrite the other seat's reservation. In symmetric
+recovery with matching requirements, both seats share the first pair of
+sites and its rotation. This keeps both starts within the resource cap.
+
+The `dispatch` theorem checks the actual call order. Reservations precede
+the seeded draft. A valid draft is returned unchanged. A missing or rejected
+draft routes the same plan to [fresh construction](../src/mapgen/quota/canonical.rs).
+This path uses no random draws and reuses the normal board conversion. It
+has simplified terrain and villages and omits ordinary resource rolls, ruins
+and fairness passes. Forced recovery tests cover all six sizes and roster
+lengths, all four Drylands profiles and both symmetry modes for Continents
+duels. These tests check examples of the resulting geography.
+
+The [release check](aeneas/geometry/verify_quota.py) captures all three public
+functions, [validation](../src/mapgen/quota.rs), both storage getters and
+distance arithmetic. In a disposable Rust copy, it reduces both the reservation
+and the acceptance threshold for Imperius to one fruit. The unchanged Lean
+specifications must fail in both `start_exact` and `seat_sound`. The compiler, Charon,
+Aeneas and the Lean library models are trusted as in the dense release gate.
+The gate qualifies the shadowed Coords type in the generated Lean.
+
+The draft, resource search, fresh board construction and player-count precheck are
+uninterpreted functions. The proof assumes no correctness or success law
+for them. It rechecks every witness on the actual state passed to the caller.
+Unused state types, formatting and sparse library calls are also abstract.
+The same player lookup used in Rust must return the requested ID and tribe,
+with exactly one city owned by that player. Its index and the recorded
+starting index must agree with the capital. The proof uses the result of
+`IndexMap::get` without assuming any law about insertion or hashing. It does
+not prove the library implementation or correspondence with serialization.
+
+The guarantee is partial. The seeded draft may fail before returning a
+candidate or reporting a missing site. The fresh board must pass the same
+validation before return. Its assertion has no proof of unreachability yet.
+
+Direct capture of the fresh constructor fails in Aeneas at sparse resource
+promotion, the floating-point health in `UnitState::default` and the lighthouse
+closure. In a disposable experiment, excluding sparse promotion and rewriting
+the float initialization and closure let Aeneas emit Lean. That file still
+failed to compile at the float type and materialization callbacks. It also
+declared `IndexMap::insert`, `get_mut` and `get` independently. Proving that
+the constructed players survive lookup needs a verified storage path or a
+correspondence proof. The experiment contributes no proof assumptions.

@@ -24,6 +24,7 @@ mod final_structure_frame;
 mod placement;
 mod post_settlement;
 mod quadrant_capitals;
+mod quota;
 mod quadrants;
 mod resource_chooser;
 mod resource_preparation;
@@ -37,6 +38,7 @@ mod settlement_resources;
 mod starfish;
 mod start_board;
 mod starting_resources;
+mod capital_resources;
 mod structure_tag;
 mod symmetry;
 mod trim_resources;
@@ -264,12 +266,12 @@ pub fn capital_spawn_quadrant(index: i32, size: i32, player_count: usize) -> Opt
 
 /// The main generation function
 pub fn generate(settings: MapGenSettings) -> GameState {
-    validate_tiny_player_count(&settings).unwrap_or_else(|error| panic!("{error}"));
-    generate_map(settings, MapgenProfile::Legacy)
+    validate_player_count(&settings).unwrap_or_else(|error| panic!("{error}"));
+    quota::generate(&settings, MapgenProfile::Legacy)
 }
 
 pub fn generate_for_simulator(settings: MapGenSettings) -> GameState {
-    validate_tiny_player_count(&settings).unwrap_or_else(|error| panic!("{error}"));
+    validate_player_count(&settings).unwrap_or_else(|error| panic!("{error}"));
     let profile = MapgenProfile::DenseDrylands;
     if profile.supports(
         settings.size.get_size(),
@@ -277,7 +279,7 @@ pub fn generate_for_simulator(settings: MapGenSettings) -> GameState {
         settings.tribes.len(),
         settings.symmetric,
     ) {
-        generate_map(settings, profile)
+        quota::generate(&settings, profile)
     } else {
         generate(settings)
     }
@@ -287,7 +289,7 @@ pub fn generate_with_profile(
     settings: MapGenSettings,
     profile: MapgenProfile,
 ) -> Result<GameState, &'static str> {
-    validate_tiny_player_count(&settings)?;
+    validate_player_count(&settings)?;
     if !profile.supports(
         settings.size.get_size(),
         settings.map_type,
@@ -296,17 +298,17 @@ pub fn generate_with_profile(
     ) {
         return Err("Village placement profiles require asymmetric Drylands 1v1");
     }
-    Ok(generate_map(settings, profile))
+    Ok(quota::generate(&settings, profile))
 }
 
-fn validate_tiny_player_count(settings: &MapGenSettings) -> Result<(), &'static str> {
-    if settings.size == MapSize::Tiny && settings.tribes.len() > 6 {
-        return Err("Tiny maps support at most 6 players");
+fn validate_player_count(settings: &MapGenSettings) -> Result<(), &'static str> {
+    if settings.tribes.len() > 6 {
+        return Err("Maps support at most 6 players");
     }
     Ok(())
 }
 
-fn generate_map(settings: MapGenSettings, profile: MapgenProfile) -> GameState {
+fn generate_map(settings: MapGenSettings, profile: MapgenProfile) -> Option<GameState> {
     // Use .NET sampling methods directly. The internal sample only has 31 bits.
     let mut rng = DotNetRandom::new(start_board::rng_seed(settings.seed));
 
@@ -549,11 +551,16 @@ fn generate_map(settings: MapGenSettings, profile: MapgenProfile) -> GameState {
                 settings.map_type,
                 size,
                 &noise,
-                village_map.water_statuses().expect("shaped-water settlements"),
+                village_map.water_statuses()?,
                 &mut capital_cells,
                 settings.symmetric,
                 &mut rng,
             );
+            if matches!(settings.map_type, MapType::Continents | MapType::Pangea)
+                && capital_cells.len() != settings.tribes.len()
+            {
+                return None;
+            }
             for (&cap, &tribe) in capital_cells.iter().zip(&settings.tribes) {
                 map[cap as usize].orig_tribe_affinity = Some(tribe);
                 if matches!(tribe, TribeType::Kickoo | TribeType::Aquarion) {
@@ -1114,7 +1121,10 @@ fn generate_map(settings: MapGenSettings, profile: MapgenProfile) -> GameState {
 
     // --- Symmetric Map Preset (CreateFromPreset / Competitive 1v1 Mirroring) ---
     // Reflects terrain, resources, forests, villages, and capitals across the center point for 1v1 matches.
-    let symmetric = settings.symmetric && settings.tribes.len() == 2 && capital_cells.len() == 2;
+    let symmetric = settings.symmetric && settings.tribes.len() == 2;
+    if symmetric && capital_cells.len() != 2 {
+        return None;
+    }
     if symmetric {
         let mut cap0 = if capital_cells[0] < tile_count / 2 {
             capital_cells[0]
@@ -1172,8 +1182,36 @@ fn generate_map(settings: MapGenSettings, profile: MapgenProfile) -> GameState {
         }
     }
 
-    // Conversion to GameState
+    capital_resources::fill_missing_capitals(&mut map, &mut capital_cells, &settings.tribes, size);
+    capital_resources::repair(
+        &mut map,
+        &capital_cells,
+        &settings.tribes,
+        size,
+        settings.map_type,
+        symmetric,
+    );
+    capital_resources::ensure_multiplayer_starts(
+        &mut map,
+        &mut capital_cells,
+        &settings.tribes,
+        size,
+    );
+
+    Some(finish_map(&settings, profile, map, capital_cells, symmetric))
+}
+
+fn finish_map(
+    settings: &MapGenSettings,
+    profile: MapgenProfile,
+    map: Vec<GenTile>,
+    capital_cells: Vec<i32>,
+    symmetric: bool,
+) -> GameState {
+    let size = settings.size.get_size();
+    let tile_count = size * size;
     let mut game_state = GameState::default();
+    game_state.resources = crate::states::BoardResources::for_board(tile_count as usize);
     game_state.settings.size = size;
     game_state.settings.map_type = settings.map_type;
     game_state.settings.mapgen_profile = profile;

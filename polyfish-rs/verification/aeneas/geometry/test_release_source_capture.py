@@ -13,6 +13,7 @@ import verify_structure_tag_release as structure_tag
 import verify_village_release as village
 from render_post_settlement import EXPECTED_EXTERNALS, render_post_settlement
 from verify_capital_release import RELEASE_CHECKS, TARGET
+from verify_quota import quota_mismatch
 
 
 CAPTURES = (
@@ -23,6 +24,23 @@ CAPTURES = (
     (materialization, tuple(materialization.ROOT_SOURCES)),
     (start_board, tuple(f'crate::{entry}' for entry in start_board.FUNCTIONS)),
 )
+
+
+class QuotaMutationTest(unittest.TestCase):
+    def test_only_accepts_the_intended_one_fruit_obligation(self):
+        for module, goal in (
+            ('StartPlan', '{ resource := ResourceType.Fruit, count := 1#i32 } = quota TribeType.Imperius'),
+            ('QuotaProof', 'TribeType.Imperius = TribeType.Zebasi'),
+        ):
+            with self.subTest(module=module):
+                prefix = f'{module}.lean:80:15: error: '
+                mismatch = (prefix + 'Application type mismatch: The argument\n  rfl\nhas type\n  ?a = ?a\n'
+                            + f'but is expected to have type\n  {goal}\nin the application\n  ne rfl\n')
+                self.assertTrue(quota_mismatch(mismatch, module, 78, 90))
+                self.assertFalse(quota_mismatch(mismatch, module, 81, 90))
+                for error in (prefix + 'maximum number of heartbeats reached',
+                              mismatch.replace(goal, 'True = False'), mismatch + 'error: timeout'):
+                    self.assertFalse(quota_mismatch(error, module, 78, 90))
 
 
 class ReleaseSourceCaptureTest(unittest.TestCase):
@@ -174,7 +192,7 @@ class FinalStructureFrameBindingTest(unittest.TestCase):
             (generator, b'GameState {\n        structures,\n        ..game_state',
              b'GameState {\n        structures: Default::default(),\n        ..game_state',
              materialization.audit_generator_source, 'Reviewed generator materialization source changed'),
-            (frame, b'tile.capital_of = pid;', b'tile.capital_of = 0;',
+            (frame, b'tile.capital_of = (seat + 1) as PlayerId;', b'tile.capital_of = 0;',
              materialization.audit_frame_source, 'Reviewed final structure-field frame source changed'),
         ):
             with self.subTest(before=before):

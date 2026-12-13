@@ -68,7 +68,7 @@ impl SettlementMemory {
         let original_resources = state
             .resources
             .iter()
-            .filter_map(|(&index, resource)| {
+            .filter_map(|(index, resource)| {
                 let kind = resource.as_ref()?.resource_type;
                 let known_origin = kind == ResourceType::Metal
                     || (kind == ResourceType::Fruit
