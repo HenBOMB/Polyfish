@@ -16,6 +16,7 @@ mod start_board;
 mod v2;
 
 pub use placement::{MapgenProfile, village_terrain_allows};
+pub(crate) use v2::offshore_site;
 use quadrants::quadrants_per_side;
 
 fn tribe_to_climate(tribe: TribeType) -> TribeType {

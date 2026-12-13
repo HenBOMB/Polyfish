@@ -66,7 +66,18 @@ impl MapBelief {
             let (x, y) = (index_i32 % width, index_i32 / width);
             let inside_water_map_edge =
                 pre_terrain_villages && (1..width - 1).contains(&x) && (1..width - 1).contains(&y);
-            if !inside_water_map_edge && !obs.profile.village_edge_allows(index_i32, width) {
+            if !inside_water_map_edge
+                && !obs.profile.village_edge_allows(index_i32, width)
+                && (legacy
+                    || !crate::mapgen::offshore_site(
+                        obs.map_type,
+                        width,
+                        obs.player_count,
+                        obs.symmetric == Some(true),
+                        x,
+                        y,
+                    ))
+            {
                 continue;
             }
             if legacy

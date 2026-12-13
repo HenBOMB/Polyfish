@@ -11,6 +11,21 @@ mod geography;
 mod terrain;
 mod water_shapes;
 
+pub(crate) fn offshore_site(
+    kind: MapType,
+    width: i32,
+    players: usize,
+    symmetric: bool,
+    x: i32,
+    y: i32,
+) -> bool {
+    match kind {
+        MapType::Pangea => water_shapes::offshore(width, players, symmetric, x, y),
+        MapType::Continents => geography::offshore(width, symmetric, x, y),
+        _ => false,
+    }
+}
+
 #[derive(Clone, Copy)]
 enum Feature {
     Empty,
