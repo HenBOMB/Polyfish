@@ -3,10 +3,14 @@ use super::{GameState, MapGenSettings, MapgenProfile, ResourceType, TerrainType,
 use crate::{MapType, functions::get_plus_sign_indices};
 
 fn reserve_tiles(map: &mut [GenTile], starts: &[Start], symmetric: bool) {
-    for start in starts {
+    for (seat, start) in starts.iter().enumerate() {
         let cap = &mut map[start.capital as usize];
         cap.above = Some("capital".into());
         cap.terrain_type = TerrainType::Field;
+        // Matching quotas share the first seat's reflected sites.
+        if symmetric && seat == 1 && starts[0].resource == start.resource {
+            continue;
+        }
         let tag = match start.resource {
             ResourceType::Fruit => "fruit",
             ResourceType::Game => "game",
@@ -25,9 +29,7 @@ fn reserve_tiles(map: &mut [GenTile], starts: &[Start], symmetric: bool) {
             if symmetric {
                 let mirror = map.len() - 1 - site as usize;
                 map[mirror].terrain_type = start.terrain;
-                if starts[0].resource != starts[1].resource {
-                    map[mirror].above = Some(tag.into());
-                }
+                map[mirror].above = Some(tag.into());
             }
         }
     }
