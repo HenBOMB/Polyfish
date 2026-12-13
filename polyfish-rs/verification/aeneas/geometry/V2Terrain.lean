@@ -453,29 +453,20 @@ private theorem eligible_total (p : Plan) (hp : Bounds p) (profile : placement.M
     apply WP.spec_bind (div_total k p.width hw)
     intro y _
     exact (WP.spec_ok _).mpr True.intro
-  refine WP.spec_bind (Pₘ := fun z : types.MapType × Bool => p.kind = z.1) ?_ ?_
-  · cases p.kind <;> exact (WP.spec_ok _).mpr rfl
-  rintro ⟨kind, dry⟩ same
-  change p.kind = kind at same
-  subst kind
-  change (if dry then _ else _) ⦃ _ ⦄
   split
-  · exact edges_total profile k p.width (width_pos p hp)
   · apply WP.spec_bind position
     intro pos _
-    refine WP.spec_bind (Pₘ := fun _ : I32 => True) ?_ ?_
-    · split <;> exact (WP.spec_ok _).mpr True.intro
-    intro border _
     simp only [lift, bind_ok]
     iterate 4
       split
       · exact (WP.spec_ok _).mpr True.intro
-    split
-    · exact seeded_total p pos
-    refine WP.spec_bind (Pₘ := fun _ : Bool => True) ?_ ?_
+    exact seeded_total p pos
+  · refine WP.spec_bind (Pₘ := fun _ : Bool => True) ?_ ?_
     · cases p.kind <;> exact (WP.spec_ok _).mpr True.intro
-    · intro _ _
-      exact (WP.spec_ok _).mpr True.intro
+    intro _ _
+    split
+    · exact (WP.spec_ok _).mpr True.intro
+    · exact edges_total profile k p.width (width_pos p hp)
 
 private theorem can_settle_total (p : Plan) (hp : Bounds p) (f : Fields) (profile : placement.MapgenProfile)
     (k : I32) (hk : Key p k) (seeded : Bool) :
