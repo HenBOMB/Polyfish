@@ -12,7 +12,7 @@ def mirrorMode (cfg : MapGenSettings) : Bool :=
   cfg.symmetric && decide (cfg.tribes.val.length = 2)
 
 def Regions (cfg : MapGenSettings) (w : I32) (caps : BoardConstruction.Capitals) :=
-  ∃ f, FrameOK f w.val cfg.tribes.val.length (mirrorMode cfg) ∧
+  ∃ f, FrameOK f w.val cfg.tribes.val.length (mirrorMode cfg) cfg.map_type ∧
     ∀ i (hi : i < caps.val.length), caps.val[i].idx.val = index w.val (place f i)
 
 private theorem near_pos (w : Int) (pos : Point) (hw : 11 ≤ w) (hp : Inset w pos) (k : Int)
@@ -46,7 +46,7 @@ theorem choose_total (cfg : MapGenSettings) (w draw : I32)
   have mul := mul32 (a := w) (b := w) (by omega)
   have last := sub32 (a := I32.wrapping_mul w w) (b := 1#i32) (by change -2147483648 ≤ _ - 1 ∧ _ - 1 < 2147483648; omega)
   simp only [v2.Plan.choose, lift, bind_ok, mode, crowd]
-  apply WP.spec_bind (frame_total w draw _ _ hw hn hs)
+  apply WP.spec_bind (frame_total w draw _ _ cfg.map_type hw hn hs (width_supported width))
   intro f limits
   apply WP.spec_bind (build_seats cfg w _ f wide hn limits)
   rintro ⟨homes, caps⟩ ⟨lh, lc, atSeat⟩
@@ -55,7 +55,7 @@ theorem choose_total (cfg : MapGenSettings) (w draw : I32)
     intro i hi
     exact (atSeat i (by omega) hi (by omega)).2
   simp only [Aeneas.Std.uncurry, WP.spec_ok]
-  refine ⟨⟨⟨wide, ?_, mul, last⟩, width, hn, lh, lc, ?_, ?_⟩, trivial, f, limits, ?_⟩
+  refine ⟨⟨⟨wide, ?_, mul, last⟩, rfl, width, hn, lh, lc, ?_, ?_⟩, trivial, f, limits, ?_⟩
   · change 121 ≤ (I32.wrapping_mul w w).val ∧ (I32.wrapping_mul w w).val ≤ 900
     omega
   · exact fun i hi hc ht => (atSeat i hi hc ht).1

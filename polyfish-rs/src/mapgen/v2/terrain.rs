@@ -24,6 +24,10 @@ fn biome(tribe: TribeType, roll: i32) -> TerrainType {
     }
 }
 
+fn feature_allowed(water: bool, starfish: bool, left: i32) -> bool {
+    if water { left > 0 } else { !starfish }
+}
+
 fn ruin_budget(width: i32) -> i32 {
     match width {
         11 => 4,
@@ -74,7 +78,7 @@ impl Plan {
         while key < self.area {
             if self.slot(key) == key && self.reserved(key).is_none() {
                 let climate = self.affinity(key, rng);
-                let ground = biome(climate, rng.internal_sample() % 10_000);
+                let ground = self.surface(key, biome(climate, rng.internal_sample() % 10_000));
                 let feature = if self.lights
                     && (key == 0
                         || key == self.width - 1
@@ -96,9 +100,23 @@ impl Plan {
         fields
     }
 
-    fn can_settle(&self, fields: &Fields, profile: MapgenProfile, key: i32) -> bool {
+    fn eligible(&self, profile: MapgenProfile, key: i32, seeded: bool) -> bool {
+        if matches!(self.kind, MapType::Drylands) {
+            return profile.village_edge_allows(key, self.width);
+        }
+        let pos = Coords::from_index(key, self.width);
+        if pos.x < 1 || pos.y < 1 || pos.x >= self.width - 1 || pos.y >= self.width - 1 {
+            return false;
+        }
+        if seeded {
+            return self.seeded_site(pos);
+        }
+        !matches!(self.kind, MapType::Archipelago | MapType::WaterWorld)
+    }
+
+    fn can_settle(&self, fields: &Fields, profile: MapgenProfile, key: i32, seeded: bool) -> bool {
         if self.slot(key) != key
-            || !profile.village_edge_allows(key, self.width)
+            || !self.eligible(profile, key, seeded)
             || self.reserved(key).is_some()
             || (self.symmetric
                 && key != self.last - key
@@ -129,11 +147,25 @@ impl Plan {
         profile: MapgenProfile,
         rng: &mut DotNetRandom,
     ) {
-        let order = Order::draw(rng, self);
+        if !matches!(self.kind, MapType::Drylands) {
+            self.pack(
+                fields,
+                profile,
+                Order {
+                    offset: 0,
+                    stride: 1,
+                },
+                true,
+            );
+        }
+        self.pack(fields, profile, Order::draw(rng, self), false);
+    }
+
+    fn pack(&self, fields: &mut Fields, profile: MapgenProfile, order: Order, seeded: bool) {
         let mut step = 0;
         while step < self.area {
             let key = order.at(step, self.area);
-            if self.can_settle(fields, profile, key) {
+            if self.can_settle(fields, profile, key, seeded) {
                 fields[key as usize].ground = TerrainType::Field;
                 fields[key as usize].feature = Feature::Village;
             }
@@ -154,7 +186,10 @@ impl Plan {
             if distance(key, other, self.width) <= 1
                 && matches!(
                     self.read(fields, other).feature,
-                    Feature::Village | Feature::Ruin
+                    Feature::Village
+                        | Feature::Ruin
+                        | Feature::Lighthouse
+                        | Feature::Resource(ResourceType::Starfish)
                 )
             {
                 return false;
@@ -164,21 +199,59 @@ impl Plan {
         true
     }
 
-    pub(super) fn ruins(&self, fields: &mut Fields, rng: &mut DotNetRandom) {
-        // All water on Drylands is reserved for starting fish, so there are no starfish sites.
-        let order = Order::draw(rng, self);
-        let mut step = 0;
-        let mut remaining = ruin_budget(self.width);
+    fn water_area(&self, fields: &Fields) -> i32 {
+        let mut n = 0;
+        let mut key = 0;
+        while key < self.area {
+            if matches!(
+                self.read(fields, key).ground,
+                TerrainType::Water | TerrainType::Ocean
+            ) {
+                n += 1;
+            }
+            key += 1;
+        }
+        n
+    }
+
+    fn features(&self, fields: &mut Fields, order: Order, mut remaining: i32, starfish: bool) {
         if self.symmetric {
             remaining /= 2;
         }
+        let mut water_left = if starfish { remaining } else { remaining / 3 };
+        let mut step = 0;
         while step < self.area && remaining > 0 {
             let key = order.at(step, self.area);
-            if self.can_ruin(fields, key) {
-                fields[key as usize].feature = Feature::Ruin;
+            let water = matches!(
+                self.read(fields, key).ground,
+                TerrainType::Water | TerrainType::Ocean
+            );
+            let eligible = feature_allowed(water, starfish, water_left);
+            if eligible && self.can_ruin(fields, key) {
+                fields[key as usize].feature = if starfish {
+                    Feature::Resource(ResourceType::Starfish)
+                } else {
+                    Feature::Ruin
+                };
+                if water {
+                    water_left -= 1;
+                }
                 remaining -= 1;
             }
             step += 1;
+        }
+    }
+
+    pub(super) fn ruins(&self, fields: &mut Fields, rng: &mut DotNetRandom) {
+        self.features(
+            fields,
+            Order::draw(rng, self),
+            ruin_budget(self.width),
+            false,
+        );
+        if !matches!(self.kind, MapType::Drylands) {
+            let stars = self.water_area(fields) / 25;
+            self.features(fields, Order::draw(rng, self), stars, true);
         }
     }
 }

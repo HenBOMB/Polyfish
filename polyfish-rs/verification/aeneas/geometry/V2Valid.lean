@@ -76,7 +76,8 @@ private theorem visible {cfg : MapGenSettings} (h : Chosen p cfg) (f : Fields)
   simp only [v2.Plan.read, v2.Plan.reserved, direct_hit p k plot i hi hit miss, bind_ok]
 
 private theorem lookup (paint : Drawn p f cells) (hp : Bounds p) {k : I32} (bounds : on_board p.width k)
-    {plot : Plot} (read : p.read f k = ok plot) :
+    {plot : Plot} (read : p.read f k = ok plot)
+    (safe : p.kind = .Continents → Compatible p.width k plot.ground) :
     ∃ c, cells[k.val.toNat]? = some c ∧ Canonical p.width k c.tile.coords ∧
       c.tile.terrain_type = plot.ground ∧ contents plot.feature = ok (c.building, c.item) := by
   have hk : Key p k := by simpa only [Key, on_board, hp.area] using bounds
@@ -87,8 +88,10 @@ private theorem lookup (paint : Drawn p f cells) (hp : Bounds p) {k : I32} (boun
   have get := List.getElem?_eq_getElem lt
   have row := paint.2 k _ hk get
   obtain ⟨other, eq, ground, features⟩ := row.readback
-  rw [read, Result.ok.injEq] at eq
-  cases eq
+  have checked := output_total p hp f k hk
+  rw [eq, WP.spec_ok] at checked
+  have equal := checked.2 plot read safe
+  subst other
   exact ⟨_, get, row.pos, ground, features⟩
 
 private theorem unique_coords {w k : I32} {x y : coords.Coords}
@@ -100,7 +103,7 @@ private theorem unique_coords {w k : I32} {x y : coords.Coords}
   simp_all only
 
 theorem reservation (paint : Drawn p f cells) (hp : Bounds p) (h : v2.Home) (fits : Fits p.width h.start)
-    (showing : Visible p f h) (t : TribeType)
+    (showing : Visible p f h) (aligned : Aligned p.kind p.width h.start) (t : TribeType)
     (needed : Need t h.start.resource h.start.terrain h.start.count)
     (caps : Capitals) (i : Nat) (cap : coords.Coords) (coord : Canonical p.width h.start.capital cap)
     (home : ∀ k, Near p.width h.start.capital k → BoardConstruction.Home p.width caps i cap k) :
@@ -108,7 +111,7 @@ theorem reservation (paint : Drawn p f cells) (hp : Bounds p) (h : v2.Home) (fit
   obtain ⟨center, first, second, na, nb, ab, da, db⟩ := fits
   refine ⟨coord.1.symm ▸ home _ center, ?_, ?_⟩
   · have r := showing h.start.capital ⟨.Field, h.tribe, .Village⟩ center.2 (by simp [v2.Home.reserved])
-    obtain ⟨c, get, pos, field, data⟩ := lookup paint hp center.1 r
+    obtain ⟨c, get, pos, field, data⟩ := lookup paint hp center.1 r (fun e => (aligned e).1)
     simp only [contents, StructureState.Insts.CoreDefaultDefault.default,
       StructureType.Insts.CoreDefaultDefault.default, bind_ok, Result.ok.injEq, Prod.mk.injEq] at data
     rw [coord.1]
@@ -118,18 +121,19 @@ theorem reservation (paint : Drawn p f cells) (hp : Bounds p) (h : v2.Home) (fit
     have item : ∀ k, Near p.width h.start.capital k → h.start.capital ≠ k →
         distance h.start.capital.val k.val p.width.val = 1 →
         h.reserved k = ok (some ⟨h.start.terrain, h.tribe, .Resource h.start.resource⟩) →
+        (p.kind = .Continents → Compatible p.width k h.start.terrain) →
         Resource cells p.width caps i cap t k := by
-      intro k near ne dist hit
-      obtain ⟨c, get, _, ground, data⟩ := lookup paint hp near.1 (showing k _ near.2 hit)
+      intro k near ne dist hit safe
+      obtain ⟨c, get, _, ground, data⟩ := lookup paint hp near.1 (showing k _ near.2 hit) safe
       simp only [contents, Result.ok.injEq, Prod.mk.injEq] at data
       refine ⟨home k near, by rwa [coord.1], by rw [coord.1]; exact dist,
         c, ⟨h.start.resource⟩, get, data.2.symm, data.1.symm, ?_⟩
       rw [ground]
       exact quota
-    refine ⟨_, item _ first na da ?_, ?_⟩
+    refine ⟨_, item _ first na da ?_ (fun e => (aligned e).2.1), ?_⟩
     · simp [v2.Home.reserved, Ne.symm na, one]
     · intro notZebasi
-      refine ⟨_, ab, item _ second nb db ?_⟩
+      refine ⟨_, ab, item _ second nb db ?_ (fun e => (aligned e).2.2)⟩
       simp [v2.Home.reserved, Ne.symm nb, Ne.symm ab, two notZebasi]
 
 theorem layout_valid {cfg : MapGenSettings} (chosen : Chosen p cfg) (paint : Drawn p f cells) :
@@ -169,7 +173,7 @@ theorem layout_valid {cfg : MapGenSettings} (chosen : Chosen p cfg) (paint : Dra
     have iv : i < p.capitals.val.length := by rwa [capsView] at hc
     have seat := chosen.seat i ih iv hi
     rw [capAt i hc iv]
-    refine reservation paint chosen.bounds p.homes.val[i] seat.fits (visible chosen f i ih)
+    refine reservation paint chosen.bounds p.homes.val[i] seat.fits (visible chosen f i ih) seat.aligned
       cfg.tribes.val[i] seat.need p.capitals.deref i p.capitals.val[i] seat.pos ?_
     intro k loc
     have hit : k.val ∈ squareSites p.capitals.val[i].idx.val 1 p.width.val := by

@@ -63,7 +63,7 @@ fn roster_domain_and_profile_gating() {
                 for profile in PROFILES {
                     let accepted = count <= 6
                         && (profile == MapgenProfile::Legacy || (count == 2 && !symmetric));
-                    let result = drylands(&input, profile);
+                    let result = generate(&input, profile);
                     assert_eq!(
                         result.is_some(),
                         accepted,
@@ -113,7 +113,7 @@ fn starts_have_distinct_owned_quotas_and_quadrants() {
         for (roster, quotas) in &cases {
             for count in 1..=6 {
                 let input = cfg(size, roster[..count].to_vec(), 19, false);
-                let state = drylands(&input, MapgenProfile::Legacy).unwrap();
+                let state = generate(&input, MapgenProfile::Legacy).unwrap();
                 let caps = capitals(&state, count);
                 let mut quadrants = HashSet::new();
                 let mut reserved = HashSet::new();
@@ -151,7 +151,7 @@ fn limited_ruin_pass_reaches_the_interior() {
         0,
         true,
     );
-    let state = drylands(&input, MapgenProfile::Legacy).unwrap();
+    let state = generate(&input, MapgenProfile::Legacy).unwrap();
     let ruins: Vec<_> = (0..900)
         .filter(|&i| structure(&state, i) == Some(StructureType::Ruin))
         .collect();
@@ -167,7 +167,7 @@ fn mirrored_ruins_do_not_touch() {
             seed,
             true,
         );
-        let state = drylands(&input, MapgenProfile::Legacy).unwrap();
+        let state = generate(&input, MapgenProfile::Legacy).unwrap();
         let w = size.get_size();
         let ruins: Vec<_> = (0..w * w)
             .filter(|&i| structure(&state, i) == Some(StructureType::Ruin))
@@ -186,7 +186,7 @@ fn ruin_budgets_by_size() {
     for (size, budget) in SIZES.into_iter().zip([4, 5, 7, 9, 11, 23]) {
         for symmetric in [false, true] {
             let input = cfg(size, vec![TribeType::Imperius; 2], 42, symmetric);
-            let state = drylands(&input, MapgenProfile::Legacy).unwrap();
+            let state = generate(&input, MapgenProfile::Legacy).unwrap();
             let count = (0..size.get_size().pow(2))
                 .filter(|&i| structure(&state, i) == Some(StructureType::Ruin))
                 .count();
@@ -206,7 +206,7 @@ fn orientations_rotation_and_village_geometry() {
         let mut orientations = HashSet::new();
         for seed in 0..16 {
             let input = cfg(size, vec![Imperius, Bardur], seed, false);
-            let state = drylands(&input, MapgenProfile::Legacy).unwrap();
+            let state = generate(&input, MapgenProfile::Legacy).unwrap();
             let first = capitals(&state, 2)[0];
             orientations.insert((first % w < w / 2, first / w < w / 2));
         }
@@ -217,7 +217,7 @@ fn orientations_rotation_and_village_geometry() {
             .chain([(MapgenProfile::Legacy, true)])
         {
             let state =
-                drylands(&cfg(size, vec![Imperius, Bardur], 23, symmetric), profile).unwrap();
+                generate(&cfg(size, vec![Imperius, Bardur], 23, symmetric), profile).unwrap();
             let caps = capitals(&state, 2);
             let villages: Vec<_> = (0..w * w)
                 .filter(|&i| {

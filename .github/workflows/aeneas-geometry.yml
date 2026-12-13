@@ -415,7 +415,7 @@ jobs:
             --out "$RUNNER_TEMP/aeneas-board-resources-dense-evidence" --aeneas "$tools/aeneas" \
             --lean "$tools/lean/bin/lean" --mathlib "$tools/mathlib"
 
-      - name: Prove V2 Drylands, board construction and quotas on public returns
+      - name: Prove V2 maps, board construction and quotas on public returns
         shell: bash
         run: |
           tools="$RUNNER_TEMP/aeneas-geometry-tools"

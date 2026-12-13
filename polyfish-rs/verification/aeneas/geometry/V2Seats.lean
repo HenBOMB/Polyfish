@@ -23,19 +23,19 @@ private def Seats (cfg : MapGenSettings) (w : I32) (f : Frame)
     (homes : alloc.vec.Vec Home) (caps : alloc.vec.Vec coords.Coords) :=
   ∀ i (hi : i < homes.val.length) (hc : i < caps.val.length)
     (ht : i < cfg.tribes.val.length),
-    SeatOK w homes.val[i] caps.val[i] cfg.tribes.val[i] ∧
+    SeatOK cfg.map_type w homes.val[i] caps.val[i] cfg.tribes.val[i] ∧
       caps.val[i].idx.val = ReservedLattice.index w.val (place f i)
 
 theorem build_seats (cfg : MapGenSettings) (w : I32) (sym : Bool) (f : Frame)
     (hw : 11 ≤ w.val ∧ w.val ≤ 30) (hn : cfg.tribes.val.length ≤ 6)
-    (frame : FrameOK f w.val cfg.tribes.val.length sym) :
-    Plan.choose_loop cfg.tribes w cfg.tribes.len sym f
+    (frame : FrameOK f w.val cfg.tribes.val.length sym cfg.map_type) :
+    Plan.choose_loop cfg.map_type cfg.tribes w cfg.tribes.len sym f
       (alloc.vec.Vec.with_capacity Home cfg.tribes.len)
       (alloc.vec.Vec.with_capacity coords.Coords cfg.tribes.len) .None ⦃ z =>
         z.1.val.length = cfg.tribes.val.length ∧ z.2.val.length = cfg.tribes.val.length ∧
           ∀ i (hi : i < z.1.val.length) (hc : i < z.2.val.length)
             (ht : i < cfg.tribes.val.length),
-            SeatOK w z.1.val[i] z.2.val[i] cfg.tribes.val[i] ∧
+            SeatOK cfg.map_type w z.1.val[i] z.2.val[i] cfg.tribes.val[i] ∧
               z.2.val[i].idx.val = ReservedLattice.index w.val (place f i) ⦄ := by
   have room : 6 < Usize.max := by
     rcases Usize.bounds_eq with h | h <;> rw [h] <;> simp [U32.max_eq, U64.max_eq]
@@ -66,8 +66,14 @@ theorem build_seats (cfg : MapGenSettings) (w : I32) (sym : Bool) (f : Frame)
         split <;> exact (WP.spec_ok _).2 trivial
       apply WP.spec_bind reflect_total
       intro reflect _
-      apply WP.spec_bind (make_home w hw tribe center reflect previous (place f homes.len.val) hin hcenter)
-      intro home ⟨hcapital, hfits, hneed⟩
+      have shore : cfg.map_type = .Continents → Shore w (place f homes.len.val).2 := by
+        intro eq
+        have axis := frame.continents eq
+        have bound : homes.len.val < 6 := by omega
+        generalize homes.len.val = seat at bound ⊢
+        rcases six bound with rfl|rfl|rfl|rfl|rfl|rfl <;> simp only [Shore, place] <;> omega
+      apply WP.spec_bind (make_home w hw tribe center reflect previous (place f homes.len.val) hin hcenter cfg.map_type shore)
+      intro home ⟨hcapital, hfits, hneed, aligned⟩
       apply WP.spec_bind (alloc.vec.Vec.push_spec homes home (by omega))
       intro homes' hhomes
       have nonneg : 0 ≤ center.val := by
@@ -94,7 +100,7 @@ theorem build_seats (cfg : MapGenSettings) (w : I32) (sym : Bool) (f : Frame)
         have hcap : caps'.val[homes.val.length] = cap := by simp [hcaps, size]
         have htribe' : tribe = cfg.tribes.val[homes.val.length] := by simpa only [hnum] using htribe
         rw [hh, hcap, ← htribe']
-        refine ⟨⟨by rw [hcapital]; exact canon, hfits, hneed⟩, ?_⟩
+        refine ⟨⟨by rw [hcapital]; exact canon, hfits, aligned, hneed⟩, ?_⟩
         simpa only [canon.1, hnum] using hcenter
       · have hj' : j < homes.val.length := by omega
         have hc' : j < caps.val.length := by omega

@@ -1,4 +1,4 @@
-import V2Core
+import V2Bank
 import BoardConstruction
 
 open Aeneas Aeneas.Std Result ControlFlow
@@ -10,24 +10,11 @@ structure Projection (p : v2.Plan) (f : Fields) (k : I32) (cell : LayoutWrites.C
   neutral : cell.tile.capital_of = 0#i32 ∧ cell.tile._unit_owner_id = none ∧
     cell.tile.owner = 0#i32 ∧ cell.tile.ruling_city_coords = none
   pos : BoardConstruction.Canonical p.width k cell.tile.coords
-  readback : ∃ plot, p.read f k = ok plot ∧ cell.tile.terrain_type = plot.ground ∧
+  readback : ∃ plot, geography.Plan.output p f k = ok plot ∧ cell.tile.terrain_type = plot.ground ∧
     v2.contents plot.feature = ok (cell.building, cell.item)
 
 def Drawn (p : v2.Plan) (f : Fields) (cells : List LayoutWrites.Cell) :=
   (cells.length : Int) = p.area.val ∧ ∀ k cell, Key p k → cells[k.val.toNat]? = some cell → Projection p f k cell
-
-theorem coords_total (p : Plan) (hp : Bounds p) (k : I32) (h : Key p k) :
-    coords.Coords.from_index k p.width ⦃ z => BoardConstruction.Canonical p.width k z ⦄ := by
-  have wide := hp.wide.1
-  have hw : p.width.val ≠ 0 := by omega
-  unfold coords.Coords.from_index
-  apply WP.spec_bind (I32.rem_spec k (y := p.width) hw)
-  intro x hx
-  apply WP.spec_bind (I32.div_spec (x := k) (y := p.width) hw (by omega))
-  intro y hy
-  rw [Int.tmod_eq_emod_of_nonneg h.1] at hx
-  rw [Int.tdiv_eq_ediv_of_nonneg h.1] at hy
-  exact (WP.spec_ok _).mpr ⟨rfl, hx, hy⟩
 
 private theorem default_tile :
     TileState.Insts.CoreDefaultDefault.default ⦃ t =>
@@ -81,7 +68,7 @@ private theorem append_projection (p : Plan) (f : Fields) (cells : List LayoutWr
 
 theorem paint_total (p : v2.Plan) (hp : Bounds p) (f : Fields) (l : board.Layout)
     (h : LayoutWrites.Encodes l []) :
-    Plan.finish_loop p.width p.area p.last p.homes p.capitals p.symmetric p.lights f l 0#i32
+    Plan.finish_loop p.width p.area p.last p.homes p.capitals p.symmetric p.lights p.kind f l 0#i32
       ⦃ z => ∃ cells, LayoutWrites.Encodes z cells ∧ Drawn p f cells ⦄ := by
   obtain ⟨areaLo, areaHi⟩ := hp.size
   let stateInv (state : board.Layout × I32) :=
@@ -96,7 +83,7 @@ theorem paint_total (p : v2.Plan) (hp : Bounds p) (f : Fields) (l : board.Layout
     by_cases hlt : index.val < p.area.val
     · have step : index < p.area := by exact (IScalar.lt_equiv _ _).mpr hlt
       have key : Key p index := ⟨lo, hlt⟩
-      obtain ⟨plot, hit, _⟩ := QuotaProof.returns (read_total p hp f index key)
+      obtain ⟨plot, hit, _⟩ := QuotaProof.returns (output_total p hp f index key)
       simp only [step, ite_true, hit, bind_ok]
       apply WP.spec_bind (coords_total p hp index key)
       intro xy hxy
@@ -127,7 +114,6 @@ theorem paint_total (p : v2.Plan) (hp : Bounds p) (f : Fields) (l : board.Layout
       exact ⟨cells, enc, ⟨by omega, rows⟩⟩
   · exact ⟨by decide, by change 0 ≤ p.area.val; omega, [], h, rfl, by simp [RowsOK]⟩
 
-#print axioms coords_total
 #print axioms paint_total
 
 end V2

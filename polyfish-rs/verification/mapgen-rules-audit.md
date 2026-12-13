@@ -331,22 +331,34 @@ constructors. No theorem relies on the numeric encoding of technologies.
 Opaque payload types and sparse getters are present in the translation.
 Dense readback proofs require no behavior from the sparse getters.
 
-### Internal V2 Drylands
+### Internal V2 generation
 
-[`drylands`](../src/mapgen/v2/mod.rs) accepts every size and zero to six
-tribes, including repeated and sentinel values. Asymmetric duels permit
-every profile. Other configurations use Legacy. Symmetry takes effect
-only for duels. Public calls still use V1.
+[`v2::generate`](../src/mapgen/v2/mod.rs) accepts every map type, size and
+roster of zero to six tribes, including repeated and sentinel values.
+Asymmetric Drylands duels permit every profile. Other configurations
+use Legacy. Symmetry takes effect only for duels. Public calls still use V1.
 
-The first draw chooses a horizontal and vertical orientation for the
-[starting positions](aeneas/geometry/V2Frame.lean#L13). Up to four players
-use distinct corners of a two-by-two grid. Five and six players use the
-outer rows of a three-by-three grid. Each axis starts two tiles into its
-region. Symmetric duels use opposite positions two tiles from the edges.
-The radius-one city squares never overlap. Each capital and its required
-terrain and resources take precedence over every mutable tile. Rotation
-shares one mutable slot per pair. Different quotas reserve both sets of
-sites under rotation. The version gate for corner lighthouses is 114.
+The first draw orients the [starting positions](aeneas/geometry/V2Frame.lean).
+Up to four players use separate quadrants. Five and six players use
+the outer rows of a three-by-three grid. The radius-one city squares
+never overlap. Each capital and its required terrain and resources take
+precedence over mutable plots. Rotation shares one slot per pair.
+Different quotas reserve both sets of sites under rotation. The version
+gate for corner lighthouses is 114.
+
+[Continents](../src/mapgen/v2/geography.rs) uses two home landmasses on
+every size. Extra islands carry no capitals. The final projection keeps
+a band of water between the two shores and connects all starts along
+each shore. [The topology proof](aeneas/geometry/V2Paths.lean) uses
+eight-way paths through actual board tiles. For two or more players,
+both shores are occupied and the populations differ by at most one.
+In a duel this puts the two players on separate landmasses.
+
+[Other water maps](../src/mapgen/v2/water_shapes.rs) use fixed coastlines
+by size, roster and symmetry, with extra space for crowded starts.
+`None` uses the Pangea mainland. The seed varies orientation and contents.
+[Water tests](../src/mapgen/v2/water_tests.rs) cover geography, terrain,
+spacing and features. These tests do not prove island counts or harbors.
 
 The remaining passes generate biomes, fill legal village sites, scatter
 ordinary resources, adjust and trim them, then place ruins. V2 uses integer
@@ -354,7 +366,7 @@ thresholds and modular draws from the existing RNG. Historical seed output
 changes. Fairness is best effort and does not promise equal yields.
 The [tests](../src/mapgen/v2/tests.rs) exercise the assembled boards.
 
-[`V2.drylands_total`](aeneas/geometry/V2Drylands.lean#L50) proves that
+[`V2.generate_total`](aeneas/geometry/V2Generation.lean) proves that
 the captured Rust call returns `Some(GameState)` for every seed, version and
 roster in this domain. The capitals are distinct and each player
 owns the required sites in their starting city. The proof starts with the
@@ -370,7 +382,8 @@ and the absence of capital and unit markers. Restricting the theorem to one seed
 this check even when its name and axiom dependencies stay unchanged.
 Duplicating the first quota site in Rust must fail `V2.make_home`.
 Replacing the shared territory owner write with zero must fail
-`TerritoryProof.claim_step`. These checks exercise the proof dependencies
+`TerritoryProof.claim_step`. Inserting a late land bridge across the strait
+must fail `V2.output_total`. These checks exercise the proof dependencies
 without assuming the generator succeeds. The proof does not establish
 fairness, village saturation or the distribution of RNG choices.
 
