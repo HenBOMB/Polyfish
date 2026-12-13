@@ -993,6 +993,8 @@ def check_claims(requests: dict[Path, Request]) -> None:
     check_workflow_gate(NEXT_FLOAT_GATE, NEXT_FLOAT_INVOCATION, job_name="geometry-release-rng")
     check_workflow_gate(BOARD_INIT_GATE, BOARD_INIT_INVOCATION, job_name="geometry-release-independent")
     check_workflow_gate(BOARD_TILES_DENSE_GATE, BOARD_TILES_DENSE_INVOCATION, job_name="geometry-release-independent")
+    for gate in ("verify_reserved_start.py", "verify_board_resources_dense.py", "verify_quota.py"):
+        check_workflow_gate(GEOMETRY / gate, job_name="geometry-release-independent")
     check_workflow_gate(CAPITAL_WRITES_GATE, CAPITAL_WRITES_INVOCATION, job_name="geometry-release-independent")
     check_workflow_gate(QUADRANT_FILTER_GATE, QUADRANT_FILTER_INVOCATION, job_name="geometry-release-independent")
     check_workflow_gate(QUADRANT_SCORES_GATE, QUADRANT_SCORES_INVOCATION, job_name="geometry-release-independent")

@@ -29,6 +29,9 @@ LANES = {
         'aeneas-quadrant-scores-release-evidence',
         'aeneas-materialization-release-evidence',
         'aeneas-board-tiles-dense-release-evidence',
+        'aeneas-reserved-start-evidence',
+        'aeneas-board-resources-dense-evidence',
+        'aeneas-quota-evidence',
     ),
 }
 RELEASE_WORKERS = ('release-rng', 'release-independent')

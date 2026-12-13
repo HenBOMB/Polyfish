@@ -1126,7 +1126,10 @@ fn generate_map(settings: MapGenSettings, profile: MapgenProfile) -> Option<play
 
     // --- Symmetric Map Preset (CreateFromPreset / Competitive 1v1 Mirroring) ---
     // Reflects terrain, resources, forests, villages, and capitals across the center point for 1v1 matches.
-    let symmetric = settings.symmetric && settings.tribes.len() == 2 && capital_cells.len() == 2;
+    let symmetric = settings.symmetric && settings.tribes.len() == 2;
+    if symmetric && capital_cells.len() != 2 {
+        return None;
+    }
     if symmetric {
         let mut cap0 = if capital_cells[0] < tile_count / 2 {
             capital_cells[0]

@@ -6,6 +6,7 @@ import re
 import shutil
 from pathlib import Path
 
+from verify_completion import record_completion
 from verify_starting_unit import storage_bits
 from verify_village_placement import compile_proof
 from verify import ALLOWED_AXIOMS, UNIVERSAL_THEOREMS, check_toolchain, compile_model, parse_gate_args, require, run
@@ -163,6 +164,24 @@ def audit(output, namespace, expected):
                 e == dep or e.endswith('.' + dep) for e in EXTERNAL)), f'Unexpected axiom for {name}: {dep}')
 
 
+def quota_mismatch(output, module, line, end):
+    if output.count('error:') != 1:
+        return False
+    match = re.search(rf'^{module}\.lean:(\d+):\d+: error: Application type mismatch: The argument\s+rfl\b',
+                      output, re.M)
+    if not match or not line <= int(match[1]) < end:
+        return False
+    expected = output[match.end():].partition('but is expected to have type')[2]
+    goal, sep, application = expected.partition('in the application')
+    if not sep:
+        return False
+    if module == 'StartPlan':
+        return ('resource := ResourceType.Fruit' in goal and 'count := 1#i32' in goal
+                and goal.strip().endswith('quota TribeType.Imperius'))
+    return (module == 'QuotaProof' and goal.strip() == 'TribeType.Imperius = TribeType.Zebasi'
+            and application.strip().startswith('ne rfl'))
+
+
 def verify_plan(args, dest, env, mutant):
     compile_proof(args, dest, env, 'ReservedLattice', ('ReservedLattice.reserved_start_layout',))
     proof = Path(__file__).with_name('ReservedStartProof.lean').read_text()
@@ -178,8 +197,7 @@ def verify_plan(args, dest, env, mutant):
     if mutant:
         line = proof[:proof.index('private theorem start_exact')].count('\n') + 1
         end = proof[:proof.index('private def prefixOK')].count('\n') + 1
-        errors = re.findall(r'StartPlan.lean:(\d+):\d+: error:', output)
-        require(rc == 1 and errors and all(line <= int(n) < end for n in errors),
+        require(rc == 1 and quota_mismatch(output, 'StartPlan', line, end),
                 f'Expected one-fruit reservation to fail start_exact: {log}')
         return
     require(rc == 0, f'Start plan proof failed: {log}')
@@ -277,8 +295,7 @@ def verify(args, crate, dest, env, mutant=None):
     if mutant == 'fruit':
         line = proof[:proof.index('theorem seat_sound')].count('\n') + 1
         end = proof[:proof.index('def Quotas')].count('\n') + 1
-        errors = re.findall(r'QuotaProof.lean:(\d+):\d+: error:', output)
-        require(rc == 1 and errors and all(line <= int(n) < end for n in errors),
+        require(rc == 1 and quota_mismatch(output, 'QuotaProof', line, end),
                 f'Expected one-fruit mutation to fail seat_sound: {log}')
         return
     require(rc == 0, f'Quota proof failed: {log}')
@@ -290,6 +307,7 @@ def verify(args, crate, dest, env, mutant=None):
 
 def main():
     args = parse_gate_args('Verify per-player starting quotas on successful public mapgen returns')
+    commit = run(['git', 'rev-parse', 'HEAD'], args.repo)
     env, versions = check_toolchain(args)
     env.setdefault('CARGO_TARGET_DIR', str(args.out / 'cargo-target'))
     crate = args.repo / 'polyfish-rs'
@@ -353,6 +371,7 @@ def main():
     print('Duplicate site rejected by locate_complete')
     print('Player lookup, city owner and tile owner rejected by lookup_slot, roster_exact and claim_step')
     print('Imperius one-fruit mutations rejected by start_exact and seat_sound')
+    record_completion(args.out, commit)
 
 
 if __name__ == '__main__':

@@ -7,6 +7,7 @@ import os
 import re
 from pathlib import Path
 
+from verify_completion import record_completion
 from verify import ALLOWED_AXIOMS, check_toolchain, compile_model, parse_gate_args, require, run
 
 
@@ -94,6 +95,7 @@ def check_assumptions(model, output):
 
 def main():
     args = parse_gate_args('Check production BoardResources dense storage in Cargo release')
+    commit = run(['git', 'rev-parse', 'HEAD'], args.repo)
     overrides = {'RUSTFLAGS', 'CARGO_ENCODED_RUSTFLAGS', 'RUSTC', 'RUSTC_WRAPPER',
                  'RUSTC_WORKSPACE_WRAPPER', 'CARGO_BUILD_TARGET'}
     require(not any(k in overrides or k.startswith('CARGO_PROFILE_') for k in os.environ),
@@ -135,6 +137,7 @@ def main():
         'source_sha256': {str(path): hashlib.sha256(data).hexdigest() for path, data in sources.items()},
     }, indent=2) + '\n')
     print(f'{host} production BoardResources: Lean and axiom audit passed')
+    record_completion(args.out, commit)
 
 
 if __name__ == '__main__':
