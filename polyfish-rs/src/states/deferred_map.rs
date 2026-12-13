@@ -13,7 +13,10 @@ impl<V> Default for DeferredMap<V> {
 
 impl<V> DeferredMap<V> {
     pub fn get(&self, key: &i32) -> Option<&V> {
-        self.0.as_ref()?.get(key)
+        match &self.0 {
+            Some(entries) => entries.get(key),
+            None => None,
+        }
     }
 
     pub fn get_mut(&mut self, key: &i32) -> Option<&mut V> {

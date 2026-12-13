@@ -137,7 +137,9 @@ def audit(output, namespace, expected):
                 allowed = ALLOWED_AXIOMS
                 if namespace != 'StartingUnit':
                     allowed = allowed | PLAYER_TYPES
-                if name in {'resource_read', 'assemble_total', 'from_cells'}:
+                if name in {'resource_read', 'structure_read'}:
+                    allowed = allowed | (TILE_DEPS - {'indexmap.map.IndexMap.get_mut'})
+                if name in {'assemble_total', 'from_cells'}:
                     allowed = allowed | TILE_DEPS
                 require(dep in allowed, f'Unexpected construction dependency for {name}: {dep}')
                 continue

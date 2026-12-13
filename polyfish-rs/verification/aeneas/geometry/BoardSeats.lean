@@ -91,7 +91,7 @@ structure Loaded (cfg : MapGenSettings) (profile : placement.MapgenProfile)
     p.board.settings.map_type = cfg.map_type ∧ p.board.settings.mapgen_profile = profile ∧
     p.board.settings.symmetric = (if sym then some true else none)
   indexed : p.board.tiles = .Indexed layout.tiles
-  structures : p.board.structures = ⟨layout.structures, layout.structure_order, alloc.vec.Vec.new _⟩
+  structures : p.board.structures = ⟨layout.structures, layout.structure_order, none⟩
   resources : p.board.resources = .Dense layout.resources layout.resource_order
   size : p.seats.val.length = cfg.tribes.val.length
   seats : Provided cfg.tribes.deref caps p.seats
@@ -116,6 +116,7 @@ theorem prepare_total (cfg : MapGenSettings) (profile : placement.MapgenProfile)
   have init := seats_total cfg.tribes.deref caps (by rwa [ts]) (by rwa [ts])
   cases sym <;>
     simp only [board.prepare, hb, width, board_tiles.BoardTiles.from_rows,
+      deferred_map.DeferredMap.Insts.CoreDefaultDefault.default,
       board_resources.BoardResources.from_rows, board_structures.BoardStructures.from_rows,
       Bool.false_eq_true, ite_true, ite_false, lift, bind_ok] <;>
     apply WP.spec_bind init <;> rintro roster ⟨size, seats⟩ <;>

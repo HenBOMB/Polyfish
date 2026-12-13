@@ -3,7 +3,7 @@ use std::{ops::Index, slice};
 use indexmap::IndexMap;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
-use super::StructureState;
+use super::{DeferredMap, StructureState};
 
 type Entry = Option<StructureState>;
 
@@ -12,7 +12,7 @@ type Entry = Option<StructureState>;
 pub struct BoardStructures {
     slots: Vec<Option<Entry>>,
     order: Vec<i32>,
-    overflow: Vec<(i32, Entry)>,
+    overflow: DeferredMap<Entry>,
 }
 
 impl Default for BoardStructures {
@@ -27,7 +27,7 @@ impl BoardStructures {
         Self {
             slots,
             order,
-            overflow: Vec::new(),
+            overflow: DeferredMap::default(),
         }
     }
 
@@ -35,35 +35,21 @@ impl BoardStructures {
         match self.slots.get(*key as usize) {
             Some(Some(entry)) => Some(entry),
             Some(None) => None,
-            None => {
-                match Self::overflow_position(&self.overflow, *key) {
-                    Some(position) => Some(&self.overflow[position].1),
-                    None => None,
-                }
-            }
+            None => self.overflow.get(key),
         }
     }
 
     pub fn get_mut(&mut self, key: &i32) -> Option<&mut Entry> {
         match self.slots.get_mut(*key as usize) {
             Some(slot) => slot.as_mut(),
-            None => {
-                let position = Self::overflow_position(&self.overflow, *key)?;
-                Some(&mut self.overflow[position].1)
-            }
+            None => self.overflow.get_mut(key),
         }
     }
 
     pub fn insert(&mut self, key: i32, entry: Entry) -> Option<Entry> {
         let previous = match self.slots.get_mut(key as usize) {
             Some(slot) => slot.replace(entry),
-            None => match Self::overflow_position(&self.overflow, key) {
-                Some(position) => Some(std::mem::replace(&mut self.overflow[position].1, entry)),
-                None => {
-                    self.overflow.push((key, entry));
-                    None
-                }
-            },
+            None => self.overflow.insert(key, entry),
         };
         if previous.is_none() {
             self.order.push(key);
@@ -74,25 +60,11 @@ impl BoardStructures {
     pub fn shift_remove(&mut self, key: &i32) -> Option<Entry> {
         let previous = match self.slots.get_mut(*key as usize) {
             Some(slot) => slot.take()?,
-            None => self
-                .overflow
-                .remove(Self::overflow_position(&self.overflow, *key)?)
-                .1,
+            None => self.overflow.shift_remove(key)?,
         };
         let position = self.order.iter().position(|stored| stored == key).unwrap();
         self.order.remove(position);
         Some(previous)
-    }
-
-    fn overflow_position(overflow: &[(i32, Entry)], key: i32) -> Option<usize> {
-        let mut i = 0;
-        while i < overflow.len() {
-            if overflow[i].0 == key {
-                return Some(i);
-            }
-            i += 1;
-        }
-        None
     }
 
     pub fn contains_key(&self, key: &i32) -> bool {
@@ -128,10 +100,7 @@ impl BoardStructures {
         for &key in &self.order {
             let entry = match self.slots.get_mut(key as usize) {
                 Some(slot) => slot.as_mut().unwrap(),
-                None => {
-                    let position = Self::overflow_position(&self.overflow, key).unwrap();
-                    &mut self.overflow[position].1
-                }
+                None => self.overflow.get_mut(&key).unwrap(),
             };
             visit(key, entry);
         }
@@ -208,6 +177,22 @@ impl<'de> Deserialize<'de> for BoardStructures {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sparse_save_round_trips_many_keys_without_growing_the_tile_array() {
+        let mut entries = IndexMap::<i32, Entry>::new();
+        for key in (900..10_900).rev() {
+            entries.insert(key, None);
+        }
+        let json = serde_json::to_string(&entries).unwrap();
+        let mut board: BoardStructures = serde_json::from_str(&json).unwrap();
+        assert!(board.slots.is_empty());
+        assert_eq!(board.overflow.len(), entries.len());
+        assert_eq!(serde_json::to_string(&board).unwrap(), json);
+        *board.get_mut(&900).unwrap() = Some(StructureState::default());
+        assert!(matches!(board.shift_remove(&900), Some(Some(_))));
+        assert_eq!(board.keys().next_back(), Some(&901));
+    }
 
     #[test]
     fn dense_and_overflow_entries_preserve_order_and_explicit_nulls() {

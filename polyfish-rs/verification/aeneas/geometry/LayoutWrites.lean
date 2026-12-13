@@ -50,7 +50,7 @@ private theorem position (key : I32) (bounds : 0 ≤ key.val ∧ key.val ≤ 900
 
 theorem structure_read {layout cells} (h : Encodes layout cells) (k : I32) (c : Cell)
     (bounds : 0 ≤ k.val ∧ k.val ≤ 900) (hit : cells[k.val.toNat]? = some c) :
-    board_structures.BoardStructures.get ⟨layout.structures, layout.structure_order, alloc.vec.Vec.new _⟩ k =
+    board_structures.BoardStructures.get ⟨layout.structures, layout.structure_order, none⟩ k =
       ok (c.building.map some) := by
   have slot : layout.structures.val[k.val.toNat]? = some (c.building.map some) := by
     simp [h.structures, hit]
