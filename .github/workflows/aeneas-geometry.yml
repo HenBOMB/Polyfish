@@ -203,6 +203,17 @@ jobs:
             --out "$RUNNER_TEMP/aeneas-board-tiles-dense-release-evidence" --aeneas "$tools/aeneas" \
             --lean "$tools/lean/bin/lean" --mathlib "$tools/mathlib"
 
+      - name: Verify the production resource chance table
+        shell: bash
+        run: |
+          tools="$RUNNER_TEMP/aeneas-geometry-tools"
+          gate="$GITHUB_WORKSPACE/polyfish-rs/verification/aeneas/range_sampling"
+          export RUSTUP_HOME="$tools/rustup"
+          export CARGO_HOME="$tools/cargo"
+          python3 "$gate/verify_resource_probability_release.py" --repo "$GITHUB_WORKSPACE" \
+            --out "$RUNNER_TEMP/aeneas-resource-probability-release-evidence" --aeneas "$tools/aeneas" \
+            --lean "$tools/lean/bin/lean" --mathlib "$tools/mathlib"
+
       - name: Require completed proof gates
         if: always()
         shell: bash
@@ -210,7 +221,7 @@ jobs:
           python3 "$GITHUB_WORKSPACE/polyfish-rs/verification/aeneas/geometry/verify_completion.py" \
             --run-dir "$RUNNER_TEMP" --commit "$GITHUB_SHA" \
             aeneas-board-tiles-dense-release-evidence aeneas-board-resources-dense-evidence \
-            aeneas-quota-evidence aeneas-starting-unit-evidence
+            aeneas-quota-evidence aeneas-starting-unit-evidence aeneas-resource-probability-release-evidence
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
@@ -232,6 +243,13 @@ jobs:
             ${{ runner.temp }}/aeneas-starting-unit-evidence/*/*.log
             ${{ runner.temp }}/aeneas-starting-unit-evidence/starting-unit.json
             ${{ runner.temp }}/aeneas-starting-unit-evidence/completion.json
+            ${{ runner.temp }}/aeneas-resource-probability-release-evidence/provenance.txt
+            ${{ runner.temp }}/aeneas-resource-probability-release-evidence/completion.json
+            ${{ runner.temp }}/aeneas-resource-probability-release-evidence/capture.json
+            ${{ runner.temp }}/aeneas-resource-probability-release-evidence/*/*.llbc
+            ${{ runner.temp }}/aeneas-resource-probability-release-evidence/*/*.log
+            ${{ runner.temp }}/aeneas-resource-probability-release-evidence/*/*.lean
+            ${{ runner.temp }}/aeneas-resource-probability-release-evidence/*/*.txt
           if-no-files-found: ignore
 
       - name: Export verified completion records

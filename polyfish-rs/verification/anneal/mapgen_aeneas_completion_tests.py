@@ -18,6 +18,7 @@ RELEASE_RNG = (
 RELEASE_INDEPENDENT = (
     'aeneas-board-tiles-dense-release-evidence', 'aeneas-board-resources-dense-evidence',
     'aeneas-quota-evidence', 'aeneas-starting-unit-evidence',
+    'aeneas-resource-probability-release-evidence',
 )
 AENEAS_OUTPUTS = DEVELOPMENT + RELEASE_RNG + RELEASE_INDEPENDENT
 

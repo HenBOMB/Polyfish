@@ -19,6 +19,7 @@ LANES = {
     'release-independent': (
         'aeneas-board-tiles-dense-release-evidence', 'aeneas-board-resources-dense-evidence',
         'aeneas-quota-evidence', 'aeneas-starting-unit-evidence',
+        'aeneas-resource-probability-release-evidence',
     ),
 }
 RELEASE_WORKERS = ('release-rng', 'release-independent')

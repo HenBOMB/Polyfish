@@ -41,6 +41,7 @@ RNG = ANNEAL.parent / "aeneas/rng"
 RNG_GATE = RNG / "verify.py"
 RNG_RELEASE_GATE = RNG / "verify_release.py"
 QUOTA_GATE = GEOMETRY / "verify_quota.py"
+PROBABILITY_GATE = GEOMETRY.parent / "range_sampling/verify_resource_probability_release.py"
 V2_PUBLIC_PROOF = GEOMETRY / "V2Public.lean"
 V2_THEOREMS = ("generate_verified", "simulator_verified", "profile_verified")
 V2_ENTRIES = ("generate", "generate_for_simulator", "generate_with_profile")
@@ -62,6 +63,7 @@ ACTIVE_GATES = {
     BOARD_TILES_DENSE_GATE: ("release-independent", "aeneas-board-tiles-dense-release-evidence"),
     GEOMETRY / "verify_board_resources_dense.py": ("release-independent", "aeneas-board-resources-dense-evidence"),
     QUOTA_GATE: ("release-independent", "aeneas-quota-evidence"),
+    PROBABILITY_GATE: ("release-independent", "aeneas-resource-probability-release-evidence"),
     GEOMETRY / "verify_starting_unit.py": ("release-independent", "aeneas-starting-unit-evidence"),
 }
 
