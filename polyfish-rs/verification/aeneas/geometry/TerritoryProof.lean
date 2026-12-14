@@ -55,14 +55,15 @@ def ClaimedTile (pid : I32) (cap : coords.Coords) (key : I32) (before after : Ti
   after.owner = pid ∧ after.terrain_type = before.terrain_type ∧
   after.capital_of = (if key = cap.idx then pid else before.capital_of) ∧
   after.coords = before.coords ∧ after.ruling_city_coords = some cap ∧
-  after._unit_owner_id = (if key = cap.idx then some pid else before._unit_owner_id)
+  after._unit_owner_id = (if key = cap.idx then some pid else before._unit_owner_id) ∧
+  after.effects = before.effects
 
 private theorem claimed_twice {pid cap key a b c} (first : ClaimedTile pid cap key a b)
     (next : ClaimedTile pid cap key b c) : ClaimedTile pid cap key a c := by
-  obtain ⟨_, land, mark, coords, _, unit⟩ := first
-  obtain ⟨owns, land', mark', coords', ruler, unit'⟩ := next
+  obtain ⟨_, land, mark, coords, _, unit, fx⟩ := first
+  obtain ⟨owns, land', mark', coords', ruler, unit', fx'⟩ := next
   exact ⟨owns, land'.trans land, by by_cases h : key = cap.idx <;> simp_all,
-    coords'.trans coords, ruler, by by_cases h : key = cap.idx <;> simp_all⟩
+    coords'.trans coords, ruler, by by_cases h : key = cap.idx <;> simp_all, fx'.trans fx⟩
 
 theorem claim_step (xs : Rows) (key stored : I32) (tile : TileState)
     (tribe : TribeType) (ts : Slice I32) (pid : I32) (cap : coords.Coords) (i : Usize)

@@ -384,7 +384,7 @@ private theorem inject_total (p : v2.Plan) (hp : Bounds p) (f : Fields) (home : 
 private theorem trim_count_total (p : v2.Plan) (hp : Bounds p) (home : Home) (res : ResourceType) :
     distribution.Plan.trim_loop0 p home.start res mapgen.PRIMARY_RESOURCE_CAP 0#i32 ⦃ out =>
       ∃ remaining, out = (p.width, p.area, p.last, p.homes, p.capitals, p.symmetric,
-        p.lights, home.start, remaining) ⦄ := by
+        p.lights, p.kind, home.start, remaining) ⦄ := by
   unfold distribution.Plan.trim_loop0
   refine loop.spec_decr_nat (fun z : Usize × I32 => steps_remaining p z.2)
     (fun z => 0 ≤ z.2.val) _ _ _ ?_ zero_key
@@ -416,7 +416,7 @@ private theorem trim_count_total (p : v2.Plan) (hp : Bounds p) (home : Home) (re
 
 private theorem trim_fields_total (p : v2.Plan) (hp : Bounds p) (f : Fields) (s : quota.reserve.Start)
     (order : Order) (kind : ResourceType) (remaining : Usize) (ho : Good p order) :
-    distribution.Plan.trim_loop1 p.width p.area p.last p.homes p.capitals p.symmetric p.lights
+    distribution.Plan.trim_loop1 p.width p.area p.last p.homes p.capitals p.symmetric p.lights p.kind
       f s order kind remaining 0#i32 ⦃ _ => True ⦄ := by
   unfold distribution.Plan.trim_loop1
   refine loop.spec_decr_nat (fun z : Fields × Usize × I32 => steps_remaining p z.2.2)
@@ -491,7 +491,7 @@ private theorem balance_score_total (p : v2.Plan) (hp : Bounds p) (f : Fields)
     (small : p.homes.length ≤ 6) :
     distribution.Plan.balance_loop0 p f 0#i32 (Array.repeat 6#usize 0#i32) 0#usize ⦃ out =>
       ∃ target scores, out = (p.width, p.area, p.last, p.homes, p.capitals, p.symmetric,
-        p.lights, target, scores) ⦄ := by
+        p.lights, p.kind, target, scores) ⦄ := by
   unfold distribution.Plan.balance_loop0
   refine loop.spec_decr_nat (fun z : I32 × Scores × Usize => p.homes.length - z.2.2.val)
     (fun _ => True) _ _ _ ?_ trivial
@@ -515,7 +515,7 @@ private theorem balance_score_total (p : v2.Plan) (hp : Bounds p) (f : Fields)
 private theorem balance_inject_total (p : v2.Plan) (hp : Bounds p) (f : Fields)
     (r : DotNetRandom) (target : I32) (scores : Scores) (small : p.homes.length ≤ 6)
     (h : PolyfishRandom.Valid r) :
-    distribution.Plan.balance_loop1 p.width p.area p.last p.homes p.capitals p.symmetric p.lights
+    distribution.Plan.balance_loop1 p.width p.area p.last p.homes p.capitals p.symmetric p.lights p.kind
       f r target scores 0#usize ⦃ z => PolyfishRandom.Valid z.2 ⦄ := by
   unfold distribution.Plan.balance_loop1
   refine loop.spec_decr_nat (fun z : Fields × DotNetRandom × Usize => p.homes.length - z.2.2.val)
@@ -543,7 +543,7 @@ private theorem balance_inject_total (p : v2.Plan) (hp : Bounds p) (f : Fields)
 
 private theorem balance_trim_total (p : v2.Plan) (hp : Bounds p) (f : Fields)
     (r : DotNetRandom) (h : PolyfishRandom.Valid r) :
-    distribution.Plan.balance_loop2 p.width p.area p.last p.homes p.capitals p.symmetric p.lights
+    distribution.Plan.balance_loop2 p.width p.area p.last p.homes p.capitals p.symmetric p.lights p.kind
       f r 0#usize ⦃ z => PolyfishRandom.Valid z.2 ⦄ := by
   unfold distribution.Plan.balance_loop2
   refine loop.spec_decr_nat (fun z : Fields × DotNetRandom × Usize => p.homes.length - z.2.2.val)

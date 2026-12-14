@@ -40,7 +40,7 @@ private def Claims (p : Prepared) (xs ys : Rows) (n : Nat) : Prop :=
       ClaimedTile pid p.seats.val[j].capital k t u) ∧ (¬j < n → u = t)
 
 def Preserved (p : Prepared) (k : I32) (t u : TileState) : Prop :=
-  u.coords = t.coords ∧ u.terrain_type = t.terrain_type ∧
+  u.coords = t.coords ∧ u.terrain_type = t.terrain_type ∧ u.effects = t.effects ∧
   ((∀ s ∈ p.seats.val, k ≠ s.capital.idx) →
     u.capital_of = t.capital_of ∧ u._unit_owner_id = t._unit_owner_id) ∧
   ((∀ s ∈ p.seats.val, k.val ∉ square p.board.settings.size s) → u = t)
@@ -172,10 +172,10 @@ private theorem claim_square (p : Prepared) (ts : Slice TribeType) (xs : Rows)
     obtain ⟨v, hv, yes, no⟩ := changes k u hk hu
     refine ⟨v, hv, ?_⟩
     by_cases seen : k ∈ sites.deref.val
-    · obtain ⟨_, land, mark, loc, _, marker⟩ := yes seen
-      refine ⟨loc.trans prior.1, land.trans prior.2.1, fun away => ?_, fun outside => ?_⟩
+    · obtain ⟨_, land, mark, loc, _, marker, fx⟩ := yes seen
+      refine ⟨loc.trans prior.1, land.trans prior.2.1, fx.trans prior.2.2.1, fun away => ?_, fun outside => ?_⟩
       · have ne := away old (List.getElem_mem more)
-        obtain ⟨capital, unit⟩ := prior.2.2.1 away
+        obtain ⟨capital, unit⟩ := prior.2.2.2.1 away
         simpa only [if_neg ne, capital, unit] using And.intro mark marker
       · apply False.elim (outside old (List.getElem_mem more) ?_)
         rw [← order, ← norm]
@@ -214,7 +214,7 @@ private theorem settle (p : Prepared) (ts : Slice TribeType) (xs : Rows) (h : Re
     · intro j hj k t _ atTile
       exact ⟨t, atTile, by simp, fun _ => rfl⟩
     · intro k t _ atTile
-      exact ⟨t, atTile, rfl, rfl, fun _ => ⟨rfl, rfl⟩, fun _ => rfl⟩
+      exact ⟨t, atTile, rfl, rfl, rfl, fun _ => ⟨rfl, rfl⟩, fun _ => rfl⟩
 
 
 def Finished (p : Prepared) (xs : Rows) (ts : Slice TribeType) (b : GameState) : Prop :=
@@ -266,7 +266,9 @@ theorem finish_players (p : Prepared) (ts : Slice TribeType) (xs : Rows) (h : Re
   have small : k.val ≤ 900 := by
     obtain ⟨lo, hi⟩ := h.width
     nlinarith [bounds.2]
-  refine ⟨u, ?_, sameOwner ▸ fields⟩
+  subst actual
+  obtain ⟨owns, land, mark, loc, rule, unit, _⟩ := fields
+  refine ⟨u, ?_, owns, land, mark, loc, rule, unit⟩
   · rw [finalTiles]
     exact read_at rows k stored u ⟨bounds.1, small⟩ hit
 

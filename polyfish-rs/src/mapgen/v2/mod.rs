@@ -1,4 +1,4 @@
-//! Constructive Drylands maps. Public routing stays in V1 until cutover.
+//! Constructive map generation. Public routing stays in V1 until cutover.
 
 use super::{MapGenSettings, MapgenProfile, board, players, quota::reserve, start_board};
 use crate::coords::Coords;
@@ -7,7 +7,9 @@ use crate::states::{GameState, ResourceState, StructureState, TileState};
 use crate::types::{MapType, ResourceType, StructureType, TerrainType, TribeType};
 
 mod distribution;
+mod geography;
 mod terrain;
+mod water_shapes;
 
 #[derive(Clone, Copy)]
 enum Feature {
@@ -40,6 +42,7 @@ struct Plan {
     capitals: Vec<Coords>,
     symmetric: bool,
     lights: bool,
+    kind: MapType,
 }
 
 impl Home {
@@ -74,7 +77,7 @@ struct Frame {
 }
 
 impl Frame {
-    fn new(width: i32, crowded: bool, symmetric: bool, draw: i32) -> Self {
+    fn dry(width: i32, crowded: bool, symmetric: bool) -> Self {
         let middle = 2 + width / 3;
         let high = if symmetric {
             width - 3
@@ -83,12 +86,79 @@ impl Frame {
         } else {
             2 + width / 2
         };
-        let (x0, x1) = if draw % 2 == 0 { (2, high) } else { (high, 2) };
-        let (y0, y1) = if draw % 4 < 2 { (2, high) } else { (high, 2) };
+        Self {
+            x0: 2,
+            x1: high,
+            middle,
+            y0: 2,
+            y1: high,
+        }
+    }
+
+    fn axes(width: i32, crowded: bool, symmetric: bool, kind: MapType) -> Self {
+        match kind {
+            MapType::Drylands => Self::dry(width, crowded, symmetric),
+            MapType::Continents => {
+                let depth = (width + 2) / 4;
+                Self {
+                    x0: 2,
+                    x1: width - 3,
+                    middle: width / 2,
+                    y0: depth - 1,
+                    y1: width - depth,
+                }
+            }
+            MapType::Pangea | MapType::None => {
+                let (x, y) = match width {
+                    11 => (2, 2),
+                    14 => (2, 3),
+                    16 | 18 => (2, 4),
+                    20 => (3, 4),
+                    _ => (6, 4),
+                };
+                Self {
+                    x0: x,
+                    x1: width - 1 - x,
+                    middle: width / 2,
+                    y0: y,
+                    y1: width - 1 - y,
+                }
+            }
+            _ => {
+                let high = if crowded {
+                    2 + 2 * (width / 3)
+                } else if width == 11 && !symmetric {
+                    7
+                } else {
+                    width - 3
+                };
+                Self {
+                    x0: 2,
+                    x1: high,
+                    middle: 2 + width / 3,
+                    y0: 2,
+                    y1: high,
+                }
+            }
+        }
+    }
+
+    fn new(width: i32, crowded: bool, symmetric: bool, draw: i32, kind: MapType) -> Self {
+        let f = Self::axes(width, crowded, symmetric, kind);
+        let (x0, x1) = if draw % 2 == 0 {
+            (f.x0, f.x1)
+        } else {
+            (f.x1, f.x0)
+        };
+        let (y0, y1) = if draw % 4 < 2 {
+            (f.y0, f.y1)
+        } else {
+            (f.y1, f.y0)
+        };
         Self {
             x0,
             x1,
-            middle,
+            middle: f.middle,
             y0,
             y1,
         }
@@ -108,23 +178,67 @@ impl Frame {
 }
 
 impl Home {
+    fn line(kind: MapType, pos: Coords, w: i32, fish: bool, extra: bool) -> (i32, i32) {
+        let upper = pos.y * 2 < w;
+        let inward = if upper { w } else { 0 - w };
+        match kind {
+            MapType::WaterWorld | MapType::Archipelago => {
+                let channel = if pos.x > 2 + w / 3 { -1 } else { 1 };
+                let dx = if fish {
+                    channel
+                } else if extra {
+                    0 - channel
+                } else {
+                    0
+                };
+                (dx, w)
+            }
+            MapType::Pangea | MapType::None => {
+                let dy = if fish {
+                    0 - inward
+                } else if extra {
+                    inward
+                } else {
+                    0
+                };
+                (dy, 1)
+            }
+            MapType::Drylands => (if extra { 0 - w } else { 0 }, 1),
+            _ => {
+                let dy = if fish {
+                    inward
+                } else if extra {
+                    0 - inward
+                } else {
+                    0
+                };
+                (dy, 1)
+            }
+        }
+    }
+
     fn new(
         tribe: TribeType,
         center: i32,
         width: i32,
         reflect: bool,
         previous: ResourceType,
+        kind: MapType,
     ) -> Self {
         let mut start = reserve::for_sites(center, center - 1, center + 1, tribe);
-        if reflect {
-            if start.resource == previous {
-                start.first = center + 1;
-                start.second = center - 1;
-            } else {
-                start.first = center - width - 1;
-                start.second = center - width + 1;
-            }
-        }
+        let same = start.resource == previous;
+        let pos = Coords::from_index(center, width);
+        let (shift, step) = Self::line(
+            kind,
+            pos,
+            width,
+            matches!(start.terrain, TerrainType::Water),
+            reflect & !same,
+        );
+        let mid = center + shift;
+        let gap = if reflect & same { 0 - step } else { step };
+        start.first = mid - gap;
+        start.second = mid + gap;
         Self { tribe, start }
     }
 }
@@ -134,14 +248,21 @@ impl Plan {
         let area = width * width;
         let n = cfg.tribes.len();
         let symmetric = cfg.symmetric && n == 2;
-        let frame = Frame::new(width, n >= 5, symmetric, draw);
+        let frame = Frame::new(width, n >= 5, symmetric, draw, cfg.map_type);
         let mut homes = Vec::with_capacity(n);
         let mut capitals = Vec::with_capacity(n);
         let mut previous = ResourceType::None;
         while homes.len() < n {
             let i = homes.len();
             let center = frame.site(width, i);
-            let home = Home::new(cfg.tribes[i], center, width, symmetric && i == 1, previous);
+            let home = Home::new(
+                cfg.tribes[i],
+                center,
+                width,
+                symmetric && i == 1,
+                previous,
+                cfg.map_type,
+            );
             previous = home.start.resource;
             homes.push(home);
             capitals.push(Coords::from_index(center, width));
@@ -154,6 +275,7 @@ impl Plan {
             capitals,
             symmetric,
             lights: cfg.version >= 114,
+            kind: cfg.map_type,
         }
     }
 
@@ -231,12 +353,12 @@ impl Plan {
         let mut layout = board::Layout::new(self.area as usize);
         let mut key = 0;
         while key < self.area {
-            let plot = self.read(fields, key);
+            let plot = self.output(fields, key);
             let tile = TileState {
                 coords: Coords::from_index(key, self.width),
                 terrain_type: plot.ground,
                 climate: match plot.ground {
-                    TerrainType::Water => TribeType::Nature,
+                    TerrainType::Water | TerrainType::Ocean => TribeType::Nature,
                     _ => super::tribe_to_climate(plot.climate),
                 },
                 ..TileState::default()
@@ -289,10 +411,9 @@ impl Order {
     }
 }
 
-pub(crate) fn drylands(cfg: &MapGenSettings, profile: MapgenProfile) -> Option<GameState> {
+pub(crate) fn generate(cfg: &MapGenSettings, profile: MapgenProfile) -> Option<GameState> {
     let width = cfg.size.get_size();
-    if !matches!(cfg.map_type, MapType::Drylands)
-        || cfg.tribes.len() > 6
+    if cfg.tribes.len() > 6
         || !profile.supports(width, cfg.map_type, cfg.tribes.len(), cfg.symmetric)
     {
         return None;
@@ -311,3 +432,5 @@ pub(crate) fn drylands(cfg: &MapGenSettings, profile: MapgenProfile) -> Option<G
 mod roster_tests;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod water_tests;

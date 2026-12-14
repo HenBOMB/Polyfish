@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Total V2 Drylands generation, start reservation and partial correctness of public map generation."""
+"""Total V2 generation, start reservation and partial correctness of public map generation."""
 import hashlib
 import json
 import re
@@ -58,21 +58,24 @@ std.collections.hash.set.HashSet
 PLANS = {'build_total', 'available', 'duel_mirror', 'dispatch'}
 THEOREMS = {'generate_returns_quotas', 'simulator_returns_quotas', 'profile_returns_quotas'}
 V2 = {
-    'V2Frame': {'frame_total', 'site_total'},
+    'V2Frame': {'frame_total', 'site_total', 'axes_return'},
     'V2Home': {'make_home'},
     'V2Core': {'slot_total', 'reserved_total', 'read_total', 'draw_total',
                'at_total', 'index_lt', 'succ_key'},
-    'V2Layout': {'coords_total', 'paint_total'},
+    'V2Paths': {'continents_separated', 'continent_terrain_of_readback'},
+    'V2Bank': {'coords_total', 'bank_total', 'output_total'},
+    'V2Layout': {'paint_total'},
     'V2Starts': set(),
     'V2Seats': {'build_seats'},
     'V2Plan': {'choose_total'},
+    'V2Surface': {'surface_total', 'seeded_total'},
     'V2Terrain': {'biomes_total', 'villages_total', 'ruins_total'},
     'V2Distribution': {'resources_total', 'balance_total'},
     'V2Valid': {'reservation', 'layout_valid'},
-    'V2Drylands': {'finish_total', 'drylands_total'},
+    'V2Generation': {'finish_total', 'generate_total'},
     'V2Contract': {'returned_starts', 'no_players'},
 }
-V2_BOARD = V2['V2Drylands'] | V2['V2Contract']
+V2_BOARD = V2['V2Generation'] | V2['V2Contract'] | V2['V2Paths']
 
 
 def capture(args, crate, dest, env, *, v2):
@@ -81,7 +84,8 @@ def capture(args, crate, dest, env, *, v2):
     llbc = dest / 'Quota.llbc'
     roots = [word for name in ROOTS for word in ('--start-from', f'crate::mapgen::{name}')]
     if v2:
-        roots.extend(['--start-from', 'crate::mapgen::v2::drylands'])
+        roots.extend(['--start-from', 'crate::mapgen::v2::generate',
+                      '--start-from', 'crate::states::TileState::is_water_terrain'])
     roots.extend(['--start-from', 'crate::states::board_tiles::indexed::empty',
                   '--start-from', 'crate::states::board_tiles::indexed::insert'])
     for target in ('mapgen::board::prepare', 'mapgen::board::Layout::new', 'mapgen::board::Layout::push',
@@ -101,9 +105,12 @@ def capture(args, crate, dest, env, *, v2):
             and not any(model['runtime_checks'].values()), 'Expected a complete 64-bit release capture')
     files = {f['id']: f for f in model['files'] if f and 'Local' in f['name']}
     v2_sources = [
-        ('mapgen::v2', ('drylands', 'choose', 'direct', 'read', 'finish'), 'src/mapgen/v2/mod.rs'),
+        ('mapgen::v2', ('generate', 'choose', 'direct', 'read', 'finish'), 'src/mapgen/v2/mod.rs'),
+        ('mapgen::v2::geography', ('bank', 'output', 'surface'), 'src/mapgen/v2/geography.rs'),
+        ('mapgen::v2::water_shapes', ('land', 'settlement'), 'src/mapgen/v2/water_shapes.rs'),
         ('mapgen::v2::terrain', ('biomes', 'villages', 'ruins'), 'src/mapgen/v2/terrain.rs'),
         ('mapgen::v2::distribution', ('resources', 'balance', 'inject', 'trim'), 'src/mapgen/v2/distribution.rs'),
+        ('states', ('is_water_terrain', 'is_flooded', 'is_algae', 'has_effect'), 'src/states.rs'),
         ('dotnet_rng', ('new', 'internal_sample'), 'src/dotnet_rng.rs'),
     ] if v2 else []
     for module, names, path in [*v2_sources,
@@ -308,7 +315,8 @@ def verify_finish(args, dest, env, mutant):
         audit(output, namespace, theorems)
 
 
-def verify_v2(args, dest, env, duplicate):
+def verify_v2(args, dest, env, mutant):
+    duplicate = mutant == 'search'
     # Recompile the RNG proofs over the generator's own release translation.
     root = Path(__file__).parent
     for module, names in (
@@ -340,16 +348,23 @@ def verify_v2(args, dest, env, duplicate):
             start = proof[:proof.index('theorem make_home')].count('\n') + 1
             end = proof[:proof.index('end V2')].count('\n') + 1
             require(rc == 1 and errors and all(start <= n < end for n in errors)
-                    and 'unsolved goals' in output,
+                    and ('type mismatch' in output.lower() or 'unsolved goals' in output),
                     f'Expected duplicate starting sites to fail make_home: {log}')
+            return
+        if mutant == 'channel' and module == 'V2Bank':
+            errors = [int(n) for n in re.findall(r'V2Bank.lean:(\d+):\d+: error:', output)]
+            start = proof[:proof.index('theorem output_total')].count('\n') + 1
+            end = proof[:proof.index('end V2')].count('\n') + 1
+            require(rc == 1 and errors and all(start <= n < end for n in errors),
+                    f'Expected a late land bridge to fail output_total: {log}')
             return
         require(rc == 0, f'{module} failed: {log}')
         audit(output, 'V2', names)
-    require(not duplicate, 'Duplicate quota site escaped detection')
+    require(mutant is None, 'V2 mutation escaped detection')
 
 
 def verify(args, crate, dest, env, mutant=None):
-    v2 = mutant in (None, 'search')
+    v2 = mutant in (None, 'search', 'channel')
     lean_env = capture(args, crate, dest, env, v2=v2)
     if mutant == 'layout':
         return verify_finish(args, dest, lean_env, mutant)
@@ -372,7 +387,7 @@ def verify(args, crate, dest, env, mutant=None):
         verify_players(args, dest, lean_env, mutant == 'players')
     verify_finish(args, dest, lean_env, mutant)
     if v2:
-        verify_v2(args, dest, lean_env, duplicate=mutant == 'search')
+        verify_v2(args, dest, lean_env, mutant)
 
 
 def main():
@@ -383,7 +398,7 @@ def main():
     crate = args.repo / 'polyfish-rs'
     verify(args, crate, args.out / 'production', env)
     print('All three public return proofs passed', flush=True)
-    print('Internal V2 Drylands maps proved total with owned starting quotas', flush=True)
+    print('Internal V2 maps proved total with owned starting quotas and balanced Continents', flush=True)
     copy = args.out / 'one-fruit' / 'polyfish-rs'
     copy.mkdir(parents=True)
     for name in ('Cargo.toml', 'Cargo.lock'):
@@ -409,12 +424,18 @@ def main():
     source.write_text(text.replace('return (first, index);', 'return (first, first);'))
     # Two independent proofs on one capture. Plan.choose never calls the V1 quota search.
     v2 = copy / 'src/mapgen/v2/mod.rs'
-    old = 'reserve::for_sites(center, center - 1, center + 1, tribe)'
+    old = 'start.second = mid + gap;'
     require(v2.read_text().count(old) == 1, 'Missing V2 quota mutation point')
-    v2.write_text(v2.read_text().replace(old, 'reserve::for_sites(center, center - 1, center - 1, tribe)'))
+    v2.write_text(v2.read_text().replace(old, 'start.second = mid - gap;'))
     verify(args, copy, args.out / 'search-mutation', env, mutant='search')
     shutil.copyfile(crate / 'src/mapgen/v2/mod.rs', v2)
     shutil.copyfile(crate / 'src/mapgen/quota.rs', source)
+    geo = copy / 'src/mapgen/v2/geography.rs'
+    old = 'plot.ground = bank(self.width, pos, plot.ground);'
+    require(geo.read_text().count(old) == 1, 'Missing channel mutation point')
+    geo.write_text(geo.read_text().replace(old, old + '\n            if pos.x == 5 { plot.ground = TerrainType::Field; }'))
+    verify(args, copy, args.out / 'channel-mutation', env, mutant='channel')
+    shutil.copyfile(crate / 'src/mapgen/v2/geography.rs', geo)
     board = copy / 'src/mapgen/board.rs'
     old = 'self.resources.push(Some(Some(item)));'
     require(board.read_text().count(old) == 1, 'Missing resource write mutation point')
@@ -434,7 +455,8 @@ def main():
     receipt = {'versions': versions, 'public_returns': sorted(THEOREMS), 'one_fruit': 'proof_failed',
                'players': sorted({'publish_players'} | FINISH), 'territory': ['claimed'],
                'search': ['locate_complete'], 'duplicate_site': 'proof_failed',
-               'drylands': sorted(set.union(*V2.values())), 'duplicate_reservation': 'proof_failed',
+               'v2': sorted(set.union(*V2.values())), 'land_bridge': 'proof_failed',
+               'duplicate_reservation': 'proof_failed',
                'reserved_board': sorted(READBACK), 'validation': sorted(VALIDATOR),
                'public_from_preparation': sorted(PREPARED),
                'layout': sorted(LAYOUT), 'seats': sorted(SEATS), 'board': sorted(BOARD),
@@ -447,6 +469,7 @@ def main():
     (args.out / 'quota.json').write_text(json.dumps(receipt, indent=2) + '\n')
     print('Valid layout construction passed and a missing resource write failed push_exact')
     print('Duplicate site rejected by locate_complete')
+    print('Late land bridge rejected by output_total')
     print('Duplicate V2 starting resource rejected by make_home')
     print('Player lookup, city owner and tile owner rejected by lookup_slot, roster_exact and claim_step')
     print('Imperius one-fruit mutations rejected by start_exact and seat_sound')
