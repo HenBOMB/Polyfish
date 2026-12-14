@@ -1,10 +1,7 @@
+import ast
 import hashlib
 
-from mapgen_aeneas_completion import COMPLETION_HELPERS, LANES
-from mapgen_release_capital_binding import REVIEWED_GATE_FILES, SHARED_HELPERS, helper_digest
-from mapgen_release_village_binding import REVIEWED_COMPLETION_HELPERS, REVIEWED_GATE as REVIEWED_CAPTURE
-from mapgen_resource_roll_binding import REVIEWED_SETUP
-from mapgen_structure_tag_binding import REVIEWED_HELPERS
+from mapgen_aeneas_completion import COMPLETION_HELPERS
 
 
 BOARD_TILES_DENSE_CLAIM = (
@@ -26,11 +23,35 @@ NAMESPACE = "BoardTilesDenseProof"
 THEOREMS = tuple(f"{NAMESPACE}.{name}" for name in (
     "empty_exact", "get_exact", "key_at_slot", "get_mut_exact", "get_mut_miss", "append_exact", "replace_exact",
 ))
-EVIDENCE = "aeneas-board-tiles-dense-release-evidence"
 REVIEWED_SOURCE = "d4e5ce9ef93b9e884f3be3a4ad5ea319acffb872161ab40c2c4b453a592716bb"
 REVIEWED_WRAPPER = "c8a617fec65ea50305e6c65841a29067afd8d3391ba11059c44cbc49fa689c26"
 REVIEWED_PROOF = "90884556e43dd113f8ca8e9f7b8f3e61276e3630b2c13daeab6289c8107d0ccc"
-REVIEWED_GATE = "53ecf25d98dbfdfe98819323c41ab49d6699a7c9e7c11dd66cd97ef9dac6aedd"
+REVIEWED_GATE = "f96c112374c8ee1bd59c2a4af3bdd90248b90d964dea96c247e4233224a7b3b7"
+REVIEWED_CAPTURE = "8d95d6440807b7d00314270d24c102f0362abe54bdeaa7731c267304ff73189f"
+REVIEWED_SETUP = "bafb61faaac137a754c5c6ba1f1937a74aa0e8226826b43c2446d046a771b99f"
+REVIEWED_HELPERS = "cfc2aab74474811f5fc670c079cf723c076062ebd46fedd652c100dd2a748947"
+REVIEWED_COMPLETION = "540d14dbe4048f1c47137ba13adb0bb74df368edb6d7d5ba3d879c4cff131a34"
+REVIEWED_COMPLETION_HELPERS = "85099e0d71ea723c88139a3afb9b22f5b6e5ccea23d83e94a5b0463470a3e4c9"
+CAPTURE_HELPERS = {"run", "require", "check_axioms", "check_toolchain", "check_proof", "mutate",
+                   "compile_model", "parse_gate_args"}
+TOOLCHAIN_CONSTANTS = {"ALLOWED_AXIOMS", "AENEAS_VERSION", "CHARON_VERSION", "LEAN_VERSION", "LEAN_COMMIT",
+                       "MATHLIB_COMMIT", "RUST_NIGHTLY", "RUST_COMMIT"}
+
+
+def helper_digest(path, helper_names):
+    source = path.read_text(encoding="utf-8")
+    snippets = []
+    for node in ast.parse(source).body:
+        if (
+            isinstance(node, (ast.Import, ast.ImportFrom))
+            or isinstance(node, ast.FunctionDef) and node.name in helper_names
+            or isinstance(node, ast.Assign)
+            and any(isinstance(target, ast.Name) and target.id in TOOLCHAIN_CONSTANTS for target in node.targets)
+        ):
+            if isinstance(node, ast.FunctionDef):
+                snippets.extend(ast.get_source_segment(source, decorator) for decorator in node.decorator_list)
+            snippets.append(ast.get_source_segment(source, node))
+    return hashlib.sha256("\n\n".join(snippets).encode("utf-8")).hexdigest()
 
 
 def check_board_tiles_dense_binding(links, repo, gate, workflow, check_lean_audits):
@@ -54,23 +75,17 @@ def check_board_tiles_dense_binding(links, repo, gate, workflow, check_lean_audi
         (wrapper, REVIEWED_WRAPPER, "dense BoardTiles wrapper forwarding"),
         (proof, REVIEWED_PROOF, "dense BoardTiles theorem or premises"),
         (gate, REVIEWED_GATE, "dense BoardTiles release capture, proof or mutation binding"),
-        (geometry / "verify_village_release.py", REVIEWED_CAPTURE, "dense BoardTiles release capture helper"),
-        (geometry / "verify_capital_release.py", REVIEWED_GATE_FILES["verify_capital_release.py"],
-         "dense BoardTiles release target and checks"),
+        (geometry / "release_capture.py", REVIEWED_CAPTURE, "dense BoardTiles release capture helper"),
         (repo / ".github/actions/setup-aeneas/action.yml", REVIEWED_SETUP, "dense BoardTiles toolchain setup"),
     )
     for path, digest, label in reviewed:
         if hashlib.sha256(path.read_bytes()).hexdigest() != digest:
             raise ValueError(f"Reviewed {label} changed")
-    if helper_digest(geometry / "verify.py", SHARED_HELPERS | {"compile_model", "parse_gate_args"}) != REVIEWED_HELPERS:
+    if helper_digest(geometry / "verify.py", CAPTURE_HELPERS) != REVIEWED_HELPERS:
         raise ValueError("Reviewed dense BoardTiles capture or proof helper changed")
     completion = geometry.parents[1] / "anneal/mapgen_aeneas_completion.py"
     if (
-        LANES["release-independent"].count(EVIDENCE) != 1
-        or LANES["release"].count(EVIDENCE) != 1
-        or EVIDENCE in LANES["development"]
-        or hashlib.sha256((geometry / "verify_completion.py").read_bytes()).hexdigest()
-        != REVIEWED_GATE_FILES["verify_completion.py"]
+        hashlib.sha256((geometry / "verify_completion.py").read_bytes()).hexdigest() != REVIEWED_COMPLETION
         or helper_digest(completion, COMPLETION_HELPERS) != REVIEWED_COMPLETION_HELPERS
     ):
         raise ValueError("The dense BoardTiles claim requires current-attempt release-independent completion evidence")

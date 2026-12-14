@@ -4,26 +4,10 @@ from pathlib import Path
 
 
 AENEAS_SCOPE = (
-    "The initial village candidate coverage, integer RNG, floating range, binary32 draw, binary32 resource rolls, "
-    "resource preparation and modeled choices, "
-    "board initialization, "
-    "structure materialization traversal, modeled structure insertion, final structure-field frame, stored tile keys, "
-    "fairness, trimming, and ruin tile field frames, "
-    "captured resource chooser wiring, dense tile storage, "
-    "captured late-feature sequencing, "
-    "settlement resource loop ordering and modeled carry, "
-    "concrete settlement resource bridge and carry, "
-    "captured post-settlement continuation, "
-    "captured preservation through primary trimming, "
-    "modeled structure lookup, capital sampling, "
-    "structure tag classification, quadrant candidate scoring, Drylands settlement handoff, "
-    "combined village preservation, "
-    "settlement visit scheduling, early resource preservation, late village preservation, two-player quadrant selection, "
-    "Drylands duel capital initialization, "
-    "quadrant score filtering, capital writes, "
-    "and post-terrain village release claims apply "
-    "to the pinned Cargo release configuration on x86-64 Linux. "
-    "The other Aeneas claims apply to the pinned Cargo development configuration on x86-64 Linux. "
+    "The Aeneas square geometry, capital classifier, placement decisions, and development integer RNG "
+    "proofs apply to the pinned Cargo development configuration on x86-64 Linux. "
+    "The release integer RNG, dense tile and resource storage, starting unit, and public V2 map generation "
+    "proofs apply to the pinned Cargo release configuration on x86-64 Linux. "
     "Deployed binaries require separate verification."
 )
 ANNEAL_SCOPE = (

@@ -82,22 +82,3 @@ fn typed_table_and_string_adapter_match_original_bits() {
         }
     }
 }
-
-#[test]
-fn threshold_cap_matches_original_branch() {
-    for (chance, count) in [
-        (0.18, 2),
-        (0.18, 3),
-        (0.18, 4),
-        (f32::NAN, 9),
-        (-0.0, usize::MAX),
-    ] {
-        for count_tag in [false, true] {
-            let expected = if count_tag && count >= 3 { 0.0 } else { chance };
-            assert_eq!(
-                capped(chance, count, count_tag).to_bits(),
-                expected.to_bits()
-            );
-        }
-    }
-}

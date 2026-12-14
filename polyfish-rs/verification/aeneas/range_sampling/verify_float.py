@@ -25,9 +25,6 @@ THEOREMS = {
     'CertifiedRange': tuple(f'PolyfishBinary64.{name}' for name in (
         'captured_offset', 'nextRange_positive', 'seeded_nextRange_positive',
     )),
-    'CertifiedCapital': (
-        'CapturedFloatRange.drawClassify_recovers_quadrant', 'CapturedFloatRange.from_seed_recovers_quadrant',
-    ),
 }
 
 
@@ -94,8 +91,6 @@ def check_float_proof(args, lean_env, source, llbc, mutated_source, mutant_llbc,
 
     baseline_env = dict(lean_env, LEAN_PATH=f'{base}{os.pathsep}{lean_env["LEAN_PATH"]}')
     for name, theorems in THEOREMS.items():
-        if profile == 'release' and name == 'CertifiedCapital':
-            continue
         if name != 'CapturedFloatRange':
             (base / f'{name}.lean').write_bytes((DIRECTORY / f'{name}.lean').read_bytes())
         compile_module(args, baseline_env, base, name, theorems)

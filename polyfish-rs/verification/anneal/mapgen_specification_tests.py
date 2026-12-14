@@ -4,12 +4,15 @@ from mapgen_specification import SPECIFICATION, read_properties
 
 
 class PublicSpecificationTests:
-    def test_starting_resources_cannot_be_marked_verified_without_a_proof(self):
-        content = (self.repo / SPECIFICATION).read_text(encoding='utf-8')
-        row = re.search(r'^\| 12 \| Guaranteed capital resources \| In progress \([0-9]+%\) \|.*$', content, re.M)
-        self.assertIsNotNone(row)
-        self.assert_rejected(SPECIFICATION, row.group(), re.sub(r'In progress \([0-9]+%\)', 'Verified', row.group()),
-                             'unique reviewed wording and Lean links')
+    def test_public_v2_witness_and_scope_are_reviewed(self):
+        for old, new in (
+            ('on distinct, owned tiles adjacent to their capital', 'anywhere on the board'),
+            ('in its assigned region', 'on any eligible terrain'),
+            ('[Public proofs](../polyfish-rs/verification/aeneas/geometry/V2Public.lean)',
+             '[Public proofs](../polyfish-rs/verification/aeneas/geometry/V2Contract.lean)'),
+        ):
+            with self.subTest(old=old):
+                self.assert_rejected(SPECIFICATION, old, new, 'unique reviewed wording and Lean links')
 
     def unverified_row(self, content):
         row = re.search(r'^\| ([0-9]+) \| ([^|]+) \| (?:TODO|In progress \([0-9]+%\)) \| ([^|]+) \|$', content, re.M)
@@ -57,15 +60,15 @@ class PublicSpecificationTests:
             ('This does not prove where capitals are ultimately placed.',
              'This also proves where capitals are ultimately placed.'),
             ('[proof](../polyfish-rs/verification/anneal/village-spacing/Proof.lean)', ''),
-            ('[proof](../polyfish-rs/verification/anneal/tile-rotation/Proof.lean)',
+            ('[proof](../polyfish-rs/verification/anneal/capital-quadrants/Proof.lean)',
              '[proof](../polyfish-rs/verification/anneal/village-spacing/Proof.lean)'),
         ):
             with self.subTest(before=before):
                 self.assert_rejected(SPECIFICATION, before, after, 'unique reviewed wording and Lean links')
-        rotation = re.search(r'^\| 15 \| Rotation decision \| Verified \|.*$', content, re.M)
-        self.assertIsNotNone(rotation)
-        self.assert_rejected(SPECIFICATION, rotation.group(),
-                             '| 15 | Rotation decision | In progress (99%) | Prove the index rotation. |',
+        capital = re.search(r'^\| 5 \| Capital placement \| Verified \|.*$', content, re.M)
+        self.assertIsNotNone(capital)
+        self.assert_rejected(SPECIFICATION, capital.group(),
+                             '| 5 | Capital placement | In progress (99%) | Verify public generation. |',
                              'missing a reviewed Verified property')
 
     def test_public_specification_rejects_proof_links_for_unverified_properties(self):

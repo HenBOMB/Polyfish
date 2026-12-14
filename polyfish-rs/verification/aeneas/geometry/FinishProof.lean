@@ -296,25 +296,7 @@ theorem no_extra_capitals (p : Prepared) (ts : Slice TribeType) (xs : Rows) (h :
   change row.2 = u at same
   rwa [same]
 
-theorem draft_players (cfg : MapGenSettings) (profile : placement.MapgenProfile)
-    (p : Prepared) (xs : Rows) (h : Ready p cfg.tribes.deref xs)
-    (run : quota.prepare_draft cfg profile = ok (some p)) :
-    quota.draft cfg profile ⦃ out => ∃ b, out = some b ∧ Finished p xs cfg.tribes.deref b ⦄ := by
-  simp only [quota.draft, run, bind_ok]
-  apply WP.spec_bind (finish_players p cfg.tribes.deref xs h)
-  exact fun b hb => (WP.spec_ok _).mpr ⟨b, rfl, hb⟩
-
-theorem fallback_players (cfg : MapGenSettings) (profile : placement.MapgenProfile)
-    (plan : alloc.vec.Vec quota.reserve.Start) (p : Prepared) (xs : Rows)
-    (h : Ready p cfg.tribes.deref xs)
-    (run : quota.canonical.construct cfg profile plan = ok p) :
-    quota.fallback cfg profile plan ⦃ b => Finished p xs cfg.tribes.deref b ⦄ := by
-  simp only [quota.fallback, run, bind_ok]
-  exact finish_players p cfg.tribes.deref xs h
-
 #print axioms finish_players
 #print axioms no_extra_capitals
-#print axioms draft_players
-#print axioms fallback_players
 
 end QuotaProof

@@ -2,14 +2,6 @@ use crate::coords::Coords;
 use crate::states::{PlayerId, UnitState};
 use crate::types::{TribeType, UnitType};
 
-pub(super) fn preserve<Structures>(
-    structures: Structures,
-    finish: &mut impl FnMut(),
-) -> Structures {
-    finish();
-    structures
-}
-
 pub(super) fn starting_unit(tribe: TribeType, owner: PlayerId, coords: Coords) -> UnitState {
     let unit_type = match tribe {
         TribeType::Hoodrick => UnitType::Archer,

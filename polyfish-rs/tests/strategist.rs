@@ -240,18 +240,10 @@ fn directed_turn(g: &mut Game, agent: &mut FixedAgent, goal: Option<&MacroGoal>)
 
 #[test]
 fn autonomous_archery_leads_to_an_archer_in_a_complete_turn() {
-    use polyfish::mapgen::{MapGenSettings, generate};
-    use polyfish::{MapType, ModeType, TechnologyType, UnitType};
+    use polyfish::{ModeType, TechnologyType, UnitType};
 
     let mut g = Game::new();
-    g.state = generate(MapGenSettings {
-        size: MapSize::Tiny,
-        map_type: MapType::Drylands,
-        tribes: vec![TribeType::Imperius, TribeType::Bardur],
-        seed: 1_410_088,
-        symmetric: true,
-        ..Default::default()
-    });
+    g.state = serde_json::from_str(include_str!("fixtures/mapgen_v1/archery.json")).unwrap();
     g.state.settings.mode = ModeType::Domination;
     g.state.settings.max_turns = 45;
     g.post_load();
@@ -465,33 +457,24 @@ mod tech_saving;
 
 #[test]
 fn advanced_research_gets_used_in_complete_games_under_fog() {
-    use polyfish::mapgen::{MapGenSettings, generate};
-    use polyfish::{MapType, ModeType, TechnologyType, UnitType};
-    for (seed, tribes, seat, tech, recruit) in [
+    use polyfish::{ModeType, TechnologyType, UnitType};
+    for (board, seat, tech, recruit) in [
         (
-            1_617_137,
-            vec![TribeType::Bardur, TribeType::Oumaji],
+            include_str!("fixtures/mapgen_v1/smithery.json"),
             1,
             TechnologyType::Smithery,
             UnitType::Swordsman,
         ),
         (
-            1_616_004,
-            vec![TribeType::Hoodrick, TribeType::Yadakk],
+            include_str!("fixtures/mapgen_v1/chivalry.json"),
             2,
             TechnologyType::Chivalry,
             UnitType::Knight,
         ),
     ] {
         let mut game = Game::new();
-        game.state = generate(MapGenSettings {
-            size: MapSize::Tiny,
-            map_type: MapType::Drylands,
-            tribes,
-            seed,
-            symmetric: true,
-            ..Default::default()
-        });
+        game.state = serde_json::from_str(board).unwrap();
+        let seed = game.state.settings.seed;
         game.state.settings.mode = ModeType::Domination;
         game.state.settings.max_turns = 45;
         game.post_load();

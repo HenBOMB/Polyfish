@@ -207,8 +207,7 @@ fn continents_duel_separation_covers_all_playable_tribes() {
 }
 
 #[test]
-fn asymmetric_small_continents_can_have_fewer_than_two_villages() {
-    // Characterize the existing village shortfall until that route is addressed.
+fn asymmetric_small_continents_has_two_expansion_villages() {
     let state = generate(MapGenSettings {
         size: MapSize::Small,
         map_type: MapType::Continents,
@@ -228,8 +227,8 @@ fn asymmetric_small_continents_can_have_fewer_than_two_villages() {
         .filter(|&&idx| is_neutral_village(&state, idx))
         .count();
     assert!(
-        villages < 2,
-        "expected the known village shortfall, found {villages}"
+        villages >= 2,
+        "expected at least two land-connected villages, found {villages}"
     );
 }
 

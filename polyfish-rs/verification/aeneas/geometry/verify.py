@@ -94,6 +94,17 @@ def compile_model(dest, args, model='Geometry'):
     return lean_env
 
 
+def compile_proof(args, dest, env, module, audits):
+    filename = f'{module}.lean'
+    proof = dest / filename
+    if not proof.exists():
+        proof.write_bytes(Path(__file__).with_name(filename).read_bytes())
+    log = dest / f'{module}.log'
+    rc, output = run([args.lean, '-o', f'{module}.olean', filename], dest, env, log)
+    require(rc == 0, f'Lean theorem failed: {log}')
+    check_axioms(output, audits)
+
+
 def check_proof(dest, filename, proof, env, args, expected_theorems=(), *, expected_errors=()):
     (dest / filename).write_text(proof)
     log = dest / f'{Path(filename).stem}.log'

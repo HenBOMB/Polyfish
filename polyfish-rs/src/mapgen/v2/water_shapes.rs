@@ -129,7 +129,7 @@ fn pangea_width(w: i32) -> i32 {
     }
 }
 
-fn offshore(w: i32, n: usize, sym: bool, x: i32, y: i32) -> bool {
+pub(super) fn offshore(w: i32, n: usize, sym: bool, x: i32, y: i32) -> bool {
     let count = match w {
         11 => 0,
         14 => 1,

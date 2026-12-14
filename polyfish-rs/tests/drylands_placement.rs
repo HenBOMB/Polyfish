@@ -10,37 +10,35 @@ use polyfish::{
 };
 
 #[test]
-fn legacy_mapgen_reproduces_existing_boards() {
+fn v2_legacy_profile_reproduces_seeded_boards() {
     use TribeType::*;
 
     for (seed, tribes, map_type, expected) in [
-        (19, vec![Oumaji, Bardur], MapType::Drylands, 0x4556d72c),
-        (0, vec![Imperius, Bardur], MapType::Drylands, 0x49ad804c),
-        (-5, vec![XinXi, Oumaji], MapType::Drylands, 0x9937a424),
-        (23, vec![Oumaji, Bardur], MapType::Lakes, 0x9cd8b80c),
+        (19, vec![Oumaji, Bardur], MapType::Drylands, 0xdc3bc0c3),
+        (0, vec![Imperius, Bardur], MapType::Drylands, 0xeaca4b4d),
+        (-5, vec![XinXi, Oumaji], MapType::Drylands, 0xc6a97396),
+        (23, vec![Oumaji, Bardur], MapType::Lakes, 0xdf2bdb43),
     ] {
-        let board = generate(MapGenSettings {
+        let settings = MapGenSettings {
             size: MapSize::Tiny,
             map_type,
             tribes,
             seed,
             ..Default::default()
-        });
+        };
+        let board = generate(settings.clone());
         let json = serde_json::to_value(&board).unwrap();
+        assert_eq!(json, serde_json::to_value(generate(settings)).unwrap());
         assert!(json["settings"].get("mapgenProfile").is_none());
-        assert_eq!(
-            polyfish::hash::xxhash32(&serde_json::to_vec(&json).unwrap(), 0),
-            expected,
-            "legacy board changed for seed {seed}"
-        );
+        let hash = polyfish::hash::xxhash32(&serde_json::to_vec(&json).unwrap(), 0);
+        assert_eq!(hash, expected, "V2 legacy board changed for seed {seed}");
         let loaded: GameState = serde_json::from_value(json).unwrap();
         assert_eq!(loaded.settings.mapgen_profile, MapgenProfile::Legacy);
     }
 }
 
 #[test]
-#[ignore = "diagnostic witness for the current symmetry pass"]
-fn symmetric_drylands_spacing_counterexample() {
+fn symmetric_drylands_keeps_mirrored_villages_apart() {
     let board = generate(MapGenSettings {
         size: MapSize::Tiny,
         map_type: MapType::Drylands,
@@ -49,14 +47,17 @@ fn symmetric_drylands_spacing_counterexample() {
         seed: 1,
         version: 115,
     });
-    for index in [52, 63] {
-        assert_eq!(board.tiles[&index].capital_of, 0);
-        assert_eq!(
-            get_structure_type_at(&board, index),
-            Some(StructureType::Village)
-        );
+    let w = board.settings.size;
+    let villages: Vec<_> = (0..w * w)
+        .filter(|&k| get_structure_type_at(&board, k) == Some(StructureType::Village))
+        .collect();
+    assert!(villages.len() > 2);
+    for (i, &k) in villages.iter().enumerate() {
+        assert!(villages.contains(&(w * w - 1 - k)));
+        for &j in &villages[..i] {
+            assert!(get_chebyshev_distance(k, j, w) >= 3, "{k} vs {j}");
+        }
     }
-    assert_eq!(get_chebyshev_distance(52, 63, board.settings.size), 1);
 }
 
 #[test]

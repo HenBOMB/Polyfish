@@ -1,4 +1,3 @@
-use super::PRIMARY_RESOURCE_CAP;
 use crate::types::{ResourceType, TribeType};
 
 fn factor_bits(resource: ResourceType, tribe: TribeType, inner: bool) -> (u32, u32) {
@@ -60,14 +59,6 @@ fn factor_bits(resource: ResourceType, tribe: TribeType, inner: bool) -> (u32, u
 pub(super) fn chance(resource: ResourceType, tribe: TribeType, inner: bool) -> f32 {
     let (base, multiplier) = factor_bits(resource, tribe, inner);
     f32::from_bits(base) * f32::from_bits(multiplier)
-}
-
-pub(super) fn capped(chance: f32, count: usize, count_tag: bool) -> f32 {
-    if count_tag && count >= PRIMARY_RESOURCE_CAP {
-        0.0
-    } else {
-        chance
-    }
 }
 
 #[cfg(test)]

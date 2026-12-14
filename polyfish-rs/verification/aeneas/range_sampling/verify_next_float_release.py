@@ -11,10 +11,9 @@ from pathlib import Path
 
 from audit_range_llbc import audit_call, audit_capture, local, must, named, tag
 from map_range_slice import main as render_range
-from verify_release import SOURCE, TARGET, digest
+from verify_release import SOURCE, TARGET, digest, require_range
 
 from verify import check_toolchain, mutate, record_completion, require, run
-from verify_capital_release import require_dependencies
 from verify_float import compile_module
 
 
@@ -127,7 +126,7 @@ def main():
     source = args.repo / SOURCE
     source_bytes = source.read_bytes()
     commit = run(['git', 'rev-parse', 'HEAD'], args.repo)
-    dependencies = require_dependencies(args, commit)
+    dependencies = require_range(args, source, commit)
     rust_env, versions = check_toolchain(args)
     (args.out / 'provenance.txt').write_text(
         f'Git commit: {commit}\nTarget: {TARGET}\nCargo invocation: --lib --locked --release --target {TARGET}\n'

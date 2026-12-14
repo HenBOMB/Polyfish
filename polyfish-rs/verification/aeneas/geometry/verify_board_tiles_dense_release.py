@@ -7,9 +7,8 @@ import re
 import tempfile
 from pathlib import Path
 
+from release_capture import RELEASE_CHECKS, TARGET, capture_release
 from verify import check_proof, check_toolchain, compile_model, mutate, parse_gate_args, record_completion, require, run
-from verify_capital_release import RELEASE_CHECKS, TARGET
-from verify_village_release import capture
 
 
 MODEL = 'BoardTilesDense'
@@ -59,7 +58,7 @@ def audit_capture(crate, llbc, sources):
 
 
 def check_capture(args, crate, dest, env, source):
-    llbc = capture(args, crate, dest, env, MODEL, ROOTS[0], additional_targets=ROOTS[1:])
+    llbc = capture_release(args, crate, dest, env, MODEL, ROOTS[0], additional_targets=ROOTS[1:])
     audit_capture(crate, llbc, {SOURCE: source})
     log = dest / 'aeneas.log'
     rc, _ = run([args.aeneas / 'aeneas', '-backend', 'lean', '-dest', dest, '-no-progress-bar',

@@ -7,6 +7,7 @@ import shutil
 from pathlib import Path
 
 from verify import ALLOWED_AXIOMS, check_toolchain, compile_model, parse_gate_args, require, run
+from verify_completion import record_completion
 
 
 FRAME = Path('src/mapgen/final_structure_frame.rs')
@@ -150,6 +151,7 @@ def reject_comparison(args, env, crate):
 
 def main():
     args = parse_gate_args('Verify the starting unit constructor boundary')
+    commit = run(['git', 'rev-parse', 'HEAD'], args.repo)
     env, versions = check_toolchain(args)
     env.setdefault('CARGO_TARGET_DIR', str(args.out / 'cargo-target'))
     crate = args.repo / 'polyfish-rs'
@@ -174,6 +176,7 @@ def main():
                'health_comparison': 'adapter_rejected', 'normal_return': 'proved'}
     (args.out / 'starting-unit.json').write_text(json.dumps(receipt, indent=2) + '\n')
     print('Total starting-unit proof passed. Wrong health and float comparison rejected.')
+    record_completion(args.out, commit)
 
 
 if __name__ == '__main__':

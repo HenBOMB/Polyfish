@@ -38,6 +38,18 @@ def require_rng(args, source, commit):
     return baseline
 
 
+def require_range(args, source, commit):
+    rng = require_rng(args, source, commit)
+    marker = args.range / 'completion.json'
+    require(json.loads(marker.read_text()) == completion_record(commit),
+            'Release range checks must come from this run')
+    provenance = (args.range / 'provenance.txt').read_text().splitlines()
+    require(f'Target: {TARGET}' in provenance and all(
+        f'Input SHA-256: {path} {digest(path)}' in provenance for path in (source, rng / 'Rng.llbc', rng / 'Rng.lean')
+    ), 'Expected the release float proof checked against this release RNG capture')
+    return [args.range / 'float-proof', args.range, rng]
+
+
 def check_reference_models(args):
     backend = args.aeneas / 'backends/lean/.lake/build/lib/lean'
     mathlib = args.mathlib / '.lake/build/lib/lean'

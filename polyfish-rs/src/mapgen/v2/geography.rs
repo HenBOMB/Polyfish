@@ -1,6 +1,6 @@
 use super::*;
 
-fn offshore(w: i32, sym: bool, x: i32, y: i32) -> bool {
+pub(super) fn offshore(w: i32, sym: bool, x: i32, y: i32) -> bool {
     let count = match w {
         11 => 0,
         14 => 1,

@@ -168,6 +168,39 @@ fn mirrored_capital_excludes_nearby_hidden_cities() {
 }
 
 #[test]
+fn generated_offshore_villages_have_support_without_sight() {
+    use crate::functions::get_structure_type_at;
+    use crate::mapgen::{MapGenSettings, generate};
+    use crate::{Game, MapSize, StructureType};
+
+    for (size, map_type, island, neighbor) in [
+        (MapSize::Small, MapType::Pangea, 19, 20),
+        (MapSize::Massive, MapType::Continents, 326, 356),
+    ] {
+        let mut game = Game {
+            state: generate(MapGenSettings {
+                size,
+                map_type,
+                ..Default::default()
+            }),
+        };
+        game.post_load();
+        let state = &game.state;
+        assert_eq!(
+            get_structure_type_at(state, island),
+            Some(StructureType::Village)
+        );
+        assert_eq!(state.tiles[&island].capital_of, 0);
+        assert!(!state.tiles[&island].explorers.contains(&1));
+        let belief = MapBelief::observe(state, 1);
+        assert!(belief.p_village(island) > 0.0, "{map_type:?} {island}");
+        assert_eq!(belief.p_village(neighbor), 0.0);
+        let legacy = MapBelief::observe_with(state, 1, super::Fidelity::LegacyBugs);
+        assert_eq!(legacy.p_village(island), 0.0);
+    }
+}
+
+#[test]
 fn lakes_suburbs_can_use_the_inner_edge() {
     let mut board = observation(MapgenProfile::Legacy);
     let index = 4 * board.width + 1;
