@@ -1,28 +1,29 @@
-import TinyCore
+import V2Core
 import BoardConstruction
 
 open Aeneas Aeneas.Std Result ControlFlow
 open polyfish polyfish.types polyfish.states polyfish.mapgen polyfish.mapgen.v2
 
-namespace Tiny
+namespace V2
 
 structure Projection (p : v2.Plan) (f : Fields) (k : I32) (cell : LayoutWrites.Cell) : Prop where
   neutral : cell.tile.capital_of = 0#i32 ∧ cell.tile._unit_owner_id = none ∧
     cell.tile.owner = 0#i32 ∧ cell.tile.ruling_city_coords = none
-  pos : BoardConstruction.Canonical 11#i32 k cell.tile.coords
+  pos : BoardConstruction.Canonical p.width k cell.tile.coords
   readback : ∃ plot, p.read f k = ok plot ∧ cell.tile.terrain_type = plot.ground ∧
     v2.contents plot.feature = ok (cell.building, cell.item)
 
 def Drawn (p : v2.Plan) (f : Fields) (cells : List LayoutWrites.Cell) :=
-  cells.length = 121 ∧ ∀ k cell, Key k → cells[k.val.toNat]? = some cell → Projection p f k cell
+  (cells.length : Int) = p.area.val ∧ ∀ k cell, Key p k → cells[k.val.toNat]? = some cell → Projection p f k cell
 
-theorem coords_total (k : I32) (h : Key k) :
-    coords.Coords.from_index k 11#i32 ⦃ z => BoardConstruction.Canonical 11#i32 k z ⦄ := by
+theorem coords_total (p : Plan) (hp : Bounds p) (k : I32) (h : Key p k) :
+    coords.Coords.from_index k p.width ⦃ z => BoardConstruction.Canonical p.width k z ⦄ := by
+  have wide := hp.wide.1
+  have hw : p.width.val ≠ 0 := by omega
   unfold coords.Coords.from_index
-  apply WP.spec_bind (I32.rem_spec k (y := 11#i32) (by decide))
+  apply WP.spec_bind (I32.rem_spec k (y := p.width) hw)
   intro x hx
-  apply WP.spec_bind (I32.div_spec (x := k) (y := 11#i32) (by decide)
-    (by change ¬ (_ ∧ (11 : Int) = -1); omega))
+  apply WP.spec_bind (I32.div_spec (x := k) (y := p.width) hw (by omega))
   intro y hy
   rw [Int.tmod_eq_emod_of_nonneg h.1] at hx
   rw [Int.tdiv_eq_ediv_of_nonneg h.1] at hy
@@ -59,7 +60,7 @@ private theorem climate_total (plot : Plot) :
       cases tribe <;> exact (WP.spec_ok _).mpr trivial
 
 private def RowsOK (p : Plan) (f : Fields) (cells : List LayoutWrites.Cell) :=
-  ∀ k cell, Key k → cells[k.val.toNat]? = some cell → Projection p f k cell
+  ∀ k cell, Key p k → cells[k.val.toNat]? = some cell → Projection p f k cell
 
 private theorem append_projection (p : Plan) (f : Fields) (cells : List LayoutWrites.Cell)
     (j : I32) (cell : LayoutWrites.Cell) (size : (cells.length : Int) = j.val)
@@ -78,23 +79,26 @@ private theorem append_projection (p : Plan) (f : Fields) (cells : List LayoutWr
       simpa only [← key, yep] using fresh
     · contradiction
 
-theorem paint_total (p : v2.Plan) (f : Fields) (l : board.Layout) (h : LayoutWrites.Encodes l []) :
-    p.finish_loop 121#i32 f l 0#i32 ⦃ z => ∃ cells, LayoutWrites.Encodes z cells ∧ Drawn p f cells ⦄ := by
+theorem paint_total (p : v2.Plan) (hp : Bounds p) (f : Fields) (l : board.Layout)
+    (h : LayoutWrites.Encodes l []) :
+    Plan.finish_loop p.width p.area p.last p.homes p.capitals p.symmetric p.lights f l 0#i32
+      ⦃ z => ∃ cells, LayoutWrites.Encodes z cells ∧ Drawn p f cells ⦄ := by
+  obtain ⟨areaLo, areaHi⟩ := hp.size
   let stateInv (state : board.Layout × I32) :=
     let (layout, index) := state
-    0 ≤ index.val ∧ index.val ≤ 121 ∧ ∃ cells,
+    0 ≤ index.val ∧ index.val ≤ p.area.val ∧ ∃ cells,
       LayoutWrites.Encodes layout cells ∧ (cells.length : Int) = index.val ∧ RowsOK p f cells
   unfold Plan.finish_loop
-  refine loop.spec_decr_nat (fun (state : board.Layout × I32) => (121 - state.2.val).toNat)
+  refine loop.spec_decr_nat (fun (state : board.Layout × I32) => (p.area.val - state.2.val).toNat)
     stateInv _ _ _ ?_ ?_
   · rintro ⟨layout, index⟩ ⟨lo, up, cells, enc, size, rows⟩
     unfold Plan.finish_loop.body
-    by_cases hlt : index.val < 121
-    · have step : index < 121#i32 := by exact (IScalar.lt_equiv _ _).mpr hlt
-      have key : Key index := ⟨lo, hlt⟩
-      obtain ⟨plot, hp, _⟩ := QuotaProof.returns (read_total p f index key)
-      simp only [step, ite_true, hp, WIDTH, bind_ok]
-      apply WP.spec_bind (coords_total index key)
+    by_cases hlt : index.val < p.area.val
+    · have step : index < p.area := by exact (IScalar.lt_equiv _ _).mpr hlt
+      have key : Key p index := ⟨lo, hlt⟩
+      obtain ⟨plot, hit, _⟩ := QuotaProof.returns (read_total p hp f index key)
+      simp only [step, ite_true, hit, bind_ok]
+      apply WP.spec_bind (coords_total p hp index key)
       intro xy hxy
       apply WP.spec_bind (climate_total plot)
       intro climate _
@@ -105,25 +109,25 @@ theorem paint_total (p : v2.Plan) (f : Fields) (l : board.Layout) (h : LayoutWri
       let cell : LayoutWrites.Cell :=
         ⟨{ blank with coords := xy, terrain_type := plot.ground, climate := climate }, building, item⟩
       have cell_proj : Projection p f index cell :=
-        ⟨hblank, hxy, ⟨plot, hp, rfl, hc⟩⟩
+        ⟨hblank, hxy, ⟨plot, hit, rfl, hc⟩⟩
       have small : cells.length < 900 := by omega
       apply WP.spec_bind (LayoutWrites.push_exact layout cells cell enc small)
       intro next hnext
       simp only [lift, bind_ok, WP.spec_ok]
       change stateInv (next, I32.wrapping_add index 1#i32) ∧ _
-      have hstep := succ_key index key
+      have hstep := succ_key p hp index key
       refine ⟨⟨by omega, by omega, cells ++ [cell], hnext, ?_, ?_⟩, ?_⟩
       · simp only [List.length_append, List.length_singleton, hstep]
         omega
       · exact append_projection p f cells index cell size rows cell_proj
-      · change (121 - (I32.wrapping_add index 1#i32).val).toNat < (121 - index.val).toNat
+      · change (p.area.val - (I32.wrapping_add index 1#i32).val).toNat < (p.area.val - index.val).toNat
         omega
-    · have stop : ¬ index < 121#i32 := by exact fun test => hlt ((IScalar.lt_equiv _ _).mp test)
+    · have stop : ¬ index < p.area := by exact fun test => hlt ((IScalar.lt_equiv _ _).mp test)
       simp only [stop, ite_false, WP.spec_ok]
       exact ⟨cells, enc, ⟨by omega, rows⟩⟩
-  · exact ⟨by decide, by decide, [], h, rfl, by simp [RowsOK]⟩
+  · exact ⟨by decide, by change 0 ≤ p.area.val; omega, [], h, rfl, by simp [RowsOK]⟩
 
 #print axioms coords_total
 #print axioms paint_total
 
-end Tiny
+end V2

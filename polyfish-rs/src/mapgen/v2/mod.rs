@@ -1,17 +1,13 @@
-//! Constructive Tiny Drylands duels. Public routing stays in V1 until cutover.
+//! Constructive Drylands maps. Public routing stays in V1 until cutover.
 
 use super::{MapGenSettings, MapgenProfile, board, players, quota::reserve, start_board};
 use crate::coords::Coords;
 use crate::dotnet_rng::DotNetRandom;
 use crate::states::{GameState, ResourceState, StructureState, TileState};
-use crate::types::{MapSize, MapType, ResourceType, StructureType, TerrainType, TribeType};
+use crate::types::{MapType, ResourceType, StructureType, TerrainType, TribeType};
 
 mod distribution;
 mod terrain;
-
-const WIDTH: i32 = 11;
-const AREA: i32 = WIDTH * WIDTH;
-const LAST: i32 = AREA - 1;
 
 #[derive(Clone, Copy)]
 enum Feature {
@@ -29,7 +25,7 @@ struct Plot {
     feature: Feature,
 }
 
-type Fields = [Plot; AREA as usize];
+type Fields = [Plot; 900];
 
 struct Home {
     tribe: TribeType,
@@ -37,8 +33,11 @@ struct Home {
 }
 
 struct Plan {
-    first: Home,
-    second: Home,
+    width: i32,
+    area: i32,
+    last: i32,
+    homes: Vec<Home>,
+    capitals: Vec<Coords>,
     symmetric: bool,
     lights: bool,
 }
@@ -66,42 +65,121 @@ impl Home {
     }
 }
 
-impl Plan {
-    fn choose(a: TribeType, b: TribeType, symmetric: bool, version: i32, draw: i32) -> Self {
-        // Opposite Tiny quadrants. A symmetric second capital rotates around the board center.
-        let (left, right) = match draw % 4 {
-            0 => (24, 84),
-            1 => (29, 79),
-            2 => (79, 29),
-            _ if symmetric => (96, 24),
-            _ => (84, 24),
+struct Frame {
+    x0: i32,
+    x1: i32,
+    middle: i32,
+    y0: i32,
+    y1: i32,
+}
+
+impl Frame {
+    fn new(width: i32, crowded: bool, symmetric: bool, draw: i32) -> Self {
+        let middle = 2 + width / 3;
+        let high = if symmetric {
+            width - 3
+        } else if crowded {
+            2 + 2 * (width / 3)
+        } else {
+            2 + width / 2
         };
-        let right = if symmetric { LAST - left } else { right };
-        let first = reserve::for_sites(left, left - 1, left + 1, a);
-        let mut second = reserve::for_sites(right, right - WIDTH - 1, right - WIDTH + 1, b);
-        if symmetric && first.resource == second.resource {
-            second.first = LAST - first.first;
-            second.second = LAST - first.second;
-        }
+        let (x0, x1) = if draw % 2 == 0 { (2, high) } else { (high, 2) };
+        let (y0, y1) = if draw % 4 < 2 { (2, high) } else { (high, 2) };
         Self {
-            first: Home {
-                tribe: a,
-                start: first,
-            },
-            second: Home {
-                tribe: b,
-                start: second,
-            },
-            symmetric,
-            lights: version >= 114,
+            x0,
+            x1,
+            middle,
+            y0,
+            y1,
         }
     }
 
-    fn direct(&self, key: i32) -> Option<Plot> {
-        match self.first.reserved(key) {
-            Some(plot) => Some(plot),
-            None => self.second.reserved(key),
+    fn site(&self, width: i32, seat: usize) -> i32 {
+        let (x, y) = match seat {
+            0 => (self.x0, self.y0),
+            1 => (self.x1, self.y1),
+            2 => (self.x0, self.y1),
+            3 => (self.x1, self.y0),
+            4 => (self.middle, self.y0),
+            _ => (self.middle, self.y1),
+        };
+        y * width + x
+    }
+}
+
+impl Home {
+    fn new(
+        tribe: TribeType,
+        center: i32,
+        width: i32,
+        reflect: bool,
+        previous: ResourceType,
+    ) -> Self {
+        let mut start = reserve::for_sites(center, center - 1, center + 1, tribe);
+        if reflect {
+            if start.resource == previous {
+                start.first = center + 1;
+                start.second = center - 1;
+            } else {
+                start.first = center - width - 1;
+                start.second = center - width + 1;
+            }
         }
+        Self { tribe, start }
+    }
+}
+
+impl Plan {
+    fn choose(cfg: &MapGenSettings, width: i32, draw: i32) -> Self {
+        let area = width * width;
+        let n = cfg.tribes.len();
+        let symmetric = cfg.symmetric && n == 2;
+        let frame = Frame::new(width, n >= 5, symmetric, draw);
+        let mut homes = Vec::with_capacity(n);
+        let mut capitals = Vec::with_capacity(n);
+        let mut previous = ResourceType::None;
+        while homes.len() < n {
+            let i = homes.len();
+            let center = frame.site(width, i);
+            let home = Home::new(cfg.tribes[i], center, width, symmetric && i == 1, previous);
+            previous = home.start.resource;
+            homes.push(home);
+            capitals.push(Coords::from_index(center, width));
+        }
+        Self {
+            width,
+            area,
+            last: area - 1,
+            homes,
+            capitals,
+            symmetric,
+            lights: cfg.version >= 114,
+        }
+    }
+
+    #[cfg(test)]
+    fn duel(a: TribeType, b: TribeType, symmetric: bool, version: i32, draw: i32) -> Self {
+        Self::choose(
+            &MapGenSettings {
+                tribes: vec![a, b],
+                symmetric,
+                version,
+                ..Default::default()
+            },
+            11,
+            draw,
+        )
+    }
+
+    fn direct(&self, key: i32) -> Option<Plot> {
+        let mut i = 0;
+        while i < self.homes.len() {
+            if let Some(plot) = self.homes[i].reserved(key) {
+                return Some(plot);
+            }
+            i += 1;
+        }
+        None
     }
 
     fn reserved(&self, key: i32) -> Option<Plot> {
@@ -109,7 +187,7 @@ impl Plan {
             return Some(plot);
         }
         if self.symmetric {
-            if let Some(mut plot) = self.direct(LAST - key) {
+            if let Some(mut plot) = self.direct(self.last - key) {
                 plot.climate = self.opposite(plot.climate);
                 return Some(plot);
             }
@@ -118,17 +196,20 @@ impl Plan {
     }
 
     fn opposite(&self, tribe: TribeType) -> TribeType {
-        if tribe == self.first.tribe {
-            self.second.tribe
+        if self.homes.len() != 2 {
+            return tribe;
+        }
+        if tribe == self.homes[0].tribe {
+            self.homes[1].tribe
         } else {
-            self.first.tribe
+            self.homes[0].tribe
         }
     }
 
     // A symmetric pair has a single mutable slot. Reservations never live in that layer.
     fn slot(&self, key: i32) -> i32 {
-        if self.symmetric && key > LAST / 2 {
-            LAST - key
+        if self.symmetric && key > self.last / 2 {
+            self.last - key
         } else {
             key
         }
@@ -147,12 +228,12 @@ impl Plan {
     }
 
     fn finish(&self, fields: &Fields, cfg: &MapGenSettings, profile: MapgenProfile) -> GameState {
-        let mut layout = board::Layout::new(AREA as usize);
+        let mut layout = board::Layout::new(self.area as usize);
         let mut key = 0;
-        while key < AREA {
+        while key < self.area {
             let plot = self.read(fields, key);
             let tile = TileState {
-                coords: Coords::from_index(key, WIDTH),
+                coords: Coords::from_index(key, self.width),
                 terrain_type: plot.ground,
                 climate: match plot.ground {
                     TerrainType::Water => TribeType::Nature,
@@ -164,11 +245,7 @@ impl Plan {
             layout.push(tile, structure, resource);
             key += 1;
         }
-        let capitals = [
-            Coords::from_index(self.first.start.capital, WIDTH),
-            Coords::from_index(self.second.start.capital, WIDTH),
-        ];
-        let prepared = board::prepare(cfg, profile, layout, &capitals, self.symmetric);
+        let prepared = board::prepare(cfg, profile, layout, &self.capitals, self.symmetric);
         players::finish(prepared, &cfg.tribes)
     }
 }
@@ -190,41 +267,38 @@ fn contents(feature: Feature) -> (Option<StructureState>, Option<ResourceState>)
     )
 }
 
-// Any stride from 1 to 10 is coprime to 11², so a pass visits every index exactly once.
+// These primes are coprime to every board area and spread short passes across rows.
 struct Order {
     offset: i32,
     stride: i32,
 }
 
 impl Order {
-    fn draw(rng: &mut DotNetRandom) -> Self {
-        Self {
-            offset: rng.internal_sample() % AREA,
-            stride: rng.internal_sample() % (WIDTH - 1) + 1,
-        }
+    fn draw(rng: &mut DotNetRandom, p: &Plan) -> Self {
+        let offset = rng.internal_sample() % p.area;
+        let stride = if rng.internal_sample() % 2 == 0 {
+            149
+        } else {
+            541
+        };
+        Self { offset, stride }
     }
 
-    fn at(&self, step: i32) -> i32 {
-        (self.offset + step * self.stride) % AREA
+    fn at(&self, step: i32, area: i32) -> i32 {
+        (self.offset + step * self.stride) % area
     }
 }
 
-pub(crate) fn tiny_duel(cfg: &MapGenSettings, profile: MapgenProfile) -> Option<GameState> {
-    if !matches!(cfg.size, MapSize::Tiny)
-        || !matches!(cfg.map_type, MapType::Drylands)
-        || cfg.tribes.len() != 2
-        || (cfg.symmetric && !matches!(profile, MapgenProfile::Legacy))
+pub(crate) fn drylands(cfg: &MapGenSettings, profile: MapgenProfile) -> Option<GameState> {
+    let width = cfg.size.get_size();
+    if !matches!(cfg.map_type, MapType::Drylands)
+        || cfg.tribes.len() > 6
+        || !profile.supports(width, cfg.map_type, cfg.tribes.len(), cfg.symmetric)
     {
         return None;
     }
     let mut rng = DotNetRandom::new(start_board::rng_seed(cfg.seed));
-    let plan = Plan::choose(
-        cfg.tribes[0],
-        cfg.tribes[1],
-        cfg.symmetric,
-        cfg.version,
-        rng.internal_sample(),
-    );
+    let plan = Plan::choose(cfg, width, rng.internal_sample());
     let mut fields = plan.biomes(&mut rng);
     plan.villages(&mut fields, profile, &mut rng);
     plan.resources(&mut fields, &mut rng);
@@ -233,5 +307,7 @@ pub(crate) fn tiny_duel(cfg: &MapGenSettings, profile: MapgenProfile) -> Option<
     Some(plan.finish(&fields, cfg, profile))
 }
 
+#[cfg(test)]
+mod roster_tests;
 #[cfg(test)]
 mod tests;

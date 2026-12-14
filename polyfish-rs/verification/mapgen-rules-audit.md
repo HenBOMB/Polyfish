@@ -331,13 +331,19 @@ constructors. No theorem relies on the numeric encoding of technologies.
 Opaque payload types and sparse getters are present in the translation.
 Dense readback proofs require no behavior from the sparse getters.
 
-### Internal V2 Tiny Drylands duels
+### Internal V2 Drylands
 
-[`tiny_duel`](../src/mapgen/v2/mod.rs) accepts two tribes on Tiny Drylands,
-including repeated and sentinel values. Asymmetric games permit every profile.
-Symmetric games use Legacy. Public calls still use V1.
+[`drylands`](../src/mapgen/v2/mod.rs) accepts every size and zero to six
+tribes, including repeated and sentinel values. Asymmetric duels permit
+every profile. Other configurations use Legacy. Symmetry takes effect
+only for duels. Public calls still use V1.
 
-The first draw selects opposite quadrants. Each capital and its required
+The first draw chooses a horizontal and vertical orientation for the
+[starting positions](aeneas/geometry/V2Frame.lean#L13). Up to four players
+use distinct corners of a two-by-two grid. Five and six players use the
+outer rows of a three-by-three grid. Each axis starts two tiles into its
+region. Symmetric duels use opposite positions two tiles from the edges.
+The radius-one city squares never overlap. Each capital and its required
 terrain and resources take precedence over every mutable tile. Rotation
 shares one mutable slot per pair. Different quotas reserve both sets of
 sites under rotation. The version gate for corner lighthouses is 114.
@@ -348,20 +354,21 @@ thresholds and modular draws from the existing RNG. Historical seed output
 changes. Fairness is best effort and does not promise equal yields.
 The [tests](../src/mapgen/v2/tests.rs) exercise the assembled boards.
 
-[`Tiny.tiny_duel_total`](aeneas/geometry/TinyDuel.lean#L44) proves that
+[`V2.drylands_total`](aeneas/geometry/V2Drylands.lean#L50) proves that
 the captured Rust call returns `Some(GameState)` for every seed, version and
-tribe pair in this domain. The two capitals are distinct and each player
+roster in this domain. The capitals are distinct and each player
 owns the required sites in their starting city. The proof starts with the
 actual seed conversion and RNG constructor. It runs the biome, village,
 resource, balance and ruin loops and proves the reserved sites survive
-**any** mutable field contents. It then follows all 121 layout writes
+**any** mutable field contents. It then follows every layout write
 through the shared board and player constructors described above.
 
 The quota gate compiles the RNG lemmas against the same release capture.
-An independent [contract](aeneas/geometry/TinyContract.lean#L10) checks
-the inputs and returned starts. Restricting the theorem to one seed fails
+An independent [contract](aeneas/geometry/V2Contract.lean#L10) checks
+the inputs and returned starts. A separate theorem covers the empty roster
+and the absence of capital and unit markers. Restricting the theorem to one seed fails
 this check even when its name and axiom dependencies stay unchanged.
-Duplicating the first quota site in Rust must fail `Tiny.choose_total`.
+Duplicating the first quota site in Rust must fail `V2.make_home`.
 Replacing the shared territory owner write with zero must fail
 `TerritoryProof.claim_step`. These checks exercise the proof dependencies
 without assuming the generator succeeds. The proof does not establish

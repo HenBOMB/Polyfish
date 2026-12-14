@@ -24,26 +24,63 @@ fn biome(tribe: TribeType, roll: i32) -> TerrainType {
     }
 }
 
+fn ruin_budget(width: i32) -> i32 {
+    match width {
+        11 => 4,
+        14 => 5,
+        16 => 7,
+        18 => 9,
+        20 => 11,
+        _ => 23,
+    }
+}
+
 impl Plan {
+    fn affinity(&self, key: i32, rng: &mut DotNetRandom) -> TribeType {
+        let mut best = 100;
+        let mut climate = TribeType::Nature;
+        let mut i = 0;
+        while i < self.homes.len() {
+            let home = &self.homes[i];
+            let score = distance(key, home.start.capital, self.width) + rng.internal_sample() % 4;
+            if score < best {
+                best = score;
+                climate = home.tribe;
+            }
+            i += 1;
+        }
+        climate
+    }
+
+    fn clear(&self, profile: MapgenProfile, key: i32) -> bool {
+        let mut i = 0;
+        while i < self.homes.len() {
+            if profile.blocks_village(key, self.homes[i].start.capital, self.width, true) {
+                return false;
+            }
+            i += 1;
+        }
+        true
+    }
+
     pub(super) fn biomes(&self, rng: &mut DotNetRandom) -> Fields {
         let empty = Plot {
             ground: TerrainType::Field,
             climate: TribeType::Nature,
             feature: Feature::Empty,
         };
-        let mut fields = [empty; AREA as usize];
+        let mut fields = [empty; 900];
         let mut key = 0;
-        while key < AREA {
+        while key < self.area {
             if self.slot(key) == key && self.reserved(key).is_none() {
-                let a = distance(key, self.first.start.capital, WIDTH);
-                let b = distance(key, self.second.start.capital, WIDTH);
-                let climate = if a + rng.internal_sample() % 4 < b + 2 {
-                    self.first.tribe
-                } else {
-                    self.second.tribe
-                };
+                let climate = self.affinity(key, rng);
                 let ground = biome(climate, rng.internal_sample() % 10_000);
-                let feature = if self.lights && matches!(key, 0 | 10 | 110 | 120) {
+                let feature = if self.lights
+                    && (key == 0
+                        || key == self.width - 1
+                        || key == self.area - self.width
+                        || key == self.last)
+                {
                     Feature::Lighthouse
                 } else {
                     Feature::Empty
@@ -61,24 +98,23 @@ impl Plan {
 
     fn can_settle(&self, fields: &Fields, profile: MapgenProfile, key: i32) -> bool {
         if self.slot(key) != key
-            || !profile.village_edge_allows(key, WIDTH)
+            || !profile.village_edge_allows(key, self.width)
             || self.reserved(key).is_some()
             || (self.symmetric
-                && key != LAST - key
-                && profile.blocks_village(key, LAST - key, WIDTH, false))
+                && key != self.last - key
+                && profile.blocks_village(key, self.last - key, self.width, false))
             || !matches!(
                 fields[key as usize].ground,
                 TerrainType::Field | TerrainType::Forest
             )
-            || profile.blocks_village(key, self.first.start.capital, WIDTH, true)
-            || profile.blocks_village(key, self.second.start.capital, WIDTH, true)
+            || !self.clear(profile, key)
         {
             return false;
         }
         let mut other = 0;
-        while other < AREA {
+        while other < self.area {
             if matches!(fields[self.slot(other) as usize].feature, Feature::Village)
-                && profile.blocks_village(key, other, WIDTH, false)
+                && profile.blocks_village(key, other, self.width, false)
             {
                 return false;
             }
@@ -93,10 +129,10 @@ impl Plan {
         profile: MapgenProfile,
         rng: &mut DotNetRandom,
     ) {
-        let order = Order::draw(rng);
+        let order = Order::draw(rng, self);
         let mut step = 0;
-        while step < AREA {
-            let key = order.at(step);
+        while step < self.area {
+            let key = order.at(step, self.area);
             if self.can_settle(fields, profile, key) {
                 fields[key as usize].ground = TerrainType::Field;
                 fields[key as usize].feature = Feature::Village;
@@ -109,9 +145,13 @@ impl Plan {
         if self.slot(key) != key || !matches!(self.read(fields, key).feature, Feature::Empty) {
             return false;
         }
+        let mirror = self.last - key;
+        if self.symmetric && key != mirror && distance(key, mirror, self.width) <= 1 {
+            return false;
+        }
         let mut other = 0;
-        while other < AREA {
-            if distance(key, other, WIDTH) <= 1
+        while other < self.area {
+            if distance(key, other, self.width) <= 1
                 && matches!(
                     self.read(fields, other).feature,
                     Feature::Village | Feature::Ruin
@@ -126,11 +166,14 @@ impl Plan {
 
     pub(super) fn ruins(&self, fields: &mut Fields, rng: &mut DotNetRandom) {
         // All water on Drylands is reserved for starting fish, so there are no starfish sites.
-        let order = Order::draw(rng);
+        let order = Order::draw(rng, self);
         let mut step = 0;
-        let mut remaining = if self.symmetric { 2 } else { 4 };
-        while step < AREA && remaining > 0 {
-            let key = order.at(step);
+        let mut remaining = ruin_budget(self.width);
+        if self.symmetric {
+            remaining /= 2;
+        }
+        while step < self.area && remaining > 0 {
+            let key = order.at(step, self.area);
             if self.can_ruin(fields, key) {
                 fields[key as usize].feature = Feature::Ruin;
                 remaining -= 1;

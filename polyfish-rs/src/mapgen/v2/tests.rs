@@ -98,7 +98,7 @@ fn entry_domain_and_settings() {
         MapgenProfile::DrylandsSpacing,
         MapgenProfile::DenseDrylands,
     ] {
-        let state = tiny_duel(&s, profile).unwrap();
+        let state = drylands(&s, profile).unwrap();
         assert_eq!(
             (
                 state.settings.size,
@@ -112,22 +112,23 @@ fn entry_domain_and_settings() {
         assert_ne!(state.settings.symmetric, Some(true));
     }
     s.symmetric = true;
-    assert!(tiny_duel(&s, MapgenProfile::Legacy).is_some());
-    assert!(tiny_duel(&s, MapgenProfile::DenseDrylands).is_none());
+    assert!(drylands(&s, MapgenProfile::Legacy).is_some());
+    assert!(drylands(&s, MapgenProfile::DenseDrylands).is_none());
     s.symmetric = false;
     s.size = MapSize::Small;
-    assert!(tiny_duel(&s, MapgenProfile::Legacy).is_none());
+    assert!(drylands(&s, MapgenProfile::Legacy).is_some());
     s.size = MapSize::Tiny;
     s.map_type = MapType::Lakes;
-    assert!(tiny_duel(&s, MapgenProfile::Legacy).is_none());
+    assert!(drylands(&s, MapgenProfile::Legacy).is_none());
     s.map_type = MapType::Drylands;
     for roster in [vec![], vec![Imperius], vec![Imperius, Bardur, Oumaji]] {
         s.tribes = roster;
-        assert!(tiny_duel(&s, MapgenProfile::Legacy).is_none());
+        assert!(drylands(&s, MapgenProfile::Legacy).is_some());
+        assert!(drylands(&s, MapgenProfile::DenseDrylands).is_none());
     }
     for roster in [[None, Nature], [Imperius, Imperius]] {
         s.tribes = roster.to_vec();
-        assert!(tiny_duel(&s, MapgenProfile::Legacy).is_some());
+        assert!(drylands(&s, MapgenProfile::Legacy).is_some());
     }
 }
 
@@ -145,8 +146,8 @@ fn reproducible_and_seed_sensitive_at_integer_extremes() {
         i64::MAX,
     ] {
         let s = settings([Imperius, Bardur], seed);
-        let a = tiny_duel(&s, MapgenProfile::Legacy).unwrap();
-        let b = tiny_duel(&s, MapgenProfile::Legacy).unwrap();
+        let a = drylands(&s, MapgenProfile::Legacy).unwrap();
+        let b = drylands(&s, MapgenProfile::Legacy).unwrap();
         let snapshot = |state: &GameState| {
             (0..121)
                 .map(|i| {
@@ -220,7 +221,7 @@ fn every_ordered_pair_keeps_ownership_and_quotas() {
                 for symmetric in [false, true] {
                     let mut input = settings([a, b], seed);
                     input.symmetric = symmetric;
-                    let board = tiny_duel(&input, MapgenProfile::Legacy).unwrap();
+                    let board = drylands(&input, MapgenProfile::Legacy).unwrap();
                     check_start(&board, [a, b], seed);
                     if symmetric {
                         let caps = capitals(&board);
@@ -255,7 +256,7 @@ fn village_geometry_and_maximal_placement() {
         for seed in 0..12 {
             let mut cfg = settings([TribeType::Imperius, TribeType::Bardur], seed);
             cfg.symmetric = symmetric;
-            let state = tiny_duel(&cfg, profile).unwrap();
+            let state = drylands(&cfg, profile).unwrap();
             check_start(&state, [TribeType::Imperius, TribeType::Bardur], seed);
             let caps = capitals(&state);
             let villages = villages(&state);
@@ -307,7 +308,7 @@ fn feature_legality_and_version_boundary() {
         for seed in 0..8 {
             let mut s = settings([TribeType::Imperius, TribeType::Bardur], seed);
             s.version = version;
-            let state = tiny_duel(&s, MapgenProfile::Legacy).unwrap();
+            let state = drylands(&s, MapgenProfile::Legacy).unwrap();
             let caps = capitals(&state);
             let villages = villages(&state);
             let ruins: Vec<_> = (0..121)
@@ -358,12 +359,12 @@ fn feature_legality_and_version_boundary() {
 
 #[test]
 fn symmetric_villages_respect_mountains_and_their_own_rotation() {
-    let plan = Plan::choose(TribeType::Imperius, TribeType::Imperius, true, 115, 1);
+    let plan = Plan::duel(TribeType::Imperius, TribeType::Imperius, true, 115, 1);
     let mut fields = [Plot {
         ground: TerrainType::Field,
         climate: TribeType::Imperius,
         feature: Feature::Empty,
-    }; 121];
+    }; 900];
     fields[60].ground = TerrainType::Mountain;
     plan.villages(
         &mut fields,
@@ -384,9 +385,9 @@ fn lighthouses_preserve_the_corner_biome() {
         let mut cfg = settings([TribeType::Imperius; 2], 0);
         cfg.symmetric = symmetric;
         cfg.version = 114;
-        let board = tiny_duel(&cfg, MapgenProfile::Legacy).unwrap();
+        let board = drylands(&cfg, MapgenProfile::Legacy).unwrap();
         cfg.version = 113;
-        let older = tiny_duel(&cfg, MapgenProfile::Legacy).unwrap();
+        let older = drylands(&cfg, MapgenProfile::Legacy).unwrap();
         for k in [0, 10, 110, 120] {
             assert_eq!(structure(&board, k), Some(StructureType::Lighthouse));
             assert_eq!(board.tiles[&k].climate, TribeType::Imperius);
@@ -397,7 +398,7 @@ fn lighthouses_preserve_the_corner_biome() {
 
 #[test]
 fn constructed_state_is_playable() {
-    let state = tiny_duel(
+    let state = drylands(
         &settings([TribeType::Imperius, TribeType::Bardur], 123),
         MapgenProfile::Legacy,
     )
@@ -409,16 +410,19 @@ fn constructed_state_is_playable() {
 
 #[test]
 fn all_pass_orders_cover_every_tile_once() {
-    for offset in 0..AREA {
-        for stride in 1..WIDTH {
-            let order = Order { offset, stride };
-            let mut seen = [false; AREA as usize];
-            for step in 0..AREA {
-                let slot = order.at(step) as usize;
-                assert!(!seen[slot]);
-                seen[slot] = true;
+    for width in [11, 14, 16, 18, 20, 30] {
+        let area = width * width;
+        for offset in 0..area {
+            for stride in [149, 541] {
+                let order = Order { offset, stride };
+                let mut seen = vec![false; area as usize];
+                for step in 0..area {
+                    let slot = order.at(step, area) as usize;
+                    assert!(!seen[slot]);
+                    seen[slot] = true;
+                }
+                assert!(seen.into_iter().all(|visited| visited));
             }
-            assert!(seen.into_iter().all(|visited| visited));
         }
     }
 }
@@ -428,7 +432,7 @@ fn unforced_starts_still_get_ordinary_resources_terrain_and_ruins() {
     let mut layouts = std::collections::HashSet::new();
     for seed in 0..64 {
         let cfg = settings([TribeType::Oumaji, TribeType::Oumaji], seed);
-        let state = tiny_duel(&cfg, MapgenProfile::Legacy).unwrap();
+        let state = drylands(&cfg, MapgenProfile::Legacy).unwrap();
         layouts.insert(capitals(&state));
         assert!((0..121).any(|i| resource(&state, i).is_some()));
         assert!((0..121).any(|i| structure(&state, i) == Some(StructureType::Ruin)));
