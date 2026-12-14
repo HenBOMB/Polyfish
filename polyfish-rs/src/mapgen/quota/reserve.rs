@@ -1,7 +1,7 @@
 use super::super::capital_resources::reserved_start;
 use crate::{ResourceType, TerrainType, TribeType};
 
-pub(super) struct Start {
+pub(in crate::mapgen) struct Start {
     pub capital: i32,
     pub first: i32,
     pub second: i32,
@@ -21,10 +21,19 @@ fn sites(width: i32, seat: i32, duel: bool) -> (i32, i32, i32) {
 }
 
 fn start(width: i32, seat: i32, duel: bool, tribe: TribeType) -> Start {
+    let (capital, first, second) = sites(width, seat, duel);
+    for_sites(capital, first, second, tribe)
+}
+
+pub(in crate::mapgen) fn for_sites(
+    capital: i32,
+    first: i32,
+    second: i32,
+    tribe: TribeType,
+) -> Start {
     use ResourceType::{Crop, Fish, Fruit, Game, Spores};
     use TerrainType::{Field, Forest, Water};
     use TribeType::*;
-    let (capital, first, second) = sites(width, seat, duel);
     let (resource, terrain, count) = match tribe {
         Imperius => (Fruit, Field, 2),
         Bardur | Elyrion => (Game, Forest, 2),
