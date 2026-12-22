@@ -123,6 +123,30 @@ mod native {
                 Query::Act(goal.clone(), target.to_vec(), moves.to_vec()),
             )
         }
+
+        #[cfg(all(feature = "metal-eval", target_os = "macos"))]
+        pub(super) fn sequence(
+            &self,
+            frame: &Frame,
+            goal: &Goal,
+            target: &[f32],
+            legal: &[[usize; 4]],
+            sampling: Option<(f32, u64)>,
+        ) -> Result<crate::metal_pilot::SequencePath, String> {
+            let Backend::Metal(client) = &self.backend else {
+                return Err("A1 sequence search requires the Metal backend".into());
+            };
+            client.sequence(
+                crate::native::ActorInput {
+                    obs: frame.pack_compact(),
+                    goal: goal.clone(),
+                    target: target.to_vec(),
+                    legal: legal.to_vec(),
+                    shared_board: None,
+                },
+                sampling,
+            )
+        }
     }
 
     fn goal_code(g: &Goal) -> [i64; 3] {
@@ -525,6 +549,11 @@ mod native {
 
     #[cfg(feature = "metal-eval")]
     fn start_metal(args: &Args) -> Result<(Client, String, Finish), String> {
+        if args.goal_executor == GoalExecutor::A1
+            && std::env::var_os("POLYFISH_LATENT_PROPOSAL").is_none()
+        {
+            return Err("A1 self-play requires POLYFISH_LATENT_PROPOSAL".into());
+        }
         let directory = args
             .native_model
             .as_deref()
@@ -541,14 +570,7 @@ mod native {
         if manifest["input_schema"] != input::SCHEMA || manifest["architecture"] != "units256" {
             return Err("graph Metal needs a units256 structured artifact".into());
         }
-        let pool = crate::native_batch::NativeBatchPool::start(
-            directory,
-            model,
-            args.native_evaluators,
-            args.native_batch_size,
-            args.native_batch_work,
-            args.native_coalesce_us,
-        )?;
+        let pool = crate::native_batch::NativeBatchPool::start(directory, model, args)?;
         let client = Client {
             backend: Backend::Metal(pool.client()),
             latent: 256,
@@ -647,8 +669,14 @@ mod native {
         if args.mode == Mode::GraphMoveForks {
             return comparison::move_forks::run(args);
         }
+        if args.mode == Mode::GraphSequenceCorpus {
+            return comparison::sequence_corpus::run(args);
+        }
         if args.mode == Mode::GraphActorSearchProbe {
             return comparison::actor_search_probe::run(args);
+        }
+        if args.mode == Mode::GraphPortfolio {
+            return comparison::portfolio::run(args);
         }
         if args.mode == Mode::GraphReplay {
             return comparison::replay(args);

@@ -46,9 +46,11 @@ async function loadReplay(filename) {
         const data = await response.json();
         if (!response.ok || data.status === 'error') throw new Error(data.message);
         enterReplayMode(data, filename);
+        return true;
     } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
         showToast(`Replay error: ${message}`);
+        return false;
     }
 }
 
@@ -84,6 +86,12 @@ function exitReplayMode() {
     REPLAY_MODE = false;
     document.getElementById('app-container').classList.remove('replay-mode');
     document.getElementById('replay-controls').classList.add('hidden');
+    const url = new URL(location.href);
+    if (url.searchParams.has('replay')) {
+        url.searchParams.delete('replay');
+        location.replace(url);
+        return;
+    }
     location.reload();
 }
 
@@ -134,7 +142,7 @@ function applyReplayState(data) {
         );
         incomeVal.textContent = `+${income}`;
     }
-    renderer.render(GAME_STATE, []);
+    renderer.render(GAME_STATE, [], playerId, data.legalMoves);
 }
 
 function updateReplayControls(data = {}) {

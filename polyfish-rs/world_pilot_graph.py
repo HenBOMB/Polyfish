@@ -240,7 +240,7 @@ class GraphPilot(nn.Module):
     def decode(self, h, z):
         return self.board_decoder(h), self.economy_decoder(z), self.tech_decoder(z)
 
-    def score_actors(self, h, z, goal, target, moves, owners):
+    def actor_inputs(self, h, z, goal, target, moves, owners):
         g = self.goal_embedding(goal).index_select(0, owners)
         z = z.index_select(0, owners)
         m = self.move_embedding(moves)
@@ -250,7 +250,10 @@ class GraphPilot(nn.Module):
         source = tiles.index_select(0, base + a.clamp_max(120)) * (a < 121).unsqueeze(1)
         dest = tiles.index_select(0, base + b.clamp_max(120)) * (b < 121).unsqueeze(1)
         future = z + self.fast(torch.cat((z, m, source, dest), 1))
-        return self.actor(torch.cat((z, future, target.index_select(0, owners), g, m), 1)).flatten()
+        return torch.cat((z, future, target.index_select(0, owners), g, m), 1)
+
+    def score_actors(self, h, z, goal, target, moves, owners):
+        return self.actor(self.actor_inputs(h, z, goal, target, moves, owners)).flatten()
 
     def score_plans(self, h, z, goals, owners):
         h = h.index_select(0, owners)

@@ -83,8 +83,8 @@ def receive(engine, profile=UNPROFILED, op="metadata"):
 
 
 @contextmanager
-def engine_session(command, profile=UNPROFILED):
-    with subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True) as engine:
+def engine_session(command, profile=UNPROFILED, *, env=None):
+    with subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, env=env) as engine:
         def request(op, **kwargs):
             with profile.span("rpc.write." + op):
                 engine.stdin.write(json.dumps({"op": op, **kwargs}, separators=(",", ":")) + "\n")

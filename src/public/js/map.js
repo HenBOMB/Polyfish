@@ -12,6 +12,35 @@ const CITY_HOUSE_SPOTS = [
 // World art shares the same depth scale. Offsets only break ties on the same tile.
 const WORLD_DEPTH = 2000;
 
+const TERRAIN_ABILITIES = new Set([
+    AbilityType.BurnForest, AbilityType.ClearForest, AbilityType.GrowForest,
+    AbilityType.Destroy, AbilityType.Decompose, AbilityType.BreakIce, AbilityType.EnchantAnimal,
+]);
+const UNIT_ABILITIES = new Set([
+    AbilityType.Convert, AbilityType.Recover, AbilityType.Disband, AbilityType.HealOthers,
+    AbilityType.Drain, AbilityType.FreezeArea, AbilityType.Boost, AbilityType.Explode, AbilityType.Promote,
+]);
+
+function unitActionSource(move) {
+    const source = move?.src ?? move?.src_index;
+    if (source == null) return null;
+
+    switch (move.moveType) {
+        case 1: // Step
+        case 2: // Attack
+        case 8: // Capture
+            return source;
+        case 3: { // Ability
+            const type = typeof move.type === 'object' ? move.type?.Ok : move.type;
+            return UNIT_ABILITIES.has(type) ? source : null;
+        }
+        case 4: // Summon or upgrade
+            return move.upgrade === true ? source : null;
+        default:
+            return null;
+    }
+}
+
 const STRUCTURE_ART = {
     1: 'village', 2: 'ruins', 3: 'road', 5: 'farm', 6: 'production', 8: 'port',
     12: 'lumber-hut', 13: 'production', 17: 'temple', 18: 'temple', 19: 'temple',
@@ -72,9 +101,13 @@ class MapRenderer {
         return { x: posX, y: posY };
     }
 
-    render(state, legalMoves, povOverride = null) {
+    render(state, legalMoves, povOverride = null, availableMoves = legalMoves) {
         const currentTribeId = povOverride !== null ? povOverride : state.settings.currentPlayerTurnId;
         this.currentPovId = currentTribeId;
+        this.availableMoves = availableMoves;
+        this.actionableUnitTiles = availableMoves?.length
+            ? new Set(availableMoves.map(unitActionSource).filter(source => source !== null))
+            : null;
 
         const unitsByIndex = {};
         const citiesByIndex = {};
@@ -321,7 +354,8 @@ class MapRenderer {
         const unitFile = unit && getUnitFile(unit.tribe.type, unit.unitType || unit.type);
         if (unitFile) {
             const classes = ['unit'];
-            if (unit.moved || unit.attacked) classes.push('exausted');
+            if (Number(unit.owner) === Number(currentTribeId) && this.actionableUnitTiles
+                && !this.actionableUnitTiles.has(idx)) classes.push('exhausted');
             if (unit.flipped) classes.push('flipped');
             if (selectedUnitIdx === idx) classes.push('selected-unit-highlight');
 
@@ -421,7 +455,7 @@ class MapRenderer {
         this.selectedIdx = this.isTileVisible(idx) && !repeatSelection ? idx : null;
         selectedUnitIdx = selectUnit ? this.selectedIdx : null;
 
-        this.render(GAME_STATE, currentLegalMoves);
+        this.render(GAME_STATE, currentLegalMoves, this.currentPovId, this.availableMoves);
         updateSelectionInfo(event.clientX, event.clientY);
     }
 
@@ -454,18 +488,7 @@ class MapRenderer {
             // Highlight the visual tile and its contents
             const data = this.elements.get(idx);
             if (data) {
-                // User Request: Don't highlight exhausted friendly units
-                let skipHighlight = false;
-                const activeTribeId = GAME_STATE.settings.currentPlayerTurnId;
-                const activeTribe = GAME_STATE.tribes[activeTribeId];
-
-                // Check if it's a friendly unit
-                if (unit && activeTribe && unit.tribe.type === activeTribe.type) {
-                    // Check if active (has moves)
-                    const hasMoves = currentLegalMoves.some(m => m.src === idx || m.src_index === idx);
-                    if (!hasMoves) skipHighlight = true;
-                }
-
+                const skipHighlight = data.layers['unit']?.classList.contains('exhausted');
                 if (!skipHighlight) {
                     if (data.layers['ground']) {
                         data.layers['ground'].classList.add('tile-hover-highlight');

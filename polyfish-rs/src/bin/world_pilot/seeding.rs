@@ -88,15 +88,19 @@ pub(super) fn seeds(args: &Args) -> Result<Vec<SeedEntry>, String> {
             })
             .collect::<Result<Vec<_>, String>>()?
     };
-    if matches!(
-        args.mode,
-        Mode::GreedyReplay
-            | Mode::StrategistReplay
-            | Mode::GraphForkPanel
-            | Mode::GraphMoveForks
-            | Mode::GraphMirror
-            | Mode::PpoCollect
-    ) {
+    if args.actor_chunks_split.is_some()
+        || (args.mode == Mode::GraphPortfolio && args.output.is_some())
+        || matches!(
+            args.mode,
+            Mode::GreedyReplay
+                | Mode::StrategistReplay
+                | Mode::GraphForkPanel
+                | Mode::GraphMoveForks
+                | Mode::GraphSequenceCorpus
+                | Mode::GraphMirror
+                | Mode::PpoCollect
+        )
+    {
         let fixed: SeedManifest =
             serde_json::from_str(include_str!("../../../tests/fixtures/eval_seeds.json"))
                 .map_err(|error| format!("invalid held-out seeds: {error}"))?;
@@ -112,30 +116,33 @@ pub(super) fn seeds(args: &Args) -> Result<Vec<SeedEntry>, String> {
 }
 
 pub(super) fn seed_game(entry: SeedEntry, max_turns: i32) -> Game {
-    seeded_game_with_tribes(
-        entry.seed,
-        max_turns,
-        entry
-            .tribes
-            .unwrap_or((TribeType::Imperius, TribeType::Oumaji)),
-    )
+    seed_game_at_size(entry, max_turns, MapSize::Tiny)
 }
 
-pub(super) fn seeded_game_with_tribes(
-    seed: i64,
+pub(super) fn seed_game_at_size(entry: SeedEntry, max_turns: i32, size: MapSize) -> Game {
+    seed_game_with_rules(entry, max_turns, size, ModeType::Domination)
+}
+
+pub(super) fn seed_game_with_rules(
+    entry: SeedEntry,
     max_turns: i32,
-    tribes: (TribeType, TribeType),
+    size: MapSize,
+    mode: ModeType,
 ) -> Game {
+    let (left, right) = entry
+        .tribes
+        .unwrap_or((TribeType::Imperius, TribeType::Oumaji));
     let mut game = Game::new();
     game.state = generate(MapGenSettings {
-        size: MapSize::Tiny,
+        size,
         map_type: MapType::Drylands,
-        tribes: vec![tribes.0, tribes.1],
-        seed,
+        tribes: vec![left, right],
+        seed: entry.seed,
         ..Default::default()
     });
-    game.state.initial_seed = seed;
-    game.state.settings.mode = ModeType::Domination;
+    game.state.initial_seed = entry.seed;
+    game.state.settings.mode = mode;
+    game.state.settings.win_by_capital = mode == ModeType::Might;
     game.state.settings.max_turns = max_turns;
     game.state.settings._fow = true;
     game.post_load();

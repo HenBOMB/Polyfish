@@ -9,7 +9,7 @@ mod economy;
 mod goal;
 mod growth;
 mod orders;
-pub use goal::{MacroGoal, OrderKind, PrepareTarget, SaveTarget, Stance};
+pub use goal::{MacroGoal, OrderKind, PrepareTarget, SaveTarget, Stance, technology_route};
 mod knight;
 mod pressure;
 mod recruitment;
@@ -77,6 +77,32 @@ impl Strategist {
         moves: &[Box<dyn Move>],
         goal: Option<&MacroGoal>,
     ) -> Option<usize> {
+        self.choose_impl(view, moves, goal, None)
+    }
+
+    /// Return the autonomous choice and its scoring of the same legal list.
+    pub fn choose_and_score(
+        &mut self,
+        view: &Game,
+        moves: &[Box<dyn Move>],
+    ) -> (Option<usize>, Vec<f32>) {
+        let mut scores = vec![f32::NEG_INFINITY; moves.len()];
+        let choice = self.choose_impl(view, moves, None, Some(&mut scores));
+        (choice, scores)
+    }
+
+    /// The named technology for the investment selected on the latest observation.
+    pub fn funding_target(&self) -> Option<crate::types::TechnologyType> {
+        self.growth.funding_target()
+    }
+
+    fn choose_impl(
+        &mut self,
+        view: &Game,
+        moves: &[Box<dyn Move>],
+        goal: Option<&MacroGoal>,
+        mut scores: Option<&mut [f32]>,
+    ) -> Option<usize> {
         if moves.is_empty() {
             return None;
         }
@@ -109,6 +135,9 @@ impl Strategist {
             self.growth.cancel();
         }
         if moves.len() == 1 {
+            if let Some(scores) = scores {
+                scores[0] = 0.0;
+            }
             return Some(0);
         }
         let paced = directive
@@ -143,6 +172,9 @@ impl Strategist {
             }
             if autonomous && matches!(mv.move_type(), MoveType::Step | MoveType::Attack) {
                 score = knight::score(view, &self.analysis, mv.as_ref(), score);
+            }
+            if let Some(scores) = scores.as_deref_mut() {
+                scores[index] = score;
             }
             let priority = if let Some((goal, save)) = &directive {
                 let Some(order) = self.orders.priority(&self.analysis, mv.as_ref()) else {

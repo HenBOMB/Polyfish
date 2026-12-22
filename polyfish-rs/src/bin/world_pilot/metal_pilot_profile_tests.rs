@@ -147,14 +147,15 @@ fn real_encoder_head_parity() {
     assert_eq!(plans.len(), plan_count);
     assert_eq!(actors.len(), actor_count);
     let raw = |pilot: &MetalPilot| {
-        let pending = pilot.submit(plans.clone(), actors.clone()).unwrap();
-        pending.barrier.wait_until_completed();
+        let mut pending = pilot.submit(plans.clone(), actors.clone()).unwrap();
+        pending.wait();
+        let read_started = Instant::now();
         let arrays = pending
             .outputs
             .iter()
             .map(|tensor| tensor.read_f32().unwrap())
             .collect::<Vec<_>>();
-        pending.finish().unwrap();
+        pending.release(read_started);
         arrays
     };
     let mut encoder = MetalPilot::load(&artifact, &model).unwrap();

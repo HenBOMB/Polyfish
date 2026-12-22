@@ -1,0 +1,23 @@
+{
+  "seed": 90461069,
+  "turn": 7,
+  "seat": 2,
+  "root_index": 4,
+  "goal": {"kind": 0, "tile": 31, "reserve": 0},
+  "legal_moves": [
+    [2, 29, 39, 192],
+    [1, 39, 49, 192],
+    [2, 54, 42, 192],
+    [2, 9, 10, 192],
+    [2, 30, 29, 192]
+  ],
+  "old_repair": [
+    [2, 29, 39, 192],
+    [1, 39, 49, 192],
+    [2, 54, 42, 192],
+    [2, 9, 10, 192],
+    [2, 54, 53, 192]
+  ],
+  "old_repair_legal_prefix": 4,
+  "description": "Move three vacates 54. The old repair replaces legal move five with a step from 54."
+}

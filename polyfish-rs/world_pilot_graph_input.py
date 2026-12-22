@@ -26,9 +26,9 @@ Observation = Tuple[Tensor, Tensor, GraphInput]  # Map, summary, graph.
 CompactedObservation = Tuple[Tensor, Tensor, GraphInput, Tensor]  # Includes per-tile unit indices.
 
 
-def structure_packed(x: Tensor) -> Observation:
+def structure_packed(x: Tensor, node_limit: int = NODES) -> Observation:
     board = x[:, :MAP].reshape(-1, 70, BOARD)
-    rows = x[:, OBS:-BOARD].reshape(-1, NODES, NODE)
+    rows = x[:, OBS:OBS + node_limit * NODE].reshape(-1, node_limit, NODE)
 
     def category(start, stop):
         planes = board[:, start:stop]
@@ -111,27 +111,40 @@ class UnitGraphPilot(StructuredGraphPilot):
         self.kind = nn.Embedding(6, 8, padding_idx=0)
         self.unit_to_map = nn.Linear(64, 32, bias=False)
         self.owner_field = UNIT_OWNER_FIELD
+        self.graph_node_limit = NODES
+        self.unit_node_limit = BOARD
         self.register_buffer("status_fields", torch.tensor(UNIT_STATUS_FIELDS))
         self.register_buffer("tile_ids", torch.arange(BOARD))
 
+    def input_from_packed(self, x):
+        return structure_packed(x, self.graph_node_limit)
+
     def unit_rows(self, board):
         n = board.size(0)
+        tiles = self.tile_ids.unsqueeze(0).expand(n, -1)
         if not self.use_unit_nodes:
-            return board.new_zeros((n, 121, 12)), self.tile_ids.new_full((n, 121, 3), -1)
+            return board.new_zeros((n, 121, 12)), self.tile_ids.new_full((n, 121, 3), -1), tiles
 
         unit = board[:, 3].flatten(1)
         owner = board[:, self.owner_field].flatten(1)
         present = (unit > 0) & (owner != 0)
-        tile = self.tile_ids.to(dtype=board.dtype).unsqueeze(0).expand_as(unit)
-        x = self.tile_ids.remainder(11).to(dtype=board.dtype) / 10
-        y = self.tile_ids.div(11, rounding_mode="floor").to(dtype=board.dtype) / 10
-        coords = torch.stack((x, y), 0).unsqueeze(0).expand(n, -1, -1)
         stats = board.index_select(1, self.status_fields).flatten(2)
+        positions = self.tile_ids
+        if self.unit_node_limit < 121:
+            order = tiles + (~present).long() * 121
+            tiles = order.topk(self.unit_node_limit, dim=1, largest=False).indices
+            unit, owner, present = unit.gather(1, tiles), owner.gather(1, tiles), present.gather(1, tiles)
+            stats = stats.gather(2, tiles.unsqueeze(1).expand(-1, stats.size(1), -1))
+            positions = tiles
+        tile = positions.to(dtype=board.dtype).expand_as(unit)
+        x = positions.remainder(11).to(dtype=board.dtype) / 10
+        y = positions.div(11, rounding_mode="floor").to(dtype=board.dtype) / 10
+        coords = torch.stack((x, y), -2).expand(n, -1, -1)
         rows = torch.cat((torch.stack((present.to(dtype=board.dtype) * 5, owner, tile, unit), 1),
                           stats, coords), 1).transpose(1, 2)
-        links = self.tile_ids.new_full((n, 121, 3), -1)
+        links = self.tile_ids.new_full((n, tiles.size(1), 3), -1)
         links[:, :, 0] = torch.where(present, (owner < 0).long(), links[:, :, 0])
-        return rows * present.unsqueeze(-1), links
+        return rows * present.unsqueeze(-1), links, tiles
 
     def encode(self, inputs: Observation):
         h, raw_z, fog = self.encode_pre_tanh(inputs)
@@ -140,13 +153,17 @@ class UnitGraphPilot(StructuredGraphPilot):
     def encode_pre_tanh(self, inputs: Observation):
         board, summary, (edges, rows) = inputs
         h, fog = self.encode_spatial(board)
-        units, unit_edges = self.unit_rows(board)
+        units, unit_edges, unit_tiles = self.unit_rows(board)
         tech = self.tech(rows[:, :, 3].long()) * (rows[:, :, :1] == 3)
         unit_identity = F.pad(self.unit_category(units[:, :, 3].long()), (0, 8))
         nodes, active = self.graph_nodes(h, torch.cat((rows, units), 1), torch.cat((edges, unit_edges), 1),
                                          torch.cat((tech, unit_identity), 1))
         graph = self.pool_graph(nodes, active)
-        h = h + self.unit_to_map(nodes[:, -121:]).transpose(1, 2).reshape_as(h)
+        spatial_units = self.unit_to_map(nodes[:, -units.size(1):]).transpose(1, 2)
+        if units.size(1) < 121:
+            slots = unit_tiles.unsqueeze(1).expand(-1, spatial_units.size(1), -1)
+            spatial_units = spatial_units.new_zeros((h.size(0), h.size(1), 121)).scatter(2, slots, spatial_units)
+        h = h + spatial_units.reshape_as(h)
         raw_z = self.global_state(torch.cat((h.mean((2, 3)), self.flat(summary), graph), 1))
         return h, raw_z, fog
 

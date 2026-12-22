@@ -1,10 +1,12 @@
 use super::native::{ActorInput, PlanInput};
+use super::{DEFAULT_SEARCH_DEPTH, DEFAULT_SEARCH_WIDTH, MAX_SEARCH_DEPTH, MAX_SEARCH_WIDTH};
 use apple_metal::{CommandBuffer, CommandQueue, MetalBuffer, MetalDevice};
 use apple_mpsgraph::{
     BinaryArithmeticOp, Convolution2DDescriptor, Convolution2DDescriptorInfo, Executable,
     ExecutableExecutionDescriptor, FeedDescription, Graph, Tensor, TensorData, UnaryArithmeticOp,
     data_type, padding_style, tensor_named_data_layout,
 };
+use gpu_timing::{GpuTimeline, GpuTimingStats};
 use safetensors::tensor::{Dtype, SafeTensors};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -40,6 +42,9 @@ struct Shape {
     shared_boards: bool,
     graph_nodes: usize,
     sequence_width: usize,
+    sequence_paths: usize,
+    sequence_depth: usize,
+    sampled_roots: bool,
 }
 
 #[derive(Default)]
@@ -59,6 +64,7 @@ struct ShapeProfile {
     submit_ns: u64,
     wait_ns: u64,
     readback_ns: u64,
+    gpu_timing: GpuTimingStats,
 }
 
 impl Shape {
@@ -93,6 +99,11 @@ struct BufferSet {
 pub(super) struct MetalPilot {
     weights: HashMap<String, (Vec<usize>, Vec<f32>)>,
     proposal: Option<sequence::Proposal>,
+    sequence_models: Option<sequence::Models>,
+    sequence_paths: usize,
+    sequence_depth: usize,
+    ranked_followup_width: Option<usize>,
+    root_ranker: bool,
     obs_dim: usize,
     pub(crate) structured: bool,
     compact_states: bool,
@@ -116,6 +127,9 @@ pub(super) struct MetalPilot {
     wait_ns: Rc<Cell<u64>>,
     readback_ns: Rc<Cell<u64>>,
     shape_profiles: Rc<RefCell<HashMap<Shape, ShapeProfile>>>,
+    dispatches: Cell<u64>,
+    gpu_timing_stride: u64,
+    gpu_marker: Option<MetalBuffer>,
 }
 
 pub(super) struct Pending {
@@ -123,7 +137,7 @@ pub(super) struct Pending {
     set: Option<BufferSet>,
     inputs: Vec<TensorData>,
     outputs: Vec<TensorData>,
-    barrier: CommandBuffer,
+    completion: Completion,
     pool: Rc<RefCell<HashMap<Shape, Vec<BufferSet>>>>,
     wait_ns: Rc<Cell<u64>>,
     readback_ns: Rc<Cell<u64>>,
@@ -131,8 +145,27 @@ pub(super) struct Pending {
     encoder_only: bool,
 }
 
+enum Completion {
+    Barrier(CommandBuffer),
+    Timed(GpuTimeline),
+}
+
 impl MetalPilot {
     pub(super) fn load(directory: &str, model: &str) -> Result<Self, String> {
+        Self::load_for_search(directory, model, DEFAULT_SEARCH_WIDTH, DEFAULT_SEARCH_DEPTH)
+    }
+
+    pub(super) fn load_for_search(
+        directory: &str,
+        model: &str,
+        paths: usize,
+        depth: usize,
+    ) -> Result<Self, String> {
+        if !(1..=MAX_SEARCH_WIDTH).contains(&paths) || !(1..=MAX_SEARCH_DEPTH).contains(&depth) {
+            return Err(format!(
+                "Metal sequence search width must be 1 through {MAX_SEARCH_WIDTH} and depth must be 1 through {MAX_SEARCH_DEPTH}"
+            ));
+        }
         let root = Path::new(directory);
         let manifest: Manifest = serde_json::from_slice(
             &std::fs::read(root.join("metal_manifest.json")).map_err(|e| e.to_string())?,
@@ -199,6 +232,33 @@ impl MetalPilot {
                 sequence::Proposal::load(Path::new(&path), &mut weights)
             })
             .transpose()?;
+        let ranked_followup_width = crate::ranked_followup_width()?;
+        if proposal.is_none()
+            && (paths != DEFAULT_SEARCH_WIDTH
+                || depth != DEFAULT_SEARCH_DEPTH
+                || ranked_followup_width.is_some())
+        {
+            return Err("Metal sequence search requires POLYFISH_LATENT_PROPOSAL".into());
+        }
+        if let Some((width, proposal)) = ranked_followup_width.zip(proposal.as_ref()) {
+            proposal.validate_ranked_width(width)?;
+        }
+        let sequence_models = sequence::Models::load(
+            proposal.as_ref(),
+            &manifest.source_sha256,
+            depth,
+            ranked_followup_width,
+            &mut weights,
+        )?;
+        let root_ranker = if let Some(path) = std::env::var_os("POLYFISH_PILOT_ROOT_RANKER") {
+            if proposal.is_none() {
+                return Err("POLYFISH_PILOT_ROOT_RANKER requires POLYFISH_LATENT_PROPOSAL".into());
+            }
+            sequence::load_root_ranker(Path::new(&path), &manifest.source_sha256, &mut weights)?;
+            true
+        } else {
+            false
+        };
         let device = MetalDevice::system_default().ok_or("Metal device unavailable")?;
         let queue = device
             .new_command_queue()
@@ -208,9 +268,30 @@ impl MetalPilot {
         async_desc
             .set_wait_until_completed(false)
             .map_err(|e| format!("Metal async: {e:?}"))?;
+        let gpu_timing_stride = match std::env::var("POLYFISH_PILOT_GPU_TIMING_STRIDE") {
+            Ok(value) => value.parse::<u64>().map_err(|_| {
+                "POLYFISH_PILOT_GPU_TIMING_STRIDE must be a nonnegative integer".to_owned()
+            })?,
+            Err(std::env::VarError::NotPresent) => 0,
+            Err(error) => return Err(format!("POLYFISH_PILOT_GPU_TIMING_STRIDE: {error}")),
+        };
+        let gpu_marker = if gpu_timing_stride > 0 {
+            Some(
+                device
+                    .new_buffer(4, 0)
+                    .ok_or("Metal GPU timing marker unavailable")?,
+            )
+        } else {
+            None
+        };
         Ok(Self {
             weights,
             proposal,
+            sequence_models,
+            sequence_paths: paths,
+            sequence_depth: depth,
+            ranked_followup_width,
+            root_ranker,
             obs_dim: manifest.obs_dim,
             structured,
             compact_states: std::env::var("POLYFISH_PILOT_COMPACT_STATES")
@@ -249,19 +330,25 @@ impl MetalPilot {
             wait_ns: Rc::new(Cell::new(0)),
             readback_ns: Rc::new(Cell::new(0)),
             shape_profiles: Rc::new(RefCell::new(HashMap::new())),
+            dispatches: Cell::new(0),
+            gpu_timing_stride,
+            gpu_marker,
         })
     }
 
     pub(super) fn timing_report(&self) -> Value {
+        let mut gpu_timing = GpuTimingStats::default();
         let mut shapes = self
             .shape_profiles
             .borrow()
             .iter()
             .map(|(shape, profile)| {
+                gpu_timing += &profile.gpu_timing;
                 json!({"states":shape.states,"actor_states":shape.actor_states,
                     "goals":shape.goals,"moves":shape.moves,
                     "spatial_moves":shape.spatial_moves,"shared_boards":shape.shared_boards,
                     "graph_nodes":shape.graph_nodes,"sequence_width":shape.sequence_width,
+                    "sequence_paths":shape.sequence_paths,"sequence_depth":shape.sequence_depth,
                     "dispatches":profile.dispatches,
                     "real_states":profile.real_states,"padded_states":profile.padded_states,
                     "real_actor_states":profile.real_actor_states,
@@ -273,6 +360,7 @@ impl MetalPilot {
                     "prep_seconds":profile.prep_ns as f64/1e9,
                     "submit_seconds":profile.submit_ns as f64/1e9,
                     "wait_seconds":profile.wait_ns as f64/1e9,
+                    "gpu_timing":profile.gpu_timing.report(self.gpu_timing_stride),
                     "readback_seconds":profile.readback_ns as f64/1e9})
             })
             .collect::<Vec<_>>();
@@ -291,11 +379,14 @@ impl MetalPilot {
             "feed_embeddings":self.feed_embeddings,
             "gpu_resident_embeddings":self.gpu_resident_embeddings,
             "encoder_only":self.encoder_only,
+            "sequence_paths":self.proposal.as_ref().map(|_| self.sequence_paths),
+            "sequence_depth":self.proposal.as_ref().map(|_| self.sequence_depth),
             "compiles":self.compiles.get(),
             "compile_seconds":self.compile_ns.get() as f64/1e9,
             "prep_seconds":self.prep_ns.get() as f64/1e9,
             "submit_seconds":self.submit_ns.get() as f64/1e9,
             "wait_seconds":self.wait_ns.get() as f64/1e9,
+            "gpu_timing":gpu_timing.report(self.gpu_timing_stride),
             "readback_seconds":self.readback_ns.get() as f64/1e9,
             "cached_shapes":self.executable.borrow().len(),
             "shape_profiles":shapes})
@@ -501,6 +592,13 @@ impl MetalPilot {
     }
 
     fn output_shapes(&self, s: Shape) -> Vec<Vec<usize>> {
+        if s.sequence_width > 0 {
+            return sequence::output_shapes(
+                s,
+                self.sequence_models.as_ref(),
+                self.ranked_followup_width,
+            );
+        }
         if self.structured {
             return structured::output_shapes(s);
         }
@@ -830,6 +928,9 @@ mod structured;
 
 #[path = "metal_pilot_io.rs"]
 mod io;
+
+#[path = "metal_pilot_gpu_timing.rs"]
+mod gpu_timing;
 
 #[path = "metal_pilot_sequence.rs"]
 mod sequence;

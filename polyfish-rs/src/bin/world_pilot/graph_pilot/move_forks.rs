@@ -10,12 +10,12 @@ const ALTERNATIVES: usize = 4;
 
 #[derive(Deserialize)]
 pub(super) struct SavedTurn {
-    seed: i64,
-    seat: i32,
-    root: i32,
+    pub(super) seed: i64,
+    pub(super) seat: i32,
+    pub(super) root: i32,
     pub(super) chosen: usize,
     pub(super) catalog: Vec<Goal>,
-    commands: Vec<Action>,
+    pub(super) commands: Vec<Action>,
     pub(super) turn: SavedFrames,
     root_policy: Option<FixedPolicy>,
 }
@@ -265,7 +265,7 @@ fn fresh_panel(
                 &mut events,
                 args.fixed_policy,
                 &mut strategists,
-                |game, view, moves, ply| {
+                |game, view, moves, ply, _| {
                     if recorded || turn < args.graph_fork_min_turn {
                         return Ok(());
                     }

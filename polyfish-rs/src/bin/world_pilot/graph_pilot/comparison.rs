@@ -1,4 +1,5 @@
 use super::native::{Client, best, select};
+use super::trajectory::TrajectoryTiming;
 use super::*;
 use polyfish::ai::eval_backend::{self, PlayerBackend};
 use polyfish::ai::eval_server::{EvalServerConfig, Evaluator};
@@ -18,11 +19,18 @@ pub(super) mod actor_search_probe;
 mod fork_panel;
 #[path = "move_forks.rs"]
 pub(super) mod move_forks;
+#[path = "portfolio/main.rs"]
+pub(super) mod portfolio;
 #[path = "ppo.rs"]
 mod ppo;
 #[path = "reach_search.rs"]
 mod reach_search;
+pub(super) mod sequence_corpus;
 pub(super) use fork_panel::run as fork_panel;
+
+#[cfg(all(feature = "metal-eval", target_os = "macos"))]
+#[path = "comparison/a1_turn.rs"]
+mod a1_turn;
 
 enum Player<'a> {
     Graph(&'a Client),
@@ -98,6 +106,7 @@ fn played_turn(
     args: &Args,
     capture: bool,
     forced: Option<usize>,
+    mirror_seed: Option<i64>,
     strategist: &mut Strategist,
 ) -> Result<Played, String> {
     let pov = game.state.settings.current_player_turn_id;
@@ -109,7 +118,8 @@ fn played_turn(
     let mut view = polyfish::research::observation(game, pov);
     let goal_executor =
         matches!(player, Player::Graph(_) | Player::ForcedGoal(_)).then_some(args.goal_executor);
-    let model_actor = goal_executor == Some(GoalExecutor::Model);
+    let a1_actor = goal_executor == Some(GoalExecutor::A1);
+    let model_actor = a1_actor || goal_executor == Some(GoalExecutor::Model);
     let goals = match player {
         Player::ForcedGoal(goals) => goals.to_vec(),
         _ if capture || matches!(player, Player::Graph(_)) => catalog(&view.state, pov),
@@ -161,6 +171,8 @@ fn played_turn(
     let mut steps = 0;
     let mut immediate_pass = false;
     let mut completion_path = Vec::new();
+    #[cfg(all(feature = "metal-eval", target_os = "macos"))]
+    let mut a1_turn = a1_turn::TurnSearch::default();
     for ply in 0..MAX_PLIES {
         let mut completion_starts = Vec::new();
         let moves = legal_in_view(game, &view);
@@ -182,12 +194,53 @@ fn played_turn(
             _ if ply + 1 == MAX_PLIES => moves
                 .iter()
                 .position(|m| m.move_type() == MoveType::EndTurn),
-            Player::Graph(client) if model_actor && moves.len() > 1 => Some(best(&client.act(
-                frame.as_ref().unwrap(),
-                &goals[chosen],
-                &target,
-                &codes,
-            )?)?),
+            Player::Graph(client) if a1_actor => {
+                #[cfg(all(feature = "metal-eval", target_os = "macos"))]
+                {
+                    let sampling = mirror_seed
+                        .filter(|_| args.self_play_temperature > 0.0)
+                        .map(|seed| {
+                            let draw = crate::sampling::decision_seed(
+                                args.self_play_sampling_seed,
+                                0,
+                                seed,
+                                pov,
+                                root,
+                                ply,
+                            );
+                            (args.self_play_temperature, draw)
+                        });
+                    Some(a1_turn.choose(
+                        client,
+                        frame.as_ref().unwrap(),
+                        &goals[chosen],
+                        &target,
+                        &codes,
+                        sampling,
+                    )?)
+                }
+                #[cfg(not(all(feature = "metal-eval", target_os = "macos")))]
+                {
+                    let _ = client;
+                    return Err("the A1 goal executor requires macOS metal-eval".into());
+                }
+            }
+            Player::Graph(client) if model_actor && moves.len() > 1 => {
+                let scores =
+                    client.act(frame.as_ref().unwrap(), &goals[chosen], &target, &codes)?;
+                Some(
+                    if let Some(seed) = mirror_seed.filter(|_| args.self_play_temperature > 0.0) {
+                        use crate::sampling::{SamplingSpec, choose, draw};
+                        let spec = SamplingSpec {
+                            temperature: args.self_play_temperature.into(),
+                            draw: draw(args.self_play_sampling_seed, 0, seed, pov, root, ply),
+                        };
+                        choose(&scores, Some(spec))?.index
+                    } else {
+                        best(&scores)?
+                    },
+                )
+            }
             Player::Graph(_) if model_actor => (!moves.is_empty()).then_some(0),
             Player::Fixed(policy) => fork_panel::fixed_index(*policy, strategist, &view, &moves),
             Player::Graph(_) | Player::ForcedGoal(_)
@@ -212,7 +265,9 @@ fn played_turn(
                             Action::from_move(mv.as_ref()).is_ok_and(|actual| actual == *action)
                         })
                         && reach_search::still_completes(
-                            &view, completion_path.iter().rev(), goal.tile,
+                            &view,
+                            completion_path.iter().rev(),
+                            goal.tile,
                         )
                     {
                         completion_path.pop();
@@ -258,7 +313,16 @@ fn played_turn(
             && goals[chosen].kind == 2
             && mv.move_type() != MoveType::EndTurn)
             .then(|| goals[chosen].reserve.min(view.state.tribes[&pov].stars));
+        #[cfg(all(feature = "metal-eval", target_os = "macos"))]
+        let explored_before = (a1_actor && mv.move_type() == MoveType::Step)
+            .then(|| a1_turn::explored_tiles(game, pov));
         events.apply(game, mv.as_ref())?;
+        #[cfg(all(feature = "metal-eval", target_os = "macos"))]
+        if a1_actor
+            && explored_before.is_none_or(|before| before != a1_turn::explored_tiles(game, pov))
+        {
+            a1_turn.clear();
+        }
         if reserve_floor.is_some_and(|floor| game.state.tribes[&pov].stars < floor) {
             return Err(format!(
                 "bank move spent below reserve on turn {root} seat {pov} ply {ply}"
@@ -363,7 +427,7 @@ impl Played {
             outcomes: features::outcomes(&game.state, self.pov),
             mobility: false,
         };
-        sink.write(&json!({"schema":SCHEMA,"type":"turn","id":id,
+        sink.write_json(|| json!({"schema":SCHEMA,"type":"turn","id":id,
             "seed":seed,"seat":self.pov,"root":self.root,"chosen":self.chosen,"catalog":self.catalog,
             "factual":provenance.is_none(),"result":provenance,"hindsight":hindsight,
             "goal_executor":self.goal_executor,"root_policy":self.root_policy,
@@ -390,6 +454,7 @@ fn write_fork(
     let pov = fork.game.state.settings.current_player_turn_id;
     let side = (pov - 1) as usize;
     let mut player = Player::Graph(client);
+    let mirror_seed = (args.mode == Mode::GraphMirror).then_some(seed);
     let alternate = (fork.chosen + 1 + seed.rem_euclid(fork.goals.len() as i64 - 1) as usize)
         % fork.goals.len();
     let mut encoder = player.encoder();
@@ -402,6 +467,7 @@ fn write_fork(
         args,
         true,
         Some(alternate),
+        mirror_seed,
         &mut fork.strategists[side],
     )?;
     if !is_game_over(&fork.game.state) {
@@ -413,6 +479,7 @@ fn write_fork(
             args,
             false,
             None,
+            mirror_seed,
             &mut fork.strategists[1 - side],
         )?;
     }
@@ -443,6 +510,7 @@ fn write_fork(
             args,
             false,
             None,
+            mirror_seed,
             &mut fork.strategists[next_side],
         )?;
     }
@@ -489,6 +557,7 @@ fn play_game(
             args,
             sink.is_some(),
             None,
+            (args.mode == Mode::GraphMirror).then_some(seed),
             &mut strategists[side],
         )?;
         if let Some(sink) = sink {
@@ -546,11 +615,12 @@ fn play_game(
                 break;
             }
             let (result, score, _) = result_of(game, pov);
-            sink.write(
-                &json!({"schema":SCHEMA,"type":"result","id":format!("{seed}:{pov}"),
+            sink.write_json(|| {
+                json!({"schema":SCHEMA,"type":"result","id":format!("{seed}:{pov}"),
                 "seed":seed,"seat":pov,"result":result,"score_result":score,"terminal":terminal,
-                "tribes": [game.state.tribes[&1].tribe_type, game.state.tribes[&2].tribe_type]}),
-            )?;
+                    "max_turns":game.state.settings.max_turns,
+                "tribes": [game.state.tribes[&1].tribe_type, game.state.tribes[&2].tribe_type]})
+            })?;
         }
     }
     Ok((terminal, summaries))
@@ -567,15 +637,25 @@ fn file_game(
     seed: i64,
     work: impl FnOnce(&TrajectorySink) -> Result<(), String>,
 ) -> Result<(), String> {
+    timed_file_game(output, seed, work).map(|_| ())
+}
+
+fn timed_file_game(
+    output: &Path,
+    seed: i64,
+    work: impl FnOnce(&TrajectorySink) -> Result<(), String>,
+) -> Result<TrajectoryTiming, String> {
     let path = output.join(format!("{seed}.jsonl.gz"));
     let temp = output.join(format!("{seed}.staging.gz"));
     if path.exists() {
         return Err(format!("graph shard already exists at {}", path.display()));
     }
     let sink = TrajectorySink::create(temp.to_str().ok_or("non-UTF8 graph shard path")?)?;
-    let result = work(&sink)
-        .and_then(|_| sink.finish())
-        .and_then(|_| fs::rename(&temp, path).map_err(|e| e.to_string()));
+    let result = work(&sink).and_then(|_| sink.finish()).and_then(|_| {
+        let started = Instant::now();
+        fs::rename(&temp, path).map_err(|e| e.to_string())?;
+        Ok(sink.timing(started.elapsed()))
+    });
     if result.is_err() {
         drop(sink);
         let _ = fs::remove_file(temp);
@@ -594,32 +674,48 @@ include!("replay.rs");
 
 pub(super) fn run(args: &Args, client: Option<&Client>) -> Result<(), String> {
     if args.mode == Mode::GraphMirror {
+        let started = Instant::now();
         let output = graph_output(args)?;
         let client = client.ok_or("graph mirror needs --model")?;
         let entries = seeds(args)?;
-        pool(args)?.install(|| {
-            entries.par_iter().try_for_each(|entry| {
-                let mut game = seed_game(*entry, args.max_turns);
-                let mut play = |sink: &TrajectorySink| {
-                    play_game(
-                        &mut game,
-                        entry.seed,
-                        [Player::Graph(client), Player::Graph(client)],
-                        args,
-                        Some(sink),
-                        false,
-                    )
-                    .map(|_| ())
-                };
-                if args.graph_discard_records {
-                    play(&TrajectorySink::discard())
-                } else {
-                    file_game(output, entry.seed, play)
-                }
-                .map_err(|err| format!("seed {}: {err}", entry.seed))
-            })
+        let timing = pool(args)?.install(|| {
+            entries
+                .par_iter()
+                .map(|entry| {
+                    let mut game = seed_game(*entry, args.max_turns);
+                    let mut play = |sink: &TrajectorySink| {
+                        play_game(
+                            &mut game,
+                            entry.seed,
+                            [Player::Graph(client), Player::Graph(client)],
+                            args,
+                            Some(sink),
+                            false,
+                        )
+                        .map(|_| ())
+                    };
+                    if args.graph_discard_records {
+                        play(&TrajectorySink::discard()).map(|_| TrajectoryTiming::default())
+                    } else {
+                        timed_file_game(output, entry.seed, play)
+                    }
+                    .map_err(|err| format!("seed {}: {err}", entry.seed))
+                })
+                .try_reduce(TrajectoryTiming::default, |mut total, shard| {
+                    total += shard;
+                    Ok(total)
+                })
         })?;
-        println!("{}", json!({"games":entries.len()}));
+        println!(
+            "{}",
+            json!({"games":entries.len(), "goal_executor":args.goal_executor,
+            "seconds":started.elapsed().as_secs_f64(),
+            "trajectory_output":(!args.graph_discard_records).then(|| timing.report()),
+            "search_width":(args.goal_executor == GoalExecutor::A1).then_some(args.search_width),
+            "search_depth":(args.goal_executor == GoalExecutor::A1).then_some(args.search_depth),
+            "self_play_temperature":args.self_play_temperature,
+            "self_play_sampling_seed":args.self_play_sampling_seed})
+        );
         return Ok(());
     }
     if let Some(model_path) = args.comparison_ppo.as_deref() {

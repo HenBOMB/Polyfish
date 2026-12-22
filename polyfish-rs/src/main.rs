@@ -1445,6 +1445,7 @@ fn replay_playback_json(playback: &mut ReplayPlayback, filename: Option<&str>) -
     let game = playback.game();
     let mut tiles: Vec<_> = game.state.tiles.values().collect();
     tiles.sort_by_key(|tile| tile.coords.idx);
+    let legal_moves: Vec<_> = game.legal_moves().iter().map(|mv| mv.serialize()).collect();
     serde_json::json!({
         "mapLabel": polyfish::research::map_type_label(game.state.settings.map_type),
         "status": "success",
@@ -1455,6 +1456,7 @@ fn replay_playback_json(playback: &mut ReplayPlayback, filename: Option<&str>) -
         "currentCommand": playback.current_command(),
         "metadata": playback.replay().metadata,
         "result": playback.replay().result,
+        "legalMoves": legal_moves,
         "villageBelief": village_belief,
         "state": {
             "settings": game.state.settings,

@@ -1,5 +1,6 @@
-use crate::Goal;
+use crate::metal_pilot::SequencePath;
 use crate::native::{ActorInput, PlanInput};
+use crate::{Args, Goal};
 use serde_json::{Value, json};
 use std::collections::VecDeque;
 use std::sync::mpsc::{self, Receiver, Sender, SyncSender};
@@ -22,6 +23,28 @@ enum Request {
         queued: Instant,
         reply: Reply,
     },
+    Sequence(SequenceJob),
+}
+
+impl Request {
+    fn legal_count(&self) -> usize {
+        match self {
+            Self::Plan { .. } => 0,
+            Self::Act { input, .. } => input.legal.len(),
+            Self::Sequence(job) => job.input.legal.len(),
+        }
+    }
+
+    fn can_batch_with(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::Sequence(a), Self::Sequence(b)) => {
+                a.sampling.map(|(temperature, _)| temperature)
+                    == b.sampling.map(|(temperature, _)| temperature)
+            }
+            (Self::Sequence(_), _) | (_, Self::Sequence(_)) => false,
+            _ => true,
+        }
+    }
 }
 
 pub(crate) struct NativeBatchClient {
@@ -68,6 +91,24 @@ impl NativeBatchClient {
             .recv()
             .map_err(|_| "Metal actor response dropped".to_string())?
     }
+
+    pub(crate) fn sequence(
+        &self,
+        input: ActorInput,
+        sampling: Option<(f32, u64)>,
+    ) -> Result<SequencePath, String> {
+        let (reply, receive) = mpsc::channel();
+        self.sender
+            .send(Request::Sequence(SequenceJob {
+                input,
+                sampling,
+                reply,
+            }))
+            .map_err(|_| "Metal coalescer stopped".to_string())?;
+        receive
+            .recv()
+            .map_err(|_| "Metal sequence response dropped".to_string())?
+    }
 }
 
 pub(crate) struct NativeBatchPool {
@@ -76,22 +117,8 @@ pub(crate) struct NativeBatchPool {
 }
 
 impl NativeBatchPool {
-    pub(crate) fn start(
-        directory: &str,
-        model: &str,
-        evaluators: usize,
-        max_batch: usize,
-        max_work: usize,
-        coalesce_us: u64,
-    ) -> Result<Self, String> {
-        metal::start_metal(
-            directory,
-            model,
-            evaluators,
-            max_batch,
-            max_work,
-            coalesce_us,
-        )
+    pub(crate) fn start(directory: &str, model: &str, args: &Args) -> Result<Self, String> {
+        metal::start_metal(directory, model, args)
     }
 
     pub(crate) fn client(&self) -> NativeBatchClient {
@@ -119,6 +146,14 @@ struct PlanJob {
     reply: Reply,
 }
 
+type SequenceReply = Sender<Result<SequencePath, String>>;
+
+struct SequenceJob {
+    input: ActorInput,
+    sampling: Option<(f32, u64)>,
+    reply: SequenceReply,
+}
+
 struct DispatchStats {
     actor_queue_ns: u128,
     plan_queue_ns: u128,
@@ -128,6 +163,8 @@ struct DispatchStats {
     fused_dispatches: u64,
     actor_batch_histogram: Vec<u64>,
     plan_batch_histogram: Vec<u64>,
+    sequence_requests: u64,
+    sequence_dispatches: u64,
 }
 
 impl DispatchStats {
@@ -141,6 +178,8 @@ impl DispatchStats {
             fused_dispatches: 0,
             actor_batch_histogram: vec![0; max_batch + 1],
             plan_batch_histogram: vec![0; max_batch + 1],
+            sequence_requests: 0,
+            sequence_dispatches: 0,
         }
     }
 }

@@ -39,7 +39,7 @@ fn collect_fixed_replay(
             map_height: 11,
             mapgen_profile: game.state.settings.mapgen_profile,
             max_turns,
-            game_mode: ModeType::Domination,
+            game_mode: game.state.settings.mode,
             players: game
                 .state
                 .tribes
@@ -103,14 +103,7 @@ fn collect_fixed_replay(
             .values()
             .map(|tribe| (tribe.id, tribe.score))
             .collect(),
-        reason: Some(
-            if elimination {
-                "elimination"
-            } else {
-                "turnLimit"
-            }
-            .into(),
-        ),
+        reason: Some(crate::terminal::replay_ending(&game, elimination).into()),
     }));
     save_replay(&replay, &staging).map_err(|e| e.to_string())?;
     fs::rename(staging, path).map_err(|e| e.to_string())
@@ -156,10 +149,13 @@ pub(super) fn replay(args: &Args) -> Result<(), String> {
             if game.map_size() != 11
                 || game.state.tribes.len() != 2
                 || !game.state.settings._fow
-                || game.state.settings.mode != ModeType::Domination
+                || !matches!(
+                    game.state.settings.mode,
+                    ModeType::Domination | ModeType::Might
+                )
             {
                 return Err(format!(
-                    "seed {seed}: expected a fogged 11×11 two-player Domination replay"
+                    "seed {seed}: expected a fogged 11×11 two-player Domination or Might replay"
                 ));
             }
             let [mut left, mut right] = [VecDeque::new(), VecDeque::new()];

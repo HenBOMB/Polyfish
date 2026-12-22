@@ -100,6 +100,12 @@ pub(super) struct Growth {
 }
 
 impl Growth {
+    pub(super) fn funding_target(&self) -> Option<TechnologyType> {
+        self.investment
+            .filter(|plan| plan.technology.is_some())
+            .map(|plan| plan.key.technology)
+    }
+
     pub fn prepare(
         &mut self,
         view: &Game,

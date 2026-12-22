@@ -23,7 +23,7 @@ impl MetalPilot {
         plans: Vec<PlanInput>,
         actors: Vec<ActorInput>,
     ) -> Result<Packed, String> {
-        self.pack_structured_with_sequence(plans, actors, 0)
+        self.pack_structured_with_sequence(plans, actors, 0, false)
     }
 
     pub(in super::super) fn pack_structured_with_sequence(
@@ -31,6 +31,7 @@ impl MetalPilot {
         plans: Vec<PlanInput>,
         actors: Vec<ActorInput>,
         sequence_width: usize,
+        sampled_roots: bool,
     ) -> Result<Packed, String> {
         let inputs: Vec<Input> = plans
             .iter()
@@ -74,19 +75,35 @@ impl MetalPilot {
             spatial_moves: 0,
             shared_boards: false,
             sequence_width,
+            sequence_paths: 0,
+            sequence_depth: 0,
+            sampled_roots,
         };
         if sequence_width > 0 {
-            shape.states = shape.states.max(8);
+            shape.sequence_paths = self.sequence_paths;
+            shape.sequence_depth = self.sequence_depth;
+            let tight = super::sequence::tight_shapes();
+            shape.states = shape.states.max(if tight { 4 } else { 8 });
             shape.actor_states = shape.states;
-            shape.graph_nodes = shape.graph_nodes.next_power_of_two().max(128);
-            shape.moves = moves.next_power_of_two().max(shape.states * 32);
-            // Reuse a warm graph for batch tails when the extra padding is small.
+            shape.graph_nodes = if tight && shape.graph_nodes <= 96 {
+                96
+            } else {
+                shape.graph_nodes.next_power_of_two().max(128)
+            };
+            shape.moves = moves
+                .next_power_of_two()
+                .max(shape.states * if tight { 16 } else { 32 });
+            // Tight buckets reuse warm graphs without stepping up to more board rows.
+            let max_states = if tight { shape.states } else { shape.states * 2 };
             let cached = self.executable.borrow();
             if let Some(warm) = cached
                 .keys()
                 .filter(|candidate| {
                     candidate.sequence_width == sequence_width
-                        && (shape.states..=shape.states * 2).contains(&candidate.states)
+                        && candidate.sequence_paths == shape.sequence_paths
+                        && candidate.sequence_depth == shape.sequence_depth
+                        && candidate.sampled_roots == sampled_roots
+                        && (shape.states..=max_states).contains(&candidate.states)
                         && (shape.graph_nodes..=shape.graph_nodes * 2)
                             .contains(&candidate.graph_nodes)
                         && (shape.moves..=shape.moves * 2).contains(&candidate.moves)

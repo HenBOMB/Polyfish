@@ -98,10 +98,12 @@ def alternative_loss(model, ema, h, z, moves, before, binary, dev, entity_weight
 
 
 def round_loss(model, ema, turns, moves, binary, dev, pretrain, entity_weight,
-               train_action_forks=False, slow_objective=None, metrics=None):
+               train_action_forks=False, slow_objective=None, metrics=None, *, compact_policy=False,
+               policy_alignment=0):
     current, pre, reply, goal, outcome, counters = turn_batch(turns, dev)
-    before, after, root, actor_goal, codes, valid, chosen, policy_targets = move_batch(
-        moves, dev, completion_targets=True)
+    before, after, root, actor_goal, *actions = move_batch(
+        moves, dev, completion_targets=True, compact_policy=compact_policy,
+        policy_alignment=policy_alignment)
     x = torch.cat((current[0], before[0]))
     if slow_objective is None or pretrain:
         h, z, fog = model.encode_packed(x)
@@ -116,8 +118,14 @@ def round_loss(model, ema, turns, moves, binary, dev, pretrain, entity_weight,
     if pretrain:
         return loss
 
-    move_id = torch.arange(len(moves), device=dev)
-    actual = codes[move_id, chosen]
+    if compact_policy:
+        actual, codes, move_owners, slots, valid, policy_targets = actions[0]
+    else:
+        codes, valid, chosen, policy_targets = actions
+        move_id = torch.arange(len(moves), device=dev)
+        actual = codes[move_id, chosen]
+        move_owners = move_id.repeat_interleave(codes.size(1))
+        codes = codes.flatten(0, 1)
     ph, pz, rh, rz, g = model.slow(h[:n], z[:n], goal)
     ah, az = model.fast_state(h[n:], z[n:], actual)
     with torch.no_grad():
@@ -157,10 +165,12 @@ def round_loss(model, ema, turns, moves, binary, dev, pretrain, entity_weight,
     direct = model.direct(torch.cat((z[:n], g), 1)).tanh().flatten()
     direct_loss = F.mse_loss(direct, ((target_vector * weights).sum(1) / 3).tanh())
     outcome_loss = F.smooth_l1_loss(model.outcome(rz), counters)
-    move_owners = move_id.repeat_interleave(codes.size(1))
-    logits = model.score_actors(h[n:], z[n:], actor_goal, actor_target,
-                                codes.flatten(0, 1), move_owners).reshape_as(valid)
-    policy_loss = grouped_nll(logits, valid, policy_targets).mean()
+    logits = model.score_actors(h[n:], z[n:], actor_goal, actor_target, codes, move_owners)
+    if compact_policy:
+        # Alignment rows scatter into an ignored tail and never enter the legal loss.
+        nslots = valid.numel()
+        logits = logits.new_zeros(nslots + policy_alignment).scatter(0, slots, logits)[:nslots]
+    policy_loss = grouped_nll(logits.reshape_as(valid), valid, policy_targets).mean()
     return loss + transition + .5 * value_loss + outcome_loss + .2 * direct_loss + policy_loss + regularization
 
 

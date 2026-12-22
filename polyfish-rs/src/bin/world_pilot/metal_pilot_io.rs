@@ -75,6 +75,9 @@ impl MetalPilot {
         let shape = Shape {
             graph_nodes: 0,
             sequence_width: 0,
+            sequence_paths: 0,
+            sequence_depth: 0,
+            sampled_roots: false,
             states: (plan_offset
                 + if self.compact_states {
                     plans.len()
@@ -355,8 +358,8 @@ impl MetalPilot {
             .zip(output_specs.iter())
             .enumerate()
             .map(|(index, (buffer, dims))| {
-                let dtype = if shape.sequence_width > 0 && index < 2 {
-                    data_type::INT32
+                let dtype = if shape.sequence_width > 0 {
+                    sequence::output_dtype(index, self.sequence_models.as_ref())
                 } else {
                     data_type::FLOAT32
                 };
@@ -387,19 +390,29 @@ impl MetalPilot {
         let executable = cache.entry(shape).or_insert_with(|| self.build(shape));
         let input_refs: Vec<&TensorData> = inputs.iter().collect();
         let output_refs: Vec<&TensorData> = outputs.iter().collect();
-        executable
-            .run_async_with_descriptor(
-                &self.queue,
-                &input_refs,
-                Some(&output_refs),
-                Some(&self.async_desc),
-            )
-            .map_err(|e| format!("Metal pilot submit: {e:?}"))?;
-        let barrier = self
-            .queue
-            .new_command_buffer()
-            .ok_or("Metal pilot barrier unavailable")?;
-        barrier.commit();
+        let dispatch = self.dispatches.get();
+        self.dispatches.set(dispatch + 1);
+        let completion = match &self.gpu_marker {
+            Some(marker) if dispatch.is_multiple_of(self.gpu_timing_stride) => Completion::Timed(
+                GpuTimeline::submit(&self.queue, executable, &input_refs, &output_refs, marker)?,
+            ),
+            _ => {
+                executable
+                    .run_async_with_descriptor(
+                        &self.queue,
+                        &input_refs,
+                        Some(&output_refs),
+                        Some(&self.async_desc),
+                    )
+                    .map_err(|e| format!("Metal pilot submit: {e:?}"))?;
+                let barrier = self
+                    .queue
+                    .new_command_buffer()
+                    .ok_or("Metal pilot barrier unavailable")?;
+                barrier.commit();
+                Completion::Barrier(barrier)
+            }
+        };
         let submit_ns = started.elapsed().as_nanos() as u64;
         self.submit_ns.set(self.submit_ns.get() + submit_ns);
         self.shape_profiles
@@ -412,7 +425,7 @@ impl MetalPilot {
             set: Some(set),
             inputs,
             outputs,
-            barrier,
+            completion,
             pool: Rc::clone(&self.pool),
             wait_ns: Rc::clone(&self.wait_ns),
             readback_ns: Rc::clone(&self.readback_ns),
@@ -425,14 +438,18 @@ impl MetalPilot {
 impl Pending {
     pub(super) fn wait(&self) {
         let started = Instant::now();
-        self.barrier.wait_until_completed();
+        match &self.completion {
+            Completion::Barrier(barrier) => barrier.wait_until_completed(),
+            Completion::Timed(timeline) => timeline.wait(),
+        }
         let wait_ns = started.elapsed().as_nanos() as u64;
         self.wait_ns.set(self.wait_ns.get() + wait_ns);
-        self.shape_profiles
-            .borrow_mut()
-            .get_mut(&self.packed.shape)
-            .unwrap()
-            .wait_ns += wait_ns;
+        let mut profiles = self.shape_profiles.borrow_mut();
+        let profile = profiles.get_mut(&self.packed.shape).unwrap();
+        profile.wait_ns += wait_ns;
+        if let Completion::Timed(timeline) = &self.completion {
+            profile.gpu_timing.record(timeline);
+        }
     }
 
     fn read_arrays(&self) -> Result<Vec<Vec<f32>>, String> {

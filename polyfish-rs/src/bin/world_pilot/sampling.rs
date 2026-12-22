@@ -17,6 +17,21 @@ fn mix(mut value: u64) -> u64 {
     value ^ (value >> 31)
 }
 
+pub(super) fn decision_seed(
+    run_seed: u64,
+    replica: u64,
+    map_seed: i64,
+    seat: i32,
+    turn: i32,
+    ply: usize,
+) -> u64 {
+    let mut value = mix(run_seed ^ replica.wrapping_mul(0x9e3779b97f4a7c15));
+    for part in [map_seed as u64, seat as u64, turn as u64, ply as u64] {
+        value = mix(value ^ part);
+    }
+    value
+}
+
 pub(super) fn draw(
     run_seed: u64,
     replica: u64,
@@ -25,10 +40,7 @@ pub(super) fn draw(
     turn: i32,
     ply: usize,
 ) -> f64 {
-    let mut value = mix(run_seed ^ replica.wrapping_mul(0x9e3779b97f4a7c15));
-    for part in [map_seed as u64, seat as u64, turn as u64, ply as u64] {
-        value = mix(value ^ part);
-    }
+    let value = decision_seed(run_seed, replica, map_seed, seat, turn, ply);
     ((value >> 11) as f64 + 0.5) / ((1_u64 << 53) as f64)
 }
 

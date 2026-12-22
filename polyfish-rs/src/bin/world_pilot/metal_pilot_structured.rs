@@ -143,9 +143,6 @@ pub(super) fn input_shapes(s: Shape) -> Vec<(Vec<usize>, u32)> {
 }
 
 pub(super) fn output_shapes(s: Shape) -> Vec<Vec<usize>> {
-    if s.sequence_width > 0 {
-        return super::sequence::output_shapes(s);
-    }
     let mut outputs = Vec::new();
     if s.plan() {
         outputs.push(vec![s.goals, LATENT + 3]);

@@ -11,7 +11,7 @@ fn tile_distance(a: i32, b: i32) -> i32 {
     (a % 11 - b % 11).abs().max((a / 11 - b / 11).abs())
 }
 
-fn preview(view: &Game, mv: &dyn Move) -> Option<Game> {
+pub(super) fn preview(view: &Game, mv: &dyn Move) -> Option<Game> {
     let action = Action::from_move(mv).ok()?;
     let mut projected = view.clone();
     // Use the actor's observation for previews, including reserve checks.
@@ -207,7 +207,7 @@ pub(super) fn fixed_turn(
     policy: FixedPolicy,
     strategists: &mut [Strategist; 2],
 ) -> Result<(), String> {
-    fixed_turn_observed(game, events, policy, strategists, |_, _, _, _| Ok(()))
+    fixed_turn_observed(game, events, policy, strategists, |_, _, _, _, _| Ok(()))
 }
 
 pub(super) fn fixed_turn_observed(
@@ -215,14 +215,13 @@ pub(super) fn fixed_turn_observed(
     events: &mut TerminalEvents,
     policy: FixedPolicy,
     strategists: &mut [Strategist; 2],
-    mut observe: impl FnMut(&Game, &Game, &[Box<dyn Move>], usize) -> Result<(), String>,
+    mut observe: impl FnMut(&Game, &Game, &[Box<dyn Move>], usize, usize) -> Result<(), String>,
 ) -> Result<(), String> {
     let pov = game.current_player_id();
     let strategist = &mut strategists[(pov - 1) as usize];
     for ply in 0..MAX_PLIES {
         let view = polyfish::research::observation(game, pov);
         let moves = legal_in_view(game, &view);
-        observe(game, &view, &moves, ply)?;
         let idx = if ply + 1 == MAX_PLIES {
             moves
                 .iter()
@@ -231,6 +230,7 @@ pub(super) fn fixed_turn_observed(
             fixed_index(policy, strategist, &view, &moves)
         }
         .ok_or("fixed policy has no legal action")?;
+        observe(game, &view, &moves, ply, idx)?;
         events.apply(game, moves[idx].as_ref())?;
         if is_game_over(&game.state) || game.current_player_id() != pov {
             return Ok(());
@@ -264,6 +264,7 @@ fn write_forks(
             args,
             true,
             Some(chosen),
+            None,
             &mut bots[(pov - 1) as usize],
         )?;
         own.root_policy = Some(prefix_policy);
