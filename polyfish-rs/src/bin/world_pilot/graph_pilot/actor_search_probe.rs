@@ -1865,19 +1865,13 @@ pub(crate) fn run(args: &Args) -> Result<(), String> {
 mod tests {
     use super::*;
 
-    fn test_game() -> Game {
-        seed_game(
-            SeedEntry {
-                seed: 900001,
-                tribes: None,
-            },
-            30,
-        )
+    fn test_game(seed: i64) -> Game {
+        seed_game(SeedEntry { seed, tribes: None }, 30)
     }
 
     #[test]
     fn shadow_legal_order_matches_research_intersection() {
-        let game = test_game();
+        let game = test_game(900001);
         let view = observation(&game, game.current_player_id());
         let mut fast = view.legal_moves();
         fast.retain(|m| m.move_type() != MoveType::Resign);
@@ -1887,7 +1881,11 @@ mod tests {
     }
 
     fn test_board(revealed: bool) -> Live {
-        let mut game = test_game();
+        test_board_at_seed(900001, revealed)
+    }
+
+    fn test_board_at_seed(seed: i64, revealed: bool) -> Live {
+        let mut game = test_game(seed);
         let pov = game.current_player_id();
         if revealed {
             for tile in game.state.tiles.values_mut() {
@@ -1910,7 +1908,7 @@ mod tests {
             catalog: Vec::new(),
             bots: std::array::from_fn(|_| Strategist::new()),
             events: TerminalEvents::default(),
-            seed: 900001,
+            seed,
             target: Some(vec![0.25]),
             arena_stats: ArenaStats::default(),
             chunks: None,
@@ -2319,7 +2317,7 @@ mod tests {
             ..AuditOptions::default()
         };
         for reason in [BurstStop::NonStep, BurstStop::FogReveal] {
-            let mut board = test_board(false);
+            let mut board = test_board_at_seed(900003, false);
             let end = code(&board, MoveType::EndTurn);
             let action = board
                 .moves

@@ -83,19 +83,21 @@ mod tests {
             seed: 98_100_025,
             tribes: Some((TribeType::Bardur, TribeType::XinXi)),
         };
-        assert!(opening(entry, 30, 4, 3).unwrap().is_none());
-        let (_, screen) = opening(entry, 30, 9, 3).unwrap().unwrap();
+        assert!(opening(entry, 30, 2, 3).unwrap().is_none());
+        let (board, screen) = opening(entry, 30, 9, 3).unwrap().unwrap();
         let (_, replay) = opening(entry, 30, 9, 3).unwrap().unwrap();
-        assert_eq!(screen["id"], "98100025:5:2");
+        assert_eq!(screen["id"], "98100025:3:2");
         assert_eq!(screen["packed"], replay["packed"]);
         assert_eq!(screen["legal"], replay["legal"]);
-        for dest in [60, 83] {
+        let view = observation(&board.game, board.game.current_player_id());
+        for (site, dest) in [(48, 48), (85, 61)] {
+            assert!(orders::neutral_village(&view, site));
             assert!(
                 screen["legal"]
                     .as_array()
                     .unwrap()
                     .iter()
-                    .any(|action| { action[0] == 2 && action[1] == 71 && action[2] == dest })
+                    .any(|action| { action[0] == 2 && action[1] == 49 && action[2] == dest })
             );
         }
     }
