@@ -15,7 +15,7 @@ use serde::{Deserialize, Serialize};
 
 pub(super) const CAPTURE: u8 = 0;
 const APPROACH: u8 = 1;
-const EXPLORE: u8 = 2;
+pub(super) const EXPLORE: u8 = 2;
 const DEFEND: u8 = 3;
 pub(super) const SAVE_FOR_TECH: u8 = 4;
 pub(super) const ATTACK: u8 = 5;
@@ -52,7 +52,7 @@ impl Order {
     }
 }
 
-#[derive(Serialize)]
+#[derive(Clone, Serialize)]
 pub(super) struct Funding {
     pub(super) remaining_steps: usize,
     remaining_cost: i32,

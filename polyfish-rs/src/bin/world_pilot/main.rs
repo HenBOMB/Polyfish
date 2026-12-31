@@ -54,6 +54,7 @@ enum Mode {
     GraphMoveForks,
     GraphSequenceCorpus,
     GraphActorSearchProbe,
+    GraphAttackArena,
     GraphPortfolio,
     GraphMirror,
     GraphReplay,

@@ -675,6 +675,9 @@ mod native {
         if args.mode == Mode::GraphActorSearchProbe {
             return comparison::actor_search_probe::run(args);
         }
+        if args.mode == Mode::GraphAttackArena {
+            return comparison::attack_arena::run(args);
+        }
         if args.mode == Mode::GraphPortfolio {
             return comparison::portfolio::run(args);
         }

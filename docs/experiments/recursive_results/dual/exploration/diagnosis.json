@@ -1,0 +1,1126 @@
+{
+  "fan4c20": {
+    "wins": {
+      "orders": 871,
+      "turns": 461,
+      "any": 871,
+      "preserve": 869,
+      "joint": 615,
+      "win": 871,
+      "preserve_win": 869,
+      "joint_win": 615,
+      "root_legal": 871,
+      "root_ready": 871,
+      "actual_reveal": 0,
+      "played_direct": 0,
+      "joint_turns": 337,
+      "joint_win_turns": 337,
+      "same_fog": {
+        "False": 820,
+        "True": 51
+      },
+      "orderable": {
+        "True": 793,
+        "False": 78
+      },
+      "preserve_orderable": {
+        "True": 871
+      },
+      "direct_method": {
+        "direct": 871
+      },
+      "unordered_unpreserved": 0,
+      "ordered_unpreserved": 2
+    },
+    "normal": {
+      "orders": 385,
+      "turns": 368,
+      "any": 385,
+      "preserve": 175,
+      "joint": 170,
+      "win": 0,
+      "preserve_win": 0,
+      "joint_win": 0,
+      "root_legal": 385,
+      "root_ready": 385,
+      "actual_reveal": 318,
+      "played_direct": 67,
+      "joint_turns": 168,
+      "joint_win_turns": 0,
+      "same_fog": {
+        "True": 207,
+        "False": 178
+      },
+      "orderable": {
+        "False": 212,
+        "True": 173
+      },
+      "preserve_orderable": {
+        "False": 207,
+        "True": 178
+      },
+      "direct_method": {
+        "direct": 385
+      },
+      "unordered_unpreserved": 207,
+      "ordered_unpreserved": 3,
+      "start": {
+        "lower_tier": 323,
+        "lost_after_endpoint": 57,
+        "proposal_limit": 3,
+        "final_selection": 1,
+        "beam": 1
+      },
+      "last": {
+        "lower_tier": 344,
+        "lost_after_endpoint": 39,
+        "proposal_limit": 1,
+        "final_selection": 1
+      },
+      "opening": {
+        "lower_tier": 256,
+        "lost_after_endpoint": 128,
+        "proposal_limit": 1
+      },
+      "first_opening": {
+        "lower_tier": 193,
+        "lost_after_endpoint": 187,
+        "proposal_limit": 5
+      },
+      "ever": {
+        "lower_tier": 344,
+        "lost_after_endpoint": 39,
+        "proposal_limit": 1,
+        "final_selection": 1
+      },
+      "last_short": {
+        "lower_tier": 340,
+        "lost_after_endpoint": 43,
+        "proposal_limit": 1,
+        "final_selection": 1
+      },
+      "commitment_window": {
+        "True": 385
+      },
+      "reason": {
+        "order_priority": 288,
+        "order_count": 46,
+        "None": 41,
+        "overlap_penalty": 10
+      },
+      "expiry_move": {
+        "2": 236,
+        "1": 149
+      },
+      "preserve_method": {
+        "None": 210,
+        "explore_then_replay": 145,
+        "explore_then_teacher": 25,
+        "preserve_then_replay": 5
+      },
+      "reached": {
+        "False": 384,
+        "True": 1
+      },
+      "loss": {
+        "overlap_explore": 228,
+        "source_used": 124,
+        "other_reveal": 26,
+        "source_moved": 7
+      },
+      "root_status": {
+        "credit": 385
+      },
+      "remaining": {
+        "0": 279,
+        "1": 44,
+        "2": 22,
+        "4": 12,
+        "3": 22,
+        "8": 1,
+        "6": 1,
+        "5": 3,
+        "10": 1
+      },
+      "burst_offset": {
+        "0": 281,
+        "1": 67,
+        "2": 37
+      },
+      "overlap": {
+        "1": 229,
+        "0": 139,
+        "2": 17
+      },
+      "other_goals": {
+        "False": 385
+      },
+      "survived_to": {
+        "10": 256,
+        "1": 97,
+        "2": 31,
+        "0": 1
+      },
+      "same_fog_unpreserved": 205,
+      "same_fog_fully_explored": 207,
+      "validated_hit_ever": 1,
+      "same_unit_attack": 124,
+      "opening_joint": {
+        "lower_tier": 60,
+        "lost_after_endpoint": 109,
+        "proposal_limit": 1
+      },
+      "opening_preserve": {
+        "lower_tier": 63,
+        "lost_after_endpoint": 111,
+        "proposal_limit": 1
+      },
+      "last_joint": {
+        "lower_tier": 133,
+        "lost_after_endpoint": 35,
+        "proposal_limit": 1,
+        "final_selection": 1
+      },
+      "last_preserve": {
+        "lower_tier": 137,
+        "lost_after_endpoint": 36,
+        "proposal_limit": 1,
+        "final_selection": 1
+      },
+      "ever_joint": {
+        "lower_tier": 133,
+        "lost_after_endpoint": 35,
+        "proposal_limit": 1,
+        "final_selection": 1
+      },
+      "ever_preserve": {
+        "lower_tier": 137,
+        "lost_after_endpoint": 36,
+        "proposal_limit": 1,
+        "final_selection": 1
+      },
+      "loss_joint": {
+        "source_used": 117,
+        "overlap_explore": 23,
+        "other_reveal": 23,
+        "source_moved": 7
+      },
+      "loss_preserve": {
+        "source_used": 118,
+        "overlap_explore": 24,
+        "other_reveal": 26,
+        "source_moved": 7
+      },
+      "first_opening_joint": {
+        "lower_tier": 52,
+        "lost_after_endpoint": 116,
+        "proposal_limit": 2
+      },
+      "first_opening_preserve": {
+        "lower_tier": 55,
+        "lost_after_endpoint": 118,
+        "proposal_limit": 2
+      },
+      "reason_joint": {
+        "order_priority": 84,
+        "order_count": 43,
+        "None": 37,
+        "overlap_penalty": 6
+      },
+      "reason_preserve": {
+        "order_priority": 86,
+        "order_count": 45,
+        "None": 38,
+        "overlap_penalty": 6
+      },
+      "lost_attack_joint": {
+        "True": 130,
+        "False": 40
+      },
+      "lost_attack_preserve": {
+        "True": 132,
+        "False": 43
+      },
+      "named_attack_joint": {
+        "True": 139,
+        "False": 31
+      },
+      "named_attack_preserve": {
+        "True": 143,
+        "False": 32
+      },
+      "lost_spending_attack_joint": {
+        "True": 109,
+        "False": 61
+      },
+      "lost_spending_attack_preserve": {
+        "True": 110,
+        "False": 65
+      },
+      "preserve_first_joint": {
+        "True": 118,
+        "False": 52
+      },
+      "preserve_first_preserve": {
+        "True": 119,
+        "False": 56
+      },
+      "same_actions_plus_step_joint": {
+        "False": 170
+      },
+      "same_actions_plus_step_preserve": {
+        "False": 174,
+        "True": 1
+      },
+      "preserve_early_joint": {
+        "0": 118,
+        "4": 1,
+        "1": 39,
+        "3": 5,
+        "2": 7
+      },
+      "preserve_early_preserve": {
+        "0": 119,
+        "4": 1,
+        "1": 41,
+        "3": 6,
+        "2": 8
+      },
+      "expiry_move_joint": {
+        "1": 139,
+        "2": 31
+      },
+      "expiry_move_preserve": {
+        "1": 143,
+        "2": 32
+      },
+      "actual_reveal_joint": {
+        "True": 104,
+        "False": 66
+      },
+      "actual_reveal_preserve": {
+        "True": 109,
+        "False": 66
+      },
+      "burst_offset_joint": {
+        "0": 104,
+        "1": 49,
+        "2": 17
+      },
+      "burst_offset_preserve": {
+        "0": 108,
+        "1": 50,
+        "2": 17
+      },
+      "remaining_some": 39,
+      "remaining_all": 67,
+      "direct_preserving_entry": {
+        "lower_tier": 32,
+        "lost_after_endpoint": 86,
+        "proposal_limit": 1
+      },
+      "direct_joint_entry": {
+        "lower_tier": 32,
+        "lost_after_endpoint": 85,
+        "proposal_limit": 1
+      },
+      "unpreserved_no_fog": 209,
+      "preserved_no_fog": 70,
+      "unpreserved_singleton_duplicate": 159,
+      "unpreserved_duplicate": 205,
+      "remaining_all_or_some_by_stage": {
+        "lower_tier": 83,
+        "lost_after_endpoint": 22,
+        "proposal_limit": 1
+      },
+      "cross": {
+        "lower_tier / overlap_explore": 227,
+        "lower_tier / source_used": 94,
+        "lower_tier / other_reveal": 16,
+        "lost_after_endpoint / source_used": 29,
+        "lower_tier / source_moved": 7,
+        "lost_after_endpoint / other_reveal": 9,
+        "proposal_limit / source_used": 1,
+        "final_selection / other_reveal": 1,
+        "lost_after_endpoint / overlap_explore": 1
+      }
+    },
+    "games": 1440,
+    "searches": 2514,
+    "ordinary_by_panel": {
+      "match1": {
+        "lower_tier": 55,
+        "lost_after_endpoint": 6,
+        "proposal_limit": 1
+      },
+      "match2": {
+        "lower_tier": 51,
+        "lost_after_endpoint": 5
+      },
+      "match3": {
+        "lower_tier": 55,
+        "lost_after_endpoint": 7,
+        "final_selection": 1
+      },
+      "match4": {
+        "lower_tier": 69,
+        "lost_after_endpoint": 8
+      },
+      "match5": {
+        "lost_after_endpoint": 9,
+        "lower_tier": 51
+      },
+      "match6": {
+        "lower_tier": 63,
+        "lost_after_endpoint": 4
+      }
+    }
+  },
+  "base": {
+    "wins": {
+      "orders": 724,
+      "turns": 393,
+      "any": 724,
+      "preserve": 723,
+      "joint": 523,
+      "win": 724,
+      "preserve_win": 723,
+      "joint_win": 523,
+      "root_legal": 724,
+      "root_ready": 724,
+      "actual_reveal": 0,
+      "played_direct": 0,
+      "joint_turns": 285,
+      "joint_win_turns": 285,
+      "same_fog": {
+        "False": 684,
+        "True": 40
+      },
+      "orderable": {
+        "True": 665,
+        "False": 59
+      },
+      "preserve_orderable": {
+        "True": 724
+      },
+      "direct_method": {
+        "direct": 724
+      },
+      "unordered_unpreserved": 0,
+      "ordered_unpreserved": 1
+    },
+    "normal": {
+      "orders": 332,
+      "turns": 321,
+      "any": 332,
+      "preserve": 167,
+      "joint": 163,
+      "win": 0,
+      "preserve_win": 0,
+      "joint_win": 0,
+      "root_legal": 332,
+      "root_ready": 332,
+      "actual_reveal": 256,
+      "played_direct": 57,
+      "joint_turns": 163,
+      "joint_win_turns": 0,
+      "same_fog": {
+        "False": 165,
+        "True": 167
+      },
+      "orderable": {
+        "True": 164,
+        "False": 168
+      },
+      "preserve_orderable": {
+        "True": 167,
+        "False": 165
+      },
+      "direct_method": {
+        "direct": 332
+      },
+      "unordered_unpreserved": 165,
+      "ordered_unpreserved": 0,
+      "start": {
+        "lower_tier": 289,
+        "lost_after_endpoint": 40,
+        "final_selection": 3
+      },
+      "last": {
+        "lower_tier": 304,
+        "lost_after_endpoint": 25,
+        "final_selection": 3
+      },
+      "opening": {
+        "lost_after_endpoint": 88,
+        "lower_tier": 243,
+        "proposal_limit": 1
+      },
+      "first_opening": {
+        "lost_after_endpoint": 125,
+        "lower_tier": 204,
+        "proposal_limit": 3
+      },
+      "ever": {
+        "lower_tier": 304,
+        "lost_after_endpoint": 25,
+        "final_selection": 3
+      },
+      "last_short": {
+        "lower_tier": 301,
+        "lost_after_endpoint": 28,
+        "final_selection": 3
+      },
+      "commitment_window": {
+        "True": 331,
+        "False": 1
+      },
+      "reason": {
+        "order_priority": 246,
+        "None": 28,
+        "order_count": 52,
+        "overlap_penalty": 6
+      },
+      "expiry_move": {
+        "2": 200,
+        "1": 131,
+        "10": 1
+      },
+      "preserve_method": {
+        "explore_then_teacher": 46,
+        "None": 165,
+        "explore_then_replay": 115,
+        "preserve_then_replay": 4,
+        "direct_then_replay": 2
+      },
+      "reached": {
+        "False": 329,
+        "True": 3
+      },
+      "loss": {
+        "source_moved": 14,
+        "overlap_explore": 183,
+        "source_used": 108,
+        "other_reveal": 25,
+        "other": 1,
+        "end": 1
+      },
+      "root_status": {
+        "credit": 332
+      },
+      "remaining": {
+        "2": 25,
+        "0": 224,
+        "1": 50,
+        "3": 25,
+        "5": 3,
+        "4": 4,
+        "6": 1
+      },
+      "burst_offset": {
+        "0": 238,
+        "1": 62,
+        "2": 32
+      },
+      "overlap": {
+        "0": 145,
+        "1": 173,
+        "2": 10,
+        "4": 4
+      },
+      "other_goals": {
+        "False": 332
+      },
+      "survived_to": {
+        "2": 15,
+        "10": 243,
+        "1": 72,
+        "0": 1,
+        "4": 1
+      },
+      "same_fog_unpreserved": 165,
+      "same_fog_fully_explored": 167,
+      "validated_hit_ever": 3,
+      "same_unit_attack": 108,
+      "opening_joint": {
+        "lost_after_endpoint": 71,
+        "lower_tier": 91,
+        "proposal_limit": 1
+      },
+      "opening_preserve": {
+        "lost_after_endpoint": 73,
+        "lower_tier": 93,
+        "proposal_limit": 1
+      },
+      "last_joint": {
+        "lower_tier": 137,
+        "lost_after_endpoint": 23,
+        "final_selection": 3
+      },
+      "last_preserve": {
+        "lower_tier": 141,
+        "lost_after_endpoint": 23,
+        "final_selection": 3
+      },
+      "ever_joint": {
+        "lower_tier": 137,
+        "lost_after_endpoint": 23,
+        "final_selection": 3
+      },
+      "ever_preserve": {
+        "lower_tier": 141,
+        "lost_after_endpoint": 23,
+        "final_selection": 3
+      },
+      "loss_joint": {
+        "source_moved": 14,
+        "source_used": 102,
+        "other_reveal": 23,
+        "overlap_explore": 22,
+        "other": 1,
+        "end": 1
+      },
+      "loss_preserve": {
+        "source_moved": 14,
+        "source_used": 104,
+        "other_reveal": 25,
+        "overlap_explore": 22,
+        "other": 1,
+        "end": 1
+      },
+      "first_opening_joint": {
+        "lost_after_endpoint": 75,
+        "lower_tier": 87,
+        "proposal_limit": 1
+      },
+      "first_opening_preserve": {
+        "lost_after_endpoint": 77,
+        "lower_tier": 89,
+        "proposal_limit": 1
+      },
+      "reason_joint": {
+        "order_priority": 84,
+        "None": 26,
+        "order_count": 50,
+        "overlap_penalty": 3
+      },
+      "reason_preserve": {
+        "order_priority": 84,
+        "None": 26,
+        "order_count": 52,
+        "overlap_penalty": 5
+      },
+      "lost_attack_joint": {
+        "False": 54,
+        "True": 109
+      },
+      "lost_attack_preserve": {
+        "False": 56,
+        "True": 111
+      },
+      "named_attack_joint": {
+        "False": 40,
+        "True": 123
+      },
+      "named_attack_preserve": {
+        "False": 40,
+        "True": 127
+      },
+      "lost_spending_attack_joint": {
+        "False": 71,
+        "True": 92
+      },
+      "lost_spending_attack_preserve": {
+        "False": 74,
+        "True": 93
+      },
+      "preserve_first_joint": {
+        "True": 108,
+        "False": 55
+      },
+      "preserve_first_preserve": {
+        "True": 111,
+        "False": 56
+      },
+      "same_actions_plus_step_joint": {
+        "False": 161,
+        "True": 2
+      },
+      "same_actions_plus_step_preserve": {
+        "False": 165,
+        "True": 2
+      },
+      "preserve_early_joint": {
+        "0": 108,
+        "2": 12,
+        "1": 42,
+        "3": 1
+      },
+      "preserve_early_preserve": {
+        "0": 111,
+        "2": 12,
+        "1": 43,
+        "3": 1
+      },
+      "expiry_move_joint": {
+        "2": 39,
+        "1": 123,
+        "10": 1
+      },
+      "expiry_move_preserve": {
+        "2": 39,
+        "1": 127,
+        "10": 1
+      },
+      "actual_reveal_joint": {
+        "False": 76,
+        "True": 87
+      },
+      "actual_reveal_preserve": {
+        "False": 76,
+        "True": 91
+      },
+      "burst_offset_joint": {
+        "0": 108,
+        "1": 43,
+        "2": 12
+      },
+      "burst_offset_preserve": {
+        "0": 109,
+        "1": 46,
+        "2": 12
+      },
+      "remaining_some": 32,
+      "remaining_all": 76,
+      "direct_preserving_entry": {
+        "lost_after_endpoint": 53,
+        "lower_tier": 57,
+        "proposal_limit": 1
+      },
+      "direct_joint_entry": {
+        "lost_after_endpoint": 51,
+        "lower_tier": 56,
+        "proposal_limit": 1
+      },
+      "unpreserved_no_fog": 165,
+      "preserved_no_fog": 59,
+      "unpreserved_singleton_duplicate": 137,
+      "unpreserved_duplicate": 165,
+      "remaining_all_or_some_by_stage": {
+        "lower_tier": 88,
+        "lost_after_endpoint": 20
+      },
+      "cross": {
+        "lower_tier / source_moved": 14,
+        "lower_tier / overlap_explore": 182,
+        "lost_after_endpoint / source_used": 23,
+        "lower_tier / source_used": 85,
+        "lower_tier / other_reveal": 21,
+        "final_selection / other_reveal": 3,
+        "lower_tier / other": 1,
+        "lower_tier / end": 1,
+        "lost_after_endpoint / other_reveal": 1,
+        "lost_after_endpoint / overlap_explore": 1
+      }
+    },
+    "games": 1440,
+    "searches": 1908,
+    "ordinary_by_panel": {
+      "match1": {
+        "lower_tier": 53,
+        "lost_after_endpoint": 2
+      },
+      "match2": {
+        "lower_tier": 63,
+        "lost_after_endpoint": 4,
+        "final_selection": 1
+      },
+      "match3": {
+        "lower_tier": 37,
+        "lost_after_endpoint": 2,
+        "final_selection": 1
+      },
+      "match4": {
+        "lower_tier": 51,
+        "lost_after_endpoint": 4
+      },
+      "match5": {
+        "lower_tier": 52,
+        "lost_after_endpoint": 7,
+        "final_selection": 1
+      },
+      "match6": {
+        "lower_tier": 48,
+        "lost_after_endpoint": 6
+      }
+    }
+  },
+  "fan4": {
+    "wins": {
+      "orders": 826,
+      "turns": 437,
+      "any": 826,
+      "preserve": 825,
+      "joint": 545,
+      "win": 826,
+      "preserve_win": 825,
+      "joint_win": 545,
+      "root_legal": 826,
+      "root_ready": 826,
+      "actual_reveal": 3,
+      "played_direct": 0,
+      "joint_turns": 305,
+      "joint_win_turns": 305,
+      "same_fog": {
+        "False": 768,
+        "True": 58
+      },
+      "orderable": {
+        "True": 734,
+        "False": 92
+      },
+      "preserve_orderable": {
+        "True": 826
+      },
+      "direct_method": {
+        "direct": 826
+      },
+      "unordered_unpreserved": 0,
+      "ordered_unpreserved": 1
+    },
+    "normal": {
+      "orders": 402,
+      "turns": 382,
+      "any": 402,
+      "preserve": 189,
+      "joint": 179,
+      "win": 0,
+      "preserve_win": 0,
+      "joint_win": 0,
+      "root_legal": 402,
+      "root_ready": 402,
+      "actual_reveal": 324,
+      "played_direct": 70,
+      "joint_turns": 177,
+      "joint_win_turns": 0,
+      "same_fog": {
+        "False": 192,
+        "True": 210
+      },
+      "orderable": {
+        "True": 184,
+        "False": 218
+      },
+      "preserve_orderable": {
+        "True": 191,
+        "False": 211
+      },
+      "direct_method": {
+        "direct": 402
+      },
+      "unordered_unpreserved": 211,
+      "ordered_unpreserved": 2,
+      "start": {
+        "lower_tier": 349,
+        "lost_after_endpoint": 48,
+        "beam": 1,
+        "final_selection": 2,
+        "proposal_limit": 2
+      },
+      "last": {
+        "lower_tier": 370,
+        "lost_after_endpoint": 30,
+        "final_selection": 2
+      },
+      "opening": {
+        "lower_tier": 282,
+        "lost_after_endpoint": 120
+      },
+      "first_opening": {
+        "lower_tier": 218,
+        "lost_after_endpoint": 180,
+        "proposal_limit": 4
+      },
+      "ever": {
+        "lower_tier": 370,
+        "lost_after_endpoint": 30,
+        "final_selection": 2
+      },
+      "last_short": {
+        "lower_tier": 363,
+        "lost_after_endpoint": 37,
+        "final_selection": 2
+      },
+      "commitment_window": {
+        "True": 402
+      },
+      "reason": {
+        "order_count": 67,
+        "order_priority": 294,
+        "None": 32,
+        "overlap_penalty": 9
+      },
+      "expiry_move": {
+        "1": 155,
+        "2": 247
+      },
+      "preserve_method": {
+        "direct_then_teacher": 2,
+        "None": 213,
+        "explore_then_replay": 144,
+        "explore_then_teacher": 36,
+        "preserve_then_replay": 7
+      },
+      "reached": {
+        "False": 400,
+        "True": 2
+      },
+      "loss": {
+        "source_used": 133,
+        "overlap_explore": 237,
+        "other_reveal": 23,
+        "source_moved": 9
+      },
+      "root_status": {
+        "credit": 402
+      },
+      "remaining": {
+        "3": 33,
+        "0": 279,
+        "1": 57,
+        "8": 1,
+        "2": 18,
+        "5": 3,
+        "4": 9,
+        "7": 1,
+        "11": 1
+      },
+      "burst_offset": {
+        "0": 298,
+        "1": 63,
+        "2": 41
+      },
+      "overlap": {
+        "0": 153,
+        "1": 234,
+        "2": 12,
+        "3": 3
+      },
+      "other_goals": {
+        "False": 402
+      },
+      "survived_to": {
+        "10": 282,
+        "1": 92,
+        "2": 27,
+        "4": 1
+      },
+      "same_fog_unpreserved": 208,
+      "same_fog_fully_explored": 210,
+      "validated_hit_ever": 2,
+      "same_unit_attack": 133,
+      "opening_joint": {
+        "lower_tier": 76,
+        "lost_after_endpoint": 103
+      },
+      "opening_preserve": {
+        "lower_tier": 82,
+        "lost_after_endpoint": 107
+      },
+      "last_joint": {
+        "lower_tier": 148,
+        "lost_after_endpoint": 29,
+        "final_selection": 2
+      },
+      "last_preserve": {
+        "lower_tier": 158,
+        "lost_after_endpoint": 29,
+        "final_selection": 2
+      },
+      "ever_joint": {
+        "lower_tier": 148,
+        "lost_after_endpoint": 29,
+        "final_selection": 2
+      },
+      "ever_preserve": {
+        "lower_tier": 158,
+        "lost_after_endpoint": 29,
+        "final_selection": 2
+      },
+      "loss_joint": {
+        "source_used": 125,
+        "source_moved": 9,
+        "overlap_explore": 26,
+        "other_reveal": 19
+      },
+      "loss_preserve": {
+        "source_used": 130,
+        "other_reveal": 23,
+        "source_moved": 9,
+        "overlap_explore": 27
+      },
+      "first_opening_joint": {
+        "lower_tier": 68,
+        "lost_after_endpoint": 109,
+        "proposal_limit": 2
+      },
+      "first_opening_preserve": {
+        "lower_tier": 74,
+        "lost_after_endpoint": 113,
+        "proposal_limit": 2
+      },
+      "reason_joint": {
+        "order_count": 59,
+        "None": 31,
+        "overlap_penalty": 6,
+        "order_priority": 83
+      },
+      "reason_preserve": {
+        "order_count": 67,
+        "None": 31,
+        "overlap_penalty": 6,
+        "order_priority": 85
+      },
+      "lost_attack_joint": {
+        "True": 136,
+        "False": 43
+      },
+      "lost_attack_preserve": {
+        "True": 142,
+        "False": 47
+      },
+      "named_attack_joint": {
+        "True": 143,
+        "False": 36
+      },
+      "named_attack_preserve": {
+        "True": 152,
+        "False": 37
+      },
+      "lost_spending_attack_joint": {
+        "True": 111,
+        "False": 68
+      },
+      "lost_spending_attack_preserve": {
+        "True": 116,
+        "False": 73
+      },
+      "preserve_first_joint": {
+        "True": 118,
+        "False": 61
+      },
+      "preserve_first_preserve": {
+        "True": 120,
+        "False": 69
+      },
+      "same_actions_plus_step_joint": {
+        "False": 177,
+        "True": 2
+      },
+      "same_actions_plus_step_preserve": {
+        "False": 186,
+        "True": 3
+      },
+      "preserve_early_joint": {
+        "0": 118,
+        "4": 1,
+        "1": 47,
+        "2": 9,
+        "3": 4
+      },
+      "preserve_early_preserve": {
+        "0": 120,
+        "4": 1,
+        "1": 52,
+        "2": 11,
+        "3": 5
+      },
+      "expiry_move_joint": {
+        "1": 143,
+        "2": 36
+      },
+      "expiry_move_preserve": {
+        "1": 152,
+        "2": 37
+      },
+      "actual_reveal_joint": {
+        "True": 103,
+        "False": 76
+      },
+      "actual_reveal_preserve": {
+        "True": 111,
+        "False": 78
+      },
+      "burst_offset_joint": {
+        "0": 118,
+        "1": 42,
+        "2": 19
+      },
+      "burst_offset_preserve": {
+        "0": 124,
+        "1": 46,
+        "2": 19
+      },
+      "remaining_some": 45,
+      "remaining_all": 78,
+      "direct_preserving_entry": {
+        "lower_tier": 41,
+        "lost_after_endpoint": 77,
+        "proposal_limit": 2
+      },
+      "direct_joint_entry": {
+        "lower_tier": 40,
+        "lost_after_endpoint": 76,
+        "proposal_limit": 2
+      },
+      "unpreserved_no_fog": 213,
+      "preserved_no_fog": 66,
+      "unpreserved_singleton_duplicate": 166,
+      "unpreserved_duplicate": 208,
+      "remaining_all_or_some_by_stage": {
+        "lower_tier": 101,
+        "lost_after_endpoint": 22
+      },
+      "cross": {
+        "lower_tier / source_used": 110,
+        "lower_tier / overlap_explore": 237,
+        "lost_after_endpoint / source_used": 23,
+        "lower_tier / other_reveal": 15,
+        "lower_tier / source_moved": 8,
+        "lost_after_endpoint / other_reveal": 6,
+        "final_selection / other_reveal": 2,
+        "lost_after_endpoint / source_moved": 1
+      }
+    },
+    "games": 1440,
+    "searches": 2584,
+    "ordinary_by_panel": {
+      "match1": {
+        "lower_tier": 60,
+        "lost_after_endpoint": 5
+      },
+      "match2": {
+        "lower_tier": 51,
+        "lost_after_endpoint": 3
+      },
+      "match3": {
+        "lower_tier": 60,
+        "lost_after_endpoint": 4,
+        "final_selection": 1
+      },
+      "match4": {
+        "lower_tier": 73,
+        "lost_after_endpoint": 6,
+        "final_selection": 1
+      },
+      "match5": {
+        "lower_tier": 61,
+        "lost_after_endpoint": 7
+      },
+      "match6": {
+        "lower_tier": 65,
+        "lost_after_endpoint": 5
+      }
+    }
+  }
+}

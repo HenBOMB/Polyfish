@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Polyfish · Full Strategist benchmark</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f6f7f5;color:#182b30;font:15px/1.5 system-ui,sans-serif;font-variant-numeric:tabular-nums}
+main{max-width:1160px;margin:auto;padding:36px 24px}header,.tools,.r{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+h1,h2,h3,p{margin:0}h1{font-size:clamp(28px,4vw,40px);letter-spacing:-.04em}h2{font-size:22px;letter-spacing:-.02em}
+.small,small,p{color:#53686f;font-size:13px}.label{text-transform:uppercase;letter-spacing:.14em;font-size:11px;font-weight:750;color:#28665d}
+#cards{margin:24px 0 12px;display:grid;grid-template-columns:repeat(4,1fr);gap:12px}article,dialog,.sheet{border:1px solid #dce4e0;background:white;border-radius:12px}
+article{padding:18px}article b{display:block;font-weight:680;letter-spacing:-.03em;font-size:30px}
+.bar{margin:9px 0;display:flex;background:#f4d8d1;height:7px;overflow:hidden;border-radius:5px}
+.bar i{background:#1c816b}.bar em{background:#c9cfd2}
+input,select,button{font:inherit;background:white;color:inherit;border:1px solid #c9d6d1;border-radius:7px;padding:8px 11px;cursor:pointer}
+input{cursor:text;width:200px}button:hover,select:hover{border-color:#1c816b}button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid #146a5a}
+.tools{margin:30px 0 12px}.sheet{overflow:auto;max-height:65vh}table{width:100%;border-collapse:separate;border-spacing:0;text-align:left;white-space:nowrap}th,td{padding:9px 13px;border-bottom:1px solid #e8eeed}
+th{background:#eaf0ee;color:#39545b;position:sticky;top:0;font-size:13px;z-index:1}
+tbody tr:hover{background:#f7faf9}td button{padding:5px 7px;display:flex;align-items:center;gap:9px;border-color:transparent;background:transparent}
+.W,.L,.D{display:inline-block;border-radius:5px;font-weight:700;font-size:13px;text-align:center;padding:3px 8px;min-width:32px}
+.W{background:#dcf4ea;color:#08654e}.L{background:#fce7e1;color:#9e3f2a}.D{background:#e6ebef;color:#435963}
+dialog{max-width:820px;width:95%;padding:0;max-height:90vh;color:inherit}dialog::backdrop{background:#10232988}
+#info{padding:20px;position:sticky;top:0;background:#fff;border-bottom:1px solid #dde5e2}
+#turns{padding:0 20px 20px}section{display:grid;grid-template-columns:52px 1fr;padding:12px 0;gap:8px;border-bottom:1px solid #e8eeed}
+section span{font-size:13px;display:inline-block;border-radius:5px;margin:2px;background:#eff4f5;padding:3px 6px}
+.good{color:#06694f}.bad{color:#9e3f2a}section p{padding:2px 0 5px}
+@media(max-width:780px){main{padding:16px 10px}#cards{grid-template-columns:1fr 1fr;gap:6px}article{padding:10px}article b{font-size:23px}th,td{padding:6px}input{width:170px}.tools{margin-top:16px}#info{position:static}}
+</style></head>
+<body><main>
+<header><div><div class="label">Polyfish &nbsp; / &nbsp; 100 paired maps</div><h1>Against Full Strategist</h1></div>
+<select id="mode" aria-label="Game mode"><option value="might">Might</option><option value="domination">Domination</option></select></header>
+<p>11 × 11 Drylands · Fog of war · 30-turn limit · Both seats with the original tribe pair</p>
+<div id="cards"></div>
+<p id="note"></p>
+<div class="tools"><h2>Game log</h2><div class="r">
+<input type="search" aria-label="Search seed or tribe" placeholder="Seed or tribe" id="query">
+<select id="seat" aria-label="Player seat"><option value="">Both seats</option><option value="1">Seat 1</option><option value="2">Seat 2</option></select>
+<select id="filter" aria-label="Compare results"><option value="all">All results</option><option value="better">Latent beats root score</option><option value="worse">Root beats latent score</option><option value="diff">Latent and MCTS differ</option><option value="sweep">All three challengers win</option></select>
+<button id="reset">Reset</button></div></div>
+<p style="margin-bottom:10px"><strong id="count" aria-live="polite"></strong> · Choose a result to inspect the player’s orders and actions. Summary scores follow the filters.</p>
+<div class="sheet"><table><thead><tr><th>Seed</th><th>Seat</th><th>Player / opponent</th><th>Full Strategist</th><th>MCTS</th><th>GPU root</th><th>Recursive latent</th></tr></thead><tbody id="results"></tbody></table></div>
+</main><dialog id="detail"><div id="info"></div><div id="turns"></div></dialog>
+<script>
+const data=/*DATA*/;
+const el=id=>document.getElementById(id);
+const names=['Full Strategist','MCTS','GPU root','Recursive latent'];
+const games=()=>data.modes[el('mode').value];
+const pct=(x,n)=>n?(x/n*100).toFixed(2).replace(/0$/,'')+'%':'—';
+const pctBar=(w,d,n)=>'<div class="bar"><i style="width:'+w/n*100+'%"></i><em style="width:'+d/n*100+'%"></em></div>';
+const badge=x=>'<span class="'+x+'">'+x+'</span>';
+function ids(){
+ const q=el('query').value.toLowerCase().trim(), rows=games();
+ return rows[0].map((_,i)=>i).filter(i=>{
+   const e=data.entries[i>>1], seat=1+i%2;
+   if(el('seat').value && seat!==Number(el('seat').value))return false;
+   if(![String(e.seed),e.tribe1,e.tribe2].some(x=>x.toLowerCase().includes(q)))return false;
+   const [,m,r,l]=rows.map(a=>a[i].points);
+   return {all:true,better:l>r,worse:l<r,diff:l!==m,sweep:m+r+l===3}[el('filter').value];
+ });
+}
+function render(){
+ const list=ids(), n=list.length, rows=games();
+ el('count').textContent=n+' of '+rows[0].length+' matchups per arm';
+ el('note').textContent='Score gives one point for a win and half for a draw. '+(el('mode').value==='might'?'Capture the capital to win. Unresolved games are draws.':'Eliminate the opponent to win. Score decides unresolved games.');
+ el('cards').innerHTML=rows.map((arm,k)=>{
+   const a=list.map(i=>arm[i]),w=a.filter(x=>x.result==='W').length,d=a.filter(x=>x.result==='D').length;
+   return '<article><strong>'+names[k]+'</strong><b>'+pct(w+.5*d,n)+'</b><p>Score · '+pct(w,n)+' wins</p>'+(n?pctBar(w,d,n):'')+'<small>'+w+' W &nbsp; '+d+' D &nbsp; '+(n-w-d)+' L</small></article>';
+ }).join('');
+ el('results').innerHTML=list.map(i=>{
+   const e=data.entries[i>>1],s=1+i%2;
+   return '<tr><td>'+e.seed+'</td><td>'+s+'</td><td>'+e['tribe'+s]+' <small>/ '+e['tribe'+(3-s)]+'</small></td>'+rows.map((arm,k)=>'<td><button data-game="'+i+'" data-arm="'+k+'">'+badge(arm[i].result)+'<small>Turn '+arm[i].turn+'</small></button></td>').join('')+'</tr>';
+ }).join('')||'<tr><td colspan="7">No matching games. Try another filter.</td></tr>';
+}
+const places=(s,d)=>[s,d].filter((x,i)=>x!==121&&(!i||s!==d)).join(' → ');
+function move([k,s,d,o]){
+ const verb=['','Attack','Move','Capture','Ability','Recruit','Harvest','Build','Research','Reward','End turn'][k];
+ return '<span>'+[verb,data.options[o],places(s,d)].filter(Boolean).join(' ')+'</span>';
+}
+function order([k,s,d,ok]){
+ const kind=['Capture','Approach','Explore','Defend','Save for','Attack'][k];
+ return '<strong class="'+(ok?'good':'bad')+'">'+(ok?'✓ ':'✕ ')+kind+' '+(k===4?d:places(s,d))+'</strong>';
+}
+function openGame(i,k){
+ const g=games()[k][i],s=1+i%2,e=data.entries[i>>1];
+ el('info').innerHTML='<div class="r"><div class="label">Seed '+e.seed+' · Seat '+s+' · '+e['tribe'+s]+' vs '+e['tribe'+(3-s)]+'</div><button id="close">Close</button></div>'+
+ '<div class="r"><h2>'+badge(g.result)+' '+names[k]+'</h2><strong>'+g.ending.replaceAll('_',' ')+' · Turn '+g.turn+'</strong></div>'+
+ '<p>'+g.villages+' villages · '+g.cities_taken+' enemy cities · '+g.giants+' giants · '+g.kills+' kills · '+g.casualties+' casualties</p><p>Orders appear above the actions played. Numbers identify board tiles.</p>';
+ el('turns').innerHTML=g.turns.map(([t,orders,moves])=>'<section><strong>T'+t+'</strong><div><p>'+(orders.map(order).join(' &nbsp; ')||'No orders')+'</p>'+moves.map(move).join('')+'</div></section>').join('');
+ el('close').onclick=()=>el('detail').close();
+ el('detail').showModal();el('detail').scrollTop=0;
+}
+el('results').onclick=e=>{const b=e.target.closest('button');if(b)openGame(+b.dataset.game,+b.dataset.arm)};
+for(const id of ['query','seat','mode','filter']) el(id).oninput=render;
+el('reset').onclick=()=>{el('query').value='';el('seat').value='';el('filter').value='all';render()};
+render();
+</script></body></html>

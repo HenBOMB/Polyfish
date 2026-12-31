@@ -20,6 +20,12 @@ mod adherence;
 mod capital_safety;
 #[path = "commitment.rs"]
 mod commitment;
+#[cfg(all(feature = "metal-eval", target_os = "macos"))]
+mod executor;
+#[path = "explore_assignment.rs"]
+mod explore_assignment;
+#[path = "explore_metrics.rs"]
+mod explore_metrics;
 #[path = "orders.rs"]
 mod orders;
 #[path = "planner.rs"]
@@ -60,6 +66,10 @@ fn intended_technology(bot: &Strategist, selected: Option<&dyn Move>) -> Option<
 #[derive(Deserialize)]
 #[serde(tag = "op", rename_all = "snake_case")]
 enum Request {
+    #[cfg(all(feature = "metal-eval", target_os = "macos"))]
+    GoalBeam {
+        config: executor::Config,
+    },
     Teach {
         arena: bool,
         plain: bool,
@@ -186,7 +196,7 @@ struct Command {
     audit_scores: Option<[Vec<f32>; 2]>,
 }
 
-#[derive(Serialize)]
+#[derive(Clone, Serialize)]
 struct MoveTrace {
     before: String,
     legal: Vec<[usize; 4]>,
@@ -199,7 +209,7 @@ struct MoveTrace {
     forks: Vec<ActorForkOutcome>,
 }
 
-#[derive(Serialize)]
+#[derive(Clone, Serialize)]
 struct ActorForkOutcome {
     action: usize,
     result: f32,
@@ -207,7 +217,7 @@ struct ActorForkOutcome {
     elimination: bool,
 }
 
-#[derive(Serialize)]
+#[derive(Clone, Serialize)]
 struct ActorLabel {
     action: usize,
     served: Option<usize>,
@@ -215,7 +225,7 @@ struct ActorLabel {
     endpoints: Option<ActorEndpoints>,
 }
 
-#[derive(Serialize)]
+#[derive(Clone, Serialize)]
 struct ActorEndpoints {
     learner: String,
     teacher: String,
@@ -241,7 +251,7 @@ struct Metrics {
     all_required_met_by_count: [usize; MAX_ORDERS + 1],
 }
 
-#[derive(Serialize)]
+#[derive(Clone, Serialize)]
 struct TurnTrace {
     #[serde(rename = "type")]
     row_type: &'static str,
@@ -260,13 +270,14 @@ struct TurnTrace {
     funding: Option<FundingTrace>,
 }
 
-#[derive(Serialize)]
+#[derive(Clone, Serialize)]
 struct FundingTrace {
     target: TechnologyType,
     before: orders::Funding,
     after: orders::Funding,
 }
 
+#[derive(Clone)]
 struct Portfolio {
     before: Game,
     orders: Vec<Order>,
@@ -337,6 +348,7 @@ struct Board {
     metrics: Metrics,
     recording: bool,
     teacher_goals: bool,
+    exploration: explore_metrics::Tracking,
     funding_intent: [Option<Order>; 2],
     funding_demo: [Option<(Order, i32)>; 2],
     turn_details: Option<Vec<Value>>,
@@ -405,6 +417,7 @@ impl Board {
             metrics: Metrics::default(),
             recording,
             teacher_goals: goal_bound_opponent,
+            exploration: Default::default(),
             funding_intent: [None, None],
             funding_demo: [None, None],
             turn_details: None,
@@ -609,7 +622,8 @@ impl Board {
     }
 
     fn advance_opponent(&mut self) -> Result<(), String> {
-        if !is_game_over(&self.game.state)
+        if !self.exploration.stop_after_turn
+            && !is_game_over(&self.game.state)
             && self
                 .seat
                 .is_some_and(|seat| seat != self.game.current_player_id())
@@ -704,7 +718,7 @@ impl Board {
                 &view,
                 self.funding_intent[seat],
             );
-            let selected = select_catalog(
+            let mut selected = select_catalog(
                 decision,
                 &view,
                 &scores,
@@ -712,6 +726,10 @@ impl Board {
                 MAX_ORDERS,
                 self.legacy_goals,
             );
+            if self.seat == Some(pov) && self.exploration.deconflict {
+                self.exploration
+                    .repair(&view, decision, &scores, &mut selected);
+            }
             self.teacher_goals.then_some(selected)
         } else {
             None
@@ -1395,6 +1413,9 @@ impl Board {
                 "capture_options": capture_options,
                 "funding": p.trace.funding,
             }));
+            if self.exploration.measure && self.seat == Some(p.trace.seat) {
+                details.last_mut().unwrap()["fog"] = self.exploration.grade(p, &self.game);
+            }
         }
     }
 
@@ -1472,10 +1493,22 @@ pub(crate) fn run(args: &Args) -> Result<(), String> {
         fs::create_dir_all(path).map_err(|error| error.to_string())?;
     }
     let mut output = std::io::BufWriter::new(std::io::stdout().lock());
-    for line in std::io::stdin().lock().lines() {
+    let mut lines = std::io::stdin().lock().lines();
+    while let Some(line) = lines.next() {
         let line = line.map_err(|error| error.to_string())?;
         let request: Request = serde_json::from_str(&line).map_err(|error| error.to_string())?;
         let reply = match request {
+            #[cfg(all(feature = "metal-eval", target_os = "macos"))]
+            Request::GoalBeam { config } => executor::run(
+                args,
+                &entries,
+                &worker_pool,
+                config,
+                executor::Bridge {
+                    input: &mut lines,
+                    output: &mut output,
+                },
+            )?,
             Request::Teach {
                 arena,
                 plain,

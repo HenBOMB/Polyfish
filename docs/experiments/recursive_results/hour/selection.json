@@ -1,0 +1,11 @@
+{
+  "candidate": "long1",
+  "ranking": {
+    "combined2": 0.6047422134530835,
+    "readout0": 0.9564139327709794,
+    "calibrated": 0.9619342799665855,
+    "long0": 0.9646894727918178,
+    "long1": 0.9648363399839165
+  },
+  "validation": "selection_panel"
+}

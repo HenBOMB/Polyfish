@@ -1,6 +1,6 @@
 """Structured graph-pilot input. The legacy frame remains the reconstruction label."""
 
-from typing import Tuple
+from typing import Optional, Tuple
 
 import torch
 from torch import Tensor, nn
@@ -26,7 +26,8 @@ Observation = Tuple[Tensor, Tensor, GraphInput]  # Map, summary, graph.
 CompactedObservation = Tuple[Tensor, Tensor, GraphInput, Tensor]  # Includes per-tile unit indices.
 
 
-def structure_packed(x: Tensor, node_limit: int = NODES) -> Observation:
+def structure_packed(x: Tensor, node_limit: int = NODES,
+                     categories: Optional[Tensor] = None) -> Observation:
     board = x[:, :MAP].reshape(-1, 70, BOARD)
     rows = x[:, OBS:OBS + node_limit * NODE].reshape(-1, node_limit, NODE)
 
@@ -38,7 +39,8 @@ def structure_packed(x: Tensor, node_limit: int = NODES) -> Observation:
         weights = board.new_tensor([1, 2, 4, 8, 16, 32]).view(1, 6, 1)
         return (board[:, start:start + 6] * weights).sum(1)
 
-    categories = torch.stack((category(0, 8), category(16, 25), bits(58), bits(64)), 1)
+    if categories is None:
+        categories = torch.stack((category(0, 8), category(16, 25), bits(58), bits(64)), 1)
     planes = torch.cat((categories, board[:, LOCAL_FIELDS], x[:, None, -BOARD:]), 1)
     summary = torch.cat((x[:, MAP + 1:MAP + 34], x[:, OBS - 1:OBS], rows[:, 0, 4:8]), 1)
 

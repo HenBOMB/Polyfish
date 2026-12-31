@@ -1,0 +1,1033 @@
+{
+  "identity": {
+    "binary": "76a6a1f412828f8ae34b3cd9cbcde25d9aa7e4e5698417b972f80577009291a3",
+    "lock": "af419519a9b7065fe886ab1ddf9ee05c5109e7ff8ea228711537d96f8a749709"
+  },
+  "panels": [
+    "pilot"
+  ],
+  "summary": {
+    "control": {
+      "panels": [
+        {
+          "panel": "pilot",
+          "loop": 10.9025205,
+          "wall": 11.200259584002197,
+          "wdl": [
+            53,
+            2,
+            41
+          ],
+          "held": [
+            148,
+            0
+          ],
+          "roots": 6615,
+          "edges": 42109,
+          "reranked": 2188,
+          "parity": null
+        }
+      ],
+      "files": {
+        "pilot": "f4c7e5bfeb96088d1f922cc3eec08931f0a99c441e07b34f12021bc561cad4f1"
+      },
+      "reveal": {},
+      "median_loop": 10.9025205,
+      "median_wall": 11.200259584002197,
+      "lost": 0,
+      "counts": {
+        "inclusive_turns": 1669,
+        "inclusive_actions": 13534,
+        "inclusive_attacks": 2116,
+        "inclusive_all_eligible_turns": 1356,
+        "inclusive_all_completed_turns": 1279,
+        "inclusive_open_orders": 2866,
+        "inclusive_open_completed": 2751,
+        "inclusive_explore_eligible_turns": 1061,
+        "inclusive_explore_completed_turns": 1003,
+        "inclusive_explore_orders": 1858,
+        "inclusive_explore_completed": 1768,
+        "inclusive_explore_direct_steps": 1776,
+        "inclusive_explore_target_tiles": 5029,
+        "inclusive_explore_revealed_target_tiles": 4900,
+        "inclusive_fog_revealed_tiles": 6625,
+        "inclusive_original_target_tiles": 5029,
+        "inclusive_original_revealed_target_tiles": 4900,
+        "inclusive_original_explore_orders": 1858,
+        "inclusive_assigned_eligible_turns": 1384,
+        "inclusive_assigned_completed_turns": 1307,
+        "ordinary_turns": 1616,
+        "ordinary_actions": 13480,
+        "ordinary_attacks": 2116,
+        "ordinary_all_eligible_turns": 1303,
+        "ordinary_all_completed_turns": 1259,
+        "ordinary_open_orders": 2743,
+        "ordinary_open_completed": 2698,
+        "ordinary_explore_eligible_turns": 1031,
+        "ordinary_explore_completed_turns": 1003,
+        "ordinary_explore_orders": 1797,
+        "ordinary_explore_completed": 1768,
+        "ordinary_explore_direct_steps": 1776,
+        "ordinary_explore_target_tiles": 4912,
+        "ordinary_explore_revealed_target_tiles": 4900,
+        "ordinary_fog_revealed_tiles": 6625,
+        "ordinary_original_target_tiles": 4912,
+        "ordinary_original_revealed_target_tiles": 4900,
+        "ordinary_original_explore_orders": 1797,
+        "ordinary_assigned_eligible_turns": 1331,
+        "ordinary_assigned_completed_turns": 1287,
+        "victory_turns": 53,
+        "victory_actions": 54,
+        "victory_all_eligible_turns": 53,
+        "victory_open_orders": 123,
+        "victory_open_completed": 53,
+        "victory_explore_eligible_turns": 30,
+        "victory_explore_orders": 61,
+        "victory_explore_target_tiles": 117,
+        "victory_original_target_tiles": 117,
+        "victory_original_explore_orders": 61,
+        "victory_assigned_eligible_turns": 53,
+        "games": 96,
+        "wins": 53,
+        "win_misses": 61,
+        "other_open": 946,
+        "other_met": 930,
+        "draws": 2,
+        "losses": 41,
+        "covered_misses": 21,
+        "victory_all_completed_turns": 20,
+        "victory_assigned_completed_turns": 20,
+        "inclusive_explore_duplicate_orders": 36,
+        "inclusive_unschedulable_turns": 18,
+        "inclusive_original_unschedulable_turns": 18,
+        "ordinary_explore_duplicate_orders": 28,
+        "ordinary_unschedulable_turns": 14,
+        "ordinary_original_unschedulable_turns": 14,
+        "victory_explore_duplicate_orders": 8,
+        "victory_unschedulable_turns": 4,
+        "victory_original_unschedulable_turns": 4,
+        "uncovered_misses": 8
+      }
+    },
+    "assign": {
+      "panels": [
+        {
+          "panel": "pilot",
+          "loop": 8.645064625,
+          "wall": 9.020929832942784,
+          "wdl": [
+            52,
+            2,
+            42
+          ],
+          "held": [
+            145,
+            0
+          ],
+          "roots": 6485,
+          "edges": 40634,
+          "reranked": 2118,
+          "parity": null
+        }
+      ],
+      "files": {
+        "pilot": "113e57fecaeda64ab20ea5a9130013f4b18009d2ca2703cdf7cc570b7245bc3b"
+      },
+      "reveal": {},
+      "median_loop": 8.645064625,
+      "median_wall": 9.020929832942784,
+      "lost": 0,
+      "counts": {
+        "inclusive_turns": 1646,
+        "inclusive_actions": 13193,
+        "inclusive_attacks": 2053,
+        "inclusive_all_eligible_turns": 1337,
+        "inclusive_all_completed_turns": 1273,
+        "inclusive_open_orders": 2807,
+        "inclusive_open_completed": 2708,
+        "inclusive_explore_eligible_turns": 1055,
+        "inclusive_explore_completed_turns": 1009,
+        "inclusive_explore_orders": 1829,
+        "inclusive_explore_completed": 1756,
+        "inclusive_explore_direct_steps": 1757,
+        "inclusive_explore_target_tiles": 5009,
+        "inclusive_explore_revealed_target_tiles": 4857,
+        "inclusive_fog_revealed_tiles": 6571,
+        "inclusive_original_target_tiles": 5009,
+        "inclusive_original_revealed_target_tiles": 4857,
+        "inclusive_original_explore_orders": 1845,
+        "inclusive_assigned_eligible_turns": 1365,
+        "inclusive_assigned_completed_turns": 1301,
+        "ordinary_turns": 1594,
+        "ordinary_actions": 13138,
+        "ordinary_attacks": 2052,
+        "ordinary_all_eligible_turns": 1285,
+        "ordinary_all_completed_turns": 1253,
+        "ordinary_open_orders": 2688,
+        "ordinary_open_completed": 2655,
+        "ordinary_explore_eligible_turns": 1025,
+        "ordinary_explore_completed_turns": 1009,
+        "ordinary_explore_orders": 1773,
+        "ordinary_explore_completed": 1756,
+        "ordinary_explore_direct_steps": 1757,
+        "ordinary_explore_target_tiles": 4883,
+        "ordinary_explore_revealed_target_tiles": 4857,
+        "ordinary_fog_revealed_tiles": 6571,
+        "ordinary_original_target_tiles": 4883,
+        "ordinary_original_revealed_target_tiles": 4857,
+        "ordinary_original_explore_orders": 1786,
+        "ordinary_assigned_eligible_turns": 1313,
+        "ordinary_assigned_completed_turns": 1281,
+        "victory_turns": 52,
+        "victory_actions": 55,
+        "victory_all_eligible_turns": 52,
+        "victory_open_orders": 119,
+        "victory_open_completed": 53,
+        "victory_explore_eligible_turns": 30,
+        "victory_explore_orders": 56,
+        "victory_explore_target_tiles": 126,
+        "victory_original_target_tiles": 126,
+        "victory_original_explore_orders": 59,
+        "victory_assigned_eligible_turns": 52,
+        "games": 96,
+        "wins": 52,
+        "win_misses": 56,
+        "other_open": 915,
+        "other_met": 899,
+        "draws": 2,
+        "losses": 42,
+        "covered_misses": 7,
+        "victory_all_completed_turns": 20,
+        "victory_assigned_completed_turns": 20,
+        "inclusive_original_unschedulable_turns": 16,
+        "ordinary_original_unschedulable_turns": 13,
+        "changed": 13,
+        "net_removed": 13,
+        "uncovered_misses": 10,
+        "victory_original_unschedulable_turns": 3,
+        "victory_attacks": 1
+      }
+    },
+    "protect": {
+      "panels": [
+        {
+          "panel": "pilot",
+          "loop": 7.7990785,
+          "wall": 8.096916750073433,
+          "wdl": [
+            52,
+            1,
+            43
+          ],
+          "held": [
+            156,
+            0
+          ],
+          "roots": 6548,
+          "edges": 41268,
+          "reranked": 2143,
+          "parity": null
+        }
+      ],
+      "files": {
+        "pilot": "f20ab519fd0e3c8ecd9fab0ed39b48002cd4e56d424babaded7039cf57b1044b"
+      },
+      "reveal": {
+        "archived_boards": 1869,
+        "boards": 6548,
+        "first_boards": 948,
+        "projected_boards": 956,
+        "promoted_boards": 734,
+        "terminal_boards": 52,
+        "top_tier_boards": 892
+      },
+      "median_loop": 7.7990785,
+      "median_wall": 8.096916750073433,
+      "lost": 0,
+      "counts": {
+        "inclusive_turns": 1653,
+        "inclusive_actions": 13344,
+        "inclusive_attacks": 2060,
+        "inclusive_all_eligible_turns": 1340,
+        "inclusive_all_completed_turns": 1270,
+        "inclusive_open_orders": 2820,
+        "inclusive_open_completed": 2712,
+        "inclusive_explore_eligible_turns": 1051,
+        "inclusive_explore_completed_turns": 1001,
+        "inclusive_explore_orders": 1838,
+        "inclusive_explore_completed": 1758,
+        "inclusive_explore_direct_steps": 1764,
+        "inclusive_explore_target_tiles": 5000,
+        "inclusive_explore_revealed_target_tiles": 4877,
+        "inclusive_fog_revealed_tiles": 6602,
+        "inclusive_original_target_tiles": 5000,
+        "inclusive_original_revealed_target_tiles": 4877,
+        "inclusive_original_explore_orders": 1838,
+        "inclusive_assigned_eligible_turns": 1370,
+        "inclusive_assigned_completed_turns": 1300,
+        "ordinary_turns": 1601,
+        "ordinary_actions": 13292,
+        "ordinary_attacks": 2060,
+        "ordinary_all_eligible_turns": 1288,
+        "ordinary_all_completed_turns": 1253,
+        "ordinary_open_orders": 2695,
+        "ordinary_open_completed": 2660,
+        "ordinary_explore_eligible_turns": 1020,
+        "ordinary_explore_completed_turns": 1001,
+        "ordinary_explore_orders": 1777,
+        "ordinary_explore_completed": 1758,
+        "ordinary_explore_direct_steps": 1764,
+        "ordinary_explore_target_tiles": 4883,
+        "ordinary_explore_revealed_target_tiles": 4877,
+        "ordinary_fog_revealed_tiles": 6602,
+        "ordinary_original_target_tiles": 4883,
+        "ordinary_original_revealed_target_tiles": 4877,
+        "ordinary_original_explore_orders": 1777,
+        "ordinary_assigned_eligible_turns": 1318,
+        "ordinary_assigned_completed_turns": 1283,
+        "victory_turns": 52,
+        "victory_actions": 52,
+        "victory_all_eligible_turns": 52,
+        "victory_open_orders": 125,
+        "victory_open_completed": 52,
+        "victory_explore_eligible_turns": 31,
+        "victory_explore_orders": 61,
+        "victory_explore_target_tiles": 117,
+        "victory_original_target_tiles": 117,
+        "victory_original_explore_orders": 61,
+        "victory_assigned_eligible_turns": 52,
+        "games": 96,
+        "wins": 52,
+        "win_misses": 61,
+        "other_open": 918,
+        "other_met": 902,
+        "losses": 43,
+        "covered_misses": 15,
+        "victory_all_completed_turns": 17,
+        "victory_assigned_completed_turns": 17,
+        "inclusive_explore_duplicate_orders": 34,
+        "inclusive_unschedulable_turns": 16,
+        "inclusive_original_unschedulable_turns": 16,
+        "ordinary_explore_duplicate_orders": 24,
+        "ordinary_unschedulable_turns": 12,
+        "ordinary_original_unschedulable_turns": 12,
+        "victory_explore_duplicate_orders": 10,
+        "victory_unschedulable_turns": 4,
+        "victory_original_unschedulable_turns": 4,
+        "uncovered_misses": 4,
+        "draws": 1
+      }
+    },
+    "both": {
+      "panels": [
+        {
+          "panel": "pilot",
+          "loop": 7.579442959,
+          "wall": 7.8638479160144925,
+          "wdl": [
+            52,
+            1,
+            43
+          ],
+          "held": [
+            152,
+            0
+          ],
+          "roots": 6468,
+          "edges": 40466,
+          "reranked": 2106,
+          "parity": null
+        }
+      ],
+      "files": {
+        "pilot": "d3ab5cecbcd08390413364e240c3af26b1e91d11b3eea95123947d521572d74a"
+      },
+      "reveal": {
+        "archived_boards": 1853,
+        "boards": 6468,
+        "first_boards": 939,
+        "projected_boards": 947,
+        "promoted_boards": 727,
+        "terminal_boards": 52,
+        "top_tier_boards": 880
+      },
+      "median_loop": 7.579442959,
+      "median_wall": 7.8638479160144925,
+      "lost": 0,
+      "counts": {
+        "inclusive_turns": 1644,
+        "inclusive_actions": 13155,
+        "inclusive_attacks": 2041,
+        "inclusive_all_eligible_turns": 1328,
+        "inclusive_all_completed_turns": 1269,
+        "inclusive_open_orders": 2778,
+        "inclusive_open_completed": 2682,
+        "inclusive_explore_eligible_turns": 1043,
+        "inclusive_explore_completed_turns": 1005,
+        "inclusive_explore_orders": 1806,
+        "inclusive_explore_completed": 1743,
+        "inclusive_explore_direct_steps": 1743,
+        "inclusive_explore_target_tiles": 4964,
+        "inclusive_explore_revealed_target_tiles": 4825,
+        "inclusive_fog_revealed_tiles": 6539,
+        "inclusive_original_target_tiles": 4964,
+        "inclusive_original_revealed_target_tiles": 4825,
+        "inclusive_original_explore_orders": 1822,
+        "inclusive_assigned_eligible_turns": 1360,
+        "inclusive_assigned_completed_turns": 1301,
+        "ordinary_turns": 1592,
+        "ordinary_actions": 13103,
+        "ordinary_attacks": 2041,
+        "ordinary_all_eligible_turns": 1276,
+        "ordinary_all_completed_turns": 1253,
+        "ordinary_open_orders": 2653,
+        "ordinary_open_completed": 2630,
+        "ordinary_explore_eligible_turns": 1012,
+        "ordinary_explore_completed_turns": 1005,
+        "ordinary_explore_orders": 1750,
+        "ordinary_explore_completed": 1743,
+        "ordinary_explore_direct_steps": 1743,
+        "ordinary_explore_target_tiles": 4831,
+        "ordinary_explore_revealed_target_tiles": 4825,
+        "ordinary_fog_revealed_tiles": 6539,
+        "ordinary_original_target_tiles": 4831,
+        "ordinary_original_revealed_target_tiles": 4825,
+        "ordinary_original_explore_orders": 1762,
+        "ordinary_assigned_eligible_turns": 1308,
+        "ordinary_assigned_completed_turns": 1285,
+        "victory_turns": 52,
+        "victory_actions": 52,
+        "victory_all_eligible_turns": 52,
+        "victory_open_orders": 125,
+        "victory_open_completed": 52,
+        "victory_explore_eligible_turns": 31,
+        "victory_explore_orders": 56,
+        "victory_explore_target_tiles": 133,
+        "victory_original_target_tiles": 133,
+        "victory_original_explore_orders": 60,
+        "victory_assigned_eligible_turns": 52,
+        "games": 96,
+        "wins": 52,
+        "win_misses": 56,
+        "other_open": 903,
+        "other_met": 887,
+        "losses": 43,
+        "covered_misses": 3,
+        "victory_all_completed_turns": 16,
+        "victory_assigned_completed_turns": 16,
+        "inclusive_original_unschedulable_turns": 15,
+        "ordinary_original_unschedulable_turns": 12,
+        "changed": 12,
+        "net_removed": 12,
+        "victory_original_unschedulable_turns": 3,
+        "uncovered_misses": 4,
+        "draws": 1
+      }
+    }
+  },
+  "maps": 48,
+  "draws": 10000,
+  "bootstrap_seed": 21821,
+  "rates": {
+    "control": {
+      "win": 55.208333333333336,
+      "all": 96.62317728319263,
+      "orders": 98.3594604447685,
+      "explore": 98.38619922092376,
+      "explore_turn": 97.28419010669253,
+      "original_coverage": 99.7557003257329,
+      "coverage": 99.7557003257329,
+      "original_covered_per_turn": 3.032178217821782,
+      "explore_per_turn": 1.1120049504950495,
+      "new_tiles": 4.099628712871287,
+      "new_per_game": 69.01041666666667,
+      "attacks": 1.3094059405940595,
+      "turns": 16.833333333333332,
+      "other_goals": 98.30866807610994,
+      "uncovered_misses_per_100_turns": 0.49504950495049505,
+      "raw_all": 94.32153392330383,
+      "raw_explore": 95.15608180839612
+    },
+    "assign": {
+      "win": 54.166666666666664,
+      "all": 97.50972762645914,
+      "orders": 98.77232142857143,
+      "explore": 99.04117315284827,
+      "explore_turn": 98.4390243902439,
+      "original_coverage": 99.46754044644686,
+      "coverage": 99.46754044644686,
+      "original_covered_per_turn": 3.047051442910916,
+      "explore_per_turn": 1.1122961104140527,
+      "new_tiles": 4.122333751568381,
+      "new_per_game": 68.44791666666667,
+      "attacks": 1.28732747804266,
+      "turns": 16.604166666666668,
+      "other_goals": 98.25136612021858,
+      "uncovered_misses_per_100_turns": 0.6273525721455459,
+      "raw_all": 95.21316379955124,
+      "raw_explore": 96.00874794969928
+    },
+    "protect": {
+      "win": 54.166666666666664,
+      "all": 97.28260869565217,
+      "orders": 98.7012987012987,
+      "explore": 98.93078221722003,
+      "explore_turn": 98.13725490196079,
+      "original_coverage": 99.87712471841081,
+      "coverage": 99.87712471841081,
+      "original_covered_per_turn": 3.0462211118051217,
+      "explore_per_turn": 1.1099312929419114,
+      "new_tiles": 4.123672704559651,
+      "new_per_game": 68.77083333333333,
+      "attacks": 1.2866958151155528,
+      "turns": 16.677083333333332,
+      "other_goals": 98.25708061002179,
+      "uncovered_misses_per_100_turns": 0.24984384759525297,
+      "raw_all": 94.77611940298507,
+      "raw_explore": 95.6474428726877
+    },
+    "both": {
+      "win": 54.166666666666664,
+      "all": 98.1974921630094,
+      "orders": 99.13305691669808,
+      "explore": 99.6,
+      "explore_turn": 99.30830039525692,
+      "original_coverage": 99.87580211136411,
+      "coverage": 99.87580211136411,
+      "original_covered_per_turn": 3.0307788944723617,
+      "explore_per_turn": 1.099246231155779,
+      "new_tiles": 4.107412060301508,
+      "new_per_game": 68.11458333333333,
+      "attacks": 1.282035175879397,
+      "turns": 16.583333333333332,
+      "other_goals": 98.2281284606866,
+      "uncovered_misses_per_100_turns": 0.25125628140703515,
+      "raw_all": 95.55722891566265,
+      "raw_explore": 96.51162790697674
+    }
+  },
+  "differences": {
+    "assign-control": {
+      "win": [
+        -1.0416666666666714,
+        -3.125,
+        0.0
+      ],
+      "all": [
+        0.8865503432665065,
+        0.36878306313846,
+        1.4870172933476724
+      ],
+      "orders": [
+        0.4128609838029291,
+        0.16920509665595773,
+        0.6895564864068362
+      ],
+      "explore": [
+        0.6549739319245163,
+        0.2750617272471597,
+        1.0783504503684618
+      ],
+      "explore_turn": [
+        1.1548342835513665,
+        0.4802132469460297,
+        1.9226437579500812
+      ],
+      "original_coverage": [
+        -0.2881598792860416,
+        -0.7324135807168279,
+        0.0001555115586167938
+      ],
+      "coverage": [
+        -0.2881598792860416,
+        -0.7324135807168279,
+        0.0001555115586167938
+      ],
+      "original_covered_per_turn": [
+        0.014873225089134134,
+        -0.022197455375087195,
+        0.05503074930868835
+      ],
+      "explore_per_turn": [
+        0.00029115991900319216,
+        -0.007310234077584132,
+        0.010186641194933961
+      ],
+      "new_tiles": [
+        0.022705038697093727,
+        -0.015255037476809397,
+        0.07579889101275326
+      ],
+      "new_per_game": [
+        -0.5625,
+        -1.3541666666666714,
+        -0.0625
+      ],
+      "attacks": [
+        -0.022078462551399447,
+        -0.05367992347546276,
+        0.0018297329005441186
+      ],
+      "turns": [
+        -0.2291666666666643,
+        -0.44791666666666785,
+        -0.0625
+      ],
+      "other_goals": [
+        -0.057301955891361445,
+        -0.16028247975846596,
+        0.0037875591067187647
+      ],
+      "uncovered_misses_per_100_turns": [
+        0.1323030671950508,
+        0.002319672251504792,
+        0.33261011956675857
+      ],
+      "raw_all": [
+        0.8916298762474071,
+        0.2567204017533037,
+        1.611036268965892
+      ],
+      "raw_explore": [
+        0.8526661413031604,
+        0.19994700955291017,
+        1.5583383969742584
+      ]
+    },
+    "protect-control": {
+      "win": [
+        -1.0416666666666714,
+        -5.208333333333329,
+        2.0833333333333357
+      ],
+      "all": [
+        0.65943141245954,
+        0.11323084122054328,
+        1.331159993816014
+      ],
+      "orders": [
+        0.3418382565301954,
+        0.06191191215441024,
+        0.673954583537462
+      ],
+      "explore": [
+        0.5445829962962705,
+        0.12006543614385308,
+        1.0510750352447327
+      ],
+      "explore_turn": [
+        0.8530647952682529,
+        0.19685970850121065,
+        1.6599139672542602
+      ],
+      "original_coverage": [
+        0.12142439267790905,
+        -3.1316082802135174e-05,
+        0.2842445839970253
+      ],
+      "coverage": [
+        0.12142439267790905,
+        -3.1316082802135174e-05,
+        0.2842445839970253
+      ],
+      "original_covered_per_turn": [
+        0.014042893983339688,
+        -0.04339809305985365,
+        0.07508306905932424
+      ],
+      "explore_per_turn": [
+        -0.002073657553138153,
+        -0.021677388746536224,
+        0.01797924208271119
+      ],
+      "new_tiles": [
+        0.024043991688363242,
+        -0.04940365054393583,
+        0.1018130016018905
+      ],
+      "new_per_game": [
+        -0.2395833333333428,
+        -1.1041666666666714,
+        0.5
+      ],
+      "attacks": [
+        -0.022710125478506704,
+        -0.06917099514978263,
+        0.013140197870089923
+      ],
+      "turns": [
+        -0.15625,
+        -0.5416666666666643,
+        0.20833333333333215
+      ],
+      "other_goals": [
+        -0.05158746608815079,
+        -0.35740442936686384,
+        0.26223894599182807
+      ],
+      "uncovered_misses_per_100_turns": [
+        -0.24520565735524208,
+        -0.5788151344481947,
+        0.0006128858980858631
+      ],
+      "raw_all": [
+        0.4545854796812421,
+        -0.21048676227364602,
+        1.1940878445967509
+      ],
+      "raw_explore": [
+        0.49136106429158133,
+        -0.2245189790547801,
+        1.228385421842987
+      ]
+    },
+    "protect-assign": {
+      "win": [
+        0.0,
+        -4.166666666666664,
+        4.166666666666664
+      ],
+      "all": [
+        -0.22711893080696655,
+        -0.9072363601024126,
+        0.4507295474139179
+      ],
+      "orders": [
+        -0.07102272727273373,
+        -0.41267343998779715,
+        0.27149954497431444
+      ],
+      "explore": [
+        -0.11039093562824576,
+        -0.6205081717390865,
+        0.39644370858810435
+      ],
+      "explore_turn": [
+        -0.3017694882831137,
+        -1.1476851609495995,
+        0.49421699717364537
+      ],
+      "original_coverage": [
+        0.40958427196395064,
+        0.06182455241915399,
+        0.8690874698701104
+      ],
+      "coverage": [
+        0.40958427196395064,
+        0.06182455241915399,
+        0.8690874698701104
+      ],
+      "original_covered_per_turn": [
+        -0.0008303311057944462,
+        -0.07375069510390209,
+        0.07315207422271648
+      ],
+      "explore_per_turn": [
+        -0.002364817472141345,
+        -0.02672947184178439,
+        0.02065084083509056
+      ],
+      "new_tiles": [
+        0.0013389529912695153,
+        -0.09776581499692848,
+        0.09545828248851912
+      ],
+      "new_per_game": [
+        0.3229166666666572,
+        -0.75,
+        1.4270833333333286
+      ],
+      "attacks": [
+        -0.0006316629271072571,
+        -0.04726935982572999,
+        0.03851517302680749
+      ],
+      "turns": [
+        0.0729166666666643,
+        -0.33333333333333215,
+        0.46875
+      ],
+      "other_goals": [
+        0.005714489803210654,
+        -0.29891332753251804,
+        0.3300534360608494
+      ],
+      "uncovered_misses_per_100_turns": [
+        -0.3775087245502929,
+        -0.7622954341985686,
+        -0.06860659737548247
+      ],
+      "raw_all": [
+        -0.437044396566165,
+        -1.3031328659333945,
+        0.44363784346880486
+      ],
+      "raw_explore": [
+        -0.3613050770115791,
+        -1.2852229846654675,
+        0.5368141093473119
+      ]
+    },
+    "both-control": {
+      "win": [
+        -1.0416666666666714,
+        -5.208333333333329,
+        2.0833333333333357
+      ],
+      "all": [
+        1.574314879816768,
+        0.7710370104169751,
+        2.484695055107793
+      ],
+      "orders": [
+        0.7735964719295794,
+        0.37671621297184005,
+        1.2156689161479586
+      ],
+      "explore": [
+        1.2138007790762373,
+        0.6155172577593213,
+        1.8860682504633846
+      ],
+      "explore_turn": [
+        2.024110288564387,
+        1.044054731592962,
+        3.130893164174976
+      ],
+      "original_coverage": [
+        0.12010178563120633,
+        -0.0009913639863452061,
+        0.28271582667212125
+      ],
+      "coverage": [
+        0.12010178563120633,
+        -0.0009913639863452061,
+        0.28271582667212125
+      ],
+      "original_covered_per_turn": [
+        -0.0013993233494202784,
+        -0.061160582266088025,
+        0.06391766367952564
+      ],
+      "explore_per_turn": [
+        -0.012758719339270641,
+        -0.03514029592790022,
+        0.010457538439626867
+      ],
+      "new_tiles": [
+        0.007783347430220466,
+        -0.06812270816052059,
+        0.09062910996847097
+      ],
+      "new_per_game": [
+        -0.8958333333333428,
+        -2.041666666666657,
+        0.10416666666665719
+      ],
+      "attacks": [
+        -0.027370764714662377,
+        -0.07690759291787153,
+        0.012393096015401778
+      ],
+      "turns": [
+        -0.25,
+        -0.6458333333333357,
+        0.14583333333333215
+      ],
+      "other_goals": [
+        -0.08053961542333354,
+        -0.39427253666856005,
+        0.23899509369163316
+      ],
+      "uncovered_misses_per_100_turns": [
+        -0.2437932235434599,
+        -0.5769372326119512,
+        0.0017720866513808357
+      ],
+      "raw_all": [
+        1.235694992358816,
+        0.3885147306282473,
+        2.1658818720861657
+      ],
+      "raw_explore": [
+        1.3555460985806178,
+        0.4907177661288188,
+        2.21650365141617
+      ]
+    },
+    "both-assign": {
+      "win": [
+        0.0,
+        -4.166666666666664,
+        4.166666666666664
+      ],
+      "all": [
+        0.6877645365502616,
+        0.16727825931979262,
+        1.2950091123682568
+      ],
+      "orders": [
+        0.36073548812665024,
+        0.08441376936677969,
+        0.6856672339980392
+      ],
+      "explore": [
+        0.558826847151721,
+        0.16925740775874978,
+        1.0337451764926366
+      ],
+      "explore_turn": [
+        0.8692760050130204,
+        0.28900161512869754,
+        1.5650949161800742
+      ],
+      "original_coverage": [
+        0.4082616649172479,
+        0.0607147359890206,
+        0.8683469518472787
+      ],
+      "coverage": [
+        0.4082616649172479,
+        0.0607147359890206,
+        0.8683469518472787
+      ],
+      "original_covered_per_turn": [
+        -0.016272548438554413,
+        -0.0928763206058549,
+        0.06186269590022125
+      ],
+      "explore_per_turn": [
+        -0.013049879258273833,
+        -0.04004139106891847,
+        0.012828367385157047
+      ],
+      "new_tiles": [
+        -0.01492169126687326,
+        -0.11829768080077452,
+        0.08416031994736675
+      ],
+      "new_per_game": [
+        -0.3333333333333428,
+        -1.3854166666666714,
+        0.5833333333333286
+      ],
+      "attacks": [
+        -0.00529230216326293,
+        -0.049537355156733964,
+        0.029943346823581712
+      ],
+      "turns": [
+        -0.020833333333335702,
+        -0.4065104166666664,
+        0.36458333333333215
+      ],
+      "other_goals": [
+        -0.0232376595319721,
+        -0.32971075866771354,
+        0.2987013765853145
+      ],
+      "uncovered_misses_per_100_turns": [
+        -0.3760962907385107,
+        -0.7607577356697078,
+        -0.06660989094590841
+      ],
+      "raw_all": [
+        0.344065116111409,
+        -0.3403769859897043,
+        1.0992790873692022
+      ],
+      "raw_explore": [
+        0.5028799572774574,
+        -0.15408100489220827,
+        1.1946421864252268
+      ]
+    },
+    "both-protect": {
+      "win": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "all": [
+        0.9148834673572281,
+        0.42316095615893107,
+        1.4904128790203552
+      ],
+      "orders": [
+        0.43175821539938397,
+        0.19845894011756082,
+        0.6961995522367193
+      ],
+      "explore": [
+        0.6692177827799668,
+        0.30896758594411083,
+        1.0776941950268073
+      ],
+      "explore_turn": [
+        1.171045493296134,
+        0.552862393699591,
+        1.8920800065881542
+      ],
+      "original_coverage": [
+        -0.0013226070467027284,
+        -0.005060881478785717,
+        0.0
+      ],
+      "coverage": [
+        -0.0013226070467027284,
+        -0.005060881478785717,
+        0.0
+      ],
+      "original_covered_per_turn": [
+        -0.015442217332759967,
+        -0.03818282244217762,
+        0.0031703984895819367
+      ],
+      "explore_per_turn": [
+        -0.010685061786132488,
+        -0.022225529823961254,
+        -0.0023235447119567825
+      ],
+      "new_tiles": [
+        -0.016260644258142776,
+        -0.041102506669805756,
+        0.0034538293133704353
+      ],
+      "new_per_game": [
+        -0.65625,
+        -1.4791666666666714,
+        -0.041666666666671404
+      ],
+      "attacks": [
+        -0.0046606392361556725,
+        -0.023505886961303835,
+        0.010416497689379698
+      ],
+      "turns": [
+        -0.09375,
+        -0.25,
+        0.0416666666666643
+      ],
+      "other_goals": [
+        -0.028952149335182753,
+        -0.09643020349453976,
+        0.0036094985682730107
+      ],
+      "uncovered_misses_per_100_turns": [
+        0.0014124338117821877,
+        -0.0003967192566982773,
+        0.005845587758124835
+      ],
+      "raw_all": [
+        0.781109512677574,
+        0.325610276210967,
+        1.3076540850097944
+      ],
+      "raw_explore": [
+        0.8641850342890365,
+        0.33714501687170223,
+        1.45405186574146
+      ]
+    }
+  }
+}

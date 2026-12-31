@@ -1,0 +1,8 @@
+{
+  "question": "Can deconflicting exploration orders and protecting promising reveal endpoints improve own-turn execution while retaining playing strength and throughput?",
+  "fixed": "Frozen fan4c20, full long1 MPS value reranker, learned continuation generator, cap 20, horizon ten, commitment three, deterministic heuristic goals, visible information only. No test tuning, no training. Original executor also measured for context.",
+  "metrics": "Report exact full-order completion on ordinary turns (EndTurn), literal explore, actual coverage of the original target union plus distinct newly explored tiles per ordinary turn, attacks, immediate victories and remaining held orders. Include raw old metric separately. Paired 95% map resampling, both seats per map, strict wins. No adjustment for multiple outcomes.",
+  "primary": "Four factorial arms control, assign, protect (two slots), both (two slots), plus uncapped original for context. Fresh match1-3 versus Full Strategist in Might, 120 maps both seats each. Primary comparison both minus control. Fresh match4-6 confirm promising choices without further fitting.",
+  "pilot": "Smoke compares default play plus measurement with frozen pre-study executor. Pilot/diagnostic seeds excluded from assessment. Change settings only on pilot evidence or for implementation failures. Preserve run locks.",
+  "timing": "Serial Domination guard1-3 loops against ordinary Strategist at 240 games. Target less than 14 seconds per loop. Report separate game timings vs Full Strategist. Disable full fog trace on speed runs. Do not promote if material goal, win or throughput regression."
+}

@@ -239,7 +239,7 @@ def training_loss(model, readout, routes, data, picks, preserve, known_tiles_onl
                   structure_preserve=0.0, *, star_readout=None, star_weight=0.0,
                   field_preserve=0.0, include_changed_moves=False, resource_recall_weight=0.0,
                   city_refinement=None, city_preserve=0.0, city_margin=None, reconstruction=None,
-                  city_site_weight=0.0, city_capture_weight=0.0):
+                  city_site_weight=0.0, city_capture_weight=0.0, rolled=None):
     owners = data.owners[picks]
     start = data.before.at(owners)
     target = data.after.at(picks)
@@ -253,7 +253,7 @@ def training_loss(model, readout, routes, data, picks, preserve, known_tiles_onl
         reconstruction_loss = RECONSTRUCTION_WEIGHT * decode_loss(
             model, lambda h: corrected_fields(readout, h, city_refinement), real_h, real_z, frames, binary)
     moves = data.codes[picks]
-    h, z = predict(model, routes, starting_h, starting_z, moves)
+    h, z = predict(model, routes, starting_h, starting_z, moves) if rolled is None else rolled
     raw, economy, tech = model.decode(h, z)
     visible = (start.flags[:, 3] > .5) & (target.flags[:, 3] > .5)
     known = visible if known_tiles_only else None
@@ -319,7 +319,7 @@ def training_loss(model, readout, routes, data, picks, preserve, known_tiles_onl
     # These cached targets stay fixed if the starting encoder is fine-tuned.
     spatial_latent = (F.mse_loss(h, spatial_target) if known is None
                       else weighted_mean((h - spatial_target).square(), known[:, None]))
-    latent = .15 * F.mse_loss(z, data.end[1][picks]) + .05 * spatial_latent
+    latent = .15 * F.mse_loss(z, data.end[1][picks]) + .05 * spatial_latent if rolled is None else 0.
     star_loss = z.new_zeros(())
     if star_weight:
         bank = (target.economy[:, 0] * STAR_SCALE).round()

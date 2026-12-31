@@ -7975,3 +7975,75 @@ arena run. Tests passed for 48 Rust pilot cases with 10 ignored and
 Under `diagnostics/village_expansion_20261212/`, keep `panel.json`,
 the screen cache, `forks/`, and `fit/` including checkpoints, traces in
 `locked.json`, `report.json`, paired tensors and `village_breakdown.json`.
+
+## 2026-12-30 — Recursive action prediction on the routed model
+
+The archived source lacked its original weights. Rebuilt units256, spatial routing, settlement and combat transitions on fresh 11×11 Strategist games. Tested the same legal sequences without visibility changes or opponent handoffs. At depth three on the fresh 202-sequence panel, exact unit layout fell from 96.0% given the real previous state to 3.0% when the one-action model fed back its own predictions. Matched 800-update recursive fits reached 62.9% with latent targets and 75.2% with added board supervision. At ten actions they reached 36.6% and 36.1%. No arena or deployment change.
+
+The combined training and validation losses fell from 0.653 and 0.754 at 400 updates to 0.477 and 0.620 at 800. Stopped at 1,000 after lower loss failed to improve validation unit layouts at two successive checks. Keep the 800-step weights. [Full diary, controls and reproduction](recursive_physics.md). Checkpoints, logs and fixed test inputs are in `polyfish-rs/diagnostics/recursive_physics/physics_bundle.zip`.
+
+## 2026-12-31 — Live attack search
+
+The [continued training run](recursive_hour.md) selected `long1`. In the [paired attack arena](recursive_search.md), the full model picked a best first attack on 81.1% of the 392 positions with a five-attack option. The combat component alone reached 94.6%. Against Strategist, full latent search won 495 of 960 games and Rust simulation won 494. Keep the faster Rust search for this workload. Production remains unchanged.
+
+## 2026-12-31 — Goal-directed own-turn search
+
+The [mixed-action executor](goal_executor.md) uses deterministic Strategist assignments, a new learned transition over 12 visible features and the frozen `long1` combat head. On 120 fresh maps played from both seats, Metal search met every new order on 97.7% of eligible turns. It won 89/240 games against Strategist, compared with 70 for the one-move policy, 109 for the engine beam and 115 for goal-bound Strategist. The batched game loop ran 1.62× as fast as the engine beam. Keep this experimental. The strength gap warrants a comparison of proposed endings on identical turn starts.
+
+## 2026-12-31 — Full recursive scoring and matched plans
+
+The [full predictor experiment](long_executor.md) ran the frozen `long1` spatial and global dynamics on goal-equivalent Metal finalists, with a trained position readout. Across 360 fresh maps from both seats it scored 40.14% against Strategist, compared with 34.38% for compact search, 41.94% for the engine beam and 47.50% for goal-bound Strategist. All new orders were completed on 98.03% of eligible turns. Rescoring cost about 3× the engine beam's game time. In the separate 36-map diagnostic, 659 of 766 shortfalls lacked a competitive finalist. Continuing actor training or fitting the readout for longer did not improve gameplay. Keep the first scoring checkpoint for research and prioritize better candidate coverage and earlier pruning decisions.
+
+## 2026-12-31 — Inference optimization and post-combat summons
+
+The [timing and pruning study](long_inference.md) reduced the median 240-game loop from 21.30 to 12.25 seconds with the same weights, horizon and beam. Eight of nine loops finished in under 14 seconds. All three repetitions matched all 720 archived game records. The optimized path is the research default.
+
+An optional proposal rule lets the combat prediction free a city for a summon after an advance or attacker loss. It reduced searches without a competitive finalist from 659 to 577 on matched positions. Against Strategist, wins increased from 289 to 308 on the original 720 games and from 96 to 97 on 240 additional games. Keep the rule opt-in pending more evidence on new maps. Production remains unchanged.
+
+## 2026-12-31 — Legal actions per retained branch
+
+The [catalog experiment](long_catalog.md) regenerated legal continuations on each visible branch after actions one and two. This reduced searches without a competitive finalist from 659 to 423. Across 600 maps from both seats, wins rose from 467 to 510, completion of all new orders was 97.88%, and the median loop took 13.70 seconds per 240 games. Full-depth regeneration reduced misses to 225 and won 530 games at 16.44 seconds. Rust supplies legal options on CPU and Metal and MPS perform ranking. Use two refreshes for speed-sensitive experiments and nine as the coverage reference. The pruning controls gave no clear benefit. These modes are opt-in.
+
+## 2026-12-31 — Learned GPU candidate generation
+
+The [learned generator](long_generator.md) recovered 73.2% of full refresh’s net improvement in competitive plan coverage on 5,050 fresh searches. It won 287 of 720 reserved games against Strategist, compared with 264 for the fixed catalog and 299 for full refresh. All new goals were met on 98.06% of eligible turns. With the full recursive scorer and overlapping independent games, six 240-game batches on AC had medians of 11.22 seconds in the loop and 12.54 seconds for the full command. All six commands finished under 14 seconds. Battery runs in Low Power Mode missed the budget. Use the expanded continuation at 0.65 with `--overlap` in the next pruning tests. Pruning and production defaults are unchanged.
+
+## 2026-12-31 — Pruning the learned candidate beam
+
+The [pruning study](long_beam.md) kept the learned generator and recursive scorer frozen. Widening the Metal beam after all observed orders were met and discouraging repeated action sets raised competitive plan coverage from 92.84% to 94.49% across 6,356 new positions. Coverage for 7–10 actions rose from 69.16% to 77.03%. Against Strategist, wins rose from 510 to 524 in 1,200 games, a gain of 1.17 points with a paired 95% interval of −1.67 to +4.08. All new orders were completed on 97.79% of eligible turns vs 97.88% originally. Median time per 240 games was 12.06 seconds in the loop and 13.46 for the whole command. Every loop and three of five commands finished under 14 seconds. Always widening had the best coverage but lowered order completion by 0.25 points across 2,400 games. Keep conditional widening opt-in while checking which surviving plans get chosen and executed.
+
+## 2026-12-31 — Action rank and regret on recorded games
+
+The [rank audit](long_regret.md) reproduced 88,512 searches across 24,327 own turns in 1,200 conditional-widening games. Among 12,383 first-move decisions with unequal options and a rankable pick, the executor picked a best move 91.88% of the time. For full sequences this was 85.77% of 26,483 contested decisions. The engine beam beat our chosen plan in 7,397 searches. In 4,797 of these no competitive finalist survived, and the reference path first disappeared after the initial action in every case. Missing options accounted for 88.1% of the comparable score gap. The full scorer won 524 games against Strategist vs 450 using the engine tie-break on the same maps and seats. Keep the recursive scorer and test more diverse continuations. Use gameplay to check any improvements in engine-score regret.
+
+## 2026-12-31 — Matched games against Full Strategist
+
+The [fixed seed arena](long_seed_arena.md) played each executor against the deterministic Strategist planner and goal-bound actor on all 100 fixed tribe pairs in both seats. Under Might, the mirror went 99/2/99, goal-aware action MCTS 92/5/103, GPU root 74/6/120 and recursive latent search 88/4/108 (wins/draws/losses). The paired win-rate gain vs root was 9 points for MCTS (95% interval +2.5 to +15.5) and 7 points for latent (−0.5 to +14.5). The ranking was the same in a separate Domination check with Full Strategist. The new MCTS arm uses 100 simulations per contested decision with the shared goal rules, compact prior and observed engine transitions. No models or production defaults changed.
+
+## 2026-12-31 — Matched MCTS branches on the latent player’s turns
+
+The [branch comparison](long_branch_probe.md) replayed 13,025 GPU decisions and forked 3,552 complete turns through a Full Strategist reply. The earlier comparison of wins cannot establish superior trading. MCTS improved net kills on 191 turns, worsened them on 202 and tied on 3,159. Of 2,833 turns that diverged, 969 first diverged inside an already committed GPU plan. At the other 1,864 first differences the MCTS choice always entered the initial GPU beam, with 1,019 still represented at the final scorer. The one-action GPU control went 99/2/99 compared with 88/4/108 for up to three actions. The paired win interval for the change spans −1.5 to +12.5 points. The one-action engine beam went 94/4/102 and MCTS 92/5/103. No training or production changes. Test selective replanning and verified continuation labels on separate data.
+
+## 2026-12-31 — Replanning and the value of remaining actions
+
+The [archived-game audit](long_replanning.md) found that searching after every action ran at 10.21 vs 12.03 games/s in separate 200-game Might runs with Full Strategist. Power and background load were uncontrolled. Of 1,049 continuation decisions with a shared history, a split among eligible next actions marked 413 and covered 174 of 196 changes on fresh search. This measures changed choices, with no causal estimate of score gain. The current readout target tied all comparable one-destination alternatives in 3,041 of 3,051 eligible decisions. Test a continuation-aware common value, sequential elimination, commitment based on disagreement and verified GPU distillation on separate training maps. The audit used saved records only. No training, GPU evaluation or production changes.
+
+## 2026-12-31 — Adaptive commitments and search supervision
+
+The [adaptive study](long_adaptive.md) found 98 wins for each adaptive rule vs 88 for the three-action baseline on 200 familiar Might games against Full Strategist. On 600 fresh games with the same tribe pairings, baseline won 270, faster consensus 260 and energy 268. Goal completion stayed within 0.06 points. Skipping irrelevant reranking reduced consensus forecasting by 24.6% with all 720 executed games preserved. Its median loop took 13.36 s per 240 Domination games against ordinary Strategist vs 11.63 for baseline and 15.41 for energy. The distilled policy agreed more often with the teacher but had no demonstrated gameplay gain. Readiness counts added no clear value beyond correcting the existing state estimate. Offline halving improved agreement on complete plans while opening agreement fell. Keep the existing baseline and collect same-position continuation comparisons before another fit. No production changes.
+
+## 2026-12-31 — Learning from alternate turns
+
+The [shared training study](long_fork_study.md) used 1,296 fresh training maps, 101,931 positions with comparable replies and a frozen generator and predictor. Immediate opening regret fell 47% on verified alternatives. Only 900 of 2,455 changed opening decisions had both exact after-reply scores. Reply value won 336 versus 299 baseline games on the first 720 Might games against Full Strategist, then 302 versus 317 on an independent repeat. Anchored policy distillation won 329 and 327, with slightly lower goal completion and 20% more forecast edges than baseline on the speed panels. Its 14.71 s median missed the budget. The 18-block extension added two wins over that policy in 240 separate games. Both value variants stayed under 12 s on all three 240-game timing panels. Keep the three-action baseline. Compare the exact chosen continuations through an opponent reply and bound forecast work before another policy fit. No production changes.
+
+## 2026-12-31 — Exact plan regret and compute-constrained distillation
+
+The [two-track study](long_dual_study.md) kept the long1 predictor, generator and three-action commitment fixed. A policy trained to limit proposal breadth with a cap of 20 recursive transitions won 380 vs 327 and then 357 vs 314 on separate 720-game Might comparisons against Full Strategist. The same policy without the cap won 380 and 355. The cap saved 35.7% of forecast work relative to that policy. Median time per 240 was 11.94 s on the standard speed test and 13.73 s against Full Strategist, with three of six Full Strategist runs above 14 s. Complete goal adherence dropped from 95.45% to 94.77% across both comparisons. Exploration contributed most of the gap. Exact after-reply coverage of changed plans rose from 24.6% to 83.8% but the refitted value head won 19 fewer games than baseline across the two tests. Keep the baseline as default and retain the capped policy as the challenger. Check whether missed goals were achievable by replaying the same later turn starts. No production changes.
+
+## 2026-12-31 — Exploration order replay
+
+The [full-turn exploration audit](long_exploration_audit.md) revises how to interpret the prior adherence gap. Of 1,256 capped-policy misses, 871 were cut short by winning the game. Every missed Step could earn credit individually. Of the 385 on ordinary turns, 279 still had the entire targeted area revealed. This left 106 misses with fog remaining, compared with 108 for baseline. Verified alternatives preserved all previously achieved goals in 175 cases. Of 119 preserving continuations that began with the missed Step, the beam dropped 86 openings, 32 finished below the top goal score and one missed the shortlist. Across all verified prefixes, only one of 385 misses reached the learned final ranking with a valid alternative. Separate immediate wins, information gained and exact move compliance. Test nonredundant assignments and scoring the remaining opportunities after reveals before changing the generator or the final value head. Research diagnostics only.
+
+## 2027-01-01 — Exploration assignment and reveal protection
+
+The [reveal study](long_reveal_study.md) tested compatible exploration assignments, a two-slot GPU archive for reveals plus a visible-state estimate of remaining opportunities, and terminal-aware goal and fog metrics. All settings are opt-in. The combined variant raised complete open-order turns from 97.16% to 98.51% and reduced ordinary exploration misses leaving fog from 114 to 50. It won 724 games against 726 for the capped control on 1,440 paired Might games per variant. Both tests improved completion and coverage. The win effect reversed. Standard 240-game loops took 11.85–12.55 s, and five of six Full Strategist blocks were under 14 s. On the exact 368 old missed turns, protection alone recovered 98 of 385 literal orders, 96 while retaining all previous successes, and completely uncovered 67 of the 106 previously incomplete footprints. Assignment alone removed 208 missed orders. Prefer both for the next adherence experiment. No production settings or weights changed.
