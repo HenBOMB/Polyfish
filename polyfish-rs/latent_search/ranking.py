@@ -9,6 +9,7 @@ import torch
 from torch import nn
 from torch.nn import functional as F
 
+from . import load_seed_file
 from .executor import RUN
 
 
@@ -139,7 +140,11 @@ def train():
     torch.set_num_threads(4)
     torch.manual_seed(4043)
     train, valid = [prepare(cache(s)) for s in ("panel", "hold")]
-    assert set(train["seeds"].tolist()).isdisjoint(valid["seeds"].tolist())
+    fitting, selection = (set(panel["seeds"].tolist()) for panel in (train, valid))
+    if fitting & selection:
+        raise ValueError("ranking panels share training and validation seeds")
+    if (fitting | selection) & load_seed_file():
+        raise ValueError("ranking panels contain reserved evaluation seeds")
     scale = train["x"].square().mean(0).sqrt().clamp_min(0.002)
     x, v = features(train, scale), features(valid, scale)
     net = regressor(len(scale))

@@ -12,7 +12,7 @@ import numpy as np
 import torch
 
 from . import DIAGNOSTICS as OUT
-from . import PILOT, SUITE
+from . import PILOT, load_seed_file
 from .corpus import compact
 from .graph import MAP, VISIBILITY, parse_json
 from .observations import prepare, ruin_capture_tile
@@ -166,8 +166,7 @@ def main():
     counts = {part: getattr(args, part) for part in SPLIT}
     if args.seed < 0 or min(counts.values()) < 1:
         parser.error("Choose a nonnegative seed and positive split sizes")
-    reserved = json.loads(SUITE.read_text())["seeds"]
-    if set(range(args.seed, args.seed + sum(counts.values()))).intersection(r["seed"] for r in reserved):
+    if load_seed_file().intersection(range(args.seed, args.seed + sum(counts.values()))):
         parser.error("The selected seed range overlaps the evaluation suite")
     collect(args.output, counts, args.seed)
     for part in counts:

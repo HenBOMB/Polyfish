@@ -9,6 +9,7 @@ from itertools import groupby
 from pathlib import Path
 
 from . import SUITE as EVAL
+from . import load_seed_file
 
 END = 10
 GAP = 1e-5
@@ -152,11 +153,6 @@ def digest(path):
         for block in iter(lambda: f.read(1024 * 1024), b""):
             h.update(block)
     return h.hexdigest()
-
-
-def load_seed_file(path):
-    data = json.loads(path.read_text())
-    return {entry["seed"] if isinstance(entry, dict) else entry for entry in data["seeds"]}
 
 
 def run(train, valid, output, excluded):

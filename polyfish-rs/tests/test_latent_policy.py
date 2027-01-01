@@ -2,6 +2,7 @@ import tempfile
 import unittest
 from importlib.util import find_spec
 from pathlib import Path
+from unittest.mock import patch
 
 if find_spec("numpy") is None or find_spec("torch") is None:
     raise unittest.SkipTest("requires NumPy and PyTorch")
@@ -59,6 +60,17 @@ class GeneratorTests(unittest.TestCase):
 
 
 class PolicyTests(unittest.TestCase):
+    def test_ranker_rejects_reserved_maps_in_either_cache_and_overlapping_splits(self):
+        reserved = next(iter(ranking.load_seed_file()))
+        for a, b in [(reserved, 4), (4, reserved), (4, 4)]:
+            panels = [
+                dict(seeds=torch.tensor([seed]), lengths=torch.tensor([1]), y=torch.ones(1, 5))
+                for seed in (a, b)
+            ]
+            with self.subTest(train=a, valid=b), patch.object(ranking, "cache", side_effect=panels):
+                with self.assertRaisesRegex(ValueError, "seeds"):
+                    ranking.train()
+
     def test_demo_records_use_acting_seat_and_preserve_legal_rows(self):
         rows = []
         for seat in (1, 2):

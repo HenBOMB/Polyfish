@@ -12,7 +12,7 @@ import numpy as np
 import torch
 from torch.nn import functional as F
 
-from . import SUITE
+from . import load_seed_file
 from .graph import (
     BOARD,
     MAP,
@@ -53,9 +53,7 @@ class Corpus:
                         continue
                     self.add(record)
         seeds = {row["seed"] for row in self.turns}
-        fixed = json.loads(SUITE.read_text())["seeds"]
-        fixed = {row["seed"] if isinstance(row, dict) else row for row in fixed}
-        if seeds & fixed:
+        if seeds & load_seed_file():
             raise ValueError("corpus overlaps the fixed arena seeds")
         if train_only:
             if split_path or not seeds:
