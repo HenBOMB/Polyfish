@@ -31,6 +31,75 @@ from latent_search.transitions import (
 )
 
 
+class GoalPrediction(unittest.TestCase):
+    def test_forecast_only_reads_root_and_orders(self):
+        from latent_search.goals import (
+            GoalPredictor,
+            batch,
+            decode,
+            forecast,
+            objective,
+            proposals,
+        )
+
+        raw = np.zeros(PACKED, dtype=np.float32)
+        raw[25 * 121 + 3] = 1
+        raw[65 * 121 + 3] = 1
+        frame = raw, np.zeros(4, np.float32), np.zeros(121, bool)
+        encoder = make_model("units256", "own").eval()
+        choices = [[(2, 3, 8), (4, 121, 7)], [(2, 3, 4)], []]
+        data = proposals(encoder, [frame], [choices])
+        self.assertEqual(data["prior"][0, 2:4].flatten(1)[:, 8].tolist(), [2, 1])
+        self.assertEqual(data["base"][0, 2].flatten()[3], 2)
+        self.assertTrue(data["global"][0, -128 + 7] > 0)
+        model = GoalPredictor().eval()
+
+        def predict(index):
+            b = batch(data, index, "cpu")
+            out = forecast(model, b)
+            y = decode(out, b)
+            return y, b, out
+
+        y, b, out = predict(torch.arange(3))
+        other, _, _ = predict(torch.tensor([2, 0, 1]))
+        for field in ("features", "score", "pred"):
+            torch.testing.assert_close(y[field], other[field][[1, 2, 0]])
+        self.assertTrue(torch.equal(y["pred"][:, 2] == 0, y["pred"][:, 3] == 0))
+        b.update(
+            target=data["base"],
+            end_eco=data["eco"],
+            end_tech=data["tech"],
+            slot=torch.arange(3),
+            result=torch.tensor([0.0, 1.0, -1.0]),
+        )
+        loss = objective(out, b)[0]
+        self.assertTrue(torch.isfinite(loss))
+        loss.backward()
+        self.assertGreater(float(model.tiles.weight.grad.abs().sum()), 0)
+
+    def test_goal_groups_preserve_the_control_and_count_ties(self):
+        from latent_search.goals import check_split, panels, selection
+
+        rows = list(panels(24, 4135087))
+        seeds = [row["seed"] for _, _, entries in rows for row in entries]
+        self.assertEqual(len(set(seeds)), 24)
+        self.assertEqual({split for split, _, _ in rows}, {"train", "val", "test"})
+        with self.assertRaisesRegex(ValueError, "overlap"):
+            check_split(dict(train=[1], validation=[5]), {5, 7})
+        data = dict(
+            slot=torch.tensor([0, 1, 2, 0, 1, 0, 1]),
+            result=torch.tensor([-1.0, 0.0, 1.0, 1.0, -1.0, 0.0, 1.0]),
+        )
+        scores = [0.0, 0.1, 0.4, 0.3, 0.32, 0.0, 0.0]
+        result = selection(data, scores, margin=0.05)
+        self.assertEqual(result["better_same_worse"], [1, 2, 0])
+        self.assertEqual(result["switches"], 1)
+        self.assertEqual(result["opportunities"], 2)
+        self.assertEqual(selection(data, scores)["better_same_worse"], [1, 1, 1])
+        with self.assertRaisesRegex(ValueError, "invalid goal scores"):
+            selection(data, [float("nan")] * 7)
+
+
 class Outcomes(torch.nn.Module):
     def forward(self, x, hp):
         return torch.eye(4), torch.tensor([[0.4, 0.3], [0.0, 0.2], [0.7, 0.0], [0.9, 0.0]])

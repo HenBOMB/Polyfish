@@ -130,27 +130,33 @@ fn goal_rollout(b: &Board, replacement: Option<&[usize]>) -> Result<Value, Strin
     )
 }
 
-pub(super) fn goal_fork(b: &Board, limit: usize) -> Result<Option<Value>, String> {
-    use rand::{Rng, SeedableRng, rngs::StdRng, seq::SliceRandom};
+pub(super) fn goal_root(b: &Board) -> Option<Box<Board>> {
+    (b.game.turn() >= goal_rng(b).0 && !alternatives(b.portfolio.as_ref().unwrap()).is_empty())
+        .then(|| Box::new(fork(b)))
+}
+
+fn goal_rng(b: &Board) -> (i32, rand::rngs::StdRng) {
+    use rand::{Rng, SeedableRng, rngs::StdRng};
     let seat = b.game.current_player_id();
     let mut rng = StdRng::seed_from_u64((b.seed as u64).rotate_left(1) ^ (seat - 1) as u64);
-    if b.game.turn() < rng.random_range(3..=12) {
-        return Ok(None);
-    }
+    (rng.random_range(3..=12), rng)
+}
+
+pub(super) fn goal_fork(b: &Board, limit: usize) -> Result<Value, String> {
+    use rand::seq::SliceRandom;
+    let seat = b.game.current_player_id();
+    let (_, mut rng) = goal_rng(b);
     let p = b.portfolio.as_ref().unwrap();
     let mut plans = alternatives(p);
-    if plans.is_empty() {
-        return Ok(None);
-    }
     plans.shuffle(&mut rng);
     let mut branches = vec![goal_rollout(b, None)?];
     for plan in plans.iter().take(limit) {
         branches.push(goal_rollout(b, Some(plan))?);
     }
-    Ok(Some(
+    Ok(
         json!({"turn":b.game.turn(), "before":visible_frame(&b.game, seat)?,
         "candidates":p.candidates, "available":plans.len(), "branches":branches}),
-    ))
+    )
 }
 
 pub(super) fn play(
@@ -268,8 +274,9 @@ mod tests {
         while !is_game_over(&b.game.state) {
             b.prepare().unwrap();
             let before = json!(b.game.state);
-            if let Some(panel) = goal_fork(&b, 2).unwrap() {
-                assert_eq!(panel, goal_fork(&b, 2).unwrap().unwrap());
+            if let Some(saved) = goal_root(&b) {
+                let panel = goal_fork(&saved, 2).unwrap();
+                assert_eq!(panel, goal_fork(&b, 2).unwrap());
                 assert_eq!(before, json!(b.game.state));
                 let branches = panel["branches"].as_array().unwrap();
                 assert!((2..=3).contains(&branches.len()));

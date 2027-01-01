@@ -10,7 +10,7 @@ struct Log {
     kinds: [usize; 11],
     unlocked: [usize; 11],
     traces: Vec<Value>,
-    goal_fork: Option<Value>,
+    goal_root: Option<Box<Board>>,
     mixed: usize,
     revealed: usize,
     tree: mcts::Metrics,
@@ -404,8 +404,8 @@ pub(super) fn play(
                         let b = &mut m.b;
                         let view = observation(&b.game, b.game.current_player_id());
                         if cfg.kind == "bound" {
-                            if cfg.goal_forks > 0 && b.ply == 0 && m.log.goal_fork.is_none() {
-                                m.log.goal_fork = downstream::goal_fork(b, cfg.goal_forks)?;
+                            if cfg.goal_forks > 0 && b.ply == 0 && m.log.goal_root.is_none() {
+                                m.log.goal_root = downstream::goal_root(b);
                             }
                             let i = b.expert(&view)?;
                             return Ok((
@@ -450,13 +450,27 @@ pub(super) fn play(
     if let Some(writer) = out.as_mut() {
         writer.flush().map_err(|e| e.to_string())?;
     }
+    // Complete long continuations together so a single fork cannot stall a live batch.
+    let forks = pool.install(|| {
+        matches
+            .par_iter_mut()
+            .map(|m| {
+                m.log
+                    .goal_root
+                    .take()
+                    .map(|b| downstream::goal_fork(&b, cfg.goal_forks))
+                    .transpose()
+            })
+            .collect::<Result<Vec<_>, String>>()
+    })?;
     let elapsed = start.elapsed().as_secs_f64();
     let mut total = Log::default();
     let games = matches
         .into_iter()
-        .map(|m| {
+        .zip(forks)
+        .map(|(m, fork)| {
             let mut summary = m.b.summary_with_details();
-            if let Some(fork) = m.log.goal_fork {
+            if let Some(fork) = fork {
                 summary["goal_fork"] = fork;
             }
             if cfg.audit {
