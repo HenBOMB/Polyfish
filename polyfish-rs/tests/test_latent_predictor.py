@@ -32,6 +32,46 @@ from latent_search.transitions import (
 
 
 class GoalPrediction(unittest.TestCase):
+    def test_collection_must_be_complete_and_consistent(self):
+        import gzip
+        import json
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+
+        from latent_search.goals import collection, load, panels, save_json
+
+        with TemporaryDirectory() as folder:
+            path = Path(folder)
+            info = dict(seed=123, count=8, config={"might": True}, sha="version")
+            with self.assertRaisesRegex(ValueError, "missing completed"):
+                collection(path)
+            save_json(path / "collection.json", info)
+            with self.assertRaisesRegex(ValueError, "incomplete"):
+                collection(path)
+            for split, i, entries in panels(8, 123):
+                with gzip.open(path / f"{split}_{i:03d}.json.gz", "wt") as f:
+                    json.dump(
+                        dict(entries=entries, split=split, roots=[], config=info["config"], sha="other"), f
+                    )
+            with self.assertRaisesRegex(ValueError, "collector"):
+                load(path, "test", None)
+
+    def test_selector_artifact_replays_the_position_score(self):
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+
+        from latent_search.goals import save_scores, selection
+
+        data = dict(slot=torch.tensor([0, 1]), result=torch.tensor([-1.0, 1.0]), seeds=torch.tensor([7, 7]))
+        y = dict(features=torch.tensor([[1.0], [2.0]]), score=torch.tensor([1.0, 0.0]))
+        with TemporaryDirectory() as folder:
+            path = Path(folder) / "scores.pt"
+            save_scores(path, y, data, torch.tensor([0.25]), 0.1)
+            saved = torch.load(path, weights_only=True)
+        replay = selection(saved, saved["selector_scores"], saved["margin"])
+        self.assertEqual(replay["better_same_worse"], [1, 0, 0])
+        self.assertEqual(selection(saved, saved["head_scores"])["switches"], 0)
+
     def test_village_features_use_the_packed_village_channel(self):
         from latent_search.goals import WIDTHS, position_features, proposals
 
@@ -43,9 +83,14 @@ class GoalPrediction(unittest.TestCase):
         data = proposals(make_model("units256", "own").eval(), frames, [[[]], [[]]])
         logits = torch.zeros(2, sum(WIDTHS), 11, 11)
         logits[:, sum(WIDTHS[:3]) + 1, 5, 5] = 20
+        logits[:, -1] = 20
         features = position_features(logits, data["eco"], data["tech"], data["spatial"].float())
         self.assertTrue((features[0, 9:11] > 0.99).all())
         self.assertTrue((features[1, 9:11] == 0).all())
+        logits[:, -1] = -100
+        logits[1, sum(WIDTHS[:3]) + 2, 5, 5] = 30
+        hidden = position_features(logits, data["eco"], data["tech"], data["spatial"].float())
+        torch.testing.assert_close(hidden[0], hidden[1])
 
     def test_forecast_only_reads_root_and_orders(self):
         from latent_search.goals import (

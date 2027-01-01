@@ -70,6 +70,20 @@ def collect(folder, count, seed):
         tmp.replace(path)
         print(path.name, len(entries), "maps", len(roots), "roots", flush=True)
     suite.unlink()
+    save_json(folder / "collection.json", dict(count=count, seed=seed, sha=checksum, config=cfg))
+
+
+def collection(folder):
+    path = folder / "collection.json"
+    if not path.is_file():
+        raise ValueError("missing completed goal collection")
+    info = json.loads(path.read_text())
+    expected = {
+        f"{split}_{i:03d}.json.gz": entries for split, i, entries in panels(info["count"], info["seed"])
+    }
+    if {p.name for p in folder.glob("*.json.gz")} != set(expected):
+        raise ValueError("incomplete or mixed goal collection")
+    return info, expected
 
 
 def outcome(frames):
@@ -142,6 +156,7 @@ def merge(rows):
 
 
 def load(folder, split, encoder, limit=None):
+    info, expected = collection(folder)
     paths = sorted(folder.glob(f"{split}_*.json.gz"))[:limit]
     if not paths:
         raise ValueError(f"no {split} data")
@@ -150,6 +165,8 @@ def load(folder, split, encoder, limit=None):
     for path in paths:
         with gzip.open(path) as f:
             payload = json.load(f)
+        if any(payload[k] != info[k] for k in ("sha", "config")) or payload["entries"] != expected[path.name]:
+            raise ValueError(f"collector, config or maps changed in {path}")
         keys = [arena.map_key(row["seed"]) for row in payload["entries"]]
         current = set(keys)
         if len(current) != len(keys) or current & (seen | reserved) or payload["split"] != split:
@@ -342,9 +359,9 @@ def selection(data, scores, margin=0.0, interval=False):
 def position_features(maps, eco, tech, spatial):
     """Summarize the forecast without reading the played turn or its outcome."""
     fields = maps.split(WIDTHS, 1)
-    own, enemy = fields[3].softmax(1)[:, 1:].unbind(1)
-    city, rival = fields[4].softmax(1)[:, 1:].unbind(1)
     visible = fields[7].softmax(1)[:, 1]
+    own, enemy = (fields[3].softmax(1)[:, 1:] * visible[:, None]).unbind(1)
+    city, rival = (fields[4].softmax(1)[:, 1:] * visible[:, None]).unbind(1)
 
     def observed(channel):
         return spatial[:, 32 + TILE_CHANNELS.index(channel)]
@@ -543,6 +560,8 @@ def confirm(path, folder, encoder, model, device, dest):
     state = torch.load(path, map_location="cpu", weights_only=True)
     if state["encoder"] != arena.digest(CHECKPOINT):
         raise ValueError("action encoder changed")
+    if state["collection"] != collection(folder)[0]:
+        raise ValueError("goal collection changed")
     test, seeds = load(folder, "test", encoder)
     check_split(state, seeds)
     model.load_state_dict(state["weights"])
@@ -553,6 +572,21 @@ def confirm(path, folder, encoder, model, device, dest):
     print(json.dumps(metrics, allow_nan=False))
     dest.mkdir(parents=True, exist_ok=False)
     save_json(dest / "test.json", metrics)
+    save_scores(dest / "test.pt", y, test, state["coef"], state["margin"])
+
+
+def save_scores(path, output, data, coef, margin):
+    torch.save(
+        dict(
+            selector_scores=output["features"] @ coef,
+            head_scores=output["score"],
+            margin=margin,
+            result=data["result"],
+            slot=data["slot"],
+            seeds=data["seeds"],
+        ),
+        path,
+    )
 
 
 def main():
@@ -582,6 +616,7 @@ def main():
     model = GoalPredictor().to(device)
     if args.test:
         return confirm(args.test, args.data, encoder, model, device, args.output)
+    source, _ = collection(args.data)
     train, training_seeds = load(args.data, "train", encoder, args.limit)
     valid, validation_seeds = load(args.data, "val", encoder, args.limit)
     if training_seeds & validation_seeds:
@@ -589,6 +624,8 @@ def main():
     args.output.mkdir(parents=True, exist_ok=False)
     if args.resume:
         state = torch.load(args.resume, map_location="cpu", weights_only=True)
+        if state["collection"] != source:
+            raise ValueError("goal collection changed")
         if state["encoder"] != arena.digest(CHECKPOINT):
             raise ValueError("action encoder changed")
         if set(state["train"]) & validation_seeds or set(state["validation"]) & training_seeds:
@@ -597,7 +634,10 @@ def main():
         validation_seeds.update(state["validation"])
         model.load_state_dict(state["weights"])
     record = dict(
-        train=sorted(training_seeds), validation=sorted(validation_seeds), encoder=arena.digest(CHECKPOINT)
+        train=sorted(training_seeds),
+        validation=sorted(validation_seeds),
+        encoder=arena.digest(CHECKPOINT),
+        collection=source,
     )
     print("copy", layout(valid, valid["base"]), flush=True)
     print("route", layout(valid, valid["prior"]), flush=True)
@@ -609,15 +649,7 @@ def main():
     torch.save(dict(state, coef=coef, margin=margin), args.output / "selector.pt")
     print("selected", state["epoch"], metrics, flush=True)
     save_json(args.output / "validation.json", metrics)
-    torch.save(
-        {
-            "scores": output["score"],
-            "result": valid["result"],
-            "slot": valid["slot"],
-            "seeds": valid["seeds"],
-        },
-        args.output / "validation.pt",
-    )
+    save_scores(args.output / "validation.pt", output, valid, coef, margin)
 
 
 if __name__ == "__main__":
