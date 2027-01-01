@@ -101,18 +101,23 @@ pub(super) fn seeds(args: &Args) -> Result<Vec<SeedEntry>, String> {
                 | Mode::PpoCollect
         )
     {
-        let fixed: SeedManifest =
-            serde_json::from_str(include_str!("../../../tests/fixtures/eval_seeds.json"))
-                .map_err(|error| format!("invalid held-out seeds: {error}"))?;
-        let reserved: HashSet<_> = fixed.seeds.into_iter().map(|row| row.seed).collect();
-        if let Some(entry) = rows.iter().find(|row| reserved.contains(&row.seed)) {
-            return Err(format!(
-                "map seed {} is reserved for held-out evaluation",
-                entry.seed
-            ));
-        }
+        check_training_seeds(&rows)?;
     }
     Ok(rows)
+}
+
+pub(super) fn check_training_seeds(rows: &[SeedEntry]) -> Result<(), String> {
+    let fixed: SeedManifest =
+        serde_json::from_str(include_str!("../../../tests/fixtures/eval_seeds.json"))
+            .map_err(|error| format!("invalid held-out seeds: {error}"))?;
+    let reserved: HashSet<_> = fixed.seeds.into_iter().map(|row| row.seed).collect();
+    if let Some(entry) = rows.iter().find(|row| reserved.contains(&row.seed)) {
+        return Err(format!(
+            "map seed {} is reserved for held-out evaluation",
+            entry.seed
+        ));
+    }
+    Ok(())
 }
 
 pub(super) fn seed_game(entry: SeedEntry, max_turns: i32) -> Game {

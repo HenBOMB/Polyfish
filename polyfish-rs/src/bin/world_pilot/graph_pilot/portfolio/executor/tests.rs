@@ -1,6 +1,32 @@
 use super::*;
 use catalog::{Input, Row};
 
+#[test]
+fn held_out_maps_allow_evaluation_but_reject_training_exports() {
+    let fresh = SeedEntry {
+        seed: 98_201_000,
+        tribes: None,
+    };
+    let reserved = SeedEntry {
+        seed: 1_787_500_020,
+        tribes: None,
+    };
+    let mut cfg: Config = serde_json::from_value(serde_json::json!({
+        "kind":"metal", "directory":".", "depth":10, "width":12, "audit":true
+    }))
+    .unwrap();
+    cfg.check_seeds(&[reserved]).unwrap();
+    cfg.training_rows = true;
+    assert!(cfg.check_seeds(&[fresh, reserved]).is_err());
+    cfg.training_rows = false;
+    cfg.teach = Some("teacher.bin".into());
+    assert!(cfg.check_seeds(&[reserved]).is_err());
+    cfg.teach = None;
+    cfg.kind = "collect".into();
+    assert!(cfg.check_seeds(&[reserved]).is_err());
+    cfg.check_seeds(&[fresh]).unwrap();
+}
+
 fn row(kind: usize, s: usize, d: usize, opt: usize, complete: u32) -> Row {
     let mut r = [0.; 64];
     r[kind] = 1.;

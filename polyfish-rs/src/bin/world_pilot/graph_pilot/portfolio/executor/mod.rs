@@ -115,6 +115,15 @@ pub(super) struct Config {
     pub probe_simulations: usize,
 }
 
+impl Config {
+    fn check_seeds(&self, entries: &[SeedEntry]) -> Result<(), String> {
+        if self.kind == "collect" || self.teach.is_some() || self.training_rows {
+            crate::seeding::check_training_seeds(entries)?;
+        }
+        Ok(())
+    }
+}
+
 fn prepare(board: &mut Board) -> Result<(), String> {
     board.prepare(false)?;
     if board.portfolio.is_none() {
@@ -215,6 +224,7 @@ pub(super) fn run(
     bridge: Bridge,
 ) -> Result<Value, String> {
     let start = Instant::now();
+    config.check_seeds(entries)?;
     let mut config = config;
     let exploration = config.kind == "explore";
     if exploration {
