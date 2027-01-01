@@ -49,7 +49,45 @@ Full Strategist executes every branch through the turn and plays both sides to t
 
 In `strategist.json`, `games[].goal_fork` contains the visible root, candidates and branches. Decode `before` and each branch's `after` with `latent_search.spatial.unpack`. The endpoint is immediately before EndTurn, or immediately after a game-ending action when `terminal_action` is true. Use the visible root and proposed orders as predictor inputs. Keep subsequent moves, endpoints and final results as labels.
 
-`summary.goal_forks` reports how often another plan improved the result and how many alternatives changed the action sequence. These hindsight counts measure opportunity. To test a selector, predict endpoints on unseen maps, compare rankings against the recorded outcomes, then run a new paired arena with the executor fixed. The older graph model accepts a single goal. The current executor takes an ordered set of assignments, so a predictor needs to represent the entire set before it can replace this control.
+`summary.goal_forks` reports how often another plan improved the result and how many alternatives changed the action sequence. These hindsight counts measure opportunity.
+
+### Forecast a turn from orders
+
+`latent_search.goals` freezes the released action encoder and represents the full ordered set of assignments, including saving for technology. A spatial network predicts corrections to a simple baseline that moves assigned units to their targets. Inputs are the visible starting observation and orders. The network has to infer the executor's moves and any discoveries.
+
+For a fresh experiment, use separate output directories and reserve the last quarter of maps for a single confirmation. Keep the same collection and encoder when resuming from a checkpoint with `--resume`. The following commands show a single training cycle.
+
+```sh
+python -m latent_search.goals --data diagnostics/goal_search/data --collect 3072 --seed 4135087
+python -m latent_search.goals --data diagnostics/goal_search/data --output diagnostics/goal_search/fit --epochs 14 --symmetry
+python -m latent_search.goals --data diagnostics/goal_search/data --test diagnostics/goal_search/fit/selector.pt --output diagnostics/goal_search/test
+```
+
+#### First paired experiment
+
+We collected 27,452 turn endpoints on 3,072 Might maps with seed 4135087, separate from the fixed evaluation panel. Both seats stayed together. Training used 1,920 maps (3,695 positions, 17,106 endpoints), validation used 384 (744, 3,446) and the blind test used 768 (1,483, 6,900). Of 1,536 test games, 53 had no eligible comparison.
+
+We resumed from the lowest validation loss in each cycle. Training grew through 336, 720, 960, 1,152 and 1,920 maps, then continued on all training maps. Selected epochs were 7/7, 11/12, 2/6, 9/10, 14/14 and 8/8. After the third cycle stalled, the last three used rotations and reflections. The objective changed during development. Final train, validation and test losses were 1.5294, 1.7600 and 1.6646. Local run `diagnostics/goal_search/run01/` contains per-epoch logs and checkpoints. We froze `final/selector.pt` before opening the test split.
+
+**Turn forecasts.** The test averaged 7.73 actions per branch. 6,511 endpoints included newly visible tiles and 50 ended with a terminal action. These results include discoveries, unlike the action-sequence experiment above.
+
+| Test measure | Copy starting board | Route assigned units | Goal predictor |
+| --- | ---: | ---: | ---: |
+| Exact unit types and owners on all visible tiles | 1.04% | 6.91% | 9.51% |
+| Correctly recovered changes on 48,280 unit tiles | 0% | 47.15% | 66.82% |
+| Precision of predicted unit changes | — | 85.16% | 80.74% |
+| Exact visible layout across seven fields | 0.19% | 0.22% | 0.83% |
+
+Layout covers terrain, structures, units, unit owners, city ownership, resources and roads on tiles visible at the endpoint. City ownership alone matched on 94.17% of branches. Technology matched on 66.17%. Average absolute error fell from 7.65 to 2.02 stars and from 1.05 to 0.75 income. On the 11,589 mutually visible tiles where an alternative actually changed unit type or owner versus the original plan, the network got 80.17% right and routing got 81.70%. Better overall forecasts still leave room to improve the predictions that distinguish plans.
+
+**Goal choice.** We fit a ridge regression on predicted positions to estimate differences in final game points within each training position. Validation selected a zero margin, keeping Strategist on ties. Reversing candidate order and stripping labels reproduced all 744 validation choices. The auxiliary neural score alone helped 91 test games and hurt 103. The frozen position scorer helped 95, tied 1,313 and hurt 75, switching plans 1,081 times.
+
+| One decision per eligible game | Wins | Draws | Losses | Best or tied best when outcomes differed |
+| --- | ---: | ---: | ---: | ---: |
+| Full Strategist | 739 | 16 | 728 | 261/510 |
+| Forecast selector | 756 | 21 | 706 | 277/510 |
+
+The selector captured 95 of 249 available improvements (38.2%). Counting a draw as half a point, the gain was 19.5 points across 1,483 games, or +1.31 percentage points (95% paired bootstrap by map from −0.10 to +2.75). The interval includes zero. Keep Full Strategist as the default. This tests one change with a fixed executor and Strategist continuation. Repeated goal search over an entire game remains untested.
 
 ### Continue training
 
