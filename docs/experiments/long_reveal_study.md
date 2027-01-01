@@ -152,11 +152,25 @@ The new Python files passed Ruff checks and formatting. The executor and added R
 
 [Assignment](../../polyfish-rs/src/bin/world_pilot/graph_pilot/portfolio/explore_assignment.rs) · [Measurements](../../polyfish-rs/src/bin/world_pilot/graph_pilot/portfolio/explore_metrics.rs) · [Metal pruning](../../polyfish-rs/src/bin/world_pilot/graph_pilot/portfolio/executor/search.metal) · [Opportunity estimate](../../polyfish-rs/src/bin/world_pilot/graph_pilot/portfolio/executor/reveal.rs) · [Branch replay](../../polyfish-rs/src/bin/world_pilot/graph_pilot/portfolio/executor/explore.rs) · [Arena](../../polyfish-rs/long_reveal_arena.py) · [Turn counts](../../polyfish-rs/long_reveal_metrics.py) · [Paired intervals](../../polyfish-rs/long_reveal_report.py) · [First differences](../../polyfish-rs/long_reveal_pairs.py) · [Recovery audit](../../polyfish-rs/long_reveal_recovery.py)
 
-Run from this worktree’s `polyfish-rs` in the project PyTorch environment on Apple silicon. This uses the frozen dual study, prior exploration diagnosis, model files and seed lists. The game study used the [saved arena executable](../../polyfish-rs/diagnostics/recursive_physics/executor/long/reveal/r1/world_pilot). The focused replay uses a later build with the diagnostic switch. To recheck the archived game study, pass `--run r1 --report --binary diagnostics/recursive_physics/executor/long/reveal/r1/world_pilot` to the arena instead of `--run fresh`. Use a new run directory to generate new games.
+Run from `polyfish-rs` in the project PyTorch environment on Apple silicon. Both workflows require the [local study archive](recursive_results/README.md), including the frozen models, dual study and seed lists.
+
+### Check the historical records
+
+The original control smoke test compares all 24 games with the earlier dual-study engine. The focused replay uses a separate build and the original missed turns. These commands validate the saved data against the matching binaries.
+
+```sh
+python -B long_reveal_arena.py smoke --run r1 --report --binary diagnostics/recursive_physics/executor/long/reveal/r1/world_pilot
+python -B long_reveal_recovery.py --run r1 --report --binary diagnostics/recursive_physics/executor/long/reveal/r1/recovery/world_pilot
+```
+
+### Compare variants on the current engine
+
+Use an unused run name throughout. The map generator changed, so the same seeds can give different boards. Run the combined variant alone for a quick smoke test. The pilot and match panels then compare all requested variants, including control, on the same build. Keep the historical control parity and missed-turn checks above separate from these new games.
 
 ```sh
 LIBTORCH_USE_PYTORCH=1 LIBTORCH_BYPASS_VERSION_CHECK=1 cargo build --locked --release --features world-pilot,metal-eval --bin world_pilot
-python -B long_reveal_arena.py smoke pilot --run fresh
+python -B long_reveal_arena.py smoke --arms both --run fresh
+python -B long_reveal_arena.py pilot --run fresh
 python -B long_reveal_arena.py match1 match2 match3 --arms control assign protect both original --run fresh
 python -B long_reveal_arena.py guard1 guard2 guard3 --arms control assign both --run fresh
 python -B long_reveal_arena.py guard1 guard2 guard3 --arms protect --run fresh
@@ -167,5 +181,4 @@ python -B long_reveal_report.py combined --run fresh
 python -B long_reveal_report.py speed --run fresh
 python -B long_reveal_pairs.py primary --run fresh
 python -B long_reveal_pairs.py combined --run fresh
-python -B long_reveal_recovery.py --run fresh
 ```
