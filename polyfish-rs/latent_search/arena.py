@@ -31,7 +31,7 @@ def digest(path):
 
 def manifest(path=SUITE):
     entries = json.loads(path.read_text())["seeds"]
-    if not entries or len(entries) != len({r["seed"] for r in entries}):
+    if not entries or len(entries) != len({map_key(r["seed"]) for r in entries}):
         raise ValueError("need unique map seeds")
     if any(not (r.get("tribe1") and r.get("tribe2")) for r in entries):
         raise ValueError("each map requires an ordered tribe pair")
@@ -231,9 +231,12 @@ def verify_decisions(data):
                 or (row["pick"] == 0) != (row["orders"] == row["control"])
             ):
                 raise ValueError("executed orders differ from goal selection")
-            roots += 1
-            switches += row["pick"] != 0
-            branches += row["options"]
+            if row["options"] > 1:
+                roots += 1
+                switches += row["pick"] != 0
+                branches += row["options"]
+        if turns or len(game["goal_decisions"]) != len(game["turn_details"]):
+            raise ValueError("unaccounted player turn")
     usage = data["usage"]
     if (roots, switches, branches) != (usage["roots"], usage["switches"], usage["branches"]):
         raise ValueError("missing goal decisions")

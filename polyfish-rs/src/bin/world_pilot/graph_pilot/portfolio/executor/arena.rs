@@ -44,7 +44,7 @@ fn select_goals(
     let (rows, plans): (Vec<_>, Vec<_>) = proposals.into_iter().unzip();
     let picks = bridge.decide(&rows)?;
     for (((m, options), row), pick) in live.iter_mut().zip(plans).zip(rows).zip(picks) {
-        if options.is_empty() {
+        if m.b.ply != 0 {
             continue;
         }
         let Ranking::Compact(index) = pick else {
@@ -55,9 +55,20 @@ fn select_goals(
             let candidates = m.b.portfolio.as_ref().unwrap().candidates.clone();
             m.b.assign(candidates, plan)?;
         }
+        let forced = json!(m.b.portfolio.as_ref().unwrap().orders);
+        let orders = if options.is_empty() {
+            &forced
+        } else {
+            &row["choices"][index]
+        };
+        let control = if options.is_empty() {
+            &forced
+        } else {
+            &row["choices"][0]
+        };
         m.log.goal_decisions.push(json!({
             "turn":m.b.game.turn(), "pick":index, "options":options.len() + 1,
-            "orders":row["choices"][index], "control":row["choices"][0]
+            "orders":orders, "control":control
         }));
     }
     Ok(())

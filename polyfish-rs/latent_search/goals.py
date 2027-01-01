@@ -643,7 +643,10 @@ def compare(data, y, coef, margin):
             subset = {k: data[k][mask] for k in ("base", "target")}
             subset["slot"] = torch.zeros_like(data["slot"][mask])
             result = layout(subset, y["pred"][mask])
-            metrics[key] = {k: v for k, v in result.items() if not k.startswith("sibling_")}
+            metrics[key] = {
+                k: v for k, v in result.items()
+                if not k.startswith(("sibling_", "paired_")) and k != "false_differences"
+            }
     return metrics
 
 
@@ -661,6 +664,10 @@ def check_split(state, keys):
         raise ValueError("test maps overlap fitting or selection maps")
 
 
+def evaluate_checkpoint(state, model, data, device):
+    return evaluate(model, data, device, state.get("contrast", 0.0), state.get("include_routes", False))
+
+
 def confirm(path, folder, encoder, model, device, dest):
     state = torch.load(path, map_location="cpu", weights_only=True)
     if state["encoder"] != arena.digest(CHECKPOINT):
@@ -676,7 +683,7 @@ def confirm(path, folder, encoder, model, device, dest):
     test, seeds = load(folder, "test", encoder)
     check_split(state, seeds)
     model.load_state_dict(state["weights"])
-    metrics, y = evaluate(model, test, device)
+    metrics, y = evaluate_checkpoint(state, model, test, device)
     metrics.update(
         compare(test, y, state["coef"], state["margin"]), maps=len(seeds), checkpoint=arena.digest(path)
     )
@@ -767,7 +774,7 @@ def main():
     print("route", layout(valid, valid["prior"]), flush=True)
     state = fit(model, train, valid, device, args.output, args.epochs, args.lr, record, args.symmetry)
     model.load_state_dict(state["weights"])
-    metrics, output = evaluate(model, valid, device)
+    metrics, output = evaluate_checkpoint(state, model, valid, device)
     coef, margin, sweep = calibrate(model, train, valid, output, device, args.regret)
     metrics.update(compare(valid, output, coef, margin), sweep=sweep)
     torch.save(dict(state, coef=coef, margin=margin), args.output / "selector.pt")

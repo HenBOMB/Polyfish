@@ -110,13 +110,25 @@ class TestInconsistent(unittest.TestCase):
 
 
 class TestArena(unittest.TestCase):
+    def test_manifest_rejects_duplicate_boards(self):
+        pair = arena.manifest()[0]
+        rows = [dict(pair, seed=s) for s in (7, 7 + 2**32)]
+        with patch("latent_search.arena.json.loads", return_value={"seeds": rows}):
+            with self.assertRaisesRegex(ValueError, "unique"):
+                arena.manifest()
+
     def test_live_goal_choices_match_the_graded_turns(self):
         g = game()
         order = g["turn_details"][1]["orders"]
         row = dict(turn=1, options=2, pick=1, control=[], orders=order)
-        g["goal_decisions"] = [row]
+        forced = g["turn_details"][0]["orders"]
+        g["goal_decisions"] = [dict(turn=0, options=1, pick=0, control=forced, orders=forced), row]
         data = dict(games=[g], usage=dict(roots=1, switches=1, branches=2))
         arena.verify_decisions(data)
+        skipped = g["goal_decisions"].pop(0)
+        with self.assertRaisesRegex(ValueError, "unaccounted"):
+            arena.verify_decisions(data)
+        g["goal_decisions"].insert(0, skipped)
         row["pick"] = 0
         with self.assertRaisesRegex(ValueError, "executed orders"):
             arena.verify_decisions(data)

@@ -32,6 +32,16 @@ from latent_search.transitions import (
 
 
 class GoalPrediction(unittest.TestCase):
+    def test_export_uses_selected_training_objective(self):
+        from unittest.mock import patch
+        from latent_search.goals import evaluate_checkpoint
+
+        with patch("latent_search.goals.evaluate") as evaluate:
+            evaluate_checkpoint(dict(contrast=0.25, include_routes=True), None, {}, "cpu")
+            evaluate.assert_called_once_with(None, {}, "cpu", 0.25, True)
+            evaluate_checkpoint({}, None, {}, "cpu")
+            evaluate.assert_called_with(None, {}, "cpu", 0.0, False)
+
     def test_paired_loss_needs_shared_visibility_and_trains_both_plans(self):
         from latent_search.goals import WIDTHS, contrast_loss
 
