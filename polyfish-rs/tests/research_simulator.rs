@@ -1110,6 +1110,32 @@ fn a_stale_territory_list_does_not_duplicate_economy_actions() {
         1
     );
     assert!(game.play(&destroy).is_ok());
+
+    let tribe = game.state.tribes.get_mut(&1).unwrap();
+    tribe.tech_vanilla.push(TechnologyState {
+        tech_type: TechnologyType::ForestMagic,
+        discovered: true,
+        discovered_turn: 0,
+    });
+    game.state.resources.insert(
+        target,
+        Some(polyfish::states::ResourceState {
+            resource_type: ResourceType::Game,
+        }),
+    );
+    let enchant = polyfish::Action::Ability {
+        source: None,
+        target: Some(target),
+        ability: polyfish::types::AbilityType::EnchantAnimal,
+    };
+    assert_eq!(
+        game.legal_actions()
+            .iter()
+            .filter(|action| **action == enchant)
+            .count(),
+        1
+    );
+    assert!(game.play(&enchant).is_ok());
 }
 
 #[test]
