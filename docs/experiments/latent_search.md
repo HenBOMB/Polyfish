@@ -131,6 +131,29 @@ The combined model changed 11,833 of 18,448 eligible decisions (median 10 per ga
 
 Frozen checkpoint hashes, epoch logs, test scores and the paired live summaries are local under `diagnostics/goal_search/run02/`. The collector used the same binary as the first experiment. Replaying all 744 validation choices through the live scorer gave identical decisions. Always choosing the control reproduced 24 complete smoke-game records.
 
+#### Forecasting what a change of orders achieves
+
+We compared two training signals starting from the previous paired predictor. The auxiliary head learns the presence of action kinds and options and which squares are sources and targets for each kind over the entire turn. It excludes EndTurn and retains terminal moves. The live model never reads those labels. The second loss compares each alternative to the original plan at the same position. Prediction errors common to both cancel.
+
+We measured mean squared error across 11 changes in the visible end position. These include friendly and enemy unit and city counts, tiles seen, units on opposing cities in each direction, friendly units on known villages, stars, income and tech count. Five stars or five visible tiles count as one unit of error. The other quantities use their natural units. We count visibility once for a unit on a city. The older value head retains the features it was fitted on.
+
+The original training panel showed little transfer from action supervision to paired unit F1. For confirmation we generated 1,536 disjoint maps (seed 50012030), including 960 training, 192 validation and 384 blind test maps. All 405 branches on 48 replayed original maps matched after rebuilding the collector. Each run started from the same weights and used symmetry, paired loss weight 0.25, learning rate 0.00012, up to eight epochs and selection by validation error on the 11 changes. Action and effect weights were 0.2 and 1 when enabled. We calibrated the position scorer on training maps, and validation chose a switch margin of 0.01 for all four arms.
+
+| Training | Best epoch | Last train / validation total | Validation change MSE at best | Test change MSE |
+| --- | ---: | ---: | ---: | ---: |
+| Extra training only | 0 | 1.8643 / 1.8753 | 0.10318 | 0.10919 |
+| Action supervision | 0 | 1.9517 / 1.9622 | 0.10318 | 0.10919 |
+| Predict changes | 8 | 1.9429 / 1.9707 | 0.09500 | 0.10182 |
+| Both | 8 | 2.0151 / 2.0439 | 0.09508 | 0.10185 |
+
+Totals include different training terms. Action validation loss fell from 1.737 to 0.435, yet both first rows retained their starting predictor after four epochs. Four more epochs from the best change predictor at half the learning rate failed to improve validation change MSE. All checkpoint hashes were frozen before confirmation. The local verification manifest corrects preliminary validation numbers in the initial summary. The selected checkpoint and all hashes are unchanged.
+
+Across 751 held-out decisions and 3,485 endpoints, predicting changes directly reduced MSE by **6.76%** against the matched control (95% paired bootstrap by map, 5.05% to 8.62%). Predicting no effect scored 0.13656. Error fell 3.67% on quantities that actually changed and 22.14% on quantities that stayed the same. Exact visible unit layouts fell from 11.10% to 10.36%. Paired unit F1 rose from 63.99% to 64.54%.
+
+With one intervention per game, the new selector improved 15 outcomes and worsened 12 versus Strategist. The matched control improved 16 and worsened 14. They earned equal total game points with draws counted as half. The live scorer reproduced all 751 offline choices using only observations and orders. Keep this checkpoint for forecasting research. Full Strategist remains the default.
+
+Local artifacts live under `diagnostics/goal_search/run03/`. Use `matched_effect/best.pt` to continue training or `matched_effect/selector.pt` for inference. For a fresh disjoint dataset, use `--init` and verify collector parity before supplying the prior binary digest with `--compatible-collector` if it changed. The selected run used `--symmetry --contrast 0.25 --regret --epochs 8 --lr 0.00012 --effect-weight 1 --select-by effect`. Use `--actor-weight 0.2` to add action supervision. Resume a trained action head from `best.pt`.
+
 ### Continue training
 
 These commands start from the local released predictor. Evaluation also needs `legality.pt` under `diagnostics/recursive_physics/`. Use an unused seed range disjoint from prior training and evaluation. Select checkpoints on validation and reserve test games for the final comparison.
