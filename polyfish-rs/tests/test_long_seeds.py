@@ -1,4 +1,8 @@
 import unittest
+from importlib.util import find_spec
+
+if find_spec("numpy") is None or find_spec("torch") is None:
+    raise unittest.SkipTest("requires NumPy and PyTorch")
 
 from goal_executor import seed_args
 from long_seed_arena import ARMS, SUITE, config, manifest

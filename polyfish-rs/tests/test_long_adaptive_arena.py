@@ -1,5 +1,9 @@
 import unittest
+from importlib.util import find_spec
 from unittest.mock import patch
+
+if find_spec("numpy") is None or find_spec("torch") is None:
+    raise unittest.SkipTest("requires NumPy and PyTorch")
 
 from long_adaptive_arena import (
     CONFIRM,

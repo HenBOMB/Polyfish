@@ -1,10 +1,11 @@
 import unittest
-import numpy as np
+from importlib.util import find_spec
 
-try:
-    import torch
-except ImportError as error:
-    raise unittest.SkipTest("graph loss checks require PyTorch") from error
+if find_spec("numpy") is None or find_spec("torch") is None:
+    raise unittest.SkipTest("requires NumPy and PyTorch")
+
+import numpy as np
+import torch
 from torch.nn import functional as F
 
 from world_pilot_fast_experiment import preserve_unchanged_loss

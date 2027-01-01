@@ -1,6 +1,10 @@
 import unittest
+from importlib.util import find_spec
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
+
+if find_spec("numpy") is None or find_spec("torch") is None:
+    raise unittest.SkipTest("requires NumPy and PyTorch")
 
 from long_executor import pruning_config
 from long_pruning import compare_coverage

@@ -1,8 +1,12 @@
 import json
 import unittest
+from importlib.util import find_spec
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
+
+if find_spec("numpy") is None or find_spec("torch") is None:
+    raise unittest.SkipTest("requires NumPy and PyTorch")
 
 from long_fork_arena import PLAY, paths, seeds
 from long_fork_data import SHARDS, STUDY

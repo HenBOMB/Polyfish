@@ -1,12 +1,12 @@
 import unittest
+from importlib.util import find_spec
 from types import SimpleNamespace
 
-import numpy as np
+if find_spec("numpy") is None or find_spec("torch") is None:
+    raise unittest.SkipTest("requires NumPy and PyTorch")
 
-try:
-    import torch
-except ImportError as err:
-    raise unittest.SkipTest("requires PyTorch") from err
+import numpy as np
+import torch
 
 from recursive_data import cutoff
 from recursive_fit import unroll

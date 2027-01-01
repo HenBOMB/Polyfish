@@ -1,6 +1,10 @@
 """Forecast targets keep known effects and defer newly disclosed information."""
 
 import unittest
+from importlib.util import find_spec
+
+if find_spec("numpy") is None or find_spec("torch") is None:
+    raise unittest.SkipTest("requires NumPy and PyTorch")
 
 import numpy as np
 import torch
