@@ -1,5 +1,6 @@
 import unittest
 from importlib.util import find_spec
+from unittest.mock import patch
 
 if find_spec("numpy") is None or find_spec("torch") is None:
     raise unittest.SkipTest("requires NumPy and PyTorch")
@@ -109,10 +110,73 @@ class TestInconsistent(unittest.TestCase):
 
 
 class TestArena(unittest.TestCase):
+    def test_manifest_rejects_duplicate_boards(self):
+        pair = arena.manifest()[0]
+        rows = [dict(pair, seed=s) for s in (7, 7 + 2**32)]
+        with patch("latent_search.arena.json.loads", return_value={"seeds": rows}):
+            with self.assertRaisesRegex(ValueError, "unique"):
+                arena.manifest()
+
+    def test_live_goal_choices_match_the_graded_turns(self):
+        g = game()
+        order = g["turn_details"][1]["orders"]
+        row = dict(turn=1, options=2, pick=1, control=[], orders=order)
+        forced = g["turn_details"][0]["orders"]
+        g["goal_decisions"] = [dict(turn=0, options=1, pick=0, control=forced, orders=forced), row]
+        data = dict(games=[g], usage=dict(roots=1, switches=1, branches=2))
+        arena.verify_decisions(data)
+        skipped = g["goal_decisions"].pop(0)
+        with self.assertRaisesRegex(ValueError, "unaccounted"):
+            arena.verify_decisions(data)
+        g["goal_decisions"].insert(0, skipped)
+        row["pick"] = 0
+        with self.assertRaisesRegex(ValueError, "executed orders"):
+            arena.verify_decisions(data)
+        row["pick"] = 1
+        g["goal_decisions"].append(row)
+        with self.assertRaisesRegex(ValueError, "executed orders"):
+            arena.verify_decisions(data)
+
+    def test_goal_fork_control_matches_the_entire_turn_and_seat_result(self):
+        g = game()
+        g["seat"] = 2
+        detail = g["turn_details"][0]
+        control = dict(
+            orders=detail["orders"],
+            completed=detail["completed"],
+            result=-1,
+            moves=[move for row in g["traces"][:2] for move in row["plan"]],
+        )
+        other = dict(control, orders=control["orders"][:1], moves=[[10, 0, 0, 0]], result=1)
+        g["goal_fork"] = dict(turn=0, available=1, branches=[control, other])
+        self.assertEqual(
+            arena.goal_fork_stats([g, game()], 3),
+            dict(roots=1, roots_with_better_result=1, different_turns=1, better_same_worse=[1, 0, 0]),
+        )
+        control["moves"].pop()
+        with self.assertRaisesRegex(ValueError, "diverged"):
+            arena.goal_fork_stats([g], 3)
+
+    def test_goal_forks_reject_evaluation_seeds_and_other_actors(self):
+        fixed = arena.manifest()[0]["seed"]
+        for seed in [fixed, -fixed, fixed + 2**32]:
+            with self.subTest(seed=seed), patch.object(arena, "fixtures", return_value=[{"seed": seed}]):
+                with self.assertRaisesRegex(ValueError, "evaluation panel"):
+                    arena.run(["strategist"], "might", None, goal_forks=1)
+        with self.assertRaisesRegex(ValueError, "strategist arm"):
+            arena.run(["both"], "might", None, smoke=True, goal_forks=2)
+
     def test_only_learned_arms_require_weights(self):
         for arm in arena.ARMS:
             with self.subTest(arm=arm):
-                files = arena.inputs(arena.SUITE, arena.config(arm, "might"))
+                cfg = arena.config(arm, "might")
+                if arm == "goals":
+                    with self.assertRaisesRegex(ValueError, "selector"):
+                        arena.inputs(arena.SUITE, cfg)
+                    self.assertTrue(cfg["select_goals"])
+                    self.assertIn(arena.CHECKPOINT, arena.inputs(arena.SUITE, cfg, arena.SUITE))
+                    continue
+                files = arena.inputs(arena.SUITE, cfg)
                 if arm == "strategist":
                     self.assertEqual(files, [arena.SUITE, arena.PILOT])
                 else:

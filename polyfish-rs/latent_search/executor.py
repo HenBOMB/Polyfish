@@ -253,6 +253,10 @@ def stream(
     engine = Reranker(rank, Path(config["directory"]), optimized=optimized, readout=readout)
     if edge_cap is not None:
         engine = EdgeBudget(engine, edge_cap, config)
+    return exchange(config, engine, base, n, selection, rank, workers, binary)
+
+
+def exchange(config, engine, base, n, selection, rank, workers, binary=None):
     cmd = command(selection, n, workers, binary or PILOT)
     with subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE) as process:
         try:

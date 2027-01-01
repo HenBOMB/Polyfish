@@ -100,6 +100,10 @@ pub(super) struct Config {
     #[serde(default)]
     pub downstream: bool,
     #[serde(default)]
+    pub goal_forks: usize,
+    #[serde(default)]
+    pub select_goals: bool,
+    #[serde(default)]
     pub audit: bool,
     #[serde(default)]
     pub might: bool,
@@ -111,7 +115,11 @@ pub(super) struct Config {
 
 impl Config {
     fn check_seeds(&self, entries: &[SeedEntry]) -> Result<(), String> {
-        if self.kind == "collect" || self.teach.is_some() || self.training_rows {
+        if self.kind == "collect"
+            || self.teach.is_some()
+            || self.training_rows
+            || self.goal_forks > 0
+        {
             crate::seeding::check_training_seeds(entries)?;
         }
         Ok(())
@@ -175,6 +183,28 @@ pub(super) fn run(
 ) -> Result<Value, String> {
     let start = Instant::now();
     config.check_seeds(entries)?;
+    if config.select_goals
+        && (config.kind != "bound"
+            || !config.full_strategist
+            || !config.audit
+            || config.unique_exploration
+            || config.goal_forks != 0
+            || config.burst != 1)
+    {
+        return Err("live goal selection requires a separate audited Full Strategist game".into());
+    }
+    if config.goal_forks > 0
+        && (config.goal_forks > 4
+            || config.kind != "bound"
+            || !config.full_strategist
+            || !config.audit
+            || config.unique_exploration)
+    {
+        return Err(
+            "goal forks require the audited Full Strategist mirror and at most four alternatives"
+                .into(),
+        );
+    }
     if config.training_rows && (config.follow.is_none() || config.kind != "metal") {
         return Err("training requires a recorded Metal panel".into());
     }

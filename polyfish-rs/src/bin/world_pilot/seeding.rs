@@ -103,8 +103,13 @@ pub(super) fn check_training_seeds(rows: &[SeedEntry]) -> Result<(), String> {
     let fixed: SeedManifest =
         serde_json::from_str(include_str!("../../../tests/fixtures/eval_seeds.json"))
             .map_err(|error| format!("invalid held-out seeds: {error}"))?;
-    let reserved: HashSet<_> = fixed.seeds.into_iter().map(|row| row.seed).collect();
-    if let Some(entry) = rows.iter().find(|row| reserved.contains(&row.seed)) {
+    // Board generation uses a signed 32-bit seed and DotNetRandom folds its sign.
+    let map_key = |seed: i64| (seed as i32).saturating_abs();
+    let reserved: HashSet<_> = fixed.seeds.iter().map(|row| map_key(row.seed)).collect();
+    if let Some(entry) = rows
+        .iter()
+        .find(|row| reserved.contains(&map_key(row.seed)))
+    {
         return Err(format!(
             "map seed {} is reserved for held-out evaluation",
             entry.seed

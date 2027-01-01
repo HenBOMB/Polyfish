@@ -4,11 +4,12 @@ import argparse
 import hashlib
 import json
 from collections import Counter
+from ctypes import c_int32
 from pathlib import Path
 from time import perf_counter
 
-from . import PILOT, SUITE
-from .executor import FROZEN_GENERATOR, OUT, RUN, request, stream
+from . import PILOT, SUITE, load_seed_file
+from .executor import FROZEN_GENERATOR, OUT, RUN, exchange, request, seed_args, stream
 from .metrics import game_stats
 from .predictor import CHECKPOINT
 
@@ -20,7 +21,7 @@ REVEAL = {
     "protect": (False, 2),
     "both": (True, 2),
 }
-ARMS = ("strategist", "mcts", "root", "latent", *REVEAL)
+ARMS = ("strategist", "goals", "mcts", "root", "latent", *REVEAL)
 GENERATOR = RUN / "generator" / "continued" / "p65.f32"
 
 
@@ -30,7 +31,7 @@ def digest(path):
 
 def manifest(path=SUITE):
     entries = json.loads(path.read_text())["seeds"]
-    if not entries or len(entries) != len({r["seed"] for r in entries}):
+    if not entries or len(entries) != len({map_key(r["seed"]) for r in entries}):
         raise ValueError("need unique map seeds")
     if any(not (r.get("tribe1") and r.get("tribe2")) for r in entries):
         raise ValueError("each map requires an ordered tribe pair")
@@ -38,6 +39,8 @@ def manifest(path=SUITE):
 
 
 def config(arm, mode):
+    if arm == "goals":
+        return dict(config("strategist", mode), select_goals=True)
     if arm in REVEAL:
         cfg = config("latent", mode)
         unique, slots = REVEAL[arm]
@@ -138,6 +141,43 @@ def wdl(scores):
     return [counts[i] for i in (1, 0, -1)]
 
 
+def goal_fork_stats(games, limit):
+    roots = better = changed = 0
+    deltas = []
+    for g in games:
+        if "goal_fork" not in g:
+            continue
+        fork = g["goal_fork"]
+        control, *others = fork["branches"]
+        turn = fork["turn"]
+        details = [row for row in g["turn_details"] if row["turn"] == turn]
+        moves = [move for row in g["traces"] if row["turn"] == turn for move in row["plan"][: row["used"]]]
+        if (
+            len(details) != 1
+            or control["orders"] != details[0]["orders"]
+            or control["completed"] != details[0]["completed"]
+            or control["moves"] != moves
+            or control["result"] != g["results"][g["seat"] - 1]
+        ):
+            raise ValueError("goal fork control diverged from the live game")
+        if not others or len(others) != min(limit, fork["available"]):
+            raise ValueError("wrong number of goal alternatives")
+        roots += 1
+        better += any(row["result"] > control["result"] for row in others)
+        for row in others:
+            if row["orders"] == control["orders"] or row["result"] not in (-1, 0, 1):
+                raise ValueError("invalid goal alternative")
+            changed += row["moves"] != moves
+            delta = row["result"] - control["result"]
+            deltas.append((delta > 0) - (delta < 0))
+    return {
+        "roots": roots,
+        "roots_with_better_result": better,
+        "different_turns": changed,
+        "better_same_worse": wdl(deltas),
+    }
+
+
 def summarize(games, entries, baseline):
     scores = paired_results(games, entries)
     counts = Counter()
@@ -162,8 +202,12 @@ def fixtures(seed_file=SUITE, smoke=False):
     return entries
 
 
-def inputs(suite, cfg):
+def inputs(suite, cfg, selector=None):
     files = [suite, PILOT]
+    if cfg.get("select_goals"):
+        if not selector:
+            raise ValueError("goals requires --selector")
+        files.extend([selector, CHECKPOINT])
     if cfg["kind"] != "bound":
         files.append(Path(cfg["directory"]) / "actor.f32")
     if cfg["kind"] == "metal":
@@ -171,21 +215,62 @@ def inputs(suite, cfg):
     return files
 
 
-def run(arms, mode, output, seed_file=SUITE, smoke=False):
+def map_key(seed):
+    """Match the signed seed and sign folding in the board generator."""
+    return min(abs(c_int32(seed).value), 2**31 - 1)
+
+
+def verify_decisions(data):
+    roots = switches = branches = 0
+    for game in data["games"]:
+        turns = {row["turn"]: row["orders"] for row in game["turn_details"]}
+        for row in game["goal_decisions"]:
+            if (
+                turns.pop(row["turn"], None) != row["orders"]
+                or not 0 <= row["pick"] < row["options"] <= 5
+                or (row["pick"] == 0) != (row["orders"] == row["control"])
+            ):
+                raise ValueError("executed orders differ from goal selection")
+            if row["options"] > 1:
+                roots += 1
+                switches += row["pick"] != 0
+                branches += row["options"]
+        if turns or len(game["goal_decisions"]) != len(game["turn_details"]):
+            raise ValueError("unaccounted player turn")
+    usage = data["usage"]
+    if (roots, switches, branches) != (usage["roots"], usage["switches"], usage["branches"]):
+        raise ValueError("missing goal decisions")
+
+
+def run(arms, mode, output, seed_file=SUITE, smoke=False, goal_forks=0, selector=None):
     if len(arms) != len(set(arms)):
         raise ValueError("duplicate arm")
     entries = fixtures(seed_file, smoke)
+    if goal_forks and (list(arms) != ["strategist"] or goal_forks not in range(1, 5)):
+        raise ValueError("goal forks require the strategist arm alone and 1 to 4 alternatives")
+    if goal_forks and {map_key(s) for s in load_seed_file()}.intersection(
+        map_key(r["seed"]) for r in entries
+    ):
+        raise ValueError("goal forks require --smoke or a seed file outside the fixed evaluation panel")
     output.mkdir(parents=True, exist_ok=False)
     suite = output / "seeds.json"
     suite.write_text(json.dumps({"seeds": entries}, separators=(",", ":")))
     baseline = None
     for arm in arms:
         cfg = config(arm, mode)
-        hashes = {p.name: digest(p) for p in inputs(suite, cfg)}
+        if goal_forks:
+            cfg["goal_forks"] = goal_forks
+        hashes = {p.name: digest(p) for p in inputs(suite, cfg, selector)}
         if GENERATOR.name in hashes and hashes[GENERATOR.name] != FROZEN_GENERATOR:
             raise ValueError("generator changed since pruning study")
         start = perf_counter()
-        if cfg["kind"] == "metal":
+        if arm == "goals":
+            from .goals import GoalSelector
+
+            engine = GoalSelector(selector, [entry["seed"] for entry in entries])
+            data = exchange(cfg, engine, *seed_args(None, len(entries), suite), "goals", 8)
+            verify_decisions(data)
+        elif cfg["kind"] == "metal":
             data = stream(
                 None,
                 cfg,
@@ -209,6 +294,9 @@ def run(arms, mode, output, seed_file=SUITE, smoke=False):
         if baseline is None:
             baseline = paired_results(data["games"], entries)
         summary = summarize(data["games"], entries, baseline)
+        if goal_forks:
+            summary["goal_forks"] = goal_fork_stats(data["games"], goal_forks)
+            print("Goal forks", summary["goal_forks"], flush=True)
         data.update(summary=summary, paired_against=arms[0])
         with (output / f"{arm}.json").open("x") as f:
             json.dump(data, f, separators=(",", ":"), allow_nan=False)
@@ -232,9 +320,17 @@ def main():
     seeds = parser.add_mutually_exclusive_group()
     seeds.add_argument("--seed-file", type=Path, default=SUITE)
     seeds.add_argument("--smoke", action="store_true", help="use twelve fresh maps with fixed tribes")
+    parser.add_argument(
+        "--goal-forks",
+        type=int,
+        choices=range(1, 5),
+        default=0,
+        help="record alternative orders at one turn per seat in the Strategist mirror on non-panel maps",
+    )
     parser.add_argument("--output", type=Path, required=True, help="new directory for seeds and game records")
+    parser.add_argument("--selector", type=Path, help="frozen selector.pt for the goals arm")
     args = parser.parse_args()
-    run(args.arms, args.mode, args.output, args.seed_file, args.smoke)
+    run(args.arms, args.mode, args.output, args.seed_file, args.smoke, args.goal_forks, args.selector)
 
 
 if __name__ == "__main__":

@@ -10,6 +10,8 @@ struct Log {
     kinds: [usize; 11],
     unlocked: [usize; 11],
     traces: Vec<Value>,
+    goal_root: Option<Box<Board>>,
+    goal_decisions: Vec<Value>,
     mixed: usize,
     revealed: usize,
     tree: mcts::Metrics,
@@ -27,6 +29,49 @@ impl Match {
     fn active(&self) -> bool {
         !is_game_over(&self.b.game.state)
     }
+}
+
+fn select_goals(
+    live: &mut [&mut Match],
+    pool: &rayon::ThreadPool,
+    bridge: &mut Bridge,
+) -> Result<(), String> {
+    let proposals = pool.install(|| {
+        live.par_iter_mut()
+            .map(|m| downstream::goal_options(&m.b))
+            .collect::<Result<Vec<_>, _>>()
+    })?;
+    let (rows, plans): (Vec<_>, Vec<_>) = proposals.into_iter().unzip();
+    let picks = bridge.decide(&rows)?;
+    for (((m, options), row), pick) in live.iter_mut().zip(plans).zip(rows).zip(picks) {
+        if m.b.ply != 0 {
+            continue;
+        }
+        let Ranking::Compact(index) = pick else {
+            return Err("expected one goal index".into());
+        };
+        if index > 0 {
+            let plan = options.get(index - 1).ok_or("invalid goal index")?;
+            let candidates = m.b.portfolio.as_ref().unwrap().candidates.clone();
+            m.b.assign(candidates, plan)?;
+        }
+        let forced = json!(m.b.portfolio.as_ref().unwrap().orders);
+        let orders = if options.is_empty() {
+            &forced
+        } else {
+            &row["choices"][index]
+        };
+        let control = if options.is_empty() {
+            &forced
+        } else {
+            &row["choices"][0]
+        };
+        m.log.goal_decisions.push(json!({
+            "turn":m.b.game.turn(), "pick":index, "options":options.len() + 1,
+            "orders":orders, "control":control
+        }));
+    }
+    Ok(())
 }
 
 fn next_input(m: &mut Match, cfg: &Config) -> Result<Input, String> {
@@ -220,6 +265,9 @@ pub(super) fn play(
         })?;
         prepare_s += stamp.elapsed().as_secs_f64();
         let stamp = Instant::now();
+        if cfg.select_goals {
+            select_goals(&mut live, pool, &mut bridge)?;
+        }
         let plans = if let Some(gpu) = &mut gpu {
             rows += inputs.iter().map(|a| a.rows.len()).sum::<usize>();
             fights += inputs.iter().map(|a| a.fights.len()).sum::<usize>();
@@ -403,6 +451,9 @@ pub(super) fn play(
                         let b = &mut m.b;
                         let view = observation(&b.game, b.game.current_player_id());
                         if cfg.kind == "bound" {
+                            if cfg.goal_forks > 0 && b.ply == 0 && m.log.goal_root.is_none() {
+                                m.log.goal_root = downstream::goal_root(b);
+                            }
                             let i = b.expert(&view)?;
                             return Ok((
                                 i,
@@ -446,12 +497,32 @@ pub(super) fn play(
     if let Some(writer) = out.as_mut() {
         writer.flush().map_err(|e| e.to_string())?;
     }
+    // Complete long continuations together so a single fork cannot stall a live batch.
+    let forks = pool.install(|| {
+        matches
+            .par_iter_mut()
+            .map(|m| {
+                m.log
+                    .goal_root
+                    .take()
+                    .map(|b| downstream::goal_fork(&b, cfg.goal_forks))
+                    .transpose()
+            })
+            .collect::<Result<Vec<_>, String>>()
+    })?;
     let elapsed = start.elapsed().as_secs_f64();
     let mut total = Log::default();
     let games = matches
         .into_iter()
-        .map(|m| {
+        .zip(forks)
+        .map(|(m, fork)| {
             let mut summary = m.b.summary_with_details();
+            if cfg.select_goals {
+                summary["goal_decisions"] = json!(m.log.goal_decisions);
+            }
+            if let Some(fork) = fork {
+                summary["goal_fork"] = fork;
+            }
             if cfg.audit {
                 summary["traces"] = json!(m.log.traces);
                 if cfg.kind == "mcts" {
