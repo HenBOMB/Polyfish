@@ -89,6 +89,48 @@ Layout covers terrain, structures, units, unit owners, city ownership, resources
 
 The selector captured 95 of 249 available improvements (38.2%). Counting a draw as half a point, the gain was 19.5 points across 1,483 games, or +1.31 percentage points (95% paired bootstrap by map from −0.10 to +2.75). The interval includes zero. Keep Full Strategist as the default. This tests one change with a fixed executor and Strategist continuation. Repeated goal search over an entire game remains untested.
 
+#### Paired forecast and regret experiment
+
+The next cycle reused the original fitting partitions and encoder. We held out a fresh 1,536 maps with seed 4135090 for confirmation, excluded all 3,072 original map keys, and froze four selectors before evaluating them. Each used a zero switch margin chosen on validation. No training used the fixed arena panel.
+
+- **Training control.** With symmetry and learning rate 0.0002, the unchanged objective stopped after four epochs. Training loss fell from 1.5376 to 1.5137 but validation went from 1.7600 to 1.7648. Epoch zero remained best.
+- **Paired prediction.** On tiles visible under both plans where the actual occupant changed, we added unit type and owner cross-entropy for both endpoints after correcting the routing bias. At weight 0.25 and the same learning rate, epoch 5 of 6 gave training, validation and fresh test losses of 1.7670, 2.0088 and 1.9673. The total includes the extra term. A further five epochs also supervising unrealized route differences cut false differences on validation from 1,371 to 1,282 (loss 1.7423 train, 2.0190 validation). Paired recall fell from 61.70% to 60.27% and game score declined. We stopped that branch.
+- **Regret.** We trained the linear value head on predicted positions with a pairwise logistic loss weighted by the game points lost by reversing each pair. The existing regularized regression still anchors tied outcomes. All pairs stay within a position. The combined selector earned +1.48 points per 100 validation games versus +1.34 for the original. We chose the combined selector before confirmation.
+
+On 13,783 fresh endpoints the paired predictor recovered 67.59% of changed unit squares versus 66.63% originally. Exact visible units rose from 10.22% to 10.48%. Of 23,063 tiles where the two plans produced different units or owners, it got **both** endpoints right on 60.72% versus 59.05%. Precision of these paired predictions fell from 71.29% to 69.43%, with false differences increasing from 4,781 to 5,430.
+
+| One intervention on 2,977 eligible games | Better | Equal | Worse | Score change vs Strategist |
+| --- | ---: | ---: | ---: | ---: |
+| Original | 185 | 2,629 | 163 | +0.71 pp |
+| Paired prediction only | 171 | 2,649 | 157 | +0.35 pp |
+| Regret only | 174 | 2,645 | 158 | +0.50 pp |
+| Both | 172 | 2,649 | 156 | +0.44 pp |
+
+The combined model found 172 of 498 possible improvements. Its paired 95% map bootstrap interval was −0.57 to +1.48 pp against Strategist and −0.77 to +0.25 pp against the original selector. There is no demonstrated gain from either training change.
+
+To train from the first experiment's local files and run a paired arena, use the commands below. Set `--epochs 0 --regret` on a frozen forecast checkpoint to refit just its position scorer. A fresh `--holdout` collection needs the same collector binary and configuration as training. Use a new seed disjoint from the original maps.
+
+```sh
+python -m latent_search.goals --data diagnostics/goal_search/run01/data --resume diagnostics/goal_search/run01/final/selector.pt --output diagnostics/goal_search/paired_fit --symmetry --lr 0.0002 --epochs 6 --contrast 0.25 --regret
+python -m latent_search.arena strategist goals --selector diagnostics/goal_search/paired_fit/selector.pt --output diagnostics/goal_search/live
+```
+
+#### Repeated goal selection
+
+The fixed panel used both seats on 100 maps. A separate 480-map panel used seed 5148900 and four 120-map batches. The same goal-bound executor played all three variants against Full Strategist. The batched scorer saw the visible position and at most five order sets at each eligible own turn. Candidate sampling used the turn and visible candidate list. Forced choices were logged too.
+
+| Selector | Fixed score | Additional score | Combined W/D/L | Combined score | All open orders met on ordinary eligible turns |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Full Strategist | 50.00% | 50.00% | 574/12/574 | 50.00% | 95.35% |
+| Original | 46.75% | 48.85% | 553/19/588 | 48.49% | 95.06% |
+| Paired prediction and regret | 44.50% | 49.58% | 558/14/588 | 48.71% | 95.27% |
+
+Counting a draw as half a point, the combined model scored −1.29 pp versus Strategist (95% paired bootstrap by map from −3.79 to +1.03 pp) and +0.22 pp versus the original selector (−2.16 to +2.54 pp). Median game-loop time per 240 games was 17.30 s with the combined model and 8.58 s with Strategist, above the 14 s target for the learned selector. These are local timings with auditing enabled.
+
+The combined model changed 11,833 of 18,448 eligible decisions (median 10 per game). In 9,275 changes the new order was exploration. Only 14 of 3,695 training positions fell outside turns 3–12, but 4,218 live changes did (35.6%). This suggests testing broader turn coverage and a more selective switch rule. It does not isolate a cause. Keep Full Strategist as the default.
+
+Frozen checkpoint hashes, epoch logs, test scores and the paired live summaries are local under `diagnostics/goal_search/run02/`. The collector used the same binary as the first experiment. Replaying all 744 validation choices through the live scorer gave identical decisions. Always choosing the control reproduced 24 complete smoke-game records.
+
 ### Continue training
 
 These commands start from the local released predictor. Evaluation also needs `legality.pt` under `diagnostics/recursive_physics/`. Use an unused seed range disjoint from prior training and evaluation. Select checkpoints on validation and reserve test games for the final comparison.
