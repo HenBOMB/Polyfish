@@ -442,12 +442,15 @@ def selection(data, scores, margin=0.0, interval=False):
     return report
 
 
-def position_features(maps, eco, tech, spatial):
+def position_features(maps, eco, tech, spatial, effects=False):
     """Summarize the forecast without reading the played turn or its outcome."""
     fields = maps.split(WIDTHS, 1)
     visible = fields[7].softmax(1)[:, 1]
     own, enemy = (fields[3].softmax(1)[:, 1:] * visible[:, None]).unbind(1)
-    city, rival = (fields[4].softmax(1)[:, 1:] * visible[:, None]).unbind(1)
+    cities = fields[4].softmax(1)[:, 1:]
+    city, rival = (cities * visible[:, None]).unbind(1)
+    # Count one visibility event per tile for expected effects. Keep legacy value features unchanged.
+    own_city, enemy_city = cities.unbind(1) if effects else (city, rival)
 
     def observed(channel):
         return spatial[:, 32 + TILE_CHANNELS.index(channel)]
@@ -465,10 +468,10 @@ def position_features(maps, eco, tech, spatial):
             city,
             rival,
             visible,
-            own * rival,
-            enemy * city,
-            own * rival * capital,
-            enemy * city * capital,
+            own * enemy_city,
+            enemy * own_city,
+            own * enemy_city * capital,
+            enemy * own_city * capital,
             own * village,
             own * near(village),
             own * near(rival),
@@ -538,13 +541,13 @@ def fit_value(features, data, regret=False):
     return (coef.detach() / scale).float()
 
 
-def position(out, b):
+def position(out, b, effects=False):
     maps, change, tech, _ = out
     # Correct for the higher training weights on board edits and technology acquisitions.
     calibrated = maps + (math.log(5) / 4) * b["bias"]
     economy = change + b["eco"]
     acquired = torch.maximum((tech - 4 - math.log(9)).sigmoid(), b["tech"])
-    features = position_features(calibrated, economy, acquired, b["spatial"].float())
+    features = position_features(calibrated, economy, acquired, b["spatial"].float(), effects)
     return features, calibrated, economy, acquired
 
 
@@ -558,6 +561,7 @@ def decode(out, b):
         economy=economy.cpu(),
         tech=(acquired > 0.5).cpu(),
         features=features.cpu(),
+        effects=position_features(calibrated, economy, acquired, b["spatial"].float(), effects=True).cpu(),
     )
 
 
@@ -617,7 +621,7 @@ def evaluate(model, data, device, contrast=0.0, include_routes=False, actor=None
         outputs.append(decode(out, b))
     y = merge(outputs)
     report = layout(data, y["pred"])
-    effects = torch.stack(effect_errors(y["features"], data))
+    effects = torch.stack(effect_errors(y["effects"], data))
     error, zero = effects.square().sum(1) / (data["slot"] > 0).sum().clamp_min(1)
     report["effect_mse"] = float(error.mean())
     report["effect_zero_mse"] = float(zero.mean())
@@ -678,7 +682,7 @@ def fit(model, train, valid, device, dest, epochs, lr, record, symmetry=False, a
                 loss = objective(out, b, contrast, include_routes)
                 total = loss[0]
                 if effect_weight:
-                    errors, _ = effect_errors(position(out, b)[0], b)
+                    errors, _ = effect_errors(position(out, b, effects=True)[0], b)
                     effect = errors.square().mean(1).sum() / (b["slot"] > 0).sum().clamp_min(1)
                     total = total + effect_weight * effect
                     loss = torch.cat((loss, effect[None]))
@@ -692,7 +696,11 @@ def fit(model, train, valid, device, dest, epochs, lr, record, symmetry=False, a
                 losses.append(loss.detach())
             train_loss = torch.stack(losses).mean(0).tolist()
         val, _ = evaluate(model, valid, device, contrast, include_routes, actor)
-        target = {"loss": val["losses"][0], "paired": -val["paired_f1"], "effect": val["effect_mse"]}[
+        validation_total = (
+            val["losses"][0] + record.get("actor_weight", 0) * val.get("action_loss", 0)
+            + effect_weight * val["effect_mse"]
+        )
+        target = {"loss": validation_total, "paired": -val["paired_f1"], "effect": val["effect_mse"]}[
             record.get("select_by", "loss")
         ]
         if not all(math.isfinite(x) for x in (*val["losses"], val.get("action_loss", 0), val["effect_mse"], target)):
@@ -707,10 +715,7 @@ def fit(model, train, valid, device, dest, epochs, lr, record, symmetry=False, a
         else:
             stale += 1
         entry = dict(epoch=epoch, train_loss=train_loss, validation=val, seconds=time.monotonic() - t)
-        entry["validation_total"] = (
-            val["losses"][0] + record.get("actor_weight", 0) * val.get("action_loss", 0)
-            + effect_weight * val["effect_mse"]
-        )
+        entry["validation_total"] = validation_total
         if train_loss is not None:
             if actor is not None:
                 entry["train_action_loss"] = train_loss.pop()
@@ -834,6 +839,16 @@ def save_scores(path, output, data, coef, margin):
     )
 
 
+def transfer_maps(old, source, expected, prior, compatible):
+    if old["config"] != source["config"]:
+        raise ValueError("goal collection configuration changed")
+    if old["sha"] != source["sha"] and compatible != old["sha"]:
+        raise ValueError("verify collector compatibility and pass the original --compatible-collector SHA")
+    prior.update(r["seed"] for _, _, rows in panels(old["count"], old["seed"]) for r in rows)
+    if prior.intersection(r["seed"] for rows in expected.values() for r in rows):
+        raise ValueError("transfer maps overlap prior collection")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--data", type=Path, required=True)
@@ -853,10 +868,13 @@ def main():
     mode.add_argument("--holdout", type=int, metavar="MAPS", help="collect a fresh test-only panel")
     mode.add_argument("--resume", type=Path)
     mode.add_argument("--init", type=Path, help="transfer a checkpoint to a fresh, disjoint collection")
+    parser.add_argument("--compatible-collector", help="verified original collector SHA for --init")
     mode.add_argument("--test", type=Path)
     parser.add_argument("--symmetry", action="store_true")
     parser.add_argument("--device", default="mps" if torch.backends.mps.is_available() else "cpu")
     args = parser.parse_args()
+    if args.compatible_collector and not args.init:
+        parser.error("--compatible-collector requires --init")
     if not math.isfinite(args.effect_weight) or args.effect_weight < 0:
         parser.error("--effect-weight must be finite and nonnegative")
     if not math.isfinite(args.actor_weight) or args.actor_weight < 0:
@@ -886,18 +904,12 @@ def main():
     valid, validation_seeds = load(args.data, "val", encoder, args.limit, actor is not None)
     if training_seeds & validation_seeds:
         raise ValueError("map overlap")
-    args.output.mkdir(parents=True, exist_ok=False)
     prior = set()
     if args.resume or args.init:
         state = torch.load(args.resume or args.init, map_location="cpu", weights_only=True)
         prior.update(state.get("prior_maps", []))
         if args.init:
-            old = state["collection"]
-            if old["config"] != source["config"]:
-                raise ValueError("goal collection configuration changed")
-            prior.update(r["seed"] for _, _, rows in panels(old["count"], old["seed"]) for r in rows)
-            if prior.intersection(r["seed"] for rows in expected.values() for r in rows):
-                raise ValueError("transfer maps overlap prior collection")
+            transfer_maps(state["collection"], source, expected, prior, args.compatible_collector)
         elif state["collection"] != source:
             raise ValueError("goal collection changed")
         if state["encoder"] != arena.digest(CHECKPOINT):
@@ -909,7 +921,11 @@ def main():
         model.load_state_dict(state["weights"])
         if actor is not None and "actor" in state:
             actor.load_state_dict(state["actor"])
+        elif args.resume and actor is not None and state.get("actor_weight"):
+            raise ValueError("resume the training-only action head from best.pt, not selector.pt")
+    args.output.mkdir(parents=True, exist_ok=False)
     record = dict(
+        compatible_collector=args.compatible_collector,
         parent=arena.digest(args.resume or args.init) if args.resume or args.init else None,
         train=sorted(training_seeds),
         validation=sorted(validation_seeds),

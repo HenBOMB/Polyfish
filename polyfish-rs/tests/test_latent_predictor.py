@@ -32,6 +32,30 @@ from latent_search.transitions import (
 
 
 class GoalPrediction(unittest.TestCase):
+    def test_transfer_requires_compatible_producer_and_fresh_map_keys(self):
+        from latent_search.goals import panels, transfer_maps
+
+        old = dict(count=8, seed=123, sha="before", config={"might": True})
+        new = dict(old, seed=124, sha="after")
+        entries = {"train": next(panels(8, 124))[2]}
+        with self.assertRaisesRegex(ValueError, "compatibility"):
+            transfer_maps(old, new, entries, set(), None)
+        prior = set()
+        transfer_maps(old, new, entries, prior, "before")
+        self.assertEqual(len(prior), 8)
+        with self.assertRaisesRegex(ValueError, "overlap"):
+            transfer_maps(old, new, {"test": next(panels(8, 123))[2]}, set(), "before")
+
+    def test_unit_and_city_share_one_visibility_event_for_effects(self):
+        from latent_search.goals import WIDTHS, position_features
+
+        maps = torch.zeros(1, sum(WIDTHS), 1, 1)
+        maps[:, sum(WIDTHS[:3]) + 1] = 30
+        maps[:, sum(WIDTHS[:4]) + 2] = 30
+        args = maps, torch.zeros(1, 4), torch.zeros(1, 8), torch.zeros(1, 77, 1, 1)
+        self.assertAlmostEqual(position_features(*args)[0, 5].item(), 0.25)
+        self.assertAlmostEqual(position_features(*args, effects=True)[0, 5].item(), 0.5)
+
     def test_effect_loss_ignores_shared_offsets_and_hidden_occupants(self):
         from latent_search.goals import effect_errors
 
