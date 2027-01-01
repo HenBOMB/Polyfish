@@ -104,9 +104,12 @@ pub fn generate_economic_ability_moves(state: &GameState, moves: &mut Vec<Box<dy
     let is_cymanti = tribe.tribe_type == crate::types::TribeType::Cymanti;
 
     if has_destroy || (is_cymanti && has_decompose) {
+        let mut seen = rustc_hash::FxHashSet::default();
         for city in &tribe.cities {
             for &tile_idx in &city._territory {
-                if functions::get_enemy_at(state, tile_idx, pov_id).is_some() {
+                if !seen.insert(tile_idx)
+                    || functions::get_enemy_at(state, tile_idx, pov_id).is_some()
+                {
                     continue;
                 }
 
@@ -134,10 +137,12 @@ pub fn generate_economic_ability_moves(state: &GameState, moves: &mut Vec<Box<dy
     // Enchant Animal (Elyrion)
     // Needs ForestMagic tech
     if technology::has_technology(&tribe.tech_vanilla, TechnologyType::ForestMagic) {
+        let mut seen = rustc_hash::FxHashSet::default();
         for city in &tribe.cities {
             for &tile_idx in &city._territory {
-                // Check enemy
-                if functions::get_enemy_at(state, tile_idx, pov_id).is_some() {
+                if !seen.insert(tile_idx)
+                    || functions::get_enemy_at(state, tile_idx, pov_id).is_some()
+                {
                     continue;
                 }
 

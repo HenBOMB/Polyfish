@@ -8,6 +8,8 @@ license = "Apache-2.0"
 [dependencies]
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
+flate2 = { version = "1.0", optional = true }
+sha2 = { version = "0.10", optional = true }
 serde_repr = "0.1"
 rand = "0.9"
 rand_distr = "0.5"
@@ -40,6 +42,7 @@ apple-metal = { version = "0.8.8", optional = true }
 [features]
 default = []
 strategist-study = []
+world-pilot = ["dep:flate2", "dep:sha2"]
 cuda = ["candle-core/cuda", "candle-nn/cuda"]
 cudnn = ["cuda", "candle-core/cudnn"]
 metal = ["candle-core/metal", "candle-nn/metal"]
@@ -61,6 +64,10 @@ codegen-units = 16
 debug = true
 
 
+
+[[bin]]
+name = "world_pilot"
+required-features = ["world-pilot"]
 
 [[example]]
 name = "metal_bench"

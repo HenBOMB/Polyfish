@@ -353,7 +353,7 @@ impl Orders {
             let source = unit.source;
             if self.held[source]
                 || self.assigned[source] != MISSING
-                || (!unit.combat && order.kind != OrderKind::Expand)
+                || (!unit.combat && !matches!(order.kind, OrderKind::Expand | OrderKind::Reach))
                 || (order.prepare && analysis.distance(source, order.idx) <= 3)
             {
                 continue;
@@ -569,7 +569,7 @@ fn augment(
 fn order_rank(kind: OrderKind) -> i32 {
     match kind {
         OrderKind::Defend => 0,
-        OrderKind::Expand => 1,
+        OrderKind::Expand | OrderKind::Reach => 1,
         OrderKind::Attack => 2,
     }
 }
@@ -582,6 +582,7 @@ fn valid_target(analysis: &Analysis, kind: OrderKind, idx: usize) -> bool {
         return kind != OrderKind::Defend;
     }
     match kind {
+        OrderKind::Reach => true,
         OrderKind::Defend => {
             cell.owner == analysis.player && cell.structure == Some(StructureType::Village)
         }

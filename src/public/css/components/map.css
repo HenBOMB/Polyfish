@@ -388,7 +388,7 @@
     touch-action: manipulation;
 }
 
-.exausted {
+.exhausted {
     opacity: 0.8 !important;
     filter: grayscale(100%) !important;
 }
@@ -396,6 +396,10 @@
 .selected-unit-highlight {
     filter: url(#outline-white) !important;
     animation: unit-select-bounce 0.6s ease-out;
+}
+
+.exhausted.selected-unit-highlight {
+    filter: grayscale(100%) url(#outline-white) !important;
 }
 
 @keyframes unit-select-bounce {

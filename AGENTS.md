@@ -54,6 +54,7 @@ CI treats the Clippy correctness check as blocking and the full Clippy and forma
 
 ## Training and evaluation
 
+- Build the smallest working experiment and measure whether it learns on held-out data and on the game behavior it is meant to improve. Once those measures show learning, resume from the best verified checkpoint and keep training across measured cycles within the authorized compute and time budget. Save checkpoints and log training and validation loss, held-out task metrics, and gameplay results in the experiment diary. Pause for diagnosis when progress stalls, validation degrades, overfitting appears, or loss improves without a corresponding gain in the target behavior.
 - Set up the Python environment with `local_setup.sh`, `remote_setup.sh`, or `vast_setup.sh`. The setup scripts select the platform's PyTorch wheel using the common version pin in `requirements.txt`.
 - `run_training_loop.sh` runs `init_model.py`, Rust `self_play`, and `train.py`. Keep consumed games archived before the arena strength check. A failed strength check aborts the run. Use `--resume [run_id]` to continue or `--new-run` to start a new schedule. `--reset` starts from scratch and deletes the active model, self-play data, and anchor decay marker.
 - Keep diagnostic arms in `bisect_arm.sh`. Treat settings exported unconditionally by the training loop as production settings. Check the driver's active environment and use `self_play --print-curriculum` for iteration-specific budgets and search weights.

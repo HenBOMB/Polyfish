@@ -343,12 +343,7 @@ function focusCamera(smooth = false) {
     }
 }
 
-window.addEventListener('load', () => {
-    refreshGraphicalBoard().then(() => {
-        setTimeout(focusCamera, 100);
-        if (graphicalMatch?.botTurn) runGraphicalTurn();
-    }).catch(error => showToast(error.message));
-
+window.addEventListener('load', async () => {
     const pointers = new Map();
     let dragging = false;
     const pinch = () => {
@@ -407,6 +402,15 @@ window.addEventListener('load', () => {
         zoomAt(e.deltaY > 0 ? 0.9 : 1.1, e.clientX, e.clientY);
     }, { passive: false });
 
+    const replay = new URLSearchParams(location.search).get('replay');
+    if (replay && await loadReplay(replay)) return;
+    try {
+        await refreshGraphicalBoard();
+        setTimeout(focusCamera, 100);
+        if (graphicalMatch?.botTurn) runGraphicalTurn();
+    } catch (error) {
+        showToast(error.message);
+    }
 });
 
 function updateSelectionInfo(clickX = null, clickY = null) {
@@ -486,18 +490,14 @@ function updateSelectionInfo(clickX = null, clickY = null) {
     const summonMoves = currentLegalMoves.filter(move =>
         move.moveType === 4 && (move.src ?? move.src_index) === idx && (move.upgrade === true) === isUnitMode
     );
-    const terrainAbilities = [
-        AbilityType.BurnForest, AbilityType.ClearForest, AbilityType.GrowForest,
-        AbilityType.Destroy, AbilityType.Decompose, AbilityType.BreakIce, AbilityType.EnchantAnimal,
-    ];
     const abilityMoves = currentLegalMoves.filter(move => {
         if (move.moveType !== 3) return false;
         const type = typeof move.type === 'object' ? move.type?.Ok : move.type;
         const source = move.src ?? move.src_index;
-        if (terrainAbilities.includes(type)) {
+        if (TERRAIN_ABILITIES.has(type)) {
             return !isUnitMode && (move.target ?? move.target_index ?? source) === idx;
         }
-        return isUnitMode && type !== AbilityType.BreakPeace && source === idx;
+        return isUnitMode && unitActionSource(move) === idx;
     });
 
     if ((harvestMove || buildMoves.length || summonMoves.length || abilityMoves.length) && floatingPopup && clickX !== null && clickY !== null) {
@@ -894,7 +894,7 @@ document.getElementById('btn-fow').onclick = event => {
     if (graphicalMatch || !GAME_STATE.settings) return;
     ENABLE_FOW = !ENABLE_FOW;
     event.currentTarget.setAttribute('aria-pressed', ENABLE_FOW);
-    renderer.render(GAME_STATE, currentLegalMoves, GAME_STATE.settings.currentPlayerTurnId);
+    renderer.render(GAME_STATE, currentLegalMoves, GAME_STATE.settings.currentPlayerTurnId, renderer.availableMoves);
 };
 document.getElementById('btn-end-turn').onclick = () => {
     const endTurnMove = currentLegalMoves.find(m => m && m.moveType === 10);

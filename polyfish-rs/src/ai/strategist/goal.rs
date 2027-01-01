@@ -11,6 +11,7 @@ pub enum OrderKind {
     Expand,
     Attack,
     Defend,
+    Reach,
 }
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
@@ -270,29 +271,33 @@ impl ResearchPath {
         }
         let key = (tribe.tribe_type, target, owned);
         if self.key != Some(key) {
-            self.next = next_technology(tribe, target);
+            self.next = technology_route(tribe, target).and_then(|route| route.first().copied());
             self.key = Some(key);
         }
         self.next
     }
 }
 
-fn next_technology(
+/// The technologies still needed to unlock the target, in legal research order.
+pub fn technology_route(
     tribe: &crate::states::TribeState,
     target: TechnologyType,
-) -> Option<TechnologyType> {
+) -> Option<Vec<TechnologyType>> {
     use TechnologyType::{Basic, BeyondComprehension};
     let target = resolve_tech_for_tribe(target, tribe.tribe_type);
     if matches!(target, Basic | BeyondComprehension)
         || technology_setting(target)
             .tribe_type
             .is_some_and(|kind| kind != tribe.tribe_type)
-        || tribe
-            .tech_vanilla
-            .iter()
-            .any(|entry| entry.tech_type == target)
     {
         return None;
+    }
+    if tribe
+        .tech_vanilla
+        .iter()
+        .any(|entry| entry.tech_type == target)
+    {
+        return Some(Vec::new());
     }
     let slot = |tech: TechnologyType| tech as u8 as usize;
     let mut seen = [false; 256];
@@ -323,11 +328,11 @@ fn next_technology(
         return None;
     }
     let mut next = target;
+    let mut route = Vec::new();
     while let Some(parent) = previous[slot(next)] {
-        if previous[slot(parent)].is_none() {
-            return Some(next);
-        }
+        route.push(next);
         next = parent;
     }
-    None
+    route.reverse();
+    Some(route)
 }

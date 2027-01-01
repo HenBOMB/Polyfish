@@ -163,6 +163,24 @@ mod tests {
     }
 
     #[test]
+    fn replay_moves_follow_game_over_even_at_the_end_of_a_recording() {
+        for complete in [false, true] {
+            let mut game = new_match(42, Opponent::Human);
+            game.state.settings.mode = polyfish::types::ModeType::Domination;
+            game.state.settings.max_turns = game.turn();
+            let mut commands = vec![ReplayCommand::EndTurn];
+            if complete {
+                commands.push(ReplayCommand::EndTurn);
+            }
+            let mut playback = recorded_match(game, commands);
+            playback.seek(playback.total_commands()).unwrap();
+            assert_eq!(playback.game().is_game_over(), complete);
+            let frame = crate::replay_playback_json(&mut playback, None);
+            assert_eq!(frame["legalMoves"].as_array().unwrap().is_empty(), complete);
+        }
+    }
+
+    #[test]
     fn native_replays_keep_the_human_view_or_follow_hotseat_turns() {
         for (opponent, next_observer) in [(Opponent::Normal, 1), (Opponent::Human, 2)] {
             let mut playback = recorded_match(new_match(0, opponent), [ReplayCommand::EndTurn]);
