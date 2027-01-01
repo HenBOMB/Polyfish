@@ -282,11 +282,71 @@ mod tests {
                         .iter()
                         .all(|r| r["orders"] != branches[0]["orders"])
                 );
+                let control = &branches[0];
+                let (stop, actions) = control["moves"].as_array().unwrap().split_last().unwrap();
+                assert_eq!(stop[0], 10);
+                assert!(!actions.is_empty());
+                for action in actions {
+                    let index = b
+                        .decision
+                        .as_ref()
+                        .unwrap()
+                        .legal
+                        .iter()
+                        .position(|mv| json!(move_code(mv.as_ref(), 11)) == *action)
+                        .unwrap();
+                    b.step(index).unwrap();
+                    b.prepare().unwrap();
+                }
+                assert_eq!(b.game.current_player_id(), 1);
+                assert_eq!(control["terminal_action"], false);
+                assert_eq!(control["after"], visible_frame(&b.game, 1).unwrap());
                 return;
             }
             b.execute_turn().unwrap();
         }
         panic!("expected a turn with an alternative");
+    }
+
+    #[test]
+    fn winning_capture_records_the_terminal_board() {
+        let entry = crate::SeedEntry {
+            seed: 96584000,
+            tribes: None,
+        };
+        let mut b = Board::new(entry, 30, Some(1), MapSize::Tiny, ModeType::Might, true);
+        let city = b.game.state.tribes[&2].starting_tile_coords;
+        b.game.state.tribes.get_mut(&2).unwrap().units.clear();
+        let unit = &mut b.game.state.tribes.get_mut(&1).unwrap().units[0];
+        unit.coords = city;
+        unit.prev_coords = city;
+        b.game
+            .state
+            .tiles
+            .get_mut(&city.idx)
+            .unwrap()
+            .explorers
+            .insert(1);
+        b.game.post_load();
+        b.prepare().unwrap();
+        let before = visible_frame(&b.game, 1).unwrap();
+        let branch = goal_rollout(&b, None).unwrap();
+        let capture = b
+            .decision
+            .as_ref()
+            .unwrap()
+            .legal
+            .iter()
+            .position(|mv| {
+                mv.move_type() == MoveType::Capture && mv.source_idx() == Ok(city.idx as usize)
+            })
+            .unwrap();
+        b.step(capture).unwrap();
+        assert!(is_game_over(&b.game.state));
+        assert_eq!(branch["result"], 1.0);
+        assert_eq!(branch["terminal_action"], true);
+        assert_ne!(branch["after"], before);
+        assert_eq!(branch["after"], visible_frame(&b.game, 1).unwrap());
     }
 
     #[test]
