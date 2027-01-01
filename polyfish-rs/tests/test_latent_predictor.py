@@ -32,6 +32,76 @@ from latent_search.transitions import (
 
 
 class GoalPrediction(unittest.TestCase):
+    def test_effect_loss_ignores_shared_offsets_and_hidden_occupants(self):
+        from latent_search.goals import effect_errors
+
+        b = dict(
+            target=torch.zeros(4, 8, 1, 2), spatial=torch.zeros(4, 123, 1, 2),
+            end_eco=torch.zeros(4, 4), end_tech=torch.zeros(4, 2), slot=torch.tensor([0, 1, 0, 1]),
+        )
+        b["target"][:, 7, 0, 0] = 1
+        b["target"][1, 3, 0, 1] = 2
+        b["target"][3, 3, 0, 0] = 1
+        b["end_eco"][1, :2] = torch.tensor([5 / 30, 1 / 20])
+        features = torch.zeros(4, 21)
+        features[:2, 0] = 2
+        features[1, 16:18] = b["end_eco"][1, :2]
+        features[3, 0] = 1
+        err, truth = effect_errors(features, b)
+        self.assertEqual(err.abs().sum().item(), 0)
+        self.assertEqual(truth[1, -3:].tolist(), [1, 1, 0])
+        self.assertEqual(truth[3, 0].item(), 1)
+        features[1, 1] = 2
+        err, _ = effect_errors(features.requires_grad_(), b)
+        err.square().sum().backward()
+        self.assertEqual(features.grad[:, 1].tolist(), [-4, 4, 0, 0])
+
+    def test_action_supervision_includes_the_whole_turn(self):
+        from latent_search.goals import action_targets
+
+        moves = [[2, 1, 7, 192], [1, 7, 8, 192], [5, 9, 121, 71], [8, 121, 121, 89]]
+        targets = action_targets([dict(moves=moves + [[10, 121, 121, 192]]), dict(moves=moves)])
+        for field in targets.values():
+            torch.testing.assert_close(field[0], field[1])
+        sites = targets["sites"][0].flatten(1)
+        self.assertEqual(sites.nonzero().tolist(), [[0, 7], [1, 1], [4, 9], [9, 8], [10, 7]])
+        self.assertEqual(targets["kinds"][0].nonzero().flatten().tolist(), [0, 1, 4, 7, 80, 98])
+        with self.assertRaisesRegex(ValueError, "invalid action"):
+            action_targets([dict(moves=[[2, 123, 4, 192]])])
+
+    def test_action_training_shares_the_trunk_without_changing_inference(self):
+        from latent_search.goals import ActionHead, GoalPredictor, action_loss, action_targets, forecast
+        from latent_search.graph import TECHS
+
+        model = GoalPredictor().eval()
+        actor = ActionHead()
+        b = action_targets([dict(moves=[[2, 4, 3, 192]])])
+        b["spatial"] = torch.randn(1, 123, 11, 11)
+        b["global"] = torch.randn(1, 256 + 4 + TECHS + 128)
+        b["bias"] = torch.zeros(1, model.tiles.out_channels, 11, 11)
+        forecasts, actions = forecast(model, b, actor)
+        torch.testing.assert_close(forecasts, forecast(model, b))
+        loss = action_loss(actions, b)
+        loss.backward()
+        for param in (model.local.weight, actor.sites[0].weight, actor.kinds.weight):
+            self.assertGreater(float(param.grad.abs().sum()), 0)
+        self.assertIsNone(model.tiles.weight.grad)
+        GoalPredictor().load_state_dict(model.state_dict(), strict=True)
+
+    def test_paired_f1_penalizes_invented_differences(self):
+        from latent_search.goals import layout
+
+        target = torch.zeros((3, 8, 1, 2), dtype=torch.uint8)
+        target[:, 7] = 1
+        target[1, 2:4, 0, 0] = 1
+        data = dict(base=target.clone(), target=target, slot=torch.arange(3))
+        self.assertEqual(layout(data, target)["paired_f1"], 1.0)
+        pred = target.clone()
+        pred[2, 2:4, 0, 1] = 1
+        self.assertAlmostEqual(layout(data, pred)["paired_f1"], 2 / 3)
+        pred[0, 2:4, 0, 0] = 2
+        self.assertEqual(layout(data, pred)["paired_f1"], 0)
+
     def test_export_uses_selected_training_objective(self):
         from unittest.mock import patch
         from latent_search.goals import evaluate_checkpoint
@@ -186,6 +256,8 @@ class GoalPrediction(unittest.TestCase):
         self.assertEqual({split for split, _, _ in panels(24, 4135090, True)}, {"test"})
         with self.assertRaisesRegex(ValueError, "overlap"):
             check_split(dict(train=[1], validation=[5]), {5, 7})
+        with self.assertRaisesRegex(ValueError, "overlap"):
+            check_split(dict(train=[1], validation=[5], prior_maps=[7]), {7})
         data = dict(
             slot=torch.tensor([0, 1, 2, 0, 1, 0, 1]),
             result=torch.tensor([-1.0, 0.0, 1.0, 1.0, -1.0, 0.0, 1.0]),

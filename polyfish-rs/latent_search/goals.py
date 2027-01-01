@@ -139,10 +139,32 @@ def proposals(model, frames, choices):
     }
 
 
-def encode(model, roots):
+def action_targets(branches):
+    """Whole-turn presence of action kinds, options and typed source/target squares."""
+    spatial = np.zeros((len(branches), 18, BOARD), dtype=np.uint8)
+    global_ = np.zeros((len(branches), 9 + 192), dtype=np.uint8)
+    for i, branch in enumerate(branches):
+        for kind, src, dst, option in branch["moves"]:
+            if kind == 10:
+                continue
+            if not (1 <= kind <= 9 and 0 <= src <= BOARD and 0 <= dst <= BOARD and 0 <= option <= 192):
+                raise ValueError("invalid action supervision")
+            global_[i, kind - 1] = 1
+            if option != 192:
+                global_[i, 9 + option] = 1
+            if src != BOARD:
+                spatial[i, kind - 1, src] = 1
+            if dst != BOARD:
+                spatial[i, kind + 8, dst] = 1
+    return dict(sites=torch.from_numpy(spatial).reshape(-1, 18, 11, 11), kinds=torch.from_numpy(global_))
+
+
+def encode(model, roots, actions=False):
     choices = [[b["orders"] for b in r["branches"]] for r in roots]
     data = proposals(model, [unpack(r["before"]) for r in roots], choices)
     branches = [b for r in roots for b in r["branches"]]
+    if actions:
+        data.update(action_targets(branches))
     cells, eco, tech = outcome([unpack(b["after"]) for b in branches])
     data.update(
         target=cells,
@@ -161,7 +183,7 @@ def merge(rows):
     return {k: torch.cat([r[k] for r in rows]) for k in rows[0]}
 
 
-def load(folder, split, encoder, limit=None):
+def load(folder, split, encoder, limit=None, actions=False):
     info, expected = collection(folder)
     paths = sorted(folder.glob(f"{split}_*.json.gz"))[:limit]
     if not paths:
@@ -182,7 +204,7 @@ def load(folder, split, encoder, limit=None):
         if any(arena.map_key(r["seed"]) not in current for r in roots):
             raise ValueError("unregistered root")
         if roots:
-            parts.append(encode(encoder, roots))
+            parts.append(encode(encoder, roots, actions))
     if not parts:
         raise ValueError("no goal forks")
     data = merge(parts)
@@ -197,6 +219,33 @@ def load(folder, split, encoder, limit=None):
         flush=True,
     )
     return data, seen
+
+
+class ActionHead(nn.Module):
+    """Training only. The live predictor uses neither the head nor its labels."""
+
+    def __init__(self, width=48):
+        super().__init__()
+        self.sites = nn.Sequential(nn.Conv2d(width, 32, 3, padding=1), nn.SiLU(), nn.Conv2d(32, 18, 1))
+        self.kinds = nn.Linear(width * 3 + 16, 9 + 192)
+
+    def forward(self, h, pooled):
+        return self.sites(h), self.kinds(pooled)
+
+
+def action_loss(prediction, batch):
+    sites, kinds = prediction
+
+    def balanced(x, target, weight):
+        y = target.float()
+        w = 1 + (weight - 1) * y
+        return F.binary_cross_entropy_with_logits(x, y, weight=w, reduction="sum") / w.sum()
+
+    return (
+        balanced(sites, batch["sites"], 40)
+        + 0.5 * balanced(kinds[:, :9], batch["kinds"][:, :9], 1)
+        + 0.5 * balanced(kinds[:, 9:], batch["kinds"][:, 9:], 12)
+    )
 
 
 class GoalPredictor(nn.Module):
@@ -219,7 +268,7 @@ class GoalPredictor(nn.Module):
             nn.Linear(width * 3 + 16 + 4, 64), nn.SiLU(), nn.Dropout(0.02), nn.Linear(64, 1)
         )
 
-    def forward(self, x, context, bias):
+    def forward(self, x, context, bias, actor=None):
         g = self.context(context)
         h = self.local(x)
         h = F.silu(h + self.body(torch.cat((h, g[:, :, None, None].expand(-1, -1, 11, 11)), 1)))
@@ -229,7 +278,8 @@ class GoalPredictor(nn.Module):
         pooled = torch.cat((g, h.mean((2, 3)), h.amax((2, 3)), specific), 1)
         change = self.read(pooled)
         score = self.value(torch.cat((pooled, change[:, :4]), 1)).squeeze(1)
-        return maps, change[:, :4].contiguous(), change[:, 4:].contiguous(), score
+        result = maps, change[:, :4].contiguous(), change[:, 4:].contiguous(), score
+        return result if actor is None else (result, actor(h, pooled))
 
 
 def onehot(prior):
@@ -244,8 +294,8 @@ def batch(data, index, device):
     return b
 
 
-def forecast(model, b):
-    return model(b["spatial"].float(), b["global"], b["bias"])
+def forecast(model, b, actor=None):
+    return model(b["spatial"].float(), b["global"], b["bias"], actor)
 
 
 def contrast_loss(maps, cells, ref, prior=None):
@@ -347,6 +397,7 @@ def layout(data, pred):
         sibling_recovered=int((siblings & ~wrong).sum()) / max(1, int(siblings.sum())),
         paired_recall=paired / max(1, int(siblings.sum())),
         paired_precision=paired / max(1, int(proposed.sum())),
+        paired_f1=2 * paired / max(1, int(siblings.sum() + proposed.sum())),
         false_differences=int((proposed & ~siblings).sum()),
     )
 
@@ -429,6 +480,28 @@ def position_features(maps, eco, tech, spatial):
         dim=1,
     ).sum((2, 3))
     return torch.cat([positions, eco, tech.sum(1, keepdim=True)], 1)
+
+
+def effect_errors(features, b):
+    """Signed errors in the change from the original plan, plus a no-change baseline."""
+    truth = b["target"]
+    visible = truth[:, 7].bool()
+    own = (truth[:, 3] == 1) & visible
+    enemy = (truth[:, 3] == 2) & visible
+    city = (truth[:, 4] == 1) & visible
+    rival = (truth[:, 4] == 2) & visible
+    village = (b["spatial"][:, 32 + TILE_CHANNELS.index(43)] > 0) & (
+        b["spatial"][:, 32 + TILE_CHANNELS.index(12)] == 0
+    )
+    fields = [own, enemy, city, rival, visible, own & rival, enemy & city, own & village]
+    counts = torch.stack(fields, 1).float().sum((2, 3))
+    actual = torch.cat((counts, b["end_eco"][:, :2], b["end_tech"].sum(1, keepdim=True)), 1)
+    forecast = torch.cat((features[:, :7], features[:, 9:10], features[:, 16:18], features[:, -1:]), 1)
+    # One unit of error corresponds to five tiles of vision, five stars or one of any other quantity.
+    scale = features.new_tensor([1, 1, 1, 1, 0.2, 1, 1, 1, ECO_UNITS[0] / 5, ECO_UNITS[1], 1])
+    ref = torch.arange(len(features), device=features.device) - b["slot"]
+    delta = (actual - actual[ref]) * scale
+    return (forecast - forecast[ref]) * scale - delta, delta
 
 
 def fit_value(features, data, regret=False):
@@ -529,16 +602,28 @@ class GoalSelector:
 
 
 @torch.no_grad()
-def evaluate(model, data, device, contrast=0.0, include_routes=False):
+def evaluate(model, data, device, contrast=0.0, include_routes=False, actor=None):
     model.eval()
-    outputs, losses = [], []
+    outputs, losses, aux = [], [], []
+    if actor is not None:
+        actor.eval()
     for ids in batches(data):
         b = batch(data, ids, device)
-        out = forecast(model, b)
+        out = forecast(model, b, actor)
+        if actor is not None:
+            out, predictions = out
+            aux.append(action_loss(predictions, b).cpu() * len(ids))
         losses.append(objective(out, b, contrast, include_routes).cpu() * len(ids))
         outputs.append(decode(out, b))
     y = merge(outputs)
     report = layout(data, y["pred"])
+    effects = torch.stack(effect_errors(y["features"], data))
+    error, zero = effects.square().sum(1) / (data["slot"] > 0).sum().clamp_min(1)
+    report["effect_mse"] = float(error.mean())
+    report["effect_zero_mse"] = float(zero.mean())
+    report["effect_errors"] = error.tolist()
+    if aux:
+        report["action_loss"] = float(sum(aux) / len(data["slot"]))
     report["economy_copy_mae"] = ((data["eco"] - data["end_eco"]).abs() * SCALES).mean(0).tolist()
     report["tech_copy_exact"] = float((data["tech"] == data["end_tech"]).all(1).float().mean())
     report.update(
@@ -557,10 +642,15 @@ def save_json(path, row):
     path.write_text(json.dumps(row, indent=2, allow_nan=False) + "\n")
 
 
-def fit(model, train, valid, device, dest, epochs, lr, record, symmetry=False):
+def fit(model, train, valid, device, dest, epochs, lr, record, symmetry=False, actor=None):
     contrast = record.get("contrast", 0.0)
     include_routes = record.get("include_routes", False)
-    opt = torch.optim.AdamW(model.parameters(), lr=lr, weight_decay=0.01)
+    effect_weight = record.get("effect_weight", 0.0)
+    params = list(model.parameters())
+    opt = torch.optim.AdamW(params, lr=lr, weight_decay=0.01)
+    if actor is not None:
+        opt.add_param_group(dict(params=actor.parameters(), lr=5 * lr))
+        params.extend(actor.parameters())
     best = float("inf")
     stale = 0
     for epoch in range(epochs + 1):
@@ -568,40 +658,75 @@ def fit(model, train, valid, device, dest, epochs, lr, record, symmetry=False):
         train_loss = None
         if epoch:
             model.train()
+            if actor is not None:
+                actor.train()
             losses = []
             for ids in batches(train, shuffle=True):
                 b = batch(train, ids, device)
                 if symmetry:
                     k = random.randrange(4)
                     reflect = random.randrange(2)
-                    for key in ("spatial", "bias", "target", "prior"):
+                    for key in ("spatial", "bias", "target", "prior", "sites"):
+                        if key not in b:
+                            continue
                         tensor = torch.rot90(b[key], k, (2, 3))
                         b[key] = (tensor.flip(3) if reflect else tensor).contiguous()
                 opt.zero_grad(set_to_none=True)
-                loss = objective(forecast(model, b), b, contrast, include_routes)
-                loss[0].backward()
-                torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
+                out = forecast(model, b, actor)
+                if actor is not None:
+                    out, predictions = out
+                loss = objective(out, b, contrast, include_routes)
+                total = loss[0]
+                if effect_weight:
+                    errors, _ = effect_errors(position(out, b)[0], b)
+                    effect = errors.square().mean(1).sum() / (b["slot"] > 0).sum().clamp_min(1)
+                    total = total + effect_weight * effect
+                    loss = torch.cat((loss, effect[None]))
+                if actor is not None:
+                    auxiliary = action_loss(predictions, b)
+                    total = total + record["actor_weight"] * auxiliary
+                    loss = torch.cat((loss, auxiliary[None]))
+                total.backward()
+                torch.nn.utils.clip_grad_norm_(params, 1.0)
                 opt.step()
                 losses.append(loss.detach())
             train_loss = torch.stack(losses).mean(0).tolist()
-        val, _ = evaluate(model, valid, device, contrast, include_routes)
-        target = val["losses"][0]
-        if not math.isfinite(target):
+        val, _ = evaluate(model, valid, device, contrast, include_routes, actor)
+        target = {"loss": val["losses"][0], "paired": -val["paired_f1"], "effect": val["effect_mse"]}[
+            record.get("select_by", "loss")
+        ]
+        if not all(math.isfinite(x) for x in (*val["losses"], val.get("action_loss", 0), val["effect_mse"], target)):
             raise FloatingPointError("nonfinite validation loss")
         if target < best:
             best = target
             stale = 0
-            torch.save(dict(weights=model.state_dict(), epoch=epoch, metrics=val, **record), dest / "best.pt")
+            state = dict(weights=model.state_dict(), epoch=epoch, metrics=val, **record)
+            if actor is not None:
+                state["actor"] = actor.state_dict()
+            torch.save(state, dest / "best.pt")
         else:
             stale += 1
         entry = dict(epoch=epoch, train_loss=train_loss, validation=val, seconds=time.monotonic() - t)
+        entry["validation_total"] = (
+            val["losses"][0] + record.get("actor_weight", 0) * val.get("action_loss", 0)
+            + effect_weight * val["effect_mse"]
+        )
+        if train_loss is not None:
+            if actor is not None:
+                entry["train_action_loss"] = train_loss.pop()
+            if effect_weight:
+                entry["train_effect_loss"] = train_loss.pop()
+            entry["train_total"] = (
+                train_loss[0] + record.get("actor_weight", 0) * entry.get("train_action_loss", 0)
+                + effect_weight * entry.get("train_effect_loss", 0)
+            )
         with (dest / "epochs.jsonl").open("a") as f:
             print(json.dumps(entry, allow_nan=False), file=f)
         print(
             epoch,
             round(entry["seconds"], 1),
             "loss",
-            round(target, 4),
+            round(val["losses"][0], 4),
             "unit",
             round(val["unit"], 3),
             "known",
@@ -612,8 +737,10 @@ def fit(model, train, valid, device, dest, epochs, lr, record, symmetry=False):
             round(val["recovered"], 3),
             "precision",
             round(val["precision"], 3),
-            "both",
-            round(val["paired_recall"], 3),
+            "paired_f1",
+            round(val["paired_f1"], 4),
+            "effect",
+            round(val["effect_mse"], 5),
             "rank",
             val["selection"]["better_same_worse"],
             "*" if stale == 0 else "",
@@ -660,7 +787,7 @@ def calibrate(model, train, valid, output, device, regret=False):
 
 
 def check_split(state, keys):
-    if (set(state["train"]) | set(state["validation"])) & keys:
+    if (set(state["train"]) | set(state["validation"]) | set(state.get("prior_maps", []))) & keys:
         raise ValueError("test maps overlap fitting or selection maps")
 
 
@@ -717,15 +844,23 @@ def main():
     parser.add_argument("--lr", type=float, default=0.002)
     parser.add_argument("--contrast", type=float, default=0.0, help="weight on paired unit forecasts")
     parser.add_argument("--regret", action="store_true", help="train the position value on all order pairs")
+    parser.add_argument("--actor-weight", type=float, default=0.0, help="training-only action supervision")
+    parser.add_argument("--effect-weight", type=float, default=0.0, help="predict relative position changes")
+    parser.add_argument("--select-by", choices=("loss", "paired", "effect"), default="loss")
     parser.add_argument("--include-routes", action="store_true", help="also contrast unrealized route changes")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--collect", type=int, metavar="MAPS")
     mode.add_argument("--holdout", type=int, metavar="MAPS", help="collect a fresh test-only panel")
     mode.add_argument("--resume", type=Path)
+    mode.add_argument("--init", type=Path, help="transfer a checkpoint to a fresh, disjoint collection")
     mode.add_argument("--test", type=Path)
     parser.add_argument("--symmetry", action="store_true")
     parser.add_argument("--device", default="mps" if torch.backends.mps.is_available() else "cpu")
     args = parser.parse_args()
+    if not math.isfinite(args.effect_weight) or args.effect_weight < 0:
+        parser.error("--effect-weight must be finite and nonnegative")
+    if not math.isfinite(args.actor_weight) or args.actor_weight < 0:
+        parser.error("--actor-weight must be finite and nonnegative")
     if not math.isfinite(args.contrast) or args.contrast < 0:
         parser.error("--contrast must be finite and nonnegative")
     if args.include_routes and not args.contrast:
@@ -744,15 +879,26 @@ def main():
     model = GoalPredictor().to(device)
     if args.test:
         return confirm(args.test, args.data, encoder, model, device, args.output)
-    source, _ = collection(args.data)
-    train, training_seeds = load(args.data, "train", encoder, args.limit)
-    valid, validation_seeds = load(args.data, "val", encoder, args.limit)
+    source, expected = collection(args.data)
+    with torch.random.fork_rng(devices=[]):
+        actor = ActionHead().to(device) if args.actor_weight else None
+    train, training_seeds = load(args.data, "train", encoder, args.limit, actor is not None)
+    valid, validation_seeds = load(args.data, "val", encoder, args.limit, actor is not None)
     if training_seeds & validation_seeds:
         raise ValueError("map overlap")
     args.output.mkdir(parents=True, exist_ok=False)
-    if args.resume:
-        state = torch.load(args.resume, map_location="cpu", weights_only=True)
-        if state["collection"] != source:
+    prior = set()
+    if args.resume or args.init:
+        state = torch.load(args.resume or args.init, map_location="cpu", weights_only=True)
+        prior.update(state.get("prior_maps", []))
+        if args.init:
+            old = state["collection"]
+            if old["config"] != source["config"]:
+                raise ValueError("goal collection configuration changed")
+            prior.update(r["seed"] for _, _, rows in panels(old["count"], old["seed"]) for r in rows)
+            if prior.intersection(r["seed"] for rows in expected.values() for r in rows):
+                raise ValueError("transfer maps overlap prior collection")
+        elif state["collection"] != source:
             raise ValueError("goal collection changed")
         if state["encoder"] != arena.digest(CHECKPOINT):
             raise ValueError("action encoder changed")
@@ -761,7 +907,10 @@ def main():
         training_seeds.update(state["train"])
         validation_seeds.update(state["validation"])
         model.load_state_dict(state["weights"])
+        if actor is not None and "actor" in state:
+            actor.load_state_dict(state["actor"])
     record = dict(
+        parent=arena.digest(args.resume or args.init) if args.resume or args.init else None,
         train=sorted(training_seeds),
         validation=sorted(validation_seeds),
         encoder=arena.digest(CHECKPOINT),
@@ -769,10 +918,15 @@ def main():
         contrast=args.contrast,
         regret=args.regret,
         include_routes=args.include_routes,
+        actor_weight=args.actor_weight,
+        effect_weight=args.effect_weight,
+        select_by=args.select_by,
+        prior_maps=sorted(prior),
     )
     print("copy", layout(valid, valid["base"]), flush=True)
     print("route", layout(valid, valid["prior"]), flush=True)
-    state = fit(model, train, valid, device, args.output, args.epochs, args.lr, record, args.symmetry)
+    state = fit(model, train, valid, device, args.output, args.epochs, args.lr, record, args.symmetry, actor)
+    state.pop("actor", None)
     model.load_state_dict(state["weights"])
     metrics, output = evaluate_checkpoint(state, model, valid, device)
     coef, margin, sweep = calibrate(model, train, valid, output, device, args.regret)
