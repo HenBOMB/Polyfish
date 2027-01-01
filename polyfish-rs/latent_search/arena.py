@@ -7,7 +7,7 @@ from collections import Counter
 from pathlib import Path
 from time import perf_counter
 
-from . import PILOT, SUITE
+from . import PILOT, SUITE, load_seed_file
 from .executor import FROZEN_GENERATOR, OUT, RUN, request, stream
 from .metrics import game_stats
 from .predictor import CHECKPOINT
@@ -138,6 +138,43 @@ def wdl(scores):
     return [counts[i] for i in (1, 0, -1)]
 
 
+def goal_fork_stats(games, limit):
+    roots = better = changed = 0
+    deltas = []
+    for g in games:
+        if "goal_fork" not in g:
+            continue
+        fork = g["goal_fork"]
+        control, *others = fork["branches"]
+        turn = fork["turn"]
+        details = [row for row in g["turn_details"] if row["turn"] == turn]
+        moves = [move for row in g["traces"] if row["turn"] == turn for move in row["plan"][: row["used"]]]
+        if (
+            len(details) != 1
+            or control["orders"] != details[0]["orders"]
+            or control["completed"] != details[0]["completed"]
+            or control["moves"] != moves
+            or control["result"] != g["results"][g["seat"] - 1]
+        ):
+            raise ValueError("goal fork control diverged from the live game")
+        if not others or len(others) != min(limit, fork["available"]):
+            raise ValueError("wrong number of goal alternatives")
+        roots += 1
+        better += any(row["result"] > control["result"] for row in others)
+        for row in others:
+            if row["orders"] == control["orders"] or row["result"] not in (-1, 0, 1):
+                raise ValueError("invalid goal alternative")
+            changed += row["moves"] != moves
+            delta = row["result"] - control["result"]
+            deltas.append((delta > 0) - (delta < 0))
+    return {
+        "roots": roots,
+        "roots_with_better_result": better,
+        "different_turns": changed,
+        "better_same_worse": wdl(deltas),
+    }
+
+
 def summarize(games, entries, baseline):
     scores = paired_results(games, entries)
     counts = Counter()
@@ -171,16 +208,22 @@ def inputs(suite, cfg):
     return files
 
 
-def run(arms, mode, output, seed_file=SUITE, smoke=False):
+def run(arms, mode, output, seed_file=SUITE, smoke=False, goal_forks=0):
     if len(arms) != len(set(arms)):
         raise ValueError("duplicate arm")
     entries = fixtures(seed_file, smoke)
+    if goal_forks and (list(arms) != ["strategist"] or goal_forks not in range(1, 5)):
+        raise ValueError("goal forks require the strategist arm alone and 1 to 4 alternatives")
+    if goal_forks and load_seed_file().intersection(r["seed"] for r in entries):
+        raise ValueError("goal forks require --smoke or a seed file outside the fixed evaluation panel")
     output.mkdir(parents=True, exist_ok=False)
     suite = output / "seeds.json"
     suite.write_text(json.dumps({"seeds": entries}, separators=(",", ":")))
     baseline = None
     for arm in arms:
         cfg = config(arm, mode)
+        if goal_forks:
+            cfg["goal_forks"] = goal_forks
         hashes = {p.name: digest(p) for p in inputs(suite, cfg)}
         if GENERATOR.name in hashes and hashes[GENERATOR.name] != FROZEN_GENERATOR:
             raise ValueError("generator changed since pruning study")
@@ -209,6 +252,9 @@ def run(arms, mode, output, seed_file=SUITE, smoke=False):
         if baseline is None:
             baseline = paired_results(data["games"], entries)
         summary = summarize(data["games"], entries, baseline)
+        if goal_forks:
+            summary["goal_forks"] = goal_fork_stats(data["games"], goal_forks)
+            print("Goal forks", summary["goal_forks"], flush=True)
         data.update(summary=summary, paired_against=arms[0])
         with (output / f"{arm}.json").open("x") as f:
             json.dump(data, f, separators=(",", ":"), allow_nan=False)
@@ -232,9 +278,16 @@ def main():
     seeds = parser.add_mutually_exclusive_group()
     seeds.add_argument("--seed-file", type=Path, default=SUITE)
     seeds.add_argument("--smoke", action="store_true", help="use twelve fresh maps with fixed tribes")
+    parser.add_argument(
+        "--goal-forks",
+        type=int,
+        choices=range(1, 5),
+        default=0,
+        help="record alternative orders at one turn per seat in the Strategist mirror on non-panel maps",
+    )
     parser.add_argument("--output", type=Path, required=True, help="new directory for seeds and game records")
     args = parser.parse_args()
-    run(args.arms, args.mode, args.output, args.seed_file, args.smoke)
+    run(args.arms, args.mode, args.output, args.seed_file, args.smoke, args.goal_forks)
 
 
 if __name__ == "__main__":

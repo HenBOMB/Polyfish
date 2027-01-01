@@ -10,6 +10,7 @@ struct Log {
     kinds: [usize; 11],
     unlocked: [usize; 11],
     traces: Vec<Value>,
+    goal_fork: Option<Value>,
     mixed: usize,
     revealed: usize,
     tree: mcts::Metrics,
@@ -403,6 +404,9 @@ pub(super) fn play(
                         let b = &mut m.b;
                         let view = observation(&b.game, b.game.current_player_id());
                         if cfg.kind == "bound" {
+                            if cfg.goal_forks > 0 && b.ply == 0 && m.log.goal_fork.is_none() {
+                                m.log.goal_fork = downstream::goal_fork(b, cfg.goal_forks)?;
+                            }
                             let i = b.expert(&view)?;
                             return Ok((
                                 i,
@@ -452,6 +456,9 @@ pub(super) fn play(
         .into_iter()
         .map(|m| {
             let mut summary = m.b.summary_with_details();
+            if let Some(fork) = m.log.goal_fork {
+                summary["goal_fork"] = fork;
+            }
             if cfg.audit {
                 summary["traces"] = json!(m.log.traces);
                 if cfg.kind == "mcts" {

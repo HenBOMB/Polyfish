@@ -48,6 +48,111 @@ pub(super) fn fork(b: &Board) -> Board {
     branch
 }
 
+// Keep every compatible assignment. Replace at most one conflicting order.
+fn alternatives(p: &Portfolio) -> Vec<Vec<usize>> {
+    let selected: Vec<_> = p
+        .orders
+        .iter()
+        .map(|order| p.candidates.iter().position(|item| item == order).unwrap())
+        .collect();
+    let mut plans = Vec::new();
+    for (index, &order) in p.candidates.iter().enumerate() {
+        if selected.contains(&index) {
+            continue;
+        }
+        let mut plan = selected.clone();
+        let mut conflicts = p
+            .orders
+            .iter()
+            .enumerate()
+            .filter_map(|(slot, &prior)| (!order.compatible(prior)).then_some(slot));
+        if let Some(slot) = conflicts.next() {
+            if conflicts.next().is_some() {
+                continue;
+            }
+            plan[slot] = index;
+        } else if plan.len() < MAX_ORDERS {
+            let slot = p
+                .orders
+                .iter()
+                .position(|o| o.0 == SAVE_FOR_TECH)
+                .unwrap_or(plan.len());
+            plan.insert(slot, index);
+        } else {
+            continue;
+        }
+        plans.push(plan);
+    }
+    plans
+}
+
+fn visible_frame(game: &Game, seat: i32) -> Result<Value, String> {
+    let frame = frame::frame(game, seat, false)?;
+    Ok(json!({"packed":pack_base64(&frame)}))
+}
+
+fn goal_rollout(b: &Board, replacement: Option<&[usize]>) -> Result<Value, String> {
+    let mut branch = fork(b);
+    let seat = b.game.current_player_id();
+    if let Some(indices) = replacement {
+        branch.assign(b.portfolio.as_ref().unwrap().candidates.clone(), indices)?;
+    }
+    let mut moves = Vec::new();
+    let (after, terminal_action) = loop {
+        branch.prepare()?;
+        let view = observation(&branch.game, seat);
+        let index = branch.expert(&view)?;
+        let mv = branch.decision.as_ref().unwrap().legal[index].as_ref();
+        moves.push(move_code(mv, 11));
+        let ending = mv.move_type() == MoveType::EndTurn;
+        let pre = ending
+            .then(|| visible_frame(&branch.game, seat))
+            .transpose()?;
+        branch.step(index)?;
+        if let Some(pre) = pre {
+            break (pre, false);
+        }
+        if is_game_over(&branch.game.state) {
+            break (visible_frame(&branch.game, seat)?, true);
+        }
+    };
+    let detail = branch
+        .turn_details
+        .take()
+        .and_then(|mut turns| turns.pop())
+        .ok_or("missing goal rollout grade")?;
+    while !is_game_over(&branch.game.state) {
+        branch.execute_turn()?;
+    }
+    Ok(
+        json!({"orders":detail["orders"], "completed":detail["completed"], "moves":moves,
+        "after":after, "terminal_action":terminal_action, "result":result_of(&branch.game, seat).0}),
+    )
+}
+
+pub(super) fn goal_fork(b: &Board, limit: usize) -> Result<Option<Value>, String> {
+    use rand::{Rng, SeedableRng, rngs::StdRng, seq::SliceRandom};
+    let seat = b.game.current_player_id();
+    let mut rng = StdRng::seed_from_u64((b.seed as u64).rotate_left(1) ^ (seat - 1) as u64);
+    if b.game.turn() < rng.random_range(3..=12) {
+        return Ok(None);
+    }
+    let p = b.portfolio.as_ref().unwrap();
+    let mut plans = alternatives(p);
+    if plans.is_empty() {
+        return Ok(None);
+    }
+    plans.shuffle(&mut rng);
+    let mut branches = vec![goal_rollout(b, None)?];
+    for plan in plans.iter().take(limit) {
+        branches.push(goal_rollout(b, Some(plan))?);
+    }
+    Ok(Some(
+        json!({"turn":b.game.turn(), "before":visible_frame(&b.game, seat)?,
+        "candidates":p.candidates, "available":plans.len(), "branches":branches}),
+    ))
+}
+
 pub(super) fn play(
     b: &Board,
     line: usize,
@@ -129,6 +234,60 @@ pub(super) fn label(b: &Board, row: &mut Value, played: usize, w: &[f32]) -> Res
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn single_goal_edits_keep_compatible_orders_and_funding() {
+        use orders::EXPLORE;
+        let entry = crate::SeedEntry {
+            seed: 98701004,
+            tribes: None,
+        };
+        let mut b = Board::new(entry, 30, Some(1), MapSize::Tiny, ModeType::Might, true);
+        let catalog = vec![
+            Order(EXPLORE, 2, 3),
+            Order(EXPLORE, 4, 5),
+            Order::for_technology(TechnologyType::Organization),
+            Order(EXPLORE, 2, 5),
+            Order(EXPLORE, 4, 6),
+            Order(EXPLORE, 7, 8),
+        ];
+        b.assign(catalog, &[0, 1, 2]).unwrap();
+        assert_eq!(
+            alternatives(b.portfolio.as_ref().unwrap()),
+            [vec![0, 4, 2], vec![0, 1, 5, 2]]
+        );
+    }
+
+    #[test]
+    fn goal_fork_is_repeatable_and_does_not_advance_the_game() {
+        let entry = crate::SeedEntry {
+            seed: 99100900,
+            tribes: None,
+        };
+        let mut b = Board::new(entry, 8, Some(1), MapSize::Tiny, ModeType::Might, true);
+        while !is_game_over(&b.game.state) {
+            b.prepare().unwrap();
+            let before = json!(b.game.state);
+            if let Some(panel) = goal_fork(&b, 2).unwrap() {
+                assert_eq!(panel, goal_fork(&b, 2).unwrap().unwrap());
+                assert_eq!(before, json!(b.game.state));
+                let branches = panel["branches"].as_array().unwrap();
+                assert!((2..=3).contains(&branches.len()));
+                assert_eq!(
+                    branches[0]["orders"],
+                    json!(b.portfolio.as_ref().unwrap().orders)
+                );
+                assert!(
+                    branches[1..]
+                        .iter()
+                        .all(|r| r["orders"] != branches[0]["orders"])
+                );
+                return;
+            }
+            b.execute_turn().unwrap();
+        }
+        panic!("expected a turn with an alternative");
+    }
 
     #[test]
     fn diversify_supported_openings_before_observing_results() {

@@ -22,6 +22,9 @@ fn held_out_maps_allow_evaluation_but_reject_training_exports() {
     cfg.teach = Some("teacher.bin".into());
     assert!(cfg.check_seeds(&[reserved]).is_err());
     cfg.teach = None;
+    cfg.goal_forks = 1;
+    assert!(cfg.check_seeds(&[reserved]).is_err());
+    cfg.goal_forks = 0;
     cfg.kind = "collect".into();
     assert!(cfg.check_seeds(&[reserved]).is_err());
     cfg.check_seeds(&[fresh]).unwrap();
@@ -177,6 +180,7 @@ fn gpu_honors_goals_unlocks_and_own_turn() {
         energy_margin: None,
         training_rows: false,
         downstream: false,
+        goal_forks: 0,
         blind: false,
         audit: false,
         might: false,

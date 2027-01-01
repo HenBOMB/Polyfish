@@ -39,6 +39,18 @@ The first variant is the paired baseline. Each variant plays both seats against 
 
 Omit `--smoke` for the fixed [evaluation panel](../../polyfish-rs/tests/fixtures/eval_seeds.json), or pass `--seed-file` with that schema. Read `summary.wdl` for wins, draws and losses, `paired_wdl` for better, equal and worse results by seat, and `map_wdl` for the same comparison summed over both seats. Audit orders over whole turns.
 
+### Compare goals from the same position
+
+Run `python -m latent_search.arena strategist --smoke --goal-forks 4 --output diagnostics/goal-forks` to collect paired examples without weights. For larger runs, replace `--smoke` with a fresh `--seed-file` outside the fixed evaluation panel. Keep both seats and all branches of each map in the same data split.
+
+The arena samples at most one position per seat per map. A seeded draw sets the earliest turn from 3 through 12. On the first eligible turn it clones the current game and Strategist memory. Branch zero repeats the original orders. Each alternative adds one observed candidate or replaces the single order it conflicts with. The sampler skips edits that would displace multiple orders or exceed seven. It samples up to four alternatives without replacement.
+
+Full Strategist executes every branch through the turn and plays both sides to the end. Only the original game continues in the arena. The collector checks that the control reproduces the live orders, executed moves, completion flags and result.
+
+In `strategist.json`, `games[].goal_fork` contains the visible root, candidates and branches. Decode `before` and each branch's `after` with `latent_search.spatial.unpack`. The endpoint is immediately before EndTurn, or immediately after a game-ending action when `terminal_action` is true. Use the visible root and proposed orders as predictor inputs. Keep subsequent moves, endpoints and final results as labels.
+
+`summary.goal_forks` reports how often another plan improved the result and how many alternatives changed the action sequence. These hindsight counts measure opportunity. To test a selector, predict endpoints on unseen maps, compare rankings against the recorded outcomes, then run a new paired arena with the executor fixed. The older graph model accepts a single goal. The current executor takes an ordered set of assignments, so a predictor needs to represent the entire set before it can replace this control.
+
 ### Continue training
 
 These commands start from the local released predictor. Evaluation also needs `legality.pt` under `diagnostics/recursive_physics/`. Use an unused seed range disjoint from prior training and evaluation. Select checkpoints on validation and reserve test games for the final comparison.

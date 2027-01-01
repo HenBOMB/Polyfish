@@ -109,6 +109,32 @@ class TestInconsistent(unittest.TestCase):
 
 
 class TestArena(unittest.TestCase):
+    def test_goal_fork_control_matches_the_entire_turn_and_seat_result(self):
+        g = game()
+        g["seat"] = 2
+        detail = g["turn_details"][0]
+        control = dict(
+            orders=detail["orders"],
+            completed=detail["completed"],
+            result=-1,
+            moves=[move for row in g["traces"][:2] for move in row["plan"]],
+        )
+        other = dict(control, orders=control["orders"][:1], moves=[[10, 0, 0, 0]], result=1)
+        g["goal_fork"] = dict(turn=0, available=1, branches=[control, other])
+        self.assertEqual(
+            arena.goal_fork_stats([g, game()], 3),
+            dict(roots=1, roots_with_better_result=1, different_turns=1, better_same_worse=[1, 0, 0]),
+        )
+        control["moves"].pop()
+        with self.assertRaisesRegex(ValueError, "diverged"):
+            arena.goal_fork_stats([g], 3)
+
+    def test_goal_forks_reject_evaluation_seeds_and_other_actors(self):
+        with self.assertRaisesRegex(ValueError, "evaluation panel"):
+            arena.run(["strategist"], "might", None, goal_forks=1)
+        with self.assertRaisesRegex(ValueError, "strategist arm"):
+            arena.run(["both"], "might", None, smoke=True, goal_forks=2)
+
     def test_only_learned_arms_require_weights(self):
         for arm in arena.ARMS:
             with self.subTest(arm=arm):
