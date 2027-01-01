@@ -184,6 +184,7 @@ fn gpu_honors_goals_unlocks_and_own_turn() {
         training_rows: false,
         downstream: false,
         goal_forks: 0,
+        select_goals: false,
         blind: false,
         audit: false,
         might: false,

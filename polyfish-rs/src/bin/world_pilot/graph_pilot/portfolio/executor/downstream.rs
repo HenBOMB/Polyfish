@@ -86,6 +86,34 @@ fn alternatives(p: &Portfolio) -> Vec<Vec<usize>> {
     plans
 }
 
+pub(super) fn goal_options(b: &Board) -> Result<(Value, Vec<Vec<usize>>), String> {
+    use rand::{SeedableRng, rngs::StdRng, seq::SliceRandom};
+    use std::hash::{DefaultHasher, Hash, Hasher};
+    if b.ply != 0 || b.seat != Some(b.game.current_player_id()) {
+        return Ok((Value::Null, vec![]));
+    }
+    let p = b.portfolio.as_ref().ok_or("missing orders")?;
+    let mut plans = alternatives(p);
+    if plans.is_empty() {
+        return Ok((Value::Null, plans));
+    }
+    // Sample from public information only, independently of game ordering and batch size.
+    let mut hash = DefaultHasher::new();
+    b.game.turn().hash(&mut hash);
+    for &Order(kind, src, dst) in &p.candidates {
+        (kind, src, dst).hash(&mut hash);
+    }
+    plans.shuffle(&mut StdRng::seed_from_u64(hash.finish()));
+    plans.truncate(LIMIT);
+    let mut choices = vec![p.orders.clone()];
+    for plan in &plans {
+        choices.push(plan.iter().map(|&i| p.candidates[i]).collect());
+    }
+    let mut row = visible_frame(&b.game, p.seat)?;
+    row["choices"] = json!(choices);
+    Ok((row, plans))
+}
+
 fn visible_frame(game: &Game, seat: i32) -> Result<Value, String> {
     let frame = frame::frame(game, seat, false)?;
     Ok(json!({"packed":pack_base64(&frame)}))
@@ -262,6 +290,43 @@ mod tests {
             alternatives(b.portfolio.as_ref().unwrap()),
             [vec![0, 4, 2], vec![0, 1, 5, 2]]
         );
+    }
+
+    #[test]
+    fn goal_choices_only_use_public_turn_inputs() {
+        let entry = crate::SeedEntry {
+            seed: 99100900,
+            tribes: None,
+        };
+        let mut b = Board::new(entry, 8, Some(1), MapSize::Tiny, ModeType::Might, true);
+        while !is_game_over(&b.game.state) {
+            b.prepare().unwrap();
+            let (row, plans) = goal_options(&b).unwrap();
+            if !plans.is_empty() {
+                assert_eq!(row.as_object().unwrap().len(), 2);
+                assert_eq!(row["packed"], visible_frame(&b.game, 1).unwrap()["packed"]);
+                assert_eq!(
+                    row["choices"][0],
+                    json!(b.portfolio.as_ref().unwrap().orders)
+                );
+                assert!(plans.len() <= LIMIT);
+                b.seed += 1;
+                assert_eq!(goal_options(&b).unwrap(), (row.clone(), plans.clone()));
+                for (i, plan) in plans.iter().enumerate() {
+                    b.assign(b.portfolio.as_ref().unwrap().candidates.clone(), plan)
+                        .unwrap();
+                    assert_eq!(
+                        row["choices"][i + 1],
+                        json!(b.portfolio.as_ref().unwrap().orders)
+                    );
+                }
+                b.ply = 1;
+                assert!(goal_options(&b).unwrap().0.is_null());
+                return;
+            }
+            b.execute_turn().unwrap();
+        }
+        panic!("no alternative plan");
     }
 
     #[test]

@@ -9,7 +9,7 @@ from pathlib import Path
 from time import perf_counter
 
 from . import PILOT, SUITE, load_seed_file
-from .executor import FROZEN_GENERATOR, OUT, RUN, request, stream
+from .executor import FROZEN_GENERATOR, OUT, RUN, exchange, request, seed_args, stream
 from .metrics import game_stats
 from .predictor import CHECKPOINT
 
@@ -21,7 +21,7 @@ REVEAL = {
     "protect": (False, 2),
     "both": (True, 2),
 }
-ARMS = ("strategist", "mcts", "root", "latent", *REVEAL)
+ARMS = ("strategist", "goals", "mcts", "root", "latent", *REVEAL)
 GENERATOR = RUN / "generator" / "continued" / "p65.f32"
 
 
@@ -39,6 +39,8 @@ def manifest(path=SUITE):
 
 
 def config(arm, mode):
+    if arm == "goals":
+        return dict(config("strategist", mode), select_goals=True)
     if arm in REVEAL:
         cfg = config("latent", mode)
         unique, slots = REVEAL[arm]
@@ -200,8 +202,12 @@ def fixtures(seed_file=SUITE, smoke=False):
     return entries
 
 
-def inputs(suite, cfg):
+def inputs(suite, cfg, selector=None):
     files = [suite, PILOT]
+    if cfg.get("select_goals"):
+        if not selector:
+            raise ValueError("goals requires --selector")
+        files.extend([selector, CHECKPOINT])
     if cfg["kind"] != "bound":
         files.append(Path(cfg["directory"]) / "actor.f32")
     if cfg["kind"] == "metal":
@@ -214,7 +220,26 @@ def map_key(seed):
     return min(abs(c_int32(seed).value), 2**31 - 1)
 
 
-def run(arms, mode, output, seed_file=SUITE, smoke=False, goal_forks=0):
+def verify_decisions(data):
+    roots = switches = branches = 0
+    for game in data["games"]:
+        turns = {row["turn"]: row["orders"] for row in game["turn_details"]}
+        for row in game["goal_decisions"]:
+            if (
+                turns.pop(row["turn"], None) != row["orders"]
+                or not 0 <= row["pick"] < row["options"] <= 5
+                or (row["pick"] == 0) != (row["orders"] == row["control"])
+            ):
+                raise ValueError("executed orders differ from goal selection")
+            roots += 1
+            switches += row["pick"] != 0
+            branches += row["options"]
+    usage = data["usage"]
+    if (roots, switches, branches) != (usage["roots"], usage["switches"], usage["branches"]):
+        raise ValueError("missing goal decisions")
+
+
+def run(arms, mode, output, seed_file=SUITE, smoke=False, goal_forks=0, selector=None):
     if len(arms) != len(set(arms)):
         raise ValueError("duplicate arm")
     entries = fixtures(seed_file, smoke)
@@ -232,11 +257,17 @@ def run(arms, mode, output, seed_file=SUITE, smoke=False, goal_forks=0):
         cfg = config(arm, mode)
         if goal_forks:
             cfg["goal_forks"] = goal_forks
-        hashes = {p.name: digest(p) for p in inputs(suite, cfg)}
+        hashes = {p.name: digest(p) for p in inputs(suite, cfg, selector)}
         if GENERATOR.name in hashes and hashes[GENERATOR.name] != FROZEN_GENERATOR:
             raise ValueError("generator changed since pruning study")
         start = perf_counter()
-        if cfg["kind"] == "metal":
+        if arm == "goals":
+            from .goals import GoalSelector
+
+            engine = GoalSelector(selector, [entry["seed"] for entry in entries])
+            data = exchange(cfg, engine, *seed_args(None, len(entries), suite), "goals", 8)
+            verify_decisions(data)
+        elif cfg["kind"] == "metal":
             data = stream(
                 None,
                 cfg,
@@ -294,8 +325,9 @@ def main():
         help="record alternative orders at one turn per seat in the Strategist mirror on non-panel maps",
     )
     parser.add_argument("--output", type=Path, required=True, help="new directory for seeds and game records")
+    parser.add_argument("--selector", type=Path, help="frozen selector.pt for the goals arm")
     args = parser.parse_args()
-    run(args.arms, args.mode, args.output, args.seed_file, args.smoke, args.goal_forks)
+    run(args.arms, args.mode, args.output, args.seed_file, args.smoke, args.goal_forks, args.selector)
 
 
 if __name__ == "__main__":

@@ -11,6 +11,7 @@ struct Log {
     unlocked: [usize; 11],
     traces: Vec<Value>,
     goal_root: Option<Box<Board>>,
+    goal_decisions: Vec<Value>,
     mixed: usize,
     revealed: usize,
     tree: mcts::Metrics,
@@ -28,6 +29,38 @@ impl Match {
     fn active(&self) -> bool {
         !is_game_over(&self.b.game.state)
     }
+}
+
+fn select_goals(
+    live: &mut [&mut Match],
+    pool: &rayon::ThreadPool,
+    bridge: &mut Bridge,
+) -> Result<(), String> {
+    let proposals = pool.install(|| {
+        live.par_iter_mut()
+            .map(|m| downstream::goal_options(&m.b))
+            .collect::<Result<Vec<_>, _>>()
+    })?;
+    let (rows, plans): (Vec<_>, Vec<_>) = proposals.into_iter().unzip();
+    let picks = bridge.decide(&rows)?;
+    for (((m, options), row), pick) in live.iter_mut().zip(plans).zip(rows).zip(picks) {
+        if options.is_empty() {
+            continue;
+        }
+        let Ranking::Compact(index) = pick else {
+            return Err("expected one goal index".into());
+        };
+        if index > 0 {
+            let plan = options.get(index - 1).ok_or("invalid goal index")?;
+            let candidates = m.b.portfolio.as_ref().unwrap().candidates.clone();
+            m.b.assign(candidates, plan)?;
+        }
+        m.log.goal_decisions.push(json!({
+            "turn":m.b.game.turn(), "pick":index, "options":options.len() + 1,
+            "orders":row["choices"][index], "control":row["choices"][0]
+        }));
+    }
+    Ok(())
 }
 
 fn next_input(m: &mut Match, cfg: &Config) -> Result<Input, String> {
@@ -221,6 +254,9 @@ pub(super) fn play(
         })?;
         prepare_s += stamp.elapsed().as_secs_f64();
         let stamp = Instant::now();
+        if cfg.select_goals {
+            select_goals(&mut live, pool, &mut bridge)?;
+        }
         let plans = if let Some(gpu) = &mut gpu {
             rows += inputs.iter().map(|a| a.rows.len()).sum::<usize>();
             fights += inputs.iter().map(|a| a.fights.len()).sum::<usize>();
@@ -470,6 +506,9 @@ pub(super) fn play(
         .zip(forks)
         .map(|(m, fork)| {
             let mut summary = m.b.summary_with_details();
+            if cfg.select_goals {
+                summary["goal_decisions"] = json!(m.log.goal_decisions);
+            }
             if let Some(fork) = fork {
                 summary["goal_fork"] = fork;
             }

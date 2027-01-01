@@ -32,6 +32,35 @@ from latent_search.transitions import (
 
 
 class GoalPrediction(unittest.TestCase):
+    def test_paired_loss_needs_shared_visibility_and_trains_both_plans(self):
+        from latent_search.goals import WIDTHS, contrast_loss
+
+        logits = torch.zeros(3, sum(WIDTHS), 1, 2, requires_grad=True)
+        cells = torch.zeros(3, 8, 1, 2, dtype=torch.long)
+        cells[:, 7] = 1
+        cells[1, 2] = 3
+        cells[0, 7, 0, 1] = 0
+        ref = torch.tensor([0, 0, 2])
+        contrast_loss(logits, cells, ref).backward()
+        self.assertTrue((logits.grad[:2, :, 0, 0].abs().sum(1) > 0).all())
+        self.assertEqual(float(logits.grad[:, :, 0, 1].abs().sum()), 0)
+        self.assertEqual(float(logits.grad[2].abs().sum()), 0)
+        same = cells[ref]
+        self.assertEqual(float(contrast_loss(logits.detach(), same, ref)), 0)
+        self.assertGreater(float(contrast_loss(logits.detach(), same, ref, cells)), 0)
+
+    def test_regret_head_uses_sibling_pairs_and_ignores_root_offsets(self):
+        from latent_search.goals import fit_value
+
+        data = dict(slot=torch.tensor([0, 1, 2, 0, 1]), result=torch.tensor([0., -1., 1., 1., 1.]))
+        features = torch.tensor([[0.], [-1.], [1.], [10.], [11.]])
+        coef = fit_value(features, data, regret=True)
+        self.assertGreater(coef.item(), fit_value(features, data).item())
+        features[3:] -= 50
+        torch.testing.assert_close(coef, fit_value(features, data, regret=True))
+        data["result"].zero_()
+        self.assertEqual(fit_value(features, data, regret=True).item(), 0.)
+
     def test_collection_must_be_complete_and_consistent(self):
         import gzip
         import json
@@ -138,12 +167,13 @@ class GoalPrediction(unittest.TestCase):
         self.assertGreater(float(model.tiles.weight.grad.abs().sum()), 0)
 
     def test_goal_groups_preserve_the_control_and_count_ties(self):
-        from latent_search.goals import check_split, panels, selection
+        from latent_search.goals import check_split, choose_indices, panels, selection
 
         rows = list(panels(24, 4135087))
         seeds = [row["seed"] for _, _, entries in rows for row in entries]
         self.assertEqual(len(set(seeds)), 24)
         self.assertEqual({split for split, _, _ in rows}, {"train", "val", "test"})
+        self.assertEqual({split for split, _, _ in panels(24, 4135090, True)}, {"test"})
         with self.assertRaisesRegex(ValueError, "overlap"):
             check_split(dict(train=[1], validation=[5]), {5, 7})
         data = dict(
@@ -155,6 +185,8 @@ class GoalPrediction(unittest.TestCase):
         self.assertEqual(result["better_same_worse"], [1, 2, 0])
         self.assertEqual(result["switches"], 1)
         self.assertEqual(result["opportunities"], 2)
+        starts, picks = choose_indices([(0, 3), (3, 5), (5, 7)], scores, 0.05)
+        self.assertEqual((picks - starts).tolist(), [2, 0, 0])
         self.assertEqual(selection(data, scores)["better_same_worse"], [1, 1, 1])
         with self.assertRaisesRegex(ValueError, "invalid goal scores"):
             selection(data, [float("nan")] * 7)

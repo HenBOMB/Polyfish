@@ -27,7 +27,7 @@ ORDER_LIMIT = 7
 TILE_CHANNELS = (*range(39), *range(43, 47), *range(54, 56))
 
 
-def panels(count, seed):
+def panels(count, seed, holdout=False):
     """Interleave training and validation batches, then reserve the last quarter for testing."""
     if count < 8:
         raise ValueError("need at least eight maps")
@@ -41,7 +41,7 @@ def panels(count, seed):
         raise ValueError("map overlaps evaluation panel, change the seed")
     size = min(48, count // 8)
     for i, offset in enumerate(range(0, count, size)):
-        split = "test" if offset >= count * 3 // 4 else ("val" if i % 6 == 1 else "train")
+        split = "test" if holdout or offset >= count * 3 // 4 else ("val" if i % 6 == 1 else "train")
         rows = []
         for number in seeds[offset : offset + size]:
             left, right = rng.sample(tribes, 2)
@@ -49,12 +49,14 @@ def panels(count, seed):
         yield split, i, rows
 
 
-def collect(folder, count, seed):
+def collect(folder, count, seed, holdout=False):
     checksum = arena.digest(PILOT)
     cfg = dict(arena.config("strategist", "might"), goal_forks=4)
     folder.mkdir(parents=True, exist_ok=False)
     suite = folder / "batch.json"
-    for split, i, entries in panels(count, seed):
+    for split, i, entries in panels(count, seed, holdout):
+        if arena.digest(PILOT) != checksum:
+            raise ValueError("collector changed during collection")
         path = folder / f"{split}_{i:03d}.json.gz"
         suite.write_text(json.dumps(dict(seeds=entries)))
         data = arena.request(None, cfg, workers=12, games=len(entries), seed_file=suite)
@@ -70,7 +72,10 @@ def collect(folder, count, seed):
         tmp.replace(path)
         print(path.name, len(entries), "maps", len(roots), "roots", flush=True)
     suite.unlink()
-    save_json(folder / "collection.json", dict(count=count, seed=seed, sha=checksum, config=cfg))
+    info = dict(count=count, seed=seed, sha=checksum, config=cfg)
+    if holdout:
+        info["holdout"] = True
+    save_json(folder / "collection.json", info)
 
 
 def collection(folder):
@@ -79,7 +84,8 @@ def collection(folder):
         raise ValueError("missing completed goal collection")
     info = json.loads(path.read_text())
     expected = {
-        f"{split}_{i:03d}.json.gz": entries for split, i, entries in panels(info["count"], info["seed"])
+        f"{split}_{i:03d}.json.gz": entries
+        for split, i, entries in panels(info["count"], info["seed"], info.get("holdout", False))
     }
     if {p.name for p in folder.glob("*.json.gz")} != set(expected):
         raise ValueError("incomplete or mixed goal collection")
@@ -242,7 +248,21 @@ def forecast(model, b):
     return model(b["spatial"].float(), b["global"], b["bias"])
 
 
-def objective(out, b):
+def contrast_loss(maps, cells, ref, prior=None):
+    """Supervise both forecasts on actual changes and optionally on unfulfilled routes."""
+    visible = cells[:, 7].bool()
+    changed = (cells[:, 2:4] != cells[ref, 2:4]).any(1)
+    if prior is not None:
+        changed |= (prior[:, 2:4] != prior[ref, 2:4]).any(1)
+    mask = changed & visible & visible[ref]
+    errors = sum(
+        F.cross_entropy(logits, cells[:, j], reduction="none")
+        for j, logits in enumerate(maps.split(WIDTHS, 1)[2:4], 2)
+    )
+    return ((errors + errors[ref]) * mask).sum() / (2 * mask.sum().clamp_min(1))
+
+
+def objective(out, b, contrast=0.0, include_routes=False):
     maps, change, tech, value = out
     losses = []
     cells = b["target"].long()
@@ -259,6 +279,11 @@ def objective(out, b):
     diff = (b["result"] - b["result"][ref]) / 2
     ranking = ((value - value[ref] - diff).square() * (1 + 2 * diff.abs())).mean()
     loss = sum(losses) + 2 * eco + tech_loss + 0.6 * ranking
+    if contrast:
+        paired = contrast_loss(
+            maps + (math.log(5) / 4) * b["bias"], cells, ref, b["prior"] if include_routes else None
+        )
+        return torch.stack((loss + contrast * paired, sum(losses), eco, tech_loss, ranking, paired))
     return torch.stack((loss, sum(losses), eco, tech_loss, ranking))
 
 
@@ -300,7 +325,10 @@ def layout(data, pred):
     unit_exact = exact(wrong, visible)
     board_exact = exact(board_error, visible)
     ref = torch.arange(len(pred)) - data["slot"]
-    siblings = units(truth, truth[ref]) & visible & visible[ref]
+    common = visible & visible[ref]
+    siblings = units(truth, truth[ref]) & common
+    proposed = units(pred, pred[ref]) & common
+    paired = int((siblings & ~wrong & ~wrong[ref]).sum())
     return dict(
         unit=mean(unit_exact),
         unit_known=mean(exact(wrong, known & visible)),
@@ -317,18 +345,25 @@ def layout(data, pred):
         false_edits=int((changed & ~edit).sum()),
         sibling_cells=int(siblings.sum()),
         sibling_recovered=int((siblings & ~wrong).sum()) / max(1, int(siblings.sum())),
+        paired_recall=paired / max(1, int(siblings.sum())),
+        paired_precision=paired / max(1, int(proposed.sum())),
+        false_differences=int((proposed & ~siblings).sum()),
     )
+
+
+def choose_indices(windows, scores, margin):
+    scores = np.asarray(scores)
+    if scores.shape != (windows[-1][1],) or not np.isfinite(scores).all() or not 0 <= margin < math.inf:
+        raise ValueError("invalid goal scores")
+    idx = np.array([a for a, b in windows])
+    best = np.array([a + scores[a:b].argmax() for a, b in windows])
+    return idx, np.where(scores[best] > scores[idx] + margin, best, idx)
 
 
 def selection(data, scores, margin=0.0, interval=False):
     result = data["result"].numpy()
     windows = groups(data)
-    scores = np.asarray(scores)
-    if scores.shape != result.shape or not np.isfinite(scores).all():
-        raise ValueError("invalid goal scores")
-    idx = np.array([a for a, b in windows])
-    best = np.array([a + scores[a:b].argmax() for a, b in windows])
-    pick = np.where(scores[best] > scores[idx] + margin, best, idx)
+    idx, pick = choose_indices(windows, scores, margin)
     base, chosen = result[idx], result[pick]
     delta = chosen - base
     oracle = np.array([result[a:b].max() for a, b in windows])
@@ -396,7 +431,7 @@ def position_features(maps, eco, tech, spatial):
     return torch.cat([positions, eco, tech.sum(1, keepdim=True)], 1)
 
 
-def fit_value(features, data):
+def fit_value(features, data, regret=False):
     """Fit relative game points within a root, giving each position equal weight."""
     x, y = [], []
     for a, b in groups(data):
@@ -406,35 +441,101 @@ def fit_value(features, data):
     x, y = torch.cat(x).double(), torch.cat(y).double()
     scale = x.norm(dim=0).clamp_min(0.05 * math.sqrt(len(data["result"])))
     x = x / scale
-    return (torch.linalg.solve(x.T @ x + torch.eye(x.shape[1]), x.T @ y) / scale).float()
+    coef = torch.linalg.solve(x.T @ x + torch.eye(x.shape[1]), x.T @ y)
+    if regret:
+        # A pair contributes in proportion to the points forfeited by reversing its order.
+        pairs = [(i, j, b - a) for a, b in groups(data) for i in range(a, b) for j in range(a, i)]
+        if pairs:
+            i, j, size = torch.tensor(pairs).T
+            dx = (features[i] - features[j]).double() / scale
+            gap = (data["result"][i] - data["result"][j]).double() / 2
+            weight = gap.abs() / size.square()
+            coef.requires_grad_()
+            optimizer = torch.optim.LBFGS([coef], max_iter=40, line_search_fn="strong_wolfe")
+
+            def closure():
+                optimizer.zero_grad()
+                cost = F.softplus(-gap.sign() * (dx @ coef) / 0.1)
+                base = (x @ coef - y).square().sum() + coef.square().sum()
+                loss = base + 0.4 * (weight * cost).sum()
+                loss.backward()
+                return loss
+
+            optimizer.step(closure)
+    return (coef.detach() / scale).float()
 
 
-def decode(out, b):
-    maps, change, tech, value = out
+def position(out, b):
+    maps, change, tech, _ = out
     # Correct for the higher training weights on board edits and technology acquisitions.
     calibrated = maps + (math.log(5) / 4) * b["bias"]
-    pred = torch.stack([x.argmax(1) for x in calibrated.split(WIDTHS, 1)], 1).byte()
-    pred[:, 2:4] *= ((pred[:, 2] != 0) & (pred[:, 3] != 0))[:, None]
     economy = change + b["eco"]
     acquired = torch.maximum((tech - 4 - math.log(9)).sigmoid(), b["tech"])
     features = position_features(calibrated, economy, acquired, b["spatial"].float())
+    return features, calibrated, economy, acquired
+
+
+def decode(out, b):
+    features, calibrated, economy, acquired = position(out, b)
+    pred = torch.stack([x.argmax(1) for x in calibrated.split(WIDTHS, 1)], 1).byte()
+    pred[:, 2:4] *= ((pred[:, 2] != 0) & (pred[:, 3] != 0))[:, None]
     return dict(
         pred=pred.cpu(),
-        score=value.cpu(),
+        score=out[-1].cpu(),
         economy=economy.cpu(),
         tech=(acquired > 0.5).cpu(),
         features=features.cpu(),
     )
 
 
+class GoalSelector:
+    def __init__(self, path, seeds):
+        state = torch.load(path, map_location="cpu", weights_only=True)
+        check_split(state, {arena.map_key(s) for s in seeds})
+        if state["encoder"] != arena.digest(CHECKPOINT):
+            raise ValueError("action encoder changed")
+        torch.set_num_threads(4)
+        self.encoder = Predictor(CHECKPOINT).s.model
+        self.device = "mps" if torch.backends.mps.is_available() else "cpu"
+        self.model = GoalPredictor().eval()
+        self.model.load_state_dict(state["weights"])
+        self.model.to(self.device)
+        self.coef, self.margin = state["coef"], state["margin"]
+        self.calls = self.roots = self.branches = self.switches = 0
+
+    @torch.inference_mode()
+    def choose(self, rows, with_scores=False):
+        if with_scores:
+            raise ValueError("goal selection returns indices only")
+        choices = [row["choices"] for row in rows]
+        data = proposals(self.encoder, [unpack(row) for row in rows], choices)
+        offsets = np.cumsum([0] + [len(c) for c in choices])
+        windows = list(zip(offsets[:-1], offsets[1:]))
+        features = []
+        for i in range(0, offsets[-1], 256):
+            b = batch(data, slice(i, i + 256), self.device)
+            features.append(position(forecast(self.model, b), b)[0].cpu())
+        scores = torch.cat(features) @ self.coef
+        starts, picks = choose_indices(windows, scores, self.margin)
+        self.calls += 1
+        self.roots += len(rows)
+        self.branches += len(scores)
+        self.switches += int((picks != starts).sum())
+        return (picks - starts).tolist()
+
+    def report(self):
+        return dict(device=self.device, calls=self.calls, roots=self.roots,
+                    branches=self.branches, switches=self.switches, margin=self.margin)
+
+
 @torch.no_grad()
-def evaluate(model, data, device):
+def evaluate(model, data, device, contrast=0.0, include_routes=False):
     model.eval()
     outputs, losses = [], []
     for ids in batches(data):
         b = batch(data, ids, device)
         out = forecast(model, b)
-        losses.append(objective(out, b).cpu() * len(ids))
+        losses.append(objective(out, b, contrast, include_routes).cpu() * len(ids))
         outputs.append(decode(out, b))
     y = merge(outputs)
     report = layout(data, y["pred"])
@@ -457,6 +558,8 @@ def save_json(path, row):
 
 
 def fit(model, train, valid, device, dest, epochs, lr, record, symmetry=False):
+    contrast = record.get("contrast", 0.0)
+    include_routes = record.get("include_routes", False)
     opt = torch.optim.AdamW(model.parameters(), lr=lr, weight_decay=0.01)
     best = float("inf")
     stale = 0
@@ -475,13 +578,13 @@ def fit(model, train, valid, device, dest, epochs, lr, record, symmetry=False):
                         tensor = torch.rot90(b[key], k, (2, 3))
                         b[key] = (tensor.flip(3) if reflect else tensor).contiguous()
                 opt.zero_grad(set_to_none=True)
-                loss = objective(forecast(model, b), b)
+                loss = objective(forecast(model, b), b, contrast, include_routes)
                 loss[0].backward()
                 torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
                 opt.step()
                 losses.append(loss.detach())
             train_loss = torch.stack(losses).mean(0).tolist()
-        val, _ = evaluate(model, valid, device)
+        val, _ = evaluate(model, valid, device, contrast, include_routes)
         target = val["losses"][0]
         if not math.isfinite(target):
             raise FloatingPointError("nonfinite validation loss")
@@ -509,6 +612,8 @@ def fit(model, train, valid, device, dest, epochs, lr, record, symmetry=False):
             round(val["recovered"], 3),
             "precision",
             round(val["precision"], 3),
+            "both",
+            round(val["paired_recall"], 3),
             "rank",
             val["selection"]["better_same_worse"],
             "*" if stale == 0 else "",
@@ -542,9 +647,9 @@ def compare(data, y, coef, margin):
     return metrics
 
 
-def calibrate(model, train, valid, output, device):
+def calibrate(model, train, valid, output, device, regret=False):
     _, trained = evaluate(model, train, device)
-    coef = fit_value(trained["features"], train)
+    coef = fit_value(trained["features"], train, regret)
     scores = output["features"] @ coef
     sweep = [(m, selection(valid, scores, m)) for m in (0.0, 0.005, 0.01, 0.02, 0.03, 0.05, 0.1, 1e6)]
     margin, _ = max(sweep, key=lambda pair: (pair[1]["points_delta"], -pair[1]["switches"], -pair[0]))
@@ -560,8 +665,14 @@ def confirm(path, folder, encoder, model, device, dest):
     state = torch.load(path, map_location="cpu", weights_only=True)
     if state["encoder"] != arena.digest(CHECKPOINT):
         raise ValueError("action encoder changed")
-    if state["collection"] != collection(folder)[0]:
-        raise ValueError("goal collection changed")
+    source = state["collection"]
+    info, expected = collection(folder)
+    if info != source:
+        if not info.get("holdout") or any(info[k] != source[k] for k in ("sha", "config")):
+            raise ValueError("goal collection changed")
+        original = {row["seed"] for _, _, rows in panels(source["count"], source["seed"]) for row in rows}
+        if original.intersection(row["seed"] for rows in expected.values() for row in rows):
+            raise ValueError("fresh confirmation overlaps original collection")
     test, seeds = load(folder, "test", encoder)
     check_split(state, seeds)
     model.load_state_dict(state["weights"])
@@ -597,15 +708,25 @@ def main():
     parser.add_argument("--epochs", type=int, default=12)
     parser.add_argument("--limit", type=int)
     parser.add_argument("--lr", type=float, default=0.002)
+    parser.add_argument("--contrast", type=float, default=0.0, help="weight on paired unit forecasts")
+    parser.add_argument("--regret", action="store_true", help="train the position value on all order pairs")
+    parser.add_argument("--include-routes", action="store_true", help="also contrast unrealized route changes")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--collect", type=int, metavar="MAPS")
+    mode.add_argument("--holdout", type=int, metavar="MAPS", help="collect a fresh test-only panel")
     mode.add_argument("--resume", type=Path)
     mode.add_argument("--test", type=Path)
     parser.add_argument("--symmetry", action="store_true")
     parser.add_argument("--device", default="mps" if torch.backends.mps.is_available() else "cpu")
     args = parser.parse_args()
+    if not math.isfinite(args.contrast) or args.contrast < 0:
+        parser.error("--contrast must be finite and nonnegative")
+    if args.include_routes and not args.contrast:
+        parser.error("--include-routes requires --contrast")
     if args.collect is not None:
         return collect(args.data, args.collect, args.seed)
+    if args.holdout is not None:
+        return collect(args.data, args.holdout, args.seed, holdout=True)
     if args.output is None:
         parser.error("provide a new --output directory for training or evaluation")
     random.seed(78032)
@@ -638,13 +759,16 @@ def main():
         validation=sorted(validation_seeds),
         encoder=arena.digest(CHECKPOINT),
         collection=source,
+        contrast=args.contrast,
+        regret=args.regret,
+        include_routes=args.include_routes,
     )
     print("copy", layout(valid, valid["base"]), flush=True)
     print("route", layout(valid, valid["prior"]), flush=True)
     state = fit(model, train, valid, device, args.output, args.epochs, args.lr, record, args.symmetry)
     model.load_state_dict(state["weights"])
     metrics, output = evaluate(model, valid, device)
-    coef, margin, sweep = calibrate(model, train, valid, output, device)
+    coef, margin, sweep = calibrate(model, train, valid, output, device, args.regret)
     metrics.update(compare(valid, output, coef, margin), sweep=sweep)
     torch.save(dict(state, coef=coef, margin=margin), args.output / "selector.pt")
     print("selected", state["epoch"], metrics, flush=True)

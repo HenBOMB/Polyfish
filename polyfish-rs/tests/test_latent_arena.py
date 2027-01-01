@@ -110,6 +110,21 @@ class TestInconsistent(unittest.TestCase):
 
 
 class TestArena(unittest.TestCase):
+    def test_live_goal_choices_match_the_graded_turns(self):
+        g = game()
+        order = g["turn_details"][1]["orders"]
+        row = dict(turn=1, options=2, pick=1, control=[], orders=order)
+        g["goal_decisions"] = [row]
+        data = dict(games=[g], usage=dict(roots=1, switches=1, branches=2))
+        arena.verify_decisions(data)
+        row["pick"] = 0
+        with self.assertRaisesRegex(ValueError, "executed orders"):
+            arena.verify_decisions(data)
+        row["pick"] = 1
+        g["goal_decisions"].append(row)
+        with self.assertRaisesRegex(ValueError, "executed orders"):
+            arena.verify_decisions(data)
+
     def test_goal_fork_control_matches_the_entire_turn_and_seat_result(self):
         g = game()
         g["seat"] = 2
@@ -142,7 +157,14 @@ class TestArena(unittest.TestCase):
     def test_only_learned_arms_require_weights(self):
         for arm in arena.ARMS:
             with self.subTest(arm=arm):
-                files = arena.inputs(arena.SUITE, arena.config(arm, "might"))
+                cfg = arena.config(arm, "might")
+                if arm == "goals":
+                    with self.assertRaisesRegex(ValueError, "selector"):
+                        arena.inputs(arena.SUITE, cfg)
+                    self.assertTrue(cfg["select_goals"])
+                    self.assertIn(arena.CHECKPOINT, arena.inputs(arena.SUITE, cfg, arena.SUITE))
+                    continue
+                files = arena.inputs(arena.SUITE, cfg)
                 if arm == "strategist":
                     self.assertEqual(files, [arena.SUITE, arena.PILOT])
                 else:

@@ -102,6 +102,8 @@ pub(super) struct Config {
     #[serde(default)]
     pub goal_forks: usize,
     #[serde(default)]
+    pub select_goals: bool,
+    #[serde(default)]
     pub audit: bool,
     #[serde(default)]
     pub might: bool,
@@ -181,6 +183,16 @@ pub(super) fn run(
 ) -> Result<Value, String> {
     let start = Instant::now();
     config.check_seeds(entries)?;
+    if config.select_goals
+        && (config.kind != "bound"
+            || !config.full_strategist
+            || !config.audit
+            || config.unique_exploration
+            || config.goal_forks != 0
+            || config.burst != 1)
+    {
+        return Err("live goal selection requires a separate audited Full Strategist game".into());
+    }
     if config.goal_forks > 0
         && (config.goal_forks > 4
             || config.kind != "bound"
