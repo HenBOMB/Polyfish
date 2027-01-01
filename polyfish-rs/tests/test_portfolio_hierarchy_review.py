@@ -41,6 +41,14 @@ class GoalReviewTests(unittest.TestCase):
         selected = choose_with_inertia(indices, values.logit(), incumbent, margin=0.125)
         self.assertEqual(selected.tolist(), [0, 0, 1, 1])
 
+    def test_inertia_distinguishes_roundoff_from_a_clear_gain(self):
+        indices = torch.tensor([[2, 0], [2, 0]])
+        for dtype in (torch.float32, torch.float64):
+            eps = torch.finfo(dtype).eps
+            values = torch.tensor([[0.5, 0.625 + eps / 2], [0.5, 0.625 + 16 * eps]], dtype=dtype)
+            selected = choose_with_inertia(indices, values.logit(), torch.tensor([2, 2]), margin=0.125)
+            self.assertEqual(selected.tolist(), [0, 1])
+
     def test_affordable_incumbent_stays_in_catalog_and_shortlist(self):
         goal = {"target": 3, "keep": 5, "paced": True}
         row = {"commitments": [{"target": 1}, {"target": 4}], "candidates": [],

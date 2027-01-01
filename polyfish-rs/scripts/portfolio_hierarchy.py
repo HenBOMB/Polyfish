@@ -46,7 +46,8 @@ def choose_with_inertia(indices, logits, incumbent, margin):
     values = logits.sigmoid()
     best_value = values.gather(1, best.unsqueeze(1)).squeeze(1)
     keep_value = values.gather(1, keep.unsqueeze(1)).squeeze(1)
-    switch = best_value > keep_value + margin
+    # A logit/sigmoid round trip can put a tie just above the margin.
+    switch = best_value > keep_value + margin + torch.finfo(values.dtype).eps
     return torch.where(has_incumbent & ~switch, keep, best)
 
 
