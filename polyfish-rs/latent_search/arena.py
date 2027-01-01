@@ -162,6 +162,15 @@ def fixtures(seed_file=SUITE, smoke=False):
     return entries
 
 
+def inputs(suite, cfg):
+    files = [suite, PILOT]
+    if cfg["kind"] != "bound":
+        files.append(Path(cfg["directory"]) / "actor.f32")
+    if cfg["kind"] == "metal":
+        files.extend([GENERATOR, RUN / "readout.pt", CHECKPOINT])
+    return files
+
+
 def run(arms, mode, output, seed_file=SUITE, smoke=False):
     if len(arms) != len(set(arms)):
         raise ValueError("duplicate arm")
@@ -172,10 +181,7 @@ def run(arms, mode, output, seed_file=SUITE, smoke=False):
     baseline = None
     for arm in arms:
         cfg = config(arm, mode)
-        files = [suite, PILOT, Path(cfg["directory"]) / "actor.f32"]
-        if cfg["kind"] == "metal":
-            files.extend([GENERATOR, RUN / "readout.pt", CHECKPOINT])
-        hashes = {p.name: digest(p) for p in files}
+        hashes = {p.name: digest(p) for p in inputs(suite, cfg)}
         if GENERATOR.name in hashes and hashes[GENERATOR.name] != FROZEN_GENERATOR:
             raise ValueError("generator changed since pruning study")
         start = perf_counter()

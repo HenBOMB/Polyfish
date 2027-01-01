@@ -109,6 +109,15 @@ class TestInconsistent(unittest.TestCase):
 
 
 class TestArena(unittest.TestCase):
+    def test_only_learned_arms_require_weights(self):
+        for arm in arena.ARMS:
+            with self.subTest(arm=arm):
+                files = arena.inputs(arena.SUITE, arena.config(arm, "might"))
+                if arm == "strategist":
+                    self.assertEqual(files, [arena.SUITE, arena.PILOT])
+                else:
+                    self.assertIn("actor.f32", {path.name for path in files})
+
     def test_smoke(self):
         rows = arena.fixtures(smoke=True)
         self.assertEqual(len(rows), 12)

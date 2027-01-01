@@ -26,6 +26,8 @@ The version override above covers the tested PyTorch 2.12.1 wheel with torch-sys
 
 ### Compare policies
 
+The Full Strategist mirror works without learned weights. Run `python -m latent_search.arena strategist --smoke --output diagnostics/mirror` on a fresh build.
+
 The trained arena reads local files under `diagnostics/recursive_physics/`. The base policy uses `executor/actor.f32`. Recursive search adds `hour/release/predictor.pt`, `executor/long/readout.pt` and the frozen `executor/long/generator/continued/p65.f32`. Exploration variants also use `executor/long/dual/budget/fan4/policy/actor.f32`. None of the weights ship in Git.
 
 ```sh
