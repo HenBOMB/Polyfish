@@ -70,7 +70,7 @@ polyfish-rs/.current_run
 # see polyfish-rs/scripts/backup_experiment_record.sh for off-box durability.
 !polyfish-rs/training_log.csv
 !polyfish-rs/ladder.json
-!polyfish-rs/portfolio_active.json
 polyfish-rs/*.json.tmp
 polyfish-rs/.anchor_decay_start
 /polyfish-rs/diagnostics/
+/docs/experiments/recursive_results/
