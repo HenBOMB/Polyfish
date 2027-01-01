@@ -67,7 +67,6 @@ impl NativeBatchClient {
                     goal,
                     target,
                     legal,
-                    shared_board: None,
                 },
                 queued: Instant::now(),
                 reply,

@@ -6,9 +6,6 @@ from importlib.util import find_spec
 if find_spec("numpy") is None or find_spec("torch") is None:
     raise unittest.SkipTest("requires NumPy and PyTorch")
 
-import unittest
-from importlib.util import find_spec
-
 import numpy as np
 import torch
 from torch.nn import functional as F
@@ -25,6 +22,15 @@ from latent_search.ppo import (
     label_game,
     legal_distribution,
 )
+from latent_search.smoke import parity_error
+
+
+class InferenceParity(unittest.TestCase):
+    def test_checks_unselected_outputs(self):
+        self.assertEqual(parity_error([1.0, 0.0], [1.0, 0.001]), 0.001)
+        for error in (np.nan, np.inf, 0.1):
+            with self.assertRaises(ValueError):
+                parity_error([1.0, error], [1.0, 0.0])
 
 
 class GroupedNllTests(unittest.TestCase):

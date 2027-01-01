@@ -65,6 +65,13 @@ def export_metal(path, output):
     (output / "metal_manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
 
 
+def parity_error(predicted, expected):
+    error = float(np.abs(np.asarray(predicted) - np.asarray(expected)).max())
+    if not np.isfinite(error) or error > 0.002:
+        raise ValueError(f"Rust vs Python inference error: {error}")
+    return error
+
+
 @torch.inference_mode()
 def parity(model, path, dev):
     rows = [
@@ -109,19 +116,15 @@ def parity(model, path, dev):
         chunk = predicted[offset : offset + len(row["moves"])]
         move_matches += max(range(len(chunk)), key=chunk.__getitem__) == row["picked"]
         offset += len(chunk)
-    plan_error = np.abs(
-        plans.cpu().numpy().flatten() - np.asarray([v for r in rows for v in r["plan"]])
-    ).max()
-    move_error = np.abs(np.asarray(predicted) - np.asarray([v for r in rows for v in r["actor"]])).max()
+    if goal_matches != len(rows) or move_matches != len(rows):
+        raise ValueError("Rust vs Python inference parity failed")
     report = {
         "fixtures": len(rows),
         "goal_matches": int(goal_matches),
         "move_matches": int(move_matches),
-        "max_plan_error": float(plan_error),
-        "max_actor_error": float(move_error),
+        "max_plan_error": parity_error(plans.cpu().numpy().flatten(), [v for r in rows for v in r["plan"]]),
+        "max_actor_error": parity_error(predicted, [v for r in rows for v in r["actor"]]),
     }
-    if goal_matches != len(rows) or move_matches != len(rows) or max(plan_error, move_error) > 0.002:
-        raise ValueError("Rust vs Python inference parity failed")
     return report
 
 

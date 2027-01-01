@@ -11,9 +11,7 @@ import io
 import json
 import random
 import struct
-import unittest
 from collections import Counter
-from importlib.util import find_spec
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace

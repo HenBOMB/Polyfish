@@ -6,7 +6,6 @@ pub(super) struct ActorInput {
     pub(super) goal: Goal,
     pub(super) target: Vec<f32>,
     pub(super) legal: Vec<[usize; 4]>,
-    pub(super) shared_board: Option<u64>,
 }
 
 #[derive(Clone)]
