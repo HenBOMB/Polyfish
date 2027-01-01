@@ -32,6 +32,21 @@ from latent_search.transitions import (
 
 
 class GoalPrediction(unittest.TestCase):
+    def test_village_features_use_the_packed_village_channel(self):
+        from latent_search.goals import WIDTHS, position_features, proposals
+
+        frames = []
+        for channel in (43, 54):
+            raw = np.zeros(PACKED, dtype=np.float32)
+            raw[channel * 121 + 60] = 1
+            frames.append((raw, np.zeros(4, np.float32), np.zeros(121, bool)))
+        data = proposals(make_model("units256", "own").eval(), frames, [[[]], [[]]])
+        logits = torch.zeros(2, sum(WIDTHS), 11, 11)
+        logits[:, sum(WIDTHS[:3]) + 1, 5, 5] = 20
+        features = position_features(logits, data["eco"], data["tech"], data["spatial"].float())
+        self.assertTrue((features[0, 9:11] > 0.99).all())
+        self.assertTrue((features[1, 9:11] == 0).all())
+
     def test_forecast_only_reads_root_and_orders(self):
         from latent_search.goals import (
             GoalPredictor,

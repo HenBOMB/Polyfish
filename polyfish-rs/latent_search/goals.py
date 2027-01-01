@@ -24,6 +24,7 @@ from .spatial import unpack
 WIDTHS = [w for _, w, _ in FIELDS] + [2, 2]
 SCALES = torch.tensor(ECO_UNITS)
 ORDER_LIMIT = 7
+TILE_CHANNELS = (*range(39), *range(43, 47), *range(54, 56))
 
 
 def panels(count, seed):
@@ -88,7 +89,7 @@ def proposals(model, frames, choices):
     x = torch.from_numpy(np.stack([frame[0] for frame in frames])).float()
     tiles = board(x)
     h = h / 3
-    spatial = torch.cat((h, tiles[:, :39], tiles[:, 43:47], tiles[:, 54:56]), 1)[owners]
+    spatial = torch.cat((h, tiles[:, TILE_CHANNELS]), 1)[owners]
     base = cells[owners]
     prior = base.clone()
     route = torch.zeros(len(orders), 46, BOARD)
@@ -344,8 +345,12 @@ def position_features(maps, eco, tech, spatial):
     own, enemy = fields[3].softmax(1)[:, 1:].unbind(1)
     city, rival = fields[4].softmax(1)[:, 1:].unbind(1)
     visible = fields[7].softmax(1)[:, 1]
-    capital = spatial[:, 32 + 34]
-    village = spatial[:, 32 + 43] * (spatial[:, 32 + 12] == 0)
+
+    def observed(channel):
+        return spatial[:, 32 + TILE_CHANNELS.index(channel)]
+
+    capital = observed(34)
+    village = observed(43) * (observed(12) == 0)
 
     def near(x):
         return F.max_pool2d(x[:, None], 3, 1, 1).squeeze(1)
