@@ -54,23 +54,9 @@ pub(super) fn strategist_index(
 }
 
 #[cfg(all(feature = "metal-eval", target_os = "macos"))]
-fn fixed_index(
-    policy: FixedPolicy,
-    strategist: &mut Strategist,
-    view: &Game,
-    moves: &[Box<dyn Move>],
-) -> Option<usize> {
-    match policy {
-        FixedPolicy::Strategist => strategist.choose(view, moves),
-        FixedPolicy::Greedy => greedy_index(view, moves),
-    }
-}
-
-#[cfg(all(feature = "metal-eval", target_os = "macos"))]
-pub(super) fn fixed_turn(
+pub(super) fn play_turn(
     game: &mut Game,
     events: &mut TerminalEvents,
-    policy: FixedPolicy,
     strategists: &mut [Strategist; 2],
 ) -> Result<(), String> {
     let pov = game.current_player_id();
@@ -83,13 +69,13 @@ pub(super) fn fixed_turn(
                 .iter()
                 .position(|mv| mv.move_type() == MoveType::EndTurn)
         } else {
-            fixed_index(policy, strategist, &view, &moves)
+            strategist.choose(&view, &moves)
         }
-        .ok_or("fixed policy has no legal action")?;
+        .ok_or("Strategist has no legal action")?;
         events.apply(game, moves[idx].as_ref())?;
         if is_game_over(&game.state) || game.current_player_id() != pov {
             return Ok(());
         }
     }
-    Err("fixed policy exceeded its move guard".into())
+    Err("Strategist exceeded its move guard".into())
 }

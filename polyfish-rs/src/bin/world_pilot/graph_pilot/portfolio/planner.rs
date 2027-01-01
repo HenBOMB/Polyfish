@@ -173,13 +173,7 @@ mod tests {
             (candidates, json!(attacks))
         };
         assert_eq!(select(&build(hidden[0])), select(&build(hidden[1])));
-        let mut executing = Board::from_game(
-            build(hidden[0]),
-            96572500,
-            None,
-            FixedPolicy::Strategist,
-            false,
-        );
+        let mut executing = Board::from_game(build(hidden[0]), 96572500, None, false);
         let attack = Order(ATTACK, source as usize, city as usize);
         executing.assign(vec![attack], &[0]).unwrap();
         executing.execute_turn().unwrap();

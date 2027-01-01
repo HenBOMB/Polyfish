@@ -79,7 +79,6 @@ mod tests {
                 Some(2),
                 MapSize::Tiny,
                 ModeType::Might,
-                FixedPolicy::Strategist,
                 true,
             );
             b.exploration.measure = measure;

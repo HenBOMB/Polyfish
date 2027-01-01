@@ -214,7 +214,6 @@ pub(super) fn run(
             } else {
                 ModeType::Domination
             },
-            FixedPolicy::Strategist,
             config.full_strategist,
         );
         b.exploration.deconflict = config.unique_exploration;

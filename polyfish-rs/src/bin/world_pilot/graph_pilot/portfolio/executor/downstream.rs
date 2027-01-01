@@ -34,7 +34,7 @@ fn candidates(row: &Value, played: usize) -> Vec<usize> {
 
 pub(super) fn fork(b: &Board) -> Board {
     // Neither seat advances automatically. Both use the same observed-action loop below.
-    let mut branch = Board::from_game(b.game.clone(), b.seed, None, b.opponent, true);
+    let mut branch = Board::from_game(b.game.clone(), b.seed, None, true);
     branch.bots = b.bots.each_ref().map(Strategist::fork);
     branch.actors = b
         .actors
@@ -153,15 +153,7 @@ mod tests {
             seed: 98701004,
             tribes: None,
         };
-        let mut b = Board::new(
-            entry,
-            30,
-            Some(1),
-            MapSize::Tiny,
-            ModeType::Might,
-            FixedPolicy::Strategist,
-            true,
-        );
+        let mut b = Board::new(entry, 30, Some(1), MapSize::Tiny, ModeType::Might, true);
         b.prepare().unwrap();
         let seat = b.game.current_player_id();
         let view = observation(&b.game, seat);

@@ -70,7 +70,6 @@ struct Board {
     game: Game,
     seed: i64,
     seat: Option<i32>,
-    opponent: FixedPolicy,
     goal_bound_opponent: bool,
     bots: [Strategist; 2],
     actors: [Option<Strategist>; 2],
@@ -93,30 +92,21 @@ impl Board {
         seat: Option<i32>,
         map_size: MapSize,
         mode: ModeType,
-        opponent: FixedPolicy,
         goal_bound_opponent: bool,
     ) -> Self {
         Self::from_game(
             crate::seeding::seed_game_with_rules(entry, max_turns, map_size, mode),
             entry.seed,
             seat,
-            opponent,
             goal_bound_opponent,
         )
     }
 
-    fn from_game(
-        game: Game,
-        seed: i64,
-        seat: Option<i32>,
-        opponent: FixedPolicy,
-        goal_bound_opponent: bool,
-    ) -> Self {
+    fn from_game(game: Game, seed: i64, seat: Option<i32>, goal_bound_opponent: bool) -> Self {
         Self {
             game,
             seed,
             seat,
-            opponent,
             goal_bound_opponent,
             bots: std::array::from_fn(|_| Strategist::new()),
             actors: [None, None],
@@ -142,12 +132,7 @@ impl Board {
             return Ok(());
         }
         if !self.goal_bound_opponent {
-            return strategist::fixed_turn(
-                &mut self.game,
-                &mut self.events,
-                self.opponent,
-                &mut self.bots,
-            );
+            return strategist::play_turn(&mut self.game, &mut self.events, &mut self.bots);
         }
 
         let metrics = std::mem::take(&mut self.metrics);
@@ -261,7 +246,7 @@ impl Board {
         let mut row = json!({"terminal":true, "seed":self.seed, "seat":self.seat,
             "results":results, "metrics":self.metrics, "turn":self.game.turn(),
             "board_size":self.game.map_size(), "game_mode":self.game.state.settings.mode,
-            "opponent":self.seat.map(|_|self.opponent),
+            "opponent":self.seat.map(|_|"strategist"),
             "goal_bound_opponent":self.goal_bound_opponent,
             "outcome":self.events.outcome(&self.game, elimination)});
         if self.play_metrics && self.goal_bound_opponent {

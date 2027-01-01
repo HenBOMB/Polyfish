@@ -34,13 +34,6 @@ enum Mode {
     PpoCollect,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, ValueEnum)]
-#[serde(rename_all = "snake_case")]
-enum FixedPolicy {
-    Greedy,
-    Strategist,
-}
-
 #[derive(Clone, Copy, Debug, ValueEnum, PartialEq, Eq)]
 enum GoalChoice {
     Model,
@@ -80,8 +73,6 @@ struct Args {
     max_turns: i32,
     #[arg(long, default_value = "model")]
     goal_choice: GoalChoice,
-    #[arg(long, default_value = "strategist")]
-    fixed_policy: FixedPolicy,
     #[arg(long)]
     comparison_ppo: Option<String>,
     #[arg(long, default_value = "metal")]
@@ -109,4 +100,13 @@ fn main() -> Result<(), String> {
         return Err("worker and batch limits must be positive".into());
     }
     graph_pilot::run(&args)
+}
+
+#[test]
+fn rejects_retired_opponent_selector() {
+    assert!(Args::try_parse_from(["world_pilot", "graph-portfolio"]).is_ok());
+    assert!(
+        Args::try_parse_from(["world_pilot", "graph-portfolio", "--fixed-policy", "greedy"])
+            .is_err()
+    );
 }

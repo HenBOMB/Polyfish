@@ -31,20 +31,6 @@ pub(super) fn legal_in_view(game: &Game, view: &Game) -> Vec<Box<dyn Move>> {
     moves
 }
 
-#[cfg(all(feature = "metal-eval", target_os = "macos"))]
-pub(super) fn greedy_index(view: &Game, moves: &[Box<dyn Move>]) -> Option<usize> {
-    if moves.len() == 1 {
-        return Some(0);
-    }
-    moves
-        .iter()
-        .enumerate()
-        .filter(|(_, mv)| mv.move_type() != MoveType::EndTurn)
-        .map(|(i, mv)| (i, polyfish::ai::scoring::score_move(view, mv.as_ref())))
-        .max_by(|(_, left), (_, right)| left.total_cmp(right))
-        .map(|(i, _)| i)
-}
-
 pub(super) fn commit(
     game: &mut Game,
     mv: &dyn Move,

@@ -57,8 +57,6 @@ def command(selection, n, workers, binary=PILOT):
         "30",
         "--native-workers",
         str(workers),
-        "--fixed-policy",
-        "strategist",
     ]
 
 
