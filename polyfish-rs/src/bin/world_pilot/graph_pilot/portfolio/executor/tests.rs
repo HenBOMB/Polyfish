@@ -23,7 +23,10 @@ fn held_out_maps_allow_evaluation_but_reject_training_exports() {
     assert!(cfg.check_seeds(&[reserved]).is_err());
     cfg.teach = None;
     cfg.goal_forks = 1;
-    assert!(cfg.check_seeds(&[reserved]).is_err());
+    for seed in [reserved.seed, -reserved.seed, reserved.seed + (1_i64 << 32)] {
+        let alias = SeedEntry { seed, ..reserved };
+        assert!(cfg.check_seeds(&[alias]).is_err());
+    }
     cfg.goal_forks = 0;
     cfg.kind = "collect".into();
     assert!(cfg.check_seeds(&[reserved]).is_err());

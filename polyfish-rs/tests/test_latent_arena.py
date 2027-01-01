@@ -1,5 +1,6 @@
 import unittest
 from importlib.util import find_spec
+from unittest.mock import patch
 
 if find_spec("numpy") is None or find_spec("torch") is None:
     raise unittest.SkipTest("requires NumPy and PyTorch")
@@ -130,8 +131,11 @@ class TestArena(unittest.TestCase):
             arena.goal_fork_stats([g], 3)
 
     def test_goal_forks_reject_evaluation_seeds_and_other_actors(self):
-        with self.assertRaisesRegex(ValueError, "evaluation panel"):
-            arena.run(["strategist"], "might", None, goal_forks=1)
+        fixed = arena.manifest()[0]["seed"]
+        for seed in [fixed, -fixed, fixed + 2**32]:
+            with self.subTest(seed=seed), patch.object(arena, "fixtures", return_value=[{"seed": seed}]):
+                with self.assertRaisesRegex(ValueError, "evaluation panel"):
+                    arena.run(["strategist"], "might", None, goal_forks=1)
         with self.assertRaisesRegex(ValueError, "strategist arm"):
             arena.run(["both"], "might", None, smoke=True, goal_forks=2)
 

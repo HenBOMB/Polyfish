@@ -4,6 +4,7 @@ import argparse
 import hashlib
 import json
 from collections import Counter
+from ctypes import c_int32
 from pathlib import Path
 from time import perf_counter
 
@@ -208,13 +209,20 @@ def inputs(suite, cfg):
     return files
 
 
+def map_key(seed):
+    """Match the signed seed and sign folding in the board generator."""
+    return min(abs(c_int32(seed).value), 2**31 - 1)
+
+
 def run(arms, mode, output, seed_file=SUITE, smoke=False, goal_forks=0):
     if len(arms) != len(set(arms)):
         raise ValueError("duplicate arm")
     entries = fixtures(seed_file, smoke)
     if goal_forks and (list(arms) != ["strategist"] or goal_forks not in range(1, 5)):
         raise ValueError("goal forks require the strategist arm alone and 1 to 4 alternatives")
-    if goal_forks and load_seed_file().intersection(r["seed"] for r in entries):
+    if goal_forks and {map_key(s) for s in load_seed_file()}.intersection(
+        map_key(r["seed"]) for r in entries
+    ):
         raise ValueError("goal forks require --smoke or a seed file outside the fixed evaluation panel")
     output.mkdir(parents=True, exist_ok=False)
     suite = output / "seeds.json"
