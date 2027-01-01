@@ -47,12 +47,14 @@ Greedy bootstrap and strength comparison are separate runs.
 
 ## Reproduce
 
-From `polyfish-rs`, activate the PyTorch 2.12 environment before building
-the collector. Set `LIBTORCH_USE_PYTORCH=1` to link its TorchScript runtime.
+On Apple silicon, run from `polyfish-rs` with the project's Python environment
+active. The pinned `torch-sys` expects PyTorch 2.12.0 and the project uses
+2.12.1. The build below permits that patch difference for this command only.
+The smoke check loads the active wheel's libraries and verifies inference parity.
 
 ```sh
-cargo build --locked --features world-pilot,metal-eval --bin world_pilot --bin import_replays
-.venv/bin/python scripts/smoke_world_collectors.py \
+LIBTORCH_USE_PYTORCH=1 LIBTORCH_BYPASS_VERSION_CHECK=1 cargo build --locked --features world-pilot,metal-eval --bin world_pilot --bin import_replays
+python scripts/smoke_world_collectors.py \
   --collector target/debug/world_pilot --importer target/debug/import_replays
 ```
 

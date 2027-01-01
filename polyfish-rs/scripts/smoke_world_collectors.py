@@ -2,6 +2,7 @@
 
 import argparse
 import json
+import os
 import subprocess
 import sys
 import tempfile
@@ -22,8 +23,13 @@ from world_pilot_ppo import read_game
 
 
 def run(program, *args):
+    env = os.environ.copy()
+    if sys.platform == "darwin" and program != sys.executable:
+        lib = Path(torch.__file__).resolve().parent / "lib"
+        previous = env.get("DYLD_LIBRARY_PATH")
+        env["DYLD_LIBRARY_PATH"] = f"{lib}{os.pathsep}{previous}" if previous else str(lib)
     return subprocess.run([str(program), *map(str, args)], cwd=ROOT, check=True,
-                          capture_output=True, text=True).stdout
+                          capture_output=True, text=True, env=env).stdout
 
 
 def python(script, *args):
