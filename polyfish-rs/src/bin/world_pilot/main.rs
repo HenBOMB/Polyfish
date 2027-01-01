@@ -77,7 +77,8 @@ struct Args {
     comparison_ppo: Option<String>,
     #[arg(long, default_value = "metal")]
     ppo_backend: String,
-    #[arg(long, default_value_t = 2)]
+    /// Zero selects the backend default (one Candle server or three Metal servers).
+    #[arg(long, default_value_t = 0)]
     comparison_eval_servers: usize,
     #[arg(long)]
     ppo_verify_shapes: bool,
@@ -93,7 +94,6 @@ fn main() -> Result<(), String> {
         args.native_evaluators,
         args.native_batch_size,
         args.native_batch_work,
-        args.comparison_eval_servers,
     ]
     .contains(&0)
     {

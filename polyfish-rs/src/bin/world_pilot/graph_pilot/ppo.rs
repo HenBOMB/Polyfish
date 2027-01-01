@@ -323,11 +323,20 @@ fn collect(args: &Args, evaluator: &Evaluator) -> Result<(), String> {
     Ok(())
 }
 
+fn backend(args: &Args) -> Result<(eval_backend::EvalBackendKind, usize), String> {
+    let kind =
+        eval_backend::resolve_eval_backend_kind(&args.ppo_backend).map_err(|e| e.to_string())?;
+    let workers = eval_backend::resolve_eval_servers(kind, args.comparison_eval_servers)
+        .map_err(|_| "--ppo-backend candle supports only one --comparison-eval-servers worker")?;
+    Ok((kind, workers))
+}
+
 pub(super) fn run(args: &Args) -> Result<(), String> {
     let model_path = args
         .comparison_ppo
         .as_deref()
         .ok_or("ppo-collect needs --comparison-ppo")?;
+    let (backend, workers) = backend(args)?;
     let device = eval_backend::select_device().map_err(|e| e.to_string())?;
     let vb = unsafe {
         candle_nn::VarBuilder::from_mmaped_safetensors(
@@ -338,16 +347,13 @@ pub(super) fn run(args: &Args) -> Result<(), String> {
     }
     .map_err(|e| e.to_string())?;
     let model = Arc::new(PolyZeroNet::new(vb).map_err(|e| e.to_string())?);
-    let backend =
-        eval_backend::resolve_eval_backend_kind(&args.ppo_backend).map_err(|e| e.to_string())?;
-    let workers = args.comparison_eval_servers.max(1);
     let (servers, _, evaluator, _) = eval_backend::build_two_player_evaluators(
         backend,
         workers,
         EvalServerConfig {
             max_batch: 256,
             coalesce_timeout: Duration::from_millis(1),
-            cache_capacity: Some(524288 / workers),
+            cache_capacity: eval_backend::split_cache_capacity(524288, workers),
             pipeline_workers: 2,
         },
         PlayerBackend {
@@ -359,6 +365,18 @@ pub(super) fn run(args: &Args) -> Result<(), String> {
 
     let result = collect(args, &evaluator);
     drop(evaluator);
-    drop(servers);
+    for server in servers {
+        server.shutdown();
+    }
     result
+}
+
+#[test]
+fn candle_collection_uses_one_server() {
+    let mut args = Args::parse_from(["world_pilot", "ppo-collect", "--ppo-backend", "candle"]);
+    assert_eq!(backend(&args).unwrap().1, 1);
+    args.comparison_eval_servers = 1;
+    assert_eq!(backend(&args).unwrap().1, 1);
+    args.comparison_eval_servers = 2;
+    assert!(backend(&args).is_err());
 }
