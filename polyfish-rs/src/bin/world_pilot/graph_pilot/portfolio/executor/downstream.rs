@@ -34,7 +34,7 @@ fn candidates(row: &Value, played: usize) -> Vec<usize> {
 
 pub(super) fn fork(b: &Board) -> Board {
     // Neither seat advances automatically. Both use the same observed-action loop below.
-    let mut branch = Board::from_game(b.game.clone(), b.seed, None, b.opponent, false, true);
+    let mut branch = Board::from_game(b.game.clone(), b.seed, None, b.opponent, true);
     branch.bots = b.bots.each_ref().map(Strategist::fork);
     branch.actors = b
         .actors
@@ -68,7 +68,7 @@ pub(super) fn play(
         if actor == seat && branch.portfolio.is_none() {
             break;
         }
-        prepare(&mut branch)?;
+        branch.prepare()?;
         let legal = &branch.decision.as_ref().unwrap().legal;
         let index = if actor == seat && used < path.len() {
             let mut matching = legal
@@ -84,12 +84,12 @@ pub(super) fn play(
         } else {
             fallback |= actor == seat;
             let view = observation(&branch.game, actor);
-            expert(&mut branch, &view)?
+            branch.expert(&view)?
         };
         let action = branch.decision.as_ref().unwrap().legal[index].as_ref();
         let moves = if actor == seat { &mut own } else { &mut reply };
         moves.push(move_code(action, 11));
-        commit(&mut branch, index)?;
+        branch.step(index)?;
     }
     if used != path.len() {
         return Ok(json!({"line":line,"legal":false,"used":used,"own":own,
@@ -160,11 +160,9 @@ mod tests {
             MapSize::Tiny,
             ModeType::Might,
             FixedPolicy::Strategist,
-            false,
             true,
         );
-        b.teacher_goals = true;
-        prepare(&mut b).unwrap();
+        b.prepare().unwrap();
         let seat = b.game.current_player_id();
         let view = observation(&b.game, seat);
         let ctx = Context::new(&view, b.portfolio.as_ref().unwrap(), false);
@@ -182,7 +180,7 @@ mod tests {
         assert_eq!(run(&[codes[stop]]), first);
         assert_eq!(first["reply"].as_array().unwrap().last().unwrap()[0], 10);
         assert_eq!(first["fallback"], false);
-        commit(&mut b, stop).unwrap();
+        b.step(stop).unwrap();
         assert_eq!(
             first["after"],
             json!(features::state(&observation(&b.game, seat), seat))

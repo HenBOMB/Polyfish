@@ -88,17 +88,10 @@ pub(super) fn seeds(args: &Args) -> Result<Vec<SeedEntry>, String> {
             })
             .collect::<Result<Vec<_>, String>>()?
     };
-    if args.actor_chunks_split.is_some()
-        || (args.mode == Mode::GraphPortfolio && args.output.is_some())
+    if (args.mode == Mode::GraphPortfolio && args.output.is_some())
         || matches!(
             args.mode,
-            Mode::GreedyReplay
-                | Mode::StrategistReplay
-                | Mode::GraphForkPanel
-                | Mode::GraphMoveForks
-                | Mode::GraphSequenceCorpus
-                | Mode::GraphMirror
-                | Mode::PpoCollect
+            Mode::StrategistReplay | Mode::GraphMirror | Mode::PpoCollect
         )
     {
         check_training_seeds(&rows)?;

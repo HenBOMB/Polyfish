@@ -55,7 +55,7 @@ pub(super) fn append_attacks(
             if targets.contains(&landing) && get_unit_at(&view.state, landing as i32).is_none() {
                 offer(source, landing, first, false);
             }
-            let Some(after) = fork_panel::preview(view, mv.as_ref()) else {
+            let Some(after) = strategist::preview(view, mv.as_ref()) else {
                 continue;
             };
             for hit in legal_in_view(&after, &after) {
@@ -101,103 +101,13 @@ pub(super) fn sets_up_attack(view: &Game, mv: &dyn Move, tile: usize) -> bool {
     if mv.move_type() != MoveType::Step || !visible(view, landing) || !visible(view, tile) {
         return false;
     }
-    fork_panel::preview(view, mv).is_some_and(|after| {
+    strategist::preview(view, mv).is_some_and(|after| {
         legal_in_view(&after, &after).iter().any(|hit| {
             hit.move_type() == MoveType::Attack
                 && hit.source_idx() == Ok(landing)
                 && hit.target_idx() == Ok(tile)
         })
     })
-}
-
-pub(super) struct Fork {
-    pub root: String,
-    pub index: usize,
-    pub actions: Vec<Value>,
-    pub pre: Option<[crate::terminal::TerminalSide; 2]>,
-}
-
-impl Fork {
-    pub(super) fn finish(
-        self,
-        board: &mut Board,
-        turn: TurnTrace,
-        setup: &[Option<usize>],
-        entry: &[bool],
-        witnessed: &[bool],
-    ) -> Result<Value, String> {
-        let pov = turn.seat;
-        let mut outcomes = Vec::new();
-        let mut replies = Vec::new();
-        let mut reply_stats = Vec::new();
-        let mut reply_control = Vec::new();
-        let mut values = Vec::new();
-        let attack_orders: Vec<_> = turn
-            .selected
-            .iter()
-            .enumerate()
-            .filter_map(|(i, &selected)| {
-                let order = turn.candidates[selected];
-                (order.0 == ATTACK).then_some((i, order))
-            })
-            .collect();
-        for opponent in [FixedPolicy::Strategist, FixedPolicy::Greedy] {
-            let mut game = board.game.clone();
-            let mut events = board.events.clone();
-            let mut bots = board.bots.each_ref().map(Strategist::fork);
-            if !is_game_over(&game.state) && game.current_player_id() != pov {
-                fork_panel::fixed_turn(&mut game, &mut events, opponent, &mut bots)?;
-            }
-            let view = observation(&game, pov);
-            let frame = board
-                .encoder
-                .observed_frame(&game, &view.state, pov, false)?;
-            replies.push(pack_base64(&frame));
-            reply_stats.push(events.outcome(&game, result_of(&game, pov).2).sides);
-            reply_control.push(
-                attack_orders
-                    .iter()
-                    .map(|&(_, Order(_, _, tile))| {
-                        [owns(&game, pov, tile), occupies(&game, pov, tile)]
-                    })
-                    .collect::<Vec<_>>(),
-            );
-            for _ in 0..2 * (board.game.state.settings.max_turns + 2) {
-                if is_game_over(&game.state) {
-                    break;
-                }
-                let policy = if game.current_player_id() == pov {
-                    FixedPolicy::Strategist
-                } else {
-                    opponent
-                };
-                fork_panel::fixed_turn(&mut game, &mut events, policy, &mut bots)?;
-            }
-            if !is_game_over(&game.state) {
-                return Err("planner fork continuation did not reach a valid ending".into());
-            }
-            let (result, _, elimination) = result_of(&game, pov);
-            values.push((result + 1.) / 2.);
-            outcomes.push(events.outcome(&game, elimination));
-        }
-        let attacks: Vec<_> = attack_orders
-            .iter()
-            .enumerate()
-            .map(|(slot, &(i, order @ Order(_, _, tile)))| {
-                json!({"order":order,"setup":setup[i].is_some(),"entered":entry[i],"engaged":witnessed[i],
-                "fulfilled":turn.completed[i],"own_end_owned":owns(&board.game,pov,tile),
-                "own_end_occupied":occupies(&board.game,pov,tile),
-                "reply_owned":reply_control[0][slot][0],"reply_occupied":reply_control[0][slot][1]})
-            })
-            .collect();
-        Ok(
-            json!({"terminal":true,"id":format!("{}:{}",self.root,self.index),"root":self.root,
-            "branch":self.index,"seed":board.seed,"seat":pov,"turn":turn.turn,"actions":self.actions,
-            "pre":turn.end,"reply":replies[0],"greedy_reply":replies[1],"pre_stats":self.pre,
-            "reply_stats":reply_stats,"outcomes":outcomes,"value":(values[0]+values[1])/2.,
-            "values":values,"completed":turn.completed,"attacks":attacks,"funding":turn.funding}),
-        )
-    }
 }
 
 #[cfg(test)]
@@ -269,17 +179,10 @@ mod tests {
             None,
             FixedPolicy::Strategist,
             false,
-            false,
         );
-        executing.teacher_goals = true;
-        executing.state().unwrap();
-        let decision = executing.decision.as_ref().unwrap();
-        let assigned = decision
-            .candidates
-            .iter()
-            .position(|&order| order == Order(ATTACK, source as usize, city as usize))
-            .unwrap();
-        executing.execute_turn(vec![assigned]).unwrap();
+        let attack = Order(ATTACK, source as usize, city as usize);
+        executing.assign(vec![attack], &[0]).unwrap();
+        executing.execute_turn().unwrap();
         assert_eq!(executing.metrics.orders[ATTACK as usize], 1);
         assert_eq!(executing.metrics.witnessed_met[ATTACK as usize], 1);
 

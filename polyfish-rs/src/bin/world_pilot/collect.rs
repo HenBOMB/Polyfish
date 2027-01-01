@@ -1,7 +1,6 @@
 pub(super) use crate::goal::{catalog, goal_reached};
 pub(super) use crate::seeding::{SeedEntry, seed_game, seeds};
 pub(super) use crate::terminal::{TerminalEvents, TerminalOutcome, result_of};
-pub(super) use crate::trajectory::TrajectorySink;
 pub(super) use polyfish::Action;
 pub(super) use polyfish::functions::is_game_over;
 pub(super) use polyfish::game::Game;
@@ -9,8 +8,9 @@ pub(super) use polyfish::moves::Move;
 pub(super) use polyfish::states::GameState;
 pub(super) use polyfish::types::{MoveType, StructureType};
 pub(super) use serde::{Deserialize, Serialize};
-pub(super) use serde_json::{Value, json};
-pub(super) use std::time::Instant;
+#[cfg(all(feature = "metal-eval", target_os = "macos"))]
+pub(super) use serde_json::Value;
+pub(super) use serde_json::json;
 
 use polyfish::ai::mapper::DecomposedMapper;
 use polyfish::research;
@@ -31,6 +31,7 @@ pub(super) fn legal_in_view(game: &Game, view: &Game) -> Vec<Box<dyn Move>> {
     moves
 }
 
+#[cfg(all(feature = "metal-eval", target_os = "macos"))]
 pub(super) fn greedy_index(view: &Game, moves: &[Box<dyn Move>]) -> Option<usize> {
     if moves.len() == 1 {
         return Some(0);
@@ -49,7 +50,8 @@ pub(super) fn commit(
     mv: &dyn Move,
 ) -> Result<polyfish::actions::UndoCallback, String> {
     let action = Action::from_move(mv).map_err(|e| e.to_string())?;
-    game.play(&action).map_err(|e| format!("turn {} {action:?} ({mv:?}): {e}", game.turn()))
+    game.play(&action)
+        .map_err(|e| format!("turn {} {action:?} ({mv:?}): {e}", game.turn()))
 }
 
 pub(super) fn move_code(mv: &dyn Move, size: usize) -> [usize; 4] {

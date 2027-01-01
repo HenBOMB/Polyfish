@@ -111,13 +111,13 @@ fn choose<'a>(candidates: impl Iterator<Item = &'a Stats>, parent: Option<usize>
     best.expect("no searched action").0
 }
 
-fn solve(
+pub(super) fn search(
     b: &Board,
     view: Game,
     w: &[f32],
     cfg: &Config,
     metrics: &mut Metrics,
-) -> Result<(Node, usize), String> {
+) -> Result<(usize, Vec<Code>), String> {
     let (tree, start) = Tree::new(b, view, w, cfg);
     let mut root = Node::new(start);
     root.expand(&tree, metrics)?;
@@ -140,45 +140,8 @@ fn solve(
             )
         }
     };
-    Ok((root, index))
-}
-
-pub(super) fn search(
-    b: &Board,
-    view: Game,
-    w: &[f32],
-    cfg: &Config,
-    metrics: &mut Metrics,
-) -> Result<(usize, Vec<Code>), String> {
-    let (root, index) = solve(b, view, w, cfg, metrics)?;
     let choice = &root.children.as_ref().unwrap()[index].position;
     Ok((choice.first, choice.plan.clone()))
-}
-
-pub(super) fn inspect(
-    b: &Board,
-    view: Game,
-    w: &[f32],
-    cfg: &Config,
-) -> Result<(Vec<Code>, Value), String> {
-    let (root, index) = solve(b, view, w, cfg, &mut Metrics::default())?;
-    let children = root.children.as_ref().unwrap();
-    let options: Vec<_> = children.iter().map(|n| json!({
-        "action":n.position.plan[0], "visits":n.stats.visits, "goal":n.stats.best_goal, "mean":n.stats.mean()
-    })).collect();
-    let mut node = &children[index];
-    while let Some(next) = node
-        .children
-        .as_ref()
-        .filter(|v| v.iter().any(|n| n.stats.visits > 0))
-    {
-        let pick = choose(next.iter().map(|n| &n.stats), None);
-        node = &next[pick];
-    }
-    Ok((
-        node.position.plan.clone(),
-        json!({"index":index,"options":options}),
-    ))
 }
 
 #[cfg(test)]

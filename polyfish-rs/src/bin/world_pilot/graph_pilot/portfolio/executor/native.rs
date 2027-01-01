@@ -5,10 +5,6 @@ use catalog::Input;
 #[path = "reveal.rs"]
 mod reveal;
 
-#[path = "explore_stages.rs"]
-mod explore_stages;
-pub(super) use explore_stages::stages;
-
 pub fn weights(path: &Path) -> Result<Vec<f32>, String> {
     let bytes = fs::read(path.join("actor.f32")).map_err(|e| e.to_string())?;
     if bytes.len() != 106059 * 4 {

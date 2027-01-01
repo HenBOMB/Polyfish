@@ -3,16 +3,11 @@ use crate::metal_pilot::{MetalPilot, Pending};
 use std::collections::HashSet;
 use std::sync::mpsc::{TryRecvError, sync_channel};
 
-#[path = "native_batch_metal_obs_probe.rs"]
-mod obs_probe;
-use obs_probe::ObsProbe;
-
 enum Envelope {
     Scores {
         plans: Vec<PlanJob>,
         actors: Vec<ActorJob>,
     },
-    Sequences(Vec<SequenceJob>),
 }
 
 enum InFlight {
@@ -21,10 +16,6 @@ enum InFlight {
         plans: Vec<Reply>,
         actors: Vec<Reply>,
     },
-    Sequences {
-        pending: Pending,
-        replies: Vec<SequenceReply>,
-    },
 }
 
 struct Config {
@@ -32,7 +23,6 @@ struct Config {
     max_batch: usize,
     max_work: usize,
     coalesce: Duration,
-    search_shape: Option<(usize, usize)>,
 }
 
 #[derive(Default)]
@@ -86,8 +76,6 @@ pub(super) fn start_metal(
         max_batch: args.native_batch_size,
         max_work: args.native_batch_work,
         coalesce: Duration::from_micros(args.native_coalesce_us),
-        search_shape: (args.goal_executor == crate::GoalExecutor::A1)
-            .then_some((args.search_width, args.search_depth)),
     };
     let handle = thread::spawn(move || run_coalescer(directory, model, receiver, config, ready));
     let result = startup
@@ -112,7 +100,6 @@ fn run_coalescer(
         max_batch,
         max_work,
         coalesce,
-        search_shape,
     } = config;
     let mut senders = Vec::new();
     let mut handles = Vec::new();
@@ -126,12 +113,7 @@ fn run_coalescer(
             thread::Builder::new()
                 .name(format!("pilot-metal-{index}"))
                 .spawn(move || {
-                    let pilot = match search_shape {
-                        Some((width, depth)) => {
-                            MetalPilot::load_for_search(&directory, &model, width, depth)
-                        }
-                        None => MetalPilot::load(&directory, &model),
-                    };
+                    let pilot = MetalPilot::load(&directory, &model);
                     let Ok(pilot) = pilot else {
                         let _ = started.send(Err(pilot.err().unwrap_or_default()));
                         return json!({"error":"Metal pilot load failed"});
@@ -161,10 +143,6 @@ fn run_coalescer(
     let mut pending = VecDeque::new();
     let mut stats = DispatchStats::new(max_batch);
     let mut work_profile = BatchWorkProfile::default();
-    let mut sequence_coalesce_ns = 0u128;
-    let mut sequence_send_block_ns = 0u128;
-    let mut deferred_requests = 0u64;
-    let skip_incompatible = std::env::var("POLYFISH_PILOT_COALESCE_INTERLEAVED").as_deref() == Ok("1");
     let compact_states = std::env::var("POLYFISH_PILOT_COMPACT_STATES")
         .map(|value| value != "0")
         .unwrap_or(true);
@@ -173,13 +151,6 @@ fn run_coalescer(
         .parse::<usize>()
         .ok()
         .filter(|value| *value >= 256 && value.is_power_of_two());
-    let mut obs_probe = std::env::var_os("POLYFISH_PILOT_OBS_PROBE").map(|_| {
-        let capacity = std::env::var("POLYFISH_PILOT_OBS_PROBE_CAP")
-            .ok()
-            .and_then(|value| value.parse::<usize>().ok())
-            .unwrap_or(4096);
-        ObsProbe::new(capacity)
-    });
     let mut dispatched = 0usize;
     loop {
         let first = if let Some(request) = pending.pop_front() {
@@ -192,7 +163,6 @@ fn run_coalescer(
         let deadline = Instant::now() + coalesce;
         let coalesce_started = Instant::now();
         let mut move_rejected = false;
-        let mut separate_dispatch = false;
         let mut actor_work = first.legal_count();
         let mut batch = vec![first];
         let mut deferred = VecDeque::new();
@@ -205,16 +175,6 @@ fn run_coalescer(
                     .ok()
             };
             let Some(request) = next else { break };
-            if !batch[0].can_batch_with(&request) {
-                if skip_incompatible {
-                    deferred.push_back(request);
-                    deferred_requests += 1;
-                    continue;
-                }
-                pending.push_front(request);
-                separate_dispatch = true;
-                break;
-            }
             if actor_work + request.legal_count() > max_work {
                 deferred.push_back(request);
                 move_rejected = true;
@@ -229,24 +189,6 @@ fn run_coalescer(
         }
         let index = dispatched % workers;
         dispatched += 1;
-        if matches!(batch[0], Request::Sequence(_)) {
-            let jobs = batch
-                .into_iter()
-                .map(|request| match request {
-                    Request::Sequence(job) => job,
-                    _ => unreachable!("sequence requests are batched separately"),
-                })
-                .collect::<Vec<_>>();
-            stats.sequence_requests += jobs.len() as u64;
-            stats.sequence_dispatches += 1;
-            sequence_coalesce_ns += coalesce_started.elapsed().as_nanos();
-            let send_started = Instant::now();
-            if let Err(error) = senders[index].send(Envelope::Sequences(jobs)) {
-                fail(error.0, "Metal pilot worker stopped");
-            }
-            sequence_send_block_ns += send_started.elapsed().as_nanos();
-            continue;
-        }
         let mut plans = Vec::new();
         let mut actors = Vec::new();
         for request in batch {
@@ -269,7 +211,6 @@ fn run_coalescer(
                     queued,
                     reply,
                 }),
-                Request::Sequence(_) => unreachable!("sequence requests are batched separately"),
             }
         }
         work_profile.envelopes += 1;
@@ -323,8 +264,7 @@ fn run_coalescer(
         work_profile.move_rejected += move_rejected as u64;
         work_profile.deadline_underfull += (plans.len() + actors.len() < max_batch
             && actor_work < max_work
-            && !move_rejected
-            && !separate_dispatch) as u64;
+            && !move_rejected) as u64;
         work_profile.coalesce_ns += coalesce_started.elapsed().as_nanos();
         stats.plan_batch_histogram[plans.len()] += (!plans.is_empty()) as u64;
         stats.actor_batch_histogram[actors.len()] += (!actors.is_empty()) as u64;
@@ -340,9 +280,6 @@ fn run_coalescer(
             .sum::<u128>();
         stats.mixed_dispatches += (!plans.is_empty() && !actors.is_empty()) as u64;
         stats.fused_dispatches += (!plans.is_empty() && !actors.is_empty()) as u64;
-        if let Some(probe) = obs_probe.as_mut() {
-            probe.record(&plans, &actors, index);
-        }
         let envelope = Envelope::Scores { plans, actors };
         let send_started = Instant::now();
         if let Err(error) = senders[index].send(envelope) {
@@ -371,12 +308,6 @@ fn run_coalescer(
         .unwrap_or(0);
     json!({"backend":"metal","actor_requests":stats.actor_requests,
         "plan_requests":stats.plan_requests,
-        "sequence_requests":stats.sequence_requests,"sequence_dispatches":stats.sequence_dispatches,
-        "sequence_coalesce_seconds":sequence_coalesce_ns as f64/1e9,
-        "sequence_send_block_seconds":sequence_send_block_ns as f64/1e9,
-        "deferred_interleaved_requests":deferred_requests,
-        "search_width":search_shape.map(|(width, _)| width),
-        "search_depth":search_shape.map(|(_, depth)| depth),
         "actor_queue_seconds":stats.actor_queue_ns as f64/1e9,
         "plan_queue_seconds":stats.plan_queue_ns as f64/1e9,
         "mixed_dispatches":stats.mixed_dispatches,
@@ -385,7 +316,7 @@ fn run_coalescer(
         "batch_histogram":stats.actor_batch_histogram,
         "plan_batch_histogram":stats.plan_batch_histogram,
         "batch_work":work_profile.report(),
-        "worker_reports":reports,"observation_probe":obs_probe.map(|probe| probe.report())})
+        "worker_reports":reports})
 }
 
 fn fail(envelope: Envelope, error: &str) {
@@ -397,11 +328,6 @@ fn fail(envelope: Envelope, error: &str) {
                 .chain(actors.into_iter().map(|job| job.reply))
             {
                 let _ = reply.send(Err(error.into()));
-            }
-        }
-        Envelope::Sequences(jobs) => {
-            for job in jobs {
-                let _ = job.reply.send(Err(error.into()));
             }
         }
     }
@@ -428,38 +354,10 @@ fn submit(pilot: &MetalPilot, envelope: Envelope) -> Option<InFlight> {
                 }
             }
         }
-        Envelope::Sequences(jobs) => {
-            let temperature = jobs[0].sampling.map(|(temperature, _)| temperature);
-            let mut seeds = Vec::new();
-            let (inputs, replies): (Vec<_>, Vec<_>) = jobs
-                .into_iter()
-                .map(|job| {
-                    if let Some((_, seed)) = job.sampling {
-                        seeds.push(seed);
-                    }
-                    (job.input, job.reply)
-                })
-                .unzip();
-            let submitted = match temperature {
-                Some(temperature) => {
-                    pilot.submit_sequence_with_root_sampling(inputs, temperature, &seeds)
-                }
-                None => pilot.submit_sequence(inputs),
-            };
-            match submitted {
-                Ok(pending) => Some(InFlight::Sequences { pending, replies }),
-                Err(error) => {
-                    for reply in replies {
-                        let _ = reply.send(Err(error.clone()));
-                    }
-                    None
-                }
-            }
-        }
     }
 }
 
-fn finish(pilot: &MetalPilot, work: InFlight) {
+fn finish(work: InFlight) {
     match work {
         InFlight::Scores {
             pending,
@@ -481,25 +379,6 @@ fn finish(pilot: &MetalPilot, work: InFlight) {
                     .err()
                     .unwrap_or_else(|| "Metal score batch length mismatch".into());
                 for reply in plans.into_iter().chain(actors) {
-                    let _ = reply.send(Err(error.clone()));
-                }
-            }
-        },
-        InFlight::Sequences { pending, replies } => match pending.finish_sequence(pilot) {
-            Ok(rows) if rows.len() == replies.len() => {
-                for (reply, paths) in replies.into_iter().zip(rows) {
-                    let winner = paths
-                        .into_iter()
-                        .next()
-                        .ok_or_else(|| "Metal sequence batch returned no legal root".into());
-                    let _ = reply.send(winner);
-                }
-            }
-            result => {
-                let error = result
-                    .err()
-                    .unwrap_or_else(|| "Metal sequence batch length mismatch".into());
-                for reply in replies {
                     let _ = reply.send(Err(error.clone()));
                 }
             }
@@ -547,7 +426,7 @@ fn run_worker(pilot: MetalPilot, receiver: Receiver<Envelope>) -> Value {
             }
         }
         if let Some(work) = pending.pop_front() {
-            finish(&pilot, work);
+            finish(work);
         }
     }
     let mut report = pilot.timing_report();

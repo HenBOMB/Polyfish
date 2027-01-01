@@ -9,18 +9,14 @@ mod arena;
 mod catalog;
 mod downstream;
 mod exact;
-mod explore;
 mod features;
 mod generator;
 mod mcts;
 mod native;
 mod panel;
-mod probe;
 mod refresh;
 mod school;
-mod target;
 mod vocabulary;
-mod witness;
 pub(super) use panel::Bridge;
 #[cfg(test)]
 mod tests;
@@ -49,11 +45,11 @@ impl Pruning {
 }
 
 #[derive(Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub(super) struct Config {
     pub pruning: Option<Pruning>,
     #[serde(default)]
     pub reveal_budget: usize,
-    pub reveal_replay: Option<PathBuf>,
     #[serde(default)]
     pub unique_exploration: bool,
     #[serde(default)]
@@ -111,8 +107,6 @@ pub(super) struct Config {
     pub full_strategist: bool,
     #[serde(default)]
     pub simulations: usize,
-    #[serde(default)]
-    pub probe_simulations: usize,
 }
 
 impl Config {
@@ -122,50 +116,6 @@ impl Config {
         }
         Ok(())
     }
-}
-
-fn prepare(board: &mut Board) -> Result<(), String> {
-    board.prepare(false)?;
-    if board.portfolio.is_none() {
-        let selected = board.teacher_selection().ok_or("missing turn plan")?;
-        let decision = board.decision.take().unwrap();
-        board.plan(&decision, selected)?;
-        board.decision = Some(decision);
-    }
-    Ok(())
-}
-
-fn expert(board: &mut Board, view: &Game) -> Result<usize, String> {
-    let p = board.portfolio.as_ref().unwrap();
-    let mut list = p.orders.clone();
-    for (i, Order(k, s, d)) in list.iter_mut().enumerate() {
-        if *k == ATTACK {
-            if !p.remaining[i] && planner::occupies(view, view.current_player_id(), *d) {
-                *s = *d;
-            } else if let Some(landing) = p.attack_setup[i] {
-                *s = landing;
-            }
-        }
-    }
-    let actor =
-        board.actors[(view.current_player_id() - 1) as usize].get_or_insert_with(Strategist::new);
-    orders::strategist_choice(
-        actor,
-        view,
-        &board.decision.as_ref().unwrap().legal,
-        &list,
-        &p.remaining,
-        &p.witnessed,
-    )
-    .ok_or_else(|| "no teacher move".to_string())
-}
-
-fn commit(board: &mut Board, action: usize) -> Result<(), String> {
-    board.step(Command {
-        plan: None,
-        action,
-        audit_scores: None,
-    })
 }
 
 fn sample(mut board: Board, path: &Path) -> Result<Value, String> {
@@ -180,10 +130,10 @@ fn sample(mut board: Board, path: &Path) -> Result<Value, String> {
     };
     let mut kinds = [0usize; 12];
     while !is_game_over(&board.game.state) {
-        prepare(&mut board)?;
+        board.prepare()?;
         let seat = board.game.current_player_id();
         let view = observation(&board.game, seat);
-        let choice = expert(&mut board, &view)?;
+        let choice = board.expert(&view)?;
         let ctx = Context::new(&view, board.portfolio.as_ref().unwrap(), false);
         let legal = &board.decision.as_ref().unwrap().legal;
         let k = move_code(legal[choice].as_ref(), 11)[0];
@@ -201,7 +151,7 @@ fn sample(mut board: Board, path: &Path) -> Result<Value, String> {
             write(&ctx.row(mv.as_ref(), true))?;
         }
         let start = ctx.raw;
-        commit(&mut board, choice)?;
+        board.step(choice)?;
         let next = if k == 10 {
             start
         } else {
@@ -225,11 +175,6 @@ pub(super) fn run(
 ) -> Result<Value, String> {
     let start = Instant::now();
     config.check_seeds(entries)?;
-    let mut config = config;
-    let exploration = config.kind == "explore";
-    if exploration {
-        config.kind = "metal".into();
-    }
     if config.training_rows && (config.follow.is_none() || config.kind != "metal") {
         return Err("training requires a recorded Metal panel".into());
     }
@@ -240,22 +185,6 @@ pub(super) fn run(
         );
     }
     adaptive::validate(&config)?;
-    if config.reveal_replay.is_some()
-        && (exploration
-            || config.kind != "metal"
-            || !config.might
-            || !config.full_strategist
-            || !config.binary
-            || !config.rerank
-            || !config.audit
-            || !config.fog_audit
-            || config.burst != 3
-            || config.adaptive.is_some()
-            || config.follow.is_some()
-            || config.panel.is_some())
-    {
-        return Err("unsupported focused exploration replay".into());
-    }
     if config.reveal_budget > 0
         && (config.reveal_budget > 4
             || config.reveal_budget >= config.width
@@ -286,14 +215,10 @@ pub(super) fn run(
                 ModeType::Domination
             },
             FixedPolicy::Strategist,
-            false,
             config.full_strategist,
         );
-        b.teacher_goals = true;
-        if config.reveal_replay.is_none() {
-            b.exploration.deconflict = config.unique_exploration;
-            b.exploration.measure = config.fog_audit;
-        }
+        b.exploration.deconflict = config.unique_exploration;
+        b.exploration.measure = config.fog_audit;
         if config.full_strategist {
             b.play_metrics = true;
             b.events.track_play_style();
@@ -312,15 +237,9 @@ pub(super) fn run(
     }
     if !matches!(
         config.kind.as_str(),
-        "bound" | "policy" | "metal" | "exact" | "mcts" | "target"
+        "bound" | "policy" | "metal" | "exact" | "mcts"
     ) || (config.kind == "mcts" && (!(1..=4096).contains(&config.simulations) || config.blind))
         || (config.kind != "mcts" && config.simulations != 0)
-        || (config.probe_simulations != 0
-            && (config.probe_simulations > 4096
-                || config.follow.is_none()
-                || config.kind != "metal"
-                || !config.full_strategist
-                || config.blind))
         || !(1..=12).contains(&config.width)
         || !(1..=10).contains(&config.depth)
         || !(1..=10).contains(&config.burst)
@@ -359,15 +278,6 @@ pub(super) fn run(
             board.advance_opponent()?;
             boards.push(board);
         }
-    }
-    if exploration {
-        return explore::replay(boards, pool, &config);
-    }
-    if config.kind == "target" {
-        return target::replay(boards, pool, &config);
-    }
-    if let Some(path) = &config.reveal_replay {
-        boards = explore::turn_starts(boards, pool, path, &config)?;
     }
     arena::play(boards, pool, &config, bridge)
 }

@@ -11,12 +11,12 @@ use polyfish::settings::{get_unit_setting, has_skill};
 use polyfish::types::{
     AbilityType, ModeType, MoveType, SkillType, StructureType, TechnologyType, TerrainType,
 };
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 
 pub(super) const CAPTURE: u8 = 0;
 const APPROACH: u8 = 1;
 pub(super) const EXPLORE: u8 = 2;
-const DEFEND: u8 = 3;
+pub(super) const DEFEND: u8 = 3;
 pub(super) const SAVE_FOR_TECH: u8 = 4;
 pub(super) const ATTACK: u8 = 5;
 pub(super) const ORDER_KINDS: usize = 6;
@@ -28,7 +28,7 @@ const STEP_PREFERENCE: f32 = 2.0;
 pub(super) const MAX_ORDERS: usize = 7;
 
 /// A kind, source tile or no-unit marker, and destination tile or technology ID.
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
 pub(super) struct Order(pub u8, pub usize, pub usize);
 
 impl Order {
@@ -348,16 +348,6 @@ pub(super) fn teacher_plan(
     scores: &[f32],
     funding_goal: Option<Order>,
     limit: usize,
-) -> Vec<usize> {
-    teacher_plan_with_attacks(candidates, moves, scores, funding_goal, limit, &[])
-}
-
-pub(super) fn teacher_plan_with_attacks(
-    candidates: &[Order],
-    moves: &[Box<dyn Move>],
-    scores: &[f32],
-    funding_goal: Option<Order>,
-    limit: usize,
     attacks: &[super::planner::AttackCandidate],
 ) -> Vec<usize> {
     let mut best = BTreeMap::<usize, f32>::new();
@@ -414,36 +404,6 @@ pub(super) fn teacher_plan_with_attacks(
     selected
 }
 
-pub(super) fn teacher_choice(
-    baseline: usize,
-    view: &Game,
-    moves: &[Box<dyn Move>],
-    scores: &[f32],
-    active: &[Order],
-) -> usize {
-    let original = moves[baseline].as_ref();
-    let score = scores[baseline];
-    if original.move_type() != MoveType::Step || score >= 90.0 || score <= 0.0 {
-        return baseline;
-    }
-    moves
-        .iter()
-        .zip(scores)
-        .enumerate()
-        .filter(|(_, (action, candidate_score))| {
-            **candidate_score > 0.0
-                && **candidate_score + STEP_PREFERENCE >= score
-                && action.source_idx() == original.source_idx()
-                && active
-                    .iter()
-                    .any(|&order| ready(order, view, action.as_ref()))
-        })
-        .max_by(|(left_i, (_, left)), (right_i, (_, right))| {
-            left.total_cmp(right).then_with(|| right_i.cmp(left_i))
-        })
-        .map_or(baseline, |(idx, _)| idx)
-}
-
 fn keeps_hold(view: &Game, action: &dyn Move, held: &[usize]) -> bool {
     let Ok(source) = action.source_idx() else {
         return true;
@@ -453,7 +413,7 @@ fn keeps_hold(view: &Game, action: &dyn Move, held: &[usize]) -> bool {
     }
     match action.move_type() {
         MoveType::Step => action.target_idx() == Ok(source),
-        MoveType::Attack => super::super::fork_panel::preview(view, action).is_some_and(|after| {
+        MoveType::Attack => super::super::strategist::preview(view, action).is_some_and(|after| {
             get_unit_at(&after.state, source as i32)
                 .is_some_and(|unit| unit.owner == view.current_player_id())
         }),
@@ -635,29 +595,6 @@ mod tests {
         assert!(!served(Order(DEFEND, 38, 38), &EndTurnMove));
     }
 
-    #[test]
-    fn teacher_respects_the_autonomous_score_gap_and_tactical_choice() {
-        let game = Game::new();
-        let moves: Vec<Box<dyn Move>> = vec![
-            Box::new(StepMove::new(8, 9)),
-            Box::new(StepMove::new(8, 10)),
-            Box::new(CaptureMove::new(16)),
-        ];
-        let active = [Order(APPROACH, 8, 10)];
-        assert_eq!(
-            teacher_choice(0, &game, &moves, &[50., 49., 0.], &active),
-            1
-        );
-        assert_eq!(
-            teacher_choice(0, &game, &moves, &[50., 47., 0.], &active),
-            0
-        );
-        assert_eq!(
-            teacher_choice(2, &game, &moves, &[51., 50., 60.], &active),
-            2
-        );
-    }
-
     fn two_village_board() -> Game {
         let mut game = Game::new();
         game.state.settings.size = 7;
@@ -713,40 +650,6 @@ mod tests {
             },
         );
         game
-    }
-
-    #[test]
-    fn teacher_captures_two_villages_and_explores_in_one_turn() {
-        let mut game = two_village_board();
-        let initial_view = observation(&game, 1);
-        let active = [
-            Order(CAPTURE, 16, 16),
-            Order(CAPTURE, 32, 32),
-            Order(EXPLORE, 46, 47),
-        ];
-        let offered = candidates(&initial_view, &legal_actions(&game, &initial_view));
-        assert!(
-            active.iter().all(|order| offered.contains(order)),
-            "{offered:?}"
-        );
-        let mut teacher = Strategist::new();
-        for _ in 0..24 {
-            let view = observation(&game, 1);
-            let legal = legal_actions(&game, &view);
-            let (baseline, scores) = teacher.choose_and_score(&view, &legal);
-            let index = teacher_choice(baseline.unwrap(), &view, &legal, &scores, &active);
-            let action = legal[index].as_ref();
-            if action.move_type() == MoveType::EndTurn {
-                break;
-            }
-            drop(game.play(&Action::from_move(action).unwrap()).unwrap());
-        }
-        assert_eq!(game.current_player_id(), 1);
-        assert!(
-            active
-                .iter()
-                .all(|&order| completed(order, &initial_view, &game, 1))
-        );
     }
 
     #[test]

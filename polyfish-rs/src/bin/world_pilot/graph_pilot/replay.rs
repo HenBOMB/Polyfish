@@ -1,21 +1,27 @@
-pub(super) fn fixed_replay(args: &Args, policy: FixedPolicy) -> Result<(), String> {
+use super::comparison::{Player, play_game};
+use super::*;
+use polyfish::replay::load_replay;
+
+pub(super) fn strategist_replay(args: &Args) -> Result<(), String> {
     let output = graph_output(args)?;
     let entries = seeds(args)?;
     pool(args)?.install(|| {
         entries.par_iter().try_for_each(|&entry| {
-            collect_fixed_replay(output, entry, args.max_turns, policy)
+            collect_strategist_replay(output, entry, args.max_turns)
                 .map_err(|error| format!("seed {}: {error}", entry.seed))
         })
     })?;
-    println!("{}", json!({"games": entries.len(), "policy": policy}));
+    println!(
+        "{}",
+        json!({"games": entries.len(), "policy": "strategist"})
+    );
     Ok(())
 }
 
-fn collect_fixed_replay(
+fn collect_strategist_replay(
     output: &Path,
     entry: SeedEntry,
     max_turns: i32,
-    policy: FixedPolicy,
 ) -> Result<(), String> {
     use polyfish::replay::{
         ReplayMetadata, ReplayPlayerMetadata, ReplayRecorder, ReplayResult, ReplaySource,
@@ -50,7 +56,7 @@ fn collect_fixed_replay(
                     name: None,
                 })
                 .collect(),
-            source_diagnostics: Some(json!({"seed": entry.seed, "policy": policy})),
+            source_diagnostics: Some(json!({"seed": entry.seed, "policy": "strategist"})),
         },
     );
     for _ in 0..80 {
@@ -67,9 +73,9 @@ fn collect_fixed_replay(
                     .iter()
                     .position(|mv| mv.move_type() == MoveType::EndTurn)
             } else {
-                fork_panel::fixed_index(policy, &mut strategists[(pov - 1) as usize], &view, &moves)
+                strategists[(pov - 1) as usize].choose(&view, &moves)
             }
-            .ok_or("fixed replay policy has no legal action")?;
+            .ok_or("strategist replay policy has no legal action")?;
             let action = Action::from_move(moves[picked].as_ref()).map_err(|e| e.to_string())?;
             let _undo = game.play(&action).map_err(|e| e.to_string())?;
             recorder
@@ -80,11 +86,11 @@ fn collect_fixed_replay(
             }
         }
         if !is_game_over(&game.state) && game.current_player_id() == pov {
-            return Err("fixed replay exceeded the move guard".into());
+            return Err("strategist replay exceeded the move guard".into());
         }
     }
     if !is_game_over(&game.state) {
-        return Err("fixed replay exceeded the turn guard".into());
+        return Err("strategist replay exceeded the turn guard".into());
     }
     let (result, _, elimination) = result_of(&game, 1);
     let winner_player_id = if result > 0.0 {
@@ -172,13 +178,11 @@ pub(super) fn replay(args: &Args) -> Result<(), String> {
                 );
             }
             file_game(output, seed, |sink| {
-                let (terminal, _) = play_game(
+                let terminal = play_game(
                     &mut game,
                     seed,
                     [Player::Replay(&mut left), Player::Replay(&mut right)],
-                    args,
-                    Some(sink),
-                    true,
+                    sink,
                 )?;
                 if !left.is_empty() || !right.is_empty() {
                     return Err(format!("seed {seed}: unconsumed replay commands"));

@@ -5,7 +5,6 @@ use polyfish::functions::is_tile_explored;
 pub(super) struct Tracking {
     pub deconflict: bool,
     pub measure: bool,
-    pub stop_after_turn: bool,
     previous: Option<Vec<Order>>,
 }
 
@@ -13,7 +12,7 @@ fn footprints(before: &Game, seat: i32, orders: &[Order]) -> Vec<Vec<i32>> {
     orders
         .iter()
         .map(|&Order(kind, source, target)| {
-            if kind != 2 {
+            if kind != orders::EXPLORE {
                 return vec![];
             }
             let mut area: Vec<_> = orders::undiscovered(before, seat, source, target).collect();
@@ -27,19 +26,20 @@ impl Tracking {
     pub(super) fn repair(
         &mut self,
         view: &Game,
-        d: &Decision,
+        candidates: &[Order],
+        legal: &[Box<dyn Move>],
         scores: &[f32],
         selected: &mut Vec<usize>,
     ) {
         let old = self.measure.then(|| selected.clone());
-        explore_assignment::repair(view, &d.candidates, &d.legal, scores, selected);
+        explore_assignment::repair(view, candidates, legal, scores, selected);
         self.previous = old
             .filter(|prior| prior != selected)
-            .map(|prior| prior.into_iter().map(|i| d.candidates[i]).collect());
+            .map(|prior| prior.into_iter().map(|i| candidates[i]).collect());
     }
 
     pub(super) fn grade(&mut self, p: &Portfolio, after: &Game) -> Value {
-        let pov = p.trace.seat;
+        let pov = p.seat;
         let old = self.previous.take();
         let original = old.as_deref().unwrap_or(&p.orders);
         let targets = footprints(&p.before, pov, &p.orders);
@@ -80,7 +80,6 @@ mod tests {
                 MapSize::Tiny,
                 ModeType::Might,
                 FixedPolicy::Strategist,
-                false,
                 true,
             );
             b.exploration.measure = measure;
@@ -88,9 +87,7 @@ mod tests {
             b.turn_details = Some(vec![]);
             b.advance_opponent().unwrap();
             let start = json!(b.game.state);
-            b.prepare(false).unwrap();
-            let chosen = b.teacher_selection().unwrap();
-            b.execute_turn(chosen).unwrap();
+            b.execute_turn().unwrap();
             (
                 start,
                 json!(b.game.state),

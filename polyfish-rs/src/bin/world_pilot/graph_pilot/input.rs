@@ -23,18 +23,9 @@ pub struct Input {
 
 impl Input {
     pub fn from_frame(frame: &Frame) -> Self {
-        Self::build(frame, true)
+        Self::from_parts(&frame.observation, &frame.nodes, &frame.village, true)
     }
 
-    pub fn from_frame_unpadded(frame: &Frame) -> Self {
-        Self::build(frame, false)
-    }
-
-    fn build(frame: &Frame, padded: bool) -> Self {
-        Self::from_parts(&frame.observation, &frame.nodes, &frame.village, padded)
-    }
-
-    #[cfg(feature = "metal-eval")]
     pub(crate) fn unpack_compact(packed: &[f32]) -> Result<Self, String> {
         let (observation, rest) = packed
             .split_at_checked(OBS)

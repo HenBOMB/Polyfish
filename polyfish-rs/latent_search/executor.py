@@ -12,7 +12,7 @@ from time import perf_counter
 
 import numpy as np
 
-from . import DIAGNOSTICS, PILOT, native_env
+from . import DIAGNOSTICS, PILOT
 from .graph import PACKED
 
 OUT = DIAGNOSTICS / "executor"
@@ -70,7 +70,6 @@ def request(split, config, workers=8, games=None, *, seed_file=None):
         text=True,
         capture_output=True,
         check=False,
-        env=native_env(),
         input=json.dumps({"op": "goal_beam", "config": config}) + "\n",
     )
     if response.returncode:
@@ -257,7 +256,7 @@ def stream(
     if edge_cap is not None:
         engine = EdgeBudget(engine, edge_cap, config)
     cmd = command(selection, n, workers, binary or PILOT)
-    with subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, env=native_env()) as process:
+    with subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE) as process:
         try:
 
             def send(obj):

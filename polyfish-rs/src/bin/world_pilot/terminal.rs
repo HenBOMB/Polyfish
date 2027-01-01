@@ -101,6 +101,7 @@ pub(super) fn replay_ending(game: &Game, elimination: bool) -> &'static str {
 }
 
 impl TerminalEvents {
+    #[cfg(all(feature = "metal-eval", target_os = "macos"))]
     pub fn track_play_style(&mut self) {
         for side in &mut self.sides {
             side.play_style = Some(PlayStyle::default());

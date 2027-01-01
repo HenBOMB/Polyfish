@@ -61,7 +61,7 @@ pub(super) fn repair(
                 .all(|&j| candidates[i].compatible(candidates[j]))
         });
         let alternatives: Vec<_> = available.iter().map(|&i| candidates[i]).collect();
-        let Some(&best) = orders::teacher_plan(&alternatives, legal, scores, None, 1).first()
+        let Some(&best) = orders::teacher_plan(&alternatives, legal, scores, None, 1, &[]).first()
         else {
             break;
         };

@@ -17,12 +17,12 @@ The [predictor diary](https://github.com/HenBOMB/Polyfish/blob/fa1cc4fc28965d228
 Use Apple silicon and the project Python environment with PyTorch and safetensors. The collector smoke test creates disposable weights. It checks replay parity, native inference and resumed updates without requiring the research checkpoints.
 
 ```sh
-LIBTORCH_USE_PYTORCH=1 LIBTORCH_BYPASS_VERSION_CHECK=1 cargo build --locked --release --features world-pilot,metal-eval --bin world_pilot --bin import_replays
+cargo build --locked --release --features world-pilot,metal-eval --bin world_pilot --bin import_replays
 python -m latent_search.smoke --collector target/release/world_pilot --importer target/release/import_replays
 python -m unittest discover -s tests -p 'test_latent_*.py'
 ```
 
-The version override above covers the tested PyTorch 2.12.1 wheel with torch-sys expecting 2.12.0. Keep experiment outputs in ignored `diagnostics/` directories. Choose a new output directory for each run.
+Rust uses Metal directly. Only the Python training and inference tools require PyTorch. Keep experiment outputs in ignored `diagnostics/` directories. Choose a new output directory for each run.
 
 ### Compare policies
 

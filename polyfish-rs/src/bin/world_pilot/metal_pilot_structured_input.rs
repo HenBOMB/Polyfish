@@ -23,16 +23,6 @@ impl MetalPilot {
         plans: Vec<PlanInput>,
         actors: Vec<ActorInput>,
     ) -> Result<Packed, String> {
-        self.pack_structured_with_sequence(plans, actors, 0, false)
-    }
-
-    pub(in super::super) fn pack_structured_with_sequence(
-        &self,
-        plans: Vec<PlanInput>,
-        actors: Vec<ActorInput>,
-        sequence_width: usize,
-        sampled_roots: bool,
-    ) -> Result<Packed, String> {
         let inputs: Vec<Input> = plans
             .iter()
             .map(|p| &p.obs)
@@ -43,7 +33,7 @@ impl MetalPilot {
         let move_offsets = offsets(actors.iter().map(|row| row.legal.len()));
         let goals = *goal_offsets.last().unwrap();
         let moves = *move_offsets.last().unwrap();
-        let mut shape = Shape {
+        let shape = Shape {
             states: inputs.len().next_power_of_two(),
             graph_nodes: (inputs
                 .iter()
@@ -72,47 +62,7 @@ impl MetalPilot {
                         |bucket| moves.div_ceil(bucket) * bucket,
                     )
             },
-            spatial_moves: 0,
-            shared_boards: false,
-            sequence_width,
-            sequence_paths: 0,
-            sequence_depth: 0,
-            sampled_roots,
         };
-        if sequence_width > 0 {
-            shape.sequence_paths = self.sequence_paths;
-            shape.sequence_depth = self.sequence_depth;
-            let tight = super::sequence::tight_shapes();
-            shape.states = shape.states.max(if tight { 4 } else { 8 });
-            shape.actor_states = shape.states;
-            shape.graph_nodes = if tight && shape.graph_nodes <= 96 {
-                96
-            } else {
-                shape.graph_nodes.next_power_of_two().max(128)
-            };
-            shape.moves = moves
-                .next_power_of_two()
-                .max(shape.states * if tight { 16 } else { 32 });
-            // Tight buckets reuse warm graphs without stepping up to more board rows.
-            let max_states = if tight { shape.states } else { shape.states * 2 };
-            let cached = self.executable.borrow();
-            if let Some(warm) = cached
-                .keys()
-                .filter(|candidate| {
-                    candidate.sequence_width == sequence_width
-                        && candidate.sequence_paths == shape.sequence_paths
-                        && candidate.sequence_depth == shape.sequence_depth
-                        && candidate.sampled_roots == sampled_roots
-                        && (shape.states..=max_states).contains(&candidate.states)
-                        && (shape.graph_nodes..=shape.graph_nodes * 2)
-                            .contains(&candidate.graph_nodes)
-                        && (shape.moves..=shape.moves * 2).contains(&candidate.moves)
-                })
-                .min_by_key(|candidate| (candidate.states, candidate.moves, candidate.graph_nodes))
-            {
-                shape = *warm;
-            }
-        }
         let mut feeds = self.structured_boards(&inputs, shape);
         if shape.plan() {
             let mut goal_features = Vec::with_capacity(shape.goals * 49);
@@ -182,10 +132,7 @@ impl MetalPilot {
         }
         Ok(Packed {
             shape,
-            real_boards: inputs.len(),
-            real_spatial_moves: 0,
             feeds,
-            plans: Vec::new(),
             goal_offsets,
             move_offsets,
         })

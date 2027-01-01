@@ -26,12 +26,6 @@ struct Match {
 impl Match {
     fn active(&self) -> bool {
         !is_game_over(&self.b.game.state)
-            && !(self.b.exploration.stop_after_turn
-                && self
-                    .b
-                    .turn_details
-                    .as_ref()
-                    .is_some_and(|rows| !rows.is_empty()))
     }
 }
 
@@ -40,7 +34,7 @@ fn next_input(m: &mut Match, cfg: &Config) -> Result<Input, String> {
         return Ok(input);
     }
     if m.b.decision.is_none() {
-        prepare(&mut m.b)?;
+        m.b.prepare()?;
     }
     catalog::input(&m.b, cfg)
 }
@@ -85,7 +79,7 @@ fn execute(
             break;
         }
         if b.decision.is_none() {
-            prepare(b)?;
+            b.prepare()?;
         }
         let legal = &b.decision.as_ref().unwrap().legal;
         log.attempts[j] += 1;
@@ -105,7 +99,7 @@ fn execute(
             }
             i
         };
-        commit(b, index)?;
+        b.step(index)?;
         log.accepted[j] += 1;
         count += 1;
         log.kinds[code[0]] += 1;
@@ -218,7 +212,7 @@ pub(super) fn play(
                         return next_input(m, cfg);
                     }
                     if m.b.decision.is_none() {
-                        prepare(&mut m.b)?;
+                        m.b.prepare()?;
                     }
                     Ok(Input::default())
                 })
@@ -409,7 +403,7 @@ pub(super) fn play(
                         let b = &mut m.b;
                         let view = observation(&b.game, b.game.current_player_id());
                         if cfg.kind == "bound" {
-                            let i = expert(b, &view)?;
+                            let i = b.expert(&view)?;
                             return Ok((
                                 i,
                                 vec![move_code(
@@ -454,23 +448,10 @@ pub(super) fn play(
     }
     let elapsed = start.elapsed().as_secs_f64();
     let mut total = Log::default();
-    if cfg.reveal_replay.is_some()
-        && matches.iter().any(|m| {
-            m.b.portfolio.is_some()
-                || m.b.turn_details.as_ref().is_none_or(|rows| rows.len() != 1)
-                || m.log.traces.is_empty()
-        })
-    {
-        return Err("incomplete or cross-turn exploration branch".into());
-    }
     let games = matches
         .into_iter()
         .map(|m| {
-            let mut summary = if cfg.reveal_replay.is_some() {
-                json!({"seed":m.b.seed,"seat":m.b.seat,"turn_details":m.b.turn_details})
-            } else {
-                m.b.summary_with_details()
-            };
+            let mut summary = m.b.summary_with_details();
             if cfg.audit {
                 summary["traces"] = json!(m.log.traces);
                 if cfg.kind == "mcts" {

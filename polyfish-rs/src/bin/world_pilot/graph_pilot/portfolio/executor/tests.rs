@@ -149,7 +149,6 @@ fn gpu_honors_goals_unlocks_and_own_turn() {
     let mut cfg = Config {
         pruning: None,
         reveal_budget: 0,
-        reveal_replay: None,
         unique_exploration: false,
         fog_audit: false,
         kind: "metal".into(),
@@ -183,7 +182,6 @@ fn gpu_honors_goals_unlocks_and_own_turn() {
         might: false,
         full_strategist: false,
         simulations: 0,
-        probe_simulations: 0,
     };
     let mut weights = vec![0.; 106059];
     weights[2] = 1.;

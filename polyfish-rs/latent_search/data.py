@@ -12,7 +12,7 @@ import numpy as np
 import torch
 
 from . import DIAGNOSTICS as OUT
-from . import PILOT, SUITE, native_env
+from . import PILOT, SUITE
 from .corpus import compact
 from .graph import MAP, VISIBILITY, parse_json
 from .observations import prepare, ruin_capture_tile
@@ -22,7 +22,6 @@ SPLIT = {"train": 120, "validation": 36, "test": 72}
 
 def collect(out, split_sizes, base_seed):
     out.mkdir(parents=True)
-    env = native_env()
     games = sum(split_sizes.values())
     for name, mode, extra in [
         ("replays", "strategist-replay", ["--base-seed", str(base_seed), "--games", str(games)]),
@@ -32,7 +31,6 @@ def collect(out, split_sizes, base_seed):
         subprocess.run(
             [PILOT, mode, "--output", dest, "--max-turns", "30", "--native-workers", "8", *extra],
             check=True,
-            env=env,
         )
         assert len(list(dest.glob("*.json*"))) == games
     order = np.random.default_rng(5504).permutation(np.arange(base_seed, base_seed + games)).tolist()

@@ -1,4 +1,10 @@
 use super::*;
+use polyfish::ai::eval_backend::{self, PlayerBackend};
+use polyfish::ai::eval_server::{EvalServerConfig, Evaluator};
+use polyfish::ai::network::PolyZeroNet;
+use std::sync::Arc;
+use std::time::Duration;
+
 use crate::sampling::{self, ActorDecision, SamplingSpec};
 use flate2::{Compression, write::GzEncoder};
 use polyfish::ai::features::{MAP_SIZE, RawFeatures, state_to_cpu_features};
@@ -34,17 +40,6 @@ fn evaluate(
         return Err("nonfinite PPO logits or value".into());
     }
     sampling::choose(&scores, spec).map(|choice| (value.tanh(), choice))
-}
-
-pub(super) fn greedy(
-    evaluator: &Evaluator,
-    view: &Game,
-    moves: &[Box<dyn Move>],
-) -> Result<usize, String> {
-    if moves.len() == 1 {
-        return Ok(0);
-    }
-    evaluate(evaluator, observation(view)?, moves, None).map(|(_, choice)| choice.index)
 }
 
 fn codes(moves: &[Box<dyn Move>]) -> Result<Vec<[u8; 4]>, String> {
@@ -302,7 +297,7 @@ fn play(
     Ok(counts)
 }
 
-pub(super) fn collect(args: &Args, evaluator: &Evaluator) -> Result<(), String> {
+fn collect(args: &Args, evaluator: &Evaluator) -> Result<(), String> {
     let start = Instant::now();
     let output = graph_output(args)?;
     let seeds = seeds(args)?;
@@ -326,4 +321,44 @@ pub(super) fn collect(args: &Args, evaluator: &Evaluator) -> Result<(), String> 
         json!({"games":games, "seconds":start.elapsed().as_secs_f64(), "counts":totals})
     );
     Ok(())
+}
+
+pub(super) fn run(args: &Args) -> Result<(), String> {
+    let model_path = args
+        .comparison_ppo
+        .as_deref()
+        .ok_or("ppo-collect needs --comparison-ppo")?;
+    let device = eval_backend::select_device().map_err(|e| e.to_string())?;
+    let vb = unsafe {
+        candle_nn::VarBuilder::from_mmaped_safetensors(
+            &[model_path],
+            candle_core::DType::F32,
+            &device,
+        )
+    }
+    .map_err(|e| e.to_string())?;
+    let model = Arc::new(PolyZeroNet::new(vb).map_err(|e| e.to_string())?);
+    let backend =
+        eval_backend::resolve_eval_backend_kind(&args.ppo_backend).map_err(|e| e.to_string())?;
+    let workers = args.comparison_eval_servers.max(1);
+    let (servers, _, evaluator, _) = eval_backend::build_two_player_evaluators(
+        backend,
+        workers,
+        EvalServerConfig {
+            max_batch: 256,
+            coalesce_timeout: Duration::from_millis(1),
+            cache_capacity: Some(524288 / workers),
+            pipeline_workers: 2,
+        },
+        PlayerBackend {
+            model_path,
+            candle_net: &model,
+        },
+        None,
+    );
+
+    let result = collect(args, &evaluator);
+    drop(evaluator);
+    drop(servers);
+    result
 }

@@ -311,7 +311,7 @@ pub fn binary_row(
     }
     let seat = b.game.current_player_id();
     let view = observation(&b.game, seat);
-    let frame = Encoder::new(false).observed_frame(&b.game, &view.state, seat, false)?;
+    let frame = frame::observed_frame(&b.game, &view.state, seat, false)?;
     let packed = frame.pack();
     let mut bytes = Vec::with_capacity(packed.len() * 4 + 4 + count * 56);
     bytes.extend(packed.into_iter().flat_map(f32::to_le_bytes));
@@ -419,16 +419,12 @@ pub fn row(
     }
     let mut result = json!({"lines":rows,"tie":count});
     if useful && (cfg.follow.is_none() || cfg.training_rows) {
-        let frame = Encoder::new(false).observed_frame(&b.game, &view.state, seat, false)?;
+        let frame = frame::observed_frame(&b.game, &view.state, seat, false)?;
         result["packed"] = json!(pack_base64(&frame));
     }
     if diagnostic {
         if cfg.follow.is_some() {
             result["rerank_eligible"] = json!(useful);
-        }
-        if cfg.probe_simulations > 0 {
-            result["probe"] =
-                probe::inspect(b, &view, input, w, cfg, layers.ok_or("missing GPU trace")?)?;
         }
         if cfg.training_rows {
             result["training"] = school::training_row(b, &view, input)?;

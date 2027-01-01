@@ -1,4 +1,3 @@
-use crate::metal_pilot::SequencePath;
 use crate::native::{ActorInput, PlanInput};
 use crate::{Args, Goal};
 use serde_json::{Value, json};
@@ -23,7 +22,6 @@ enum Request {
         queued: Instant,
         reply: Reply,
     },
-    Sequence(SequenceJob),
 }
 
 impl Request {
@@ -31,18 +29,6 @@ impl Request {
         match self {
             Self::Plan { .. } => 0,
             Self::Act { input, .. } => input.legal.len(),
-            Self::Sequence(job) => job.input.legal.len(),
-        }
-    }
-
-    fn can_batch_with(&self, other: &Self) -> bool {
-        match (self, other) {
-            (Self::Sequence(a), Self::Sequence(b)) => {
-                a.sampling.map(|(temperature, _)| temperature)
-                    == b.sampling.map(|(temperature, _)| temperature)
-            }
-            (Self::Sequence(_), _) | (_, Self::Sequence(_)) => false,
-            _ => true,
         }
     }
 }
@@ -91,24 +77,6 @@ impl NativeBatchClient {
             .recv()
             .map_err(|_| "Metal actor response dropped".to_string())?
     }
-
-    pub(crate) fn sequence(
-        &self,
-        input: ActorInput,
-        sampling: Option<(f32, u64)>,
-    ) -> Result<SequencePath, String> {
-        let (reply, receive) = mpsc::channel();
-        self.sender
-            .send(Request::Sequence(SequenceJob {
-                input,
-                sampling,
-                reply,
-            }))
-            .map_err(|_| "Metal coalescer stopped".to_string())?;
-        receive
-            .recv()
-            .map_err(|_| "Metal sequence response dropped".to_string())?
-    }
 }
 
 pub(crate) struct NativeBatchPool {
@@ -146,14 +114,6 @@ struct PlanJob {
     reply: Reply,
 }
 
-type SequenceReply = Sender<Result<SequencePath, String>>;
-
-struct SequenceJob {
-    input: ActorInput,
-    sampling: Option<(f32, u64)>,
-    reply: SequenceReply,
-}
-
 struct DispatchStats {
     actor_queue_ns: u128,
     plan_queue_ns: u128,
@@ -163,8 +123,6 @@ struct DispatchStats {
     fused_dispatches: u64,
     actor_batch_histogram: Vec<u64>,
     plan_batch_histogram: Vec<u64>,
-    sequence_requests: u64,
-    sequence_dispatches: u64,
 }
 
 impl DispatchStats {
@@ -178,8 +136,6 @@ impl DispatchStats {
             fused_dispatches: 0,
             actor_batch_histogram: vec![0; max_batch + 1],
             plan_batch_histogram: vec![0; max_batch + 1],
-            sequence_requests: 0,
-            sequence_dispatches: 0,
         }
     }
 }

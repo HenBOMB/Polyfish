@@ -14,7 +14,7 @@ from safetensors.torch import load_file, save_file
 
 from train import PLAYER_STATE_DIM, SPATIAL_CHANNELS, PolyZeroNet
 
-from . import ROOT, native_env
+from . import ROOT
 from .corpus import Corpus
 from .graph import (
     INPUT_SCHEMA,
@@ -126,9 +126,8 @@ def parity(model, path, dev):
 
 
 def run(program, *args):
-    env = None if program == sys.executable else native_env()
     return subprocess.run(
-        [str(program), *map(str, args)], cwd=ROOT, check=True, capture_output=True, text=True, env=env
+        [str(program), *map(str, args)], cwd=ROOT, check=True, capture_output=True, text=True
     ).stdout
 
 
